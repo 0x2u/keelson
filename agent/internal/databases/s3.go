@@ -13,12 +13,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/0x2u/keelson/agent/internal/config"
 )
 
 const (
@@ -62,8 +61,61 @@ type s3Client struct {
 	now      func() time.Time
 }
 
-func newS3(d config.S3Destination, secret string, hc *http.Client) *s3Client {
-	u, _ := url.Parse(d.Endpoint) // validated by config
+// s3Config is the non-secret half of an s3 connection, as the destination uses it.
+type s3Config struct {
+	Endpoint    string
+	Region      string
+	Bucket      string
+	Prefix      string
+	AccessKeyID string
+}
+
+var bucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+
+// validate checks what ends up in a URL, a signature or a key: the endpoint a bare https URL (plain http only for a
+// loopback host, where a test store runs), a region, a bucket name and a prefix that cannot climb out of the bucket.
+func (c s3Config) validate() error {
+	u, err := url.Parse(c.Endpoint)
+	switch {
+	case err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http"):
+		return fmt.Errorf("the s3 endpoint %q must be an https URL", c.Endpoint)
+	case u.Scheme == "http" && !loopbackHost(u.Hostname()):
+		return fmt.Errorf("the s3 endpoint %q must be https: plain http is only accepted for a loopback host", c.Endpoint)
+	case (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil:
+		return fmt.Errorf("the s3 endpoint %q must be a bare scheme://host[:port]", c.Endpoint)
+	}
+	if c.Region == "" {
+		return errors.New("the s3 region is required")
+	}
+	if !bucketPattern.MatchString(c.Bucket) {
+		return fmt.Errorf("the s3 bucket is required and must match %s", bucketPattern)
+	}
+	if c.Prefix != "" {
+		if strings.HasPrefix(c.Prefix, "/") || strings.HasSuffix(c.Prefix, "/") || strings.Contains(c.Prefix, "//") {
+			return errors.New("the s3 prefix must not start or end with a slash")
+		}
+		for _, seg := range strings.Split(c.Prefix, "/") {
+			if seg == "." || seg == ".." {
+				return errors.New("the s3 prefix must not contain . or .. segments")
+			}
+		}
+	}
+	if c.AccessKeyID == "" {
+		return errors.New("the s3 access_key_id is required")
+	}
+	return nil
+}
+
+func loopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func newS3(d s3Config, secret string, hc *http.Client) *s3Client {
+	u, _ := url.Parse(d.Endpoint) // validated by s3Config.validate
 	return &s3Client{
 		endpoint: *u, bucket: d.Bucket, prefix: d.Prefix,
 		signer: signer{accessKey: d.AccessKeyID, secretKey: secret, region: d.Region, service: "s3"},

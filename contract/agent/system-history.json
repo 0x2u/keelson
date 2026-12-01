@@ -1,0 +1,15 @@
+{
+  "cpus": 4,
+  "points": [
+    {
+      "disk_percent": 60,
+      "disk_percent_max": 60,
+      "load": 0.1,
+      "load_max": 0.1,
+      "mem_percent": 50,
+      "mem_percent_max": 50,
+      "time": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "step_seconds": 300
+}

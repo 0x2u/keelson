@@ -1,25 +1,14 @@
-import type { AttentionItem, ServerSnapshot, Summary } from "@/lib/attention-core";
-import { itemsOf, summarize } from "@/lib/attention-core";
-import { canRunApps } from "@/lib/machine-core";
+import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import { servicesOf } from "@/lib/fleet-cache-core";
 import { agentUpdate, offersUpdate } from "@/lib/agent-binaries-core";
-import type { Deployment } from "@/lib/agent-types";
+import type { AttentionItem, Summary } from "@/lib/attention-core";
+import { itemsOf, summarize } from "@/lib/attention-core";
 import { loadTone, usageTone } from "@/lib/health-core";
-import type { Tone } from "@/lib/status";
+import { canRunServices } from "@/lib/machine-core";
+import { serverStatus, type Reach, type Tone } from "@/lib/status-core";
 
-// What the Servers page lists, per server, derived from what the fleet loader read. Pure: the page lays it out. A part
-// the agent did not answer is `undefined` here ("can't tell"), never zero: an empty count would claim there is nothing.
-
-/** What one server answered, as the fleet loader reads it (see lib/fleet.ts). */
-export interface FleetServerInput extends ServerSnapshot {
-  url: string;
-  /** "relay": no address, it connects out. A relay server that does not `serves` does not serve traffic: being off is its normal state. */
-  transport: "direct" | "relay";
-  serves: boolean;
-  canDeploy: boolean;
-  version?: string;
-  readOnly?: boolean;
-  deployments?: Deployment[];
-}
+// What the Servers page lists, per server, derived from the fleet cache's snapshots. Pure: the page lays it out. A part the
+// agent did not answer is `undefined` here ("can't tell"), never zero: an empty count would claim there is nothing.
 
 export interface ServerRow {
   id: string;
@@ -27,9 +16,9 @@ export interface ServerRow {
   url: string;
   /** The server connects out to this dashboard: the list says so instead of showing an address. */
   relay: boolean;
-  /** A server that does not serve traffic (a computer that connects out and runs no apps): off is not an incident, and it is updated on the machine itself. */
+  /** A server that does not serve traffic (a computer that connects out and runs no services): off is not an incident, and it is updated on the machine itself. */
   machine: boolean;
-  reachable: boolean;
+  reach: Reach;
   /** Why the agent did not answer. */
   reason?: string;
   /** When the dashboard last had an answer from it (ms), or null if never. */
@@ -39,21 +28,25 @@ export interface ServerRow {
   updateAvailable: boolean;
   /** The agent runs a newer version than the one this dashboard carries: update the dashboard first, no downgrade is offered. */
   newerThanDashboard: boolean;
+  /** The agent has no engine to act with: every write is refused. */
   readOnly: boolean;
-  /** Apps declared; undefined when unknown, null for an agent with no apps file. */
-  apps?: number | null;
+  /** How many services are declared on it, across projects and environments. */
+  services?: number;
+  /** What Docker runs on the host, services of Keelson or not. */
   containers?: { running: number; total: number };
   /** The verdict the attention model gives this server (it also says "unreachable"). */
   verdict: Summary;
-  /** The most urgent thing, in a line. */
-  headline?: string;
+  /** How many of its services are down: the list says so under the state, nothing more. */
+  servicesDown?: number;
   /** `trigger` and `status` tell a roll back from a deploy; the column has no room for the version, so the badge says plain "Rolled back". */
-  lastDeployment?: { id: string; app: string; status: string; trigger: string; at: string } | null;
+  lastDeployment?: { id: string; project: string; service: string; env: string; status: string; trigger: string; waitingFor?: string; at: string } | null;
   disk?: { free: number; total: number; tone: Tone };
   /** Memory in use (what is not available to a new process), whole percent, with the same tone as the server's verdict. */
   memory?: { used: number; total: number; percent: number; tone: Tone };
   /** The 1-minute load per CPU (two decimals), with the same tone as the server's verdict. */
   load?: { one: number; cpus: number; perCpu: number; tone: Tone };
+  /** Builds under way and waiting, of the capacity the server has for them. */
+  build?: { running: number; queued: number; parallel: number };
 }
 
 /** The memory of a host as the list shows it; undefined when the agent does not report it. */
@@ -71,47 +64,49 @@ export function loadOf(load: { one: number } | undefined, cpus: number): ServerR
 
 const RANK: Record<Tone, number> = { danger: 3, warning: 2, info: 1, muted: 0, success: 0 };
 
-function latest(list: Deployment[] | undefined): Deployment | undefined {
-  let found: Deployment | undefined;
-  for (const d of list ?? []) if (!found || Date.parse(d.started_at) > Date.parse(found.started_at)) found = d;
-  return found;
-}
-
 /** The rows of the Servers page: servers that need a look first (unreachable, then by how bad), then by name. */
-export function serverRows(servers: FleetServerInput[], items: AttentionItem[], bundledVersion: string | null): ServerRow[] {
-  const rows = servers.map((s): ServerRow => {
-    const memory = s.reachable ? memoryOf(s.system?.host.memory) : undefined;
-    const load = s.reachable ? loadOf(s.system?.host.load, s.system?.host.cpus ?? 0) : undefined;
+export function serverRows(snapshots: readonly ServerSnapshot[], items: readonly AttentionItem[], bundledVersion: string | null): ServerRow[] {
+  const rows = snapshots.map((s): ServerRow => {
+    const up = s.reach === "up";
+    const host = up ? s.system?.host : undefined;
+    const memory = memoryOf(host?.memory);
+    const load = loadOf(host?.load, host?.cpus ?? 0);
     const mine = itemsOf(items, s.server.id);
-    const relay = s.transport === "relay";
-    const machine = !canRunApps(s);
-    // A server that does not serve traffic is not an incident when it is off: it is Offline, below the servers that need a look. A server that
-    // connects out and runs apps is one when it is not connected, like a direct server that does not answer.
-    const verdict = s.reachable ? summarize(mine) : machine ? { tone: "muted" as const, label: "Offline", count: 0 } : { tone: "danger" as const, label: "Unreachable", count: Math.max(1, mine.length) };
-    const last = latest(s.deployments);
-    const disk = s.system?.host.disk;
+    const relay = s.server.transport === "relay";
+    const machine = !canRunServices(s.server);
+    // A server that does not serve traffic is not an incident when it is off: it is Offline, below the servers that need a look.
+    // A server that connects out and runs services is one when it is not connected, like a direct server that does not answer.
+    const status = serverStatus({ reach: s.reach, machine });
+    const summary: Summary = up ? summarize(mine) : { tone: status.tone, label: status.label, count: machine || s.reach === "loading" ? 0 : Math.max(1, mine.length) };
+    const last = s.deployments[0];
+    const version = s.info?.version;
+    const disk = host?.disk;
+    const build = up ? s.system?.build : undefined;
     return {
       id: s.server.id,
       name: s.server.name,
-      url: s.url,
+      url: s.server.url,
       relay,
       machine,
-      reachable: s.reachable,
-      ...(s.reason === undefined ? {} : { reason: s.reason }),
+      reach: s.reach,
+      ...(s.error === undefined ? {} : { reason: s.error }),
       lastSeen: s.lastSeen,
-      ...(s.version === undefined ? {} : { version: s.version }),
+      ...(version === undefined ? {} : { version }),
       // A server that does not serve traffic is updated on the machine itself, not through the dashboard.
-      updateAvailable: !machine && s.version !== undefined && offersUpdate(agentUpdate(s.version, bundledVersion)),
-      newerThanDashboard: !machine && s.version !== undefined && agentUpdate(s.version, bundledVersion) === "newer",
-      readOnly: s.readOnly === true,
-      ...(s.reachable && s.apps !== undefined ? { apps: s.apps === null ? null : s.apps.length } : {}),
-      ...(s.reachable && s.containers ? { containers: { running: s.containers.filter((c) => c.state === "running").length, total: s.containers.length } } : {}),
-      verdict,
-      ...(s.reachable && mine[0] ? { headline: mine[0].message } : {}),
-      ...(s.reachable && s.deployments !== undefined ? { lastDeployment: last ? { id: last.id, app: last.app, status: last.status, trigger: last.trigger, at: last.started_at } : null } : {}),
-      ...(s.reachable && disk ? { disk: { free: disk.free, total: disk.total, tone: usageTone(disk.total - disk.free, disk.total) } } : {}),
+      updateAvailable: !machine && version !== undefined && offersUpdate(agentUpdate(version, bundledVersion)),
+      newerThanDashboard: !machine && version !== undefined && agentUpdate(version, bundledVersion) === "newer",
+      readOnly: s.info?.read_only === true,
+      ...(up ? { services: servicesOf(s).length } : {}),
+      ...(up && s.system?.engine ? { containers: { running: s.system.engine.running, total: s.system.engine.containers } } : {}),
+      verdict: summary,
+      ...(up ? { servicesDown: servicesOf(s).filter((v) => v.state === "down").length } : {}),
+      ...(up
+        ? { lastDeployment: last ? { id: last.id, project: last.project, service: last.service, env: last.env, status: last.status, trigger: last.trigger, ...(last.waiting_for ? { waitingFor: last.waiting_for } : {}), at: last.started_at ?? last.created_at } : null }
+        : {}),
+      ...(disk ? { disk: { free: disk.free, total: disk.total, tone: usageTone(disk.total - disk.free, disk.total) } } : {}),
       ...(memory ? { memory } : {}),
       ...(load ? { load } : {}),
+      ...(build ? { build: { running: build.running, queued: build.queued, parallel: build.parallel } } : {}),
     };
   });
   return rows.sort((a, b) => RANK[b.verdict.tone] - RANK[a.verdict.tone] || b.verdict.count - a.verdict.count || a.name.localeCompare(b.name));

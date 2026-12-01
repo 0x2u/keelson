@@ -36,7 +36,7 @@ describe("the enrolment body", () => {
     expect(parseEnrolRequest(good)).toEqual({ code: "c", name: "marc-mac", token: good.token, deploySecret: good.deploy_secret, version: "v", os: "darwin", arch: "arm64", hostname: "h", serves: false });
   });
 
-  it("says whether the agent serves apps, and only as a boolean", () => {
+  it("says whether the agent serves services, and only as a boolean", () => {
     expect(parseEnrolRequest({ ...good, serves: true })?.serves).toBe(true);
     expect(parseEnrolRequest({ ...good, serves: false })?.serves).toBe(false);
     for (const serves of ["true", 1, 0, null, {}, []]) expect(parseEnrolRequest({ ...good, serves }), JSON.stringify(serves)).toBeNull();

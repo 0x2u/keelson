@@ -1,27 +1,27 @@
-import { hubTabHref, type ProjectTabId } from "@/lib/nav-core";
-import { addAppHref, addEnvironmentHref } from "@/lib/project-actions-core";
-import { notificationsHref } from "@/lib/redirects-core";
+import type { ServiceKind, ServiceState } from "@/contract/types";
+import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import { canRunServices } from "@/lib/machine-core";
+import { deploymentHref, environmentsHref, newProjectHref, projectHref, projectTabHref, serverHref, serviceHref, type ProjectTabId } from "@/lib/nav-core";
 import { GO_SHORTCUTS } from "@/lib/shortcuts-core";
 
 // The command palette's brain: what can be jumped to or started from it (the registry), how a query ranks it, and what is
 // remembered between uses. Pure. The palette itself never changes anything: an action is a link to the page that asks, in a
 // dialog, with the thing already chosen.
 
-export type PaletteGroup = "Recent" | "Actions" | "Go to" | "Projects" | "Servers" | "Apps" | "Domains" | "Jobs" | "Databases" | "Containers" | "Preferences";
+export type PaletteGroup = "Recent" | "Actions" | "Go to" | "Projects" | "Services" | "Environments" | "Servers" | "Connections" | "Domains" | "Deployments" | "Preferences";
 
 /** The order groups appear in when nothing says otherwise. */
-export const GROUP_ORDER: PaletteGroup[] = ["Recent", "Actions", "Go to", "Projects", "Servers", "Apps", "Domains", "Jobs", "Databases", "Containers", "Preferences"];
+export const GROUP_ORDER: PaletteGroup[] = ["Recent", "Actions", "Go to", "Projects", "Services", "Environments", "Servers", "Connections", "Domains", "Deployments", "Preferences"];
 
 /** Things the palette does on the page itself, without leaving it. */
-export type PaletteCommand = "theme-light" | "theme-dark" | "theme-system" | "sign-out" | "shortcuts";
+export type PaletteCommand = "theme-light" | "theme-dark" | "theme-system" | "sign-out" | "shortcuts" | "notifications";
 
 /** Where an entry belongs, to put what concerns the page you are on first. */
 export interface PaletteScope {
   server?: string;
-  app?: string;
-  job?: string;
-  container?: string;
   project?: string;
+  service?: string;
+  env?: string;
 }
 
 export interface PaletteEntry {
@@ -51,51 +51,48 @@ interface OnServer {
 /** The fleet in the shape the palette needs: bounded lists, no secrets. */
 export interface PaletteIndex {
   servers: { id: string; name: string; url: string; canDeploy: boolean }[];
-  /** `project` is the app's project (its own name when it has none). */
-  apps: (OnServer & { name: string; project: string; environment?: string; image: string; serving: boolean; deployed: boolean })[];
-  /** `project` of a job, a database or a domain: the project that owns it, absent when none does. */
-  jobs: (OnServer & { name: string; project?: string; schedule: string; running: boolean; paused: boolean })[];
-  databases: (OnServer & { name: string; project?: string; target: string })[];
-  containers: (OnServer & { name: string; running: boolean; managed: boolean; /** The app it belongs to (its keelson.app label). */ app?: string })[];
-  domains: (OnServer & { hostname: string; project?: string; label: string })[];
+  projects: { name: string; services: number; environments: number; servers: number }[];
+  services: (OnServer & { project: string; service: string; env: string; kind: ServiceKind; state: ServiceState; version?: string; /** A previous version exists to go back to. */ canRollback: boolean; hosts: string[] })[];
+  /** The previews and other environments beyond production: each a place to promote to or look at. */
+  environments: (OnServer & { project: string; name: string; preview: boolean })[];
+  /** The connections of the library, from what the servers hold. */
+  connections: (OnServer & { type: string; name: string })[];
+  /** Deployments that wait for a decision: one click to the page that approves. */
+  approvals: (OnServer & { id: string; project: string; service: string; env: string; version: string })[];
   /** Some list was cut at its bound: on a large fleet, search narrower. */
   truncated: boolean;
 }
 
 /** The most each list of the index holds. */
-export const INDEX_LIMITS = { apps: 300, jobs: 200, databases: 100, containers: 400, domains: 300 } as const;
+export const INDEX_LIMITS = { projects: 200, services: 500, environments: 200, connections: 100, approvals: 50 } as const;
 
-export const emptyIndex = (): PaletteIndex => ({ servers: [], apps: [], jobs: [], databases: [], containers: [], domains: [], truncated: false });
-
-const enc = encodeURIComponent;
+export const emptyIndex = (): PaletteIndex => ({ servers: [], projects: [], services: [], environments: [], connections: [], approvals: [], truncated: false });
 
 /** Where each action goes: the page of the thing, with a query parameter that opens the dialog that asks. Never a request that changes anything. */
 export const ACTION_HREFS = {
-  deploy: (server: string, app: string) => `/servers/${server}/apps/${enc(app)}?deploy=`,
-  rollback: (server: string, app: string) => `/servers/${server}/apps/${enc(app)}?rollback=1`,
-  runJob: (server: string, job: string) => `/servers/${server}/jobs/${enc(job)}?runnow=1`,
-  restart: (server: string, container: string) => `/servers/${server}/containers/${enc(container)}?restart=1`,
-  start: (server: string, container: string) => `/servers/${server}/containers/${enc(container)}?start=1`,
+  deploy: (s: { project: string; service: string; env: string }) => `${serviceHref(s)}&deploy=1`,
+  rollback: (s: { project: string; service: string; env: string }) => `${serviceHref(s)}&rollback=1`,
+  promote: (s: { project: string; service: string; env: string }) => `${serviceHref(s)}&promote=1`,
 } as const;
 
 /** The pages every operator goes to, with the shortcut that goes there from anywhere. */
 export const GO_TO: { id: string; label: string; href: string; keywords: string }[] = [
   { id: "home", label: "Home", href: "/", keywords: "overview dashboard attention" },
-  { id: "projects", label: "Projects", href: "/projects", keywords: "environments production staging" },
-  { id: "servers", label: "Servers", href: "/servers", keywords: "agents hosts machines" },
-  { id: "databases", label: "Databases", href: "/databases", keywords: "postgres backups restore" },
-  { id: "jobs", label: "Jobs", href: "/jobs", keywords: "scheduled cron tasks" },
+  { id: "projects", label: "Projects", href: "/projects", keywords: "services environments production staging" },
+  { id: "environments", label: "Environments", href: environmentsHref(), keywords: "versions production staging promote previews drift" },
+  { id: "servers", label: "Servers", href: "/servers", keywords: "agents hosts machines builds storage observed" },
+  { id: "delivery", label: "Delivery", href: "/delivery", keywords: "dora frequency failure lead time recovery" },
   { id: "activity", label: "Activity", href: "/activity", keywords: "history deployments audit log events" },
-  { id: "settings", label: "Settings", href: "/settings", keywords: "preferences account" },
+  { id: "connections", label: "Connections", href: "/settings/connections", keywords: "telegram bot webhook s3 destination github cloudflare secrets library" },
+  { id: "settings", label: "Settings", href: "/settings", keywords: "preferences account capabilities retention backup" },
   { id: "security", label: "Security", href: "/settings/security", keywords: "password passkey authenticator sessions two-factor 2fa" },
   { id: "api-tokens", label: "API tokens", href: "/settings/api-tokens", keywords: "keys ci github action mcp" },
-  { id: "integrations", label: "Integrations", href: "/settings/integrations", keywords: "github cloudflare dns webhook" },
-  { id: "notifications", label: "Notifications", href: notificationsHref(), keywords: "alerts email webhook slack" },
   { id: "add-server", label: "Add server", href: "/servers/new", keywords: "connect new agent install enrol" },
-  { id: "new-project", label: "New project", href: "/projects/new", keywords: "add app repository repo github create deploy framework nextjs" },
+  { id: "new-project", label: "New project", href: newProjectHref(), keywords: "add service repository repo github create deploy framework nextjs" },
 ];
 
 const COMMANDS: { id: string; command: PaletteCommand; label: string; keywords: string; shortcut?: string[] }[] = [
+  { id: "notifications", command: "notifications", label: "Notifications", keywords: "bell inbox unread alerts events failed" },
   { id: "shortcuts", command: "shortcuts", label: "Keyboard shortcuts", keywords: "keys help hotkeys", shortcut: ["?"] },
   { id: "theme-light", command: "theme-light", label: "Light theme", keywords: "appearance" },
   { id: "theme-dark", command: "theme-dark", label: "Dark theme", keywords: "appearance" },
@@ -103,125 +100,106 @@ const COMMANDS: { id: string; command: PaletteCommand; label: string; keywords: 
   { id: "sign-out", command: "sign-out", label: "Sign out", keywords: "logout" },
 ];
 
+/** What the palette searches, from the servers' snapshots: every server, and what the ones that run services hold. Bounded (see INDEX_LIMITS). */
+export function buildIndex(snapshots: readonly Pick<ServerSnapshot, "server" | "projects" | "deployments" | "connections">[]): PaletteIndex {
+  const cap = <T>(items: T[], limit: number): { items: T[]; cut: boolean } => ({ items: items.slice(0, limit), cut: items.length > limit });
+  const projects = new Map<string, { services: number; environments: number; servers: Set<string> }>();
+  const services: PaletteIndex["services"] = [];
+  const environments: PaletteIndex["environments"] = [];
+  const connections: PaletteIndex["connections"] = [];
+  const approvals = new Map<string, PaletteIndex["approvals"][number]>();
+  for (const s of snapshots) {
+    if (!canRunServices(s.server)) continue;
+    const server = { id: s.server.id, name: s.server.name, canDeploy: s.server.canDeploy };
+    for (const p of s.projects) {
+      const entry = projects.get(p.name) ?? { services: 0, environments: 0, servers: new Set<string>() };
+      entry.services += p.services.length;
+      entry.environments += p.environments.length;
+      entry.servers.add(s.server.id);
+      projects.set(p.name, entry);
+      for (const svc of p.services) {
+        services.push({ server, project: svc.project, service: svc.service, env: svc.env, kind: svc.kind, state: svc.state, version: svc.version, canRollback: svc.previous_version !== undefined, hosts: svc.hosts });
+      }
+      for (const e of p.environments) if (e.name !== "production" && e.kind !== "template") environments.push({ server, project: p.name, name: e.name, preview: e.kind === "instance" });
+    }
+    for (const c of s.connections) connections.push({ server, type: c.type, name: c.name });
+    for (const d of s.deployments) {
+      if (d.status === "pending" && d.waiting_for === "approval") approvals.set(`${s.server.id}:${d.id}`, { server, id: d.id, project: d.project, service: d.service, env: d.env, version: d.version });
+    }
+  }
+  const p = cap([...projects].map(([name, v]) => ({ name, services: v.services, environments: v.environments, servers: v.servers.size })).sort((a, b) => a.name.localeCompare(b.name)), INDEX_LIMITS.projects);
+  const sv = cap(services, INDEX_LIMITS.services);
+  const en = cap(environments, INDEX_LIMITS.environments);
+  const co = cap(connections, INDEX_LIMITS.connections);
+  const ap = cap([...approvals.values()], INDEX_LIMITS.approvals);
+  return {
+    servers: snapshots.map((s) => ({ id: s.server.id, name: s.server.name, url: s.server.url, canDeploy: s.server.canDeploy })),
+    projects: p.items,
+    services: sv.items,
+    environments: en.items,
+    connections: co.items,
+    approvals: ap.items,
+    truncated: [p, sv, en, co, ap].some((l) => l.cut),
+  };
+}
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const PROJECT_TAB_PREFIX = "project-tab:";
 
-/** The tabs of a project's hub the palette jumps to (the overview is the project itself), with the words that find each. */
-const PROJECT_TAB_ENTRIES: { id: Exclude<ProjectTabId, "overview">; label: string; keywords: string }[] = [
-  { id: "apps", label: "Apps", keywords: "apps environments deploy production staging" },
-  { id: "jobs", label: "Jobs", keywords: "jobs scheduled cron tasks backups" },
-  { id: "databases", label: "Databases", keywords: "databases postgres backups restore" },
-  { id: "domains", label: "Domains", keywords: "domains hostnames proxy dns routes" },
-  { id: "variables", label: "Variables", keywords: "variables environment env secrets" },
-  { id: "source", label: "Source", keywords: "source repository git github build branch" },
-  { id: "readiness", label: "Readiness", keywords: "readiness trust checklist backups restore test key alerts health rollback" },
-  { id: "config", label: "Configuration", keywords: "configuration config yaml definition" },
+/** The tabs of a project the palette jumps to (Services is the project itself), with the words that find each. */
+const PROJECT_TAB_ENTRIES: { id: Exclude<ProjectTabId, "services">; label: string; keywords: string }[] = [
+  { id: "environments", label: "Environments", keywords: "environments production staging previews promote" },
+  { id: "routes", label: "Routes", keywords: "routes domains hostnames proxy dns" },
+  { id: "resources", label: "Resources", keywords: "volumes databases secrets variables environment env" },
+  { id: "connections", label: "Connections", keywords: "connections bots telegram webhooks notifications" },
+  { id: "config", label: "Configuration", keywords: "configuration config yaml definition file versions" },
+  { id: "activity", label: "Activity", keywords: "activity history deployments events" },
 ];
 
-/** The project the page is about: the project of the page itself, else of the app or job it is on (the index knows who owns what). */
-function projectInContext(index: PaletteIndex, context: PaletteScope): string | undefined {
-  if (context.project !== undefined) return context.project;
-  if (context.server === undefined) return undefined;
-  if (context.app !== undefined) return index.apps.find((a) => a.server.id === context.server && a.name === context.app)?.project;
-  if (context.job !== undefined) return index.jobs.find((j) => j.server.id === context.server && j.name === context.job)?.project;
-  return undefined;
-}
+/** The name a person says for a service: with its environment unless it is production. */
+const label = (s: { service: string; env: string }) => (s.env === "production" ? s.service : `${s.service} (${s.env})`);
 
-/** Everything the palette can offer, from the fleet: pages, things, and the actions that apply to them (`context`: the page you are on, for the create actions of its project). */
-export function buildRegistry(index: PaletteIndex, context: PaletteScope = {}): PaletteEntry[] {
+/** Everything the palette can offer, from the fleet: pages, things, and the actions that apply to them. */
+export function buildRegistry(index: PaletteIndex): PaletteEntry[] {
   const out: PaletteEntry[] = [];
   for (const g of GO_TO) {
     const key = GO_SHORTCUTS.find((s) => s.href === g.href)?.key;
     out.push({ id: `go:${g.id}`, group: "Go to", label: g.label, href: g.href, keywords: g.keywords, shortcut: key === undefined ? undefined : ["g", key] });
   }
+  out.push({ id: "action:new-project", group: "Actions", label: "New project", keywords: "create repository repo github deploy framework", href: newProjectHref() });
 
-  // The projects: what apps, jobs and databases name. The servers are kept in order of first mention.
-  const projects = new Map<string, { apps: number; servers: Map<string, { id: string; canDeploy: boolean }> }>();
-  const project = (name: string, server: { id: string; canDeploy: boolean }) => {
-    const p = projects.get(name) ?? { apps: 0, servers: new Map() };
-    p.servers.set(server.id, server);
-    projects.set(name, p);
-    return p;
-  };
-  for (const a of index.apps) project(a.project, a.server).apps++;
-  for (const j of index.jobs) if (j.project !== undefined) project(j.project, j.server);
-  for (const d of index.databases) if (d.project !== undefined) project(d.project, d.server);
-
-  out.push({ id: "action:new-project", group: "Actions", label: "New project", keywords: "create repository repo github deploy framework", href: "/projects/new" });
-  const current = projectInContext(index, context);
-  if (current !== undefined) {
-    const scope = { project: current };
-    out.push(
-      { id: `action:add-app:${current}`, group: "Actions", label: `Add app to ${current}`, keywords: "create new deploy service", href: addAppHref(current), scope },
-      { id: `action:add-environment:${current}`, group: "Actions", label: `Add environment to ${current}`, keywords: "create new staging production preview", href: addEnvironmentHref(current), scope },
-    );
-  }
-  // A job or a database is added on a server: the project's first one that can be changed; the global list (which carries the button) when there is none.
-  const host = current === undefined ? undefined : [...(projects.get(current)?.servers.values() ?? [])].find((s) => s.canDeploy);
-  const addOn = (kind: "job" | "database") => {
-    const list = `${kind}s`;
-    const scope = current === undefined ? undefined : { project: current };
-    if (current !== undefined && host !== undefined) {
-      const back = enc(`/projects/${enc(current)}/${list}`);
-      return { id: `action:add-${kind}`, group: "Actions" as const, label: `Add ${kind} to ${current}`, keywords: "create new", href: `/servers/${host.id}/config/${list}/new?from=${back}`, scope };
-    }
-    return { id: `action:add-${kind}`, group: "Actions" as const, label: `Add ${kind}`, keywords: "create new", href: current === undefined ? `/${list}` : `/${list}?project=${enc(current)}`, scope };
-  };
-  out.push(addOn("job"), addOn("database"));
-
-  for (const [name, p] of projects) {
-    out.push({ id: `project:${name}`, group: "Projects", label: name, hint: `${plural(p.apps, "app")} on ${plural(p.servers.size, "server")}`, href: `/projects/${enc(name)}`, scope: { project: name } });
-    for (const t of PROJECT_TAB_ENTRIES) {
-      out.push({ id: `${PROJECT_TAB_PREFIX}${name}:${t.id}`, group: "Projects", label: `${name} › ${t.label}`, keywords: t.keywords, href: hubTabHref(name, t.id), scope: { project: name } });
-    }
-  }
-  for (const s of index.servers) out.push({ id: `server:${s.id}`, group: "Servers", label: s.name, hint: s.url, href: `/servers/${s.id}`, scope: { server: s.id } });
-
-  for (const a of index.apps) {
-    const scope = { server: a.server.id, app: a.name, project: a.project };
-    const hint = [a.project, a.environment, a.server.name].filter(Boolean).join(" · ");
-    out.push({ id: `app:${a.server.id}:${a.name}`, group: "Apps", label: a.name, hint, href: `/servers/${a.server.id}/apps/${enc(a.name)}`, scope });
+  for (const a of index.approvals) {
     if (!a.server.canDeploy) continue;
-    out.push({ id: `action:deploy:${a.server.id}:${a.name}`, group: "Actions", label: `Deploy ${a.name}…`, hint: a.server.name, keywords: "release ship version tag", href: ACTION_HREFS.deploy(a.server.id, a.name), scope });
-    if (a.deployed && a.serving) {
-      out.push({ id: `action:rollback:${a.server.id}:${a.name}`, group: "Actions", label: `Roll back ${a.name}…`, hint: a.server.name, keywords: "rollback previous undo revert", href: ACTION_HREFS.rollback(a.server.id, a.name), scope });
+    const name = `${a.project}/${label(a)}`;
+    out.push({ id: `action:approve:${a.id}`, group: "Actions", label: `Review ${name} ${a.version}…`, hint: `${a.server.name} · waits for approval`, keywords: "approve reject gate decide", href: deploymentHref(a.id), scope: { server: a.server.id, project: a.project, service: a.service, env: a.env } });
+  }
+
+  for (const p of index.projects) {
+    out.push({ id: `project:${p.name}`, group: "Projects", label: p.name, hint: `${plural(p.services, "service")} on ${plural(p.servers, "server")}`, href: projectHref(p.name), scope: { project: p.name } });
+    for (const t of PROJECT_TAB_ENTRIES) {
+      out.push({ id: `${PROJECT_TAB_PREFIX}${p.name}:${t.id}`, group: "Projects", label: `${p.name} › ${t.label}`, keywords: t.keywords, href: projectTabHref(p.name, t.id), scope: { project: p.name } });
     }
   }
-  for (const d of index.domains) {
-    const owned = d.project !== undefined;
-    out.push({
-      id: `domain:${d.server.id}:${d.hostname}`,
-      group: "Domains",
-      label: d.hostname,
-      hint: owned ? `${d.project} · ${d.server.name} · ${d.label}` : `${d.server.name} · ${d.label}`,
-      keywords: "proxy route hostname dns",
-      href: d.project === undefined ? `/servers/${d.server.id}/proxy` : hubTabHref(d.project, "domains"),
-      scope: { server: d.server.id, ...(d.project === undefined ? {} : { project: d.project }) },
-    });
+  for (const s of index.servers) out.push({ id: `server:${s.id}`, group: "Servers", label: s.name, hint: s.url, href: serverHref(s.id), scope: { server: s.id } });
+
+  for (const s of index.services) {
+    const scope = { server: s.server.id, project: s.project, service: s.service, env: s.env };
+    out.push({ id: `service:${s.server.id}:${s.project}/${s.service}@${s.env}`, group: "Services", label: label(s), hint: [s.project, s.server.name, s.version].filter(Boolean).join(" · "), keywords: s.kind, href: serviceHref(s), scope });
+    if (!s.server.canDeploy || s.kind === "database") continue;
+    const name = `${s.project}/${label(s)}`;
+    out.push({ id: `action:deploy:${s.server.id}:${s.project}/${s.service}@${s.env}`, group: "Actions", label: `Deploy ${name}…`, hint: s.server.name, keywords: "release ship version tag", href: ACTION_HREFS.deploy(s), scope });
+    if (s.canRollback) out.push({ id: `action:rollback:${s.server.id}:${s.project}/${s.service}@${s.env}`, group: "Actions", label: `Roll back ${name}…`, hint: s.server.name, keywords: "rollback previous undo revert", href: ACTION_HREFS.rollback(s), scope });
+    if (s.version !== undefined) out.push({ id: `action:promote:${s.server.id}:${s.project}/${s.service}@${s.env}`, group: "Actions", label: `Promote ${name}…`, hint: s.server.name, keywords: "promote staging production release", href: ACTION_HREFS.promote(s), scope });
   }
-  for (const j of index.jobs) {
-    const scope = { server: j.server.id, job: j.name, ...(j.project === undefined ? {} : { project: j.project }) };
-    const hint = [j.project, j.server.name, j.schedule].filter(Boolean).join(" · ");
-    out.push({ id: `job:${j.server.id}:${j.name}`, group: "Jobs", label: j.name, hint, href: `/servers/${j.server.id}/jobs/${enc(j.name)}`, scope });
-    if (j.server.canDeploy && !j.running) {
-      out.push({ id: `action:run:${j.server.id}:${j.name}`, group: "Actions", label: `Run job ${j.name}…`, hint: j.server.name, keywords: "execute trigger now", href: ACTION_HREFS.runJob(j.server.id, j.name), scope });
-    }
+  for (const s of index.services) {
+    for (const host of s.hosts) out.push({ id: `domain:${s.server.id}:${host}`, group: "Domains", label: host, hint: `${s.project}/${label(s)} · ${s.server.name}`, keywords: "proxy route hostname dns", href: serviceHref(s), scope: { server: s.server.id, project: s.project, service: s.service, env: s.env } });
   }
-  for (const d of index.databases) {
-    const hint = [d.project, d.server.name, d.target].filter(Boolean).join(" · ");
-    out.push({ id: `database:${d.server.id}:${d.name}`, group: "Databases", label: d.name, hint, keywords: "backup restore", href: `/servers/${d.server.id}/databases/${enc(d.name)}`, scope: { server: d.server.id, ...(d.project === undefined ? {} : { project: d.project }) } });
+  for (const e of index.environments) {
+    out.push({ id: `environment:${e.server.id}:${e.project}@${e.name}`, group: "Environments", label: `${e.project} › ${e.name}`, hint: e.preview ? `preview · ${e.server.name}` : e.server.name, keywords: "environment promote version", href: environmentsHref(e.project), scope: { server: e.server.id, project: e.project, env: e.name } });
   }
-  for (const c of index.containers) {
-    const scope = { server: c.server.id, container: c.name, ...(c.app === undefined ? {} : { app: c.app }) };
-    out.push({ id: `container:${c.server.id}:${c.name}`, group: "Containers", label: c.name, hint: c.server.name, keywords: "logs", href: `/servers/${c.server.id}/containers/${enc(c.name)}`, scope });
-    if (c.managed && c.server.canDeploy) {
-      out.push(
-        c.running
-          ? { id: `action:restart:${c.server.id}:${c.name}`, group: "Actions", label: `Restart ${c.name}…`, hint: c.server.name, keywords: "reboot bounce", href: ACTION_HREFS.restart(c.server.id, c.name), scope }
-          : { id: `action:start:${c.server.id}:${c.name}`, group: "Actions", label: `Start ${c.name}`, hint: c.server.name, keywords: "boot run up", href: ACTION_HREFS.start(c.server.id, c.name), scope },
-      );
-    }
+  for (const c of index.connections) {
+    out.push({ id: `connection:${c.server.id}:${c.type}/${c.name}`, group: "Connections", label: `${c.type}/${c.name}`, hint: c.server.name, keywords: "connection secret bot", href: "/settings/connections", scope: { server: c.server.id } });
   }
   for (const c of COMMANDS) out.push({ id: `pref:${c.id}`, group: "Preferences", label: c.label, keywords: c.keywords, command: c.command, shortcut: c.shortcut });
   return out;
@@ -229,18 +207,28 @@ export function buildRegistry(index: PaletteIndex, context: PaletteScope = {}): 
 
 // ---- The page you are on ---------------------------------------------------------------------------------------------------------
 
-/** The page's subject, from its path: the actions about it come first. The global lists (/jobs, /databases) have no subject of their own. */
-export function contextOf(pathname: string): PaletteScope {
-  const part = (value: string | undefined) => (value === undefined ? undefined : decodeURIComponent(value));
-  const project = /^\/projects\/([^/]+)/.exec(pathname)?.[1];
-  if (project !== undefined) return { project: part(project) };
-  const m = /^\/servers\/([^/]+)(?:\/(apps|jobs|containers|databases|deployments)\/([^/]+))?/.exec(pathname);
-  if (!m || m[1] === "new") return {};
-  const scope: PaletteScope = { server: m[1] };
-  if (m[2] === "apps") scope.app = part(m[3]);
-  if (m[2] === "jobs") scope.job = part(m[3]);
-  if (m[2] === "containers") scope.container = part(m[3]);
-  return scope;
+function decoded(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** The page's subject, from its path (and its `?env=`, which names the environment of a service page): the actions about it come first. */
+export function contextOf(pathname: string, search: string | URLSearchParams = ""): PaletteScope {
+  const project = /^\/projects\/([^/]+)(?:\/services\/([^/]+))?/.exec(pathname);
+  if (project && project[1] !== "new") {
+    const scope: PaletteScope = { project: decoded(project[1]) };
+    if (project[2] !== undefined) {
+      scope.service = decoded(project[2]);
+      scope.env = new URLSearchParams(search).get("env") || "production";
+    }
+    return scope;
+  }
+  const server = /^\/servers\/([^/]+)/.exec(pathname);
+  return server && server[1] !== "new" ? { server: decoded(server[1]) } : {};
 }
 
 /** Whether an entry is about what the page is about: every part of the page's subject that the entry has a say in agrees. */
@@ -249,7 +237,7 @@ function inContext(entry: PaletteEntry, context: PaletteScope): boolean {
   const keys = (Object.keys(context) as (keyof PaletteScope)[]).filter((k) => context[k] !== undefined);
   if (keys.length === 0) return false;
   const specific = keys.filter((k) => k !== "server");
-  // On an app, job or container page only that thing's own entries; on a server page, everything of that server.
+  // On a service page only that service's own entries; on a project page, the project's; on a server page, everything of that server.
   if (specific.length > 0) return specific.every((k) => entry.scope?.[k] === context[k]) && (context.server === undefined || entry.scope.server === context.server);
   return context.server !== undefined && entry.scope.server === context.server;
 }

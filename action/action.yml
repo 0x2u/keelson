@@ -74,7 +74,7 @@ runs:
       # a tag or secret cannot inject shell code.
       env:
         KEELSON_URL: ${{ inputs.url }}
-        KEELSON_APP: ${{ inputs.app }}
+        KEELSON_SERVICE: ${{ inputs.service }}
         KEELSON_TAG: ${{ inputs.tag }}
         KEELSON_DIGEST: ${{ inputs.digest }}
         KEELSON_COMMITTED_AT: ${{ inputs.committed-at }}

@@ -5,7 +5,7 @@ import { loadServer } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { RelayUninstall } from "@/components/servers/RelayCommands";
 import { UninstallWizard } from "@/components/servers/UninstallWizard";
-import { canRunApps } from "@/lib/machine-core";
+import { canRunServices } from "@/lib/machine-core";
 import { serverCrumbs } from "@/lib/nav-core";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -18,7 +18,7 @@ export default async function UninstallAgentPage({ params }: { params: Promise<{
   const { id } = await params;
   const server = loadServer(id);
   // A server that does not serve traffic has no agent to uninstall from here (it is removed on the computer).
-  if (!canRunApps(server)) redirect(`/servers/${id}/settings`);
+  if (!canRunServices(server)) redirect(`/servers/${id}/settings`);
   return (
     <>
       <PageHeader

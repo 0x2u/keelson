@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { AgentError, agentFor } from "@/lib/agent";
+import { agentFor } from "@/lib/agent";
+import { AgentError } from "@/lib/agent-core";
 import { audit } from "@/lib/auth/store";
 import { getCredentials } from "@/lib/servers";
 import { clientInfo, requireSession } from "@/lib/session";
@@ -71,7 +72,7 @@ export async function previewUninstallAction(serverId: string, values: InstallVa
 }
 
 /**
- * Removes the agent from the server. Refused while the agent is deploying or running a job, unless `force`. The apps'
+ * Removes the agent from the server. Refused while the agent is deploying or running a job, unless `force`. The services'
  * containers are never touched. The dashboard's own record of the server is left for the page to drop afterwards: dropping it
  * here would replace the page that is about to tell the operator what happened with a "not found".
  */
@@ -111,7 +112,7 @@ export async function uninstallAgentAction(
   }
 
   audit("agent_uninstalled", `${server.name}${opts.purge ? " (purged)" : ""}${report.problems.length > 0 ? `, ${report.problems.length} step(s) failed` : ""}`, ip);
-  const stillAnswering = report.installed ? await agentFor(server).healthy() : false;
+  const stillAnswering = report.installed ? await agentFor(server).get("GET /v2/health", {}).then((h) => h.ok, () => false) : false;
   revalidatePath("/", "layout");
   return { ok: true, report, stillAnswering };
 }

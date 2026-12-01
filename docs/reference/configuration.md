@@ -1,152 +1,362 @@
 # Configuration
 
-The agent's desired state is a YAML **apps file**, written by you or by the dashboard through the agent's API. Unknown keys are rejected, and every problem is reported with its line. The top-level sections:
-
-| Section | What it holds | Page |
-|---|---|---|
-| `registries` | Credentials for private image registries | [Deployments](./deployments.md#the-apps-file) |
-| `apps` | The containers to deploy: image, whether it runs (`enabled`), environment, network, port or domains, health check, release steps, build, previews, database, source | [Deployments](./deployments.md) ([stopping an app](./deployments.md#stopping-an-app)), [Builds](./builds.md), [Previews](./previews.md) |
-| `proxy` | The reverse proxy: Caddy or nginx, sites, certificates | [Reverse proxy](./proxy.md) |
-| `jobs` | Scheduled work | [Scheduled jobs](./jobs.md) |
-| `databases` | PostgreSQL servers to back up and restore | [Databases and backups](./databases.md) |
-| `managed_postgres` | Settings of the PostgreSQL the agent can create | [Databases and backups](./databases.md#managed-postgresql) |
-| `notifications` | Webhook, Telegram and heartbeat | [Notifications](./notifications.md) |
-| `build_limits` | What this server accepts to build for other servers | [Builds](./builds.md#building-on-one-server-running-on-another) |
-
-The key spellings are those of **schema v1**. A file written in the earlier spelling still loads, with a `deprecated` warning for each key that changed, and `keelson-agent config migrate` rewrites it ([Schema](../schema.md)).
-
-## One file per project
-
-The apps file can stay one file for the whole server, or each project can have its own file. Next to the apps file the agent reads a directory, **`projects.d/`**, of `<project>.yaml` files (`--projects-dir` or `KEELSON_PROJECTS_DIR` puts it elsewhere). Without that directory, or when it is empty, nothing changes: the configuration is the apps file, its hash is the file's hash and its versions are the file's text.
+The desired state of a server is a directory of YAML files, `--config-dir` (default `/etc/keelson/config`):
 
 ```
 /etc/keelson/config/
-  apps.yaml            # proxy, registries, notifications, managed_postgres: what is the server's
+  server.yaml            what belongs to the machine
   projects.d/
-    shop.yaml          # project "shop": its apps (with their previews), jobs and databases
+    shop.yaml            one file per project
     blog.yaml
 ```
 
-```yaml
-# projects.d/shop.yaml
-apps:
-  - name: shop                 # project: shop is implied by the file name
-    image: ghcr.io/acme/shop
-    release:
-      steps: [{name: backup, backup: shop}]
-jobs:
-  - name: purge
-    schedule: "@daily"
-    http: {url: https://shop.example.com/purge, bearer: {app: shop, env: CRON_SECRET}}
-databases:
-  - name: shop
-    host: db
-    database: shop
-    user: shop
-    backups: {schedule: "@daily", recipients: [age1...], destinations: [{local: {dir: /var/backups}}]}
-```
+Every file starts with `schema: 2` and a `kind` (`server` or `project`). Unknown keys, wrong types and bad references are refused with the file and the line. A key the schema only reserves is refused too, with a message that says it is planned (see [Known limits](../limitations.md)). JSON Schemas for editors are in [`docs/json-schema`](../json-schema). Complete valid files are in [`docs/examples`](../examples).
 
-- **What goes where.** The apps file keeps the server-wide sections (`proxy`, `registries`, `notifications`, `managed_postgres`, `build_limits`) and may still hold apps, jobs and databases. A project file holds only `apps`, `jobs` and `databases`. A server-wide section or an unknown key in it is an error, with the file and the line. The file name is the project (`shop.yaml` is project `shop`, a name as an app's). Only `*.yaml` files are read. Files starting with a dot are ignored (the agent writes its changes through such a file). A `*.yml` file is an error, so it cannot be ignored by mistake. A project file with nothing in it is valid.
-- **Membership is explicit.** `project:` is a label of an app, of a job and of a database. In a project file an entry without it takes the file's project, and one that names another project is an error (at the entry's line). In the apps file the label only groups. The backup job of a database has its database's project.
-- **One configuration.** The apps file and the project files are validated together. A name is unique across all of them, a job may call an app (and a release step back up a database) written in any file, and every issue says which `file` and `line`. The configuration is **one state**:
-  - Its hash covers every file.
-  - A version records every file, and restoring a version puts every file back (a project file the version does not have is removed).
-  - The `.force` acknowledgement holds the hash of the whole configuration (`GET /v1/config` `hash`).
-  - A hand edit of any file is picked up within 5 seconds and meets the same guard.
-
-  If any file is invalid, the state is refused as a whole and the last good one keeps running. A project is never half applied.
-- **Saves go to the file that holds the entity.** `PUT /v1/config/apps/{name}` (and jobs and databases; `PUT /v1/config/previews/{app}` for an app's `previews` block) rewrites the entry where it is. A new entry labelled `project: X` goes into `projects.d/X.yaml` when that file exists, else into the apps file with its label. The files are written one after the other, atomically each, project files first. If the agent stops half-way, the state on disk is refused as a duplicate and not applied with an entry missing.
-- **Moving an existing server to project files** is one command, which refuses anything that would change what runs:
+The agent applies a change without a restart. A file that is invalid is reported and ignored: the agent keeps running the last good configuration. The dashboard and the API write files too (see [Editing](#editing-while-the-agent-runs)).
 
 ```bash
-keelson-agent config split --apps /etc/keelson/config/apps.yaml --project shop --dry-run   # what would move
-keelson-agent config split --apps /etc/keelson/config/apps.yaml --project shop
+keelson-agent config validate --config-dir /etc/keelson/config --strict   # offline check, exit 1 if invalid
+keelson-agent config show --config-dir /etc/keelson/config                 # what this server runs, environments applied
 ```
 
-From the apps file into `projects.d/shop.yaml` it moves:
+`--strict` makes warnings fail the check. `--format text|json|github` chooses how problems are printed (`github` writes workflow annotations).
 
-- the apps labelled `shop` (an app without a label belongs to the project of its name; its previews, database and source go with it);
-- the jobs and databases labelled `shop`;
-- the unlabelled ones the dashboard files under it: a job whose `http.bearer.app` or `container.app` is one of the apps, and a managed database of one of them or one named by their release `backup:` step. A database that an app of another project also backs up stays, and the plan says why.
+## Units and names
 
-Entries labelled with another project never move. Comments move with their entries, and the rest of the apps file is re-indented. Before writing, the agent parses the result and compares it, by name, with the configuration before. Any difference other than the label of the moved entries refuses the split. `POST /v1/projects/{name}/split` does the same through the API, as one new version.
+- **Durations** are strings: `90s`, `5m`, `1h30m`, `7d` (`d` is 24 hours), or `0`.
+- **Sizes** are a string (`512m`, `2gb`, `1GiB`) or a number of bytes.
+- **Names** of projects, services, environments, certificates and servers match `^[a-z0-9][a-z0-9_-]{0,62}$`. A name never changes: renaming is creating.
+- **Secret names** and variable names are upper case letters, digits and `_`.
+- **Connection names** are `<type>/<name>`, such as `telegram/ops`.
+- A key left out means its default, listed below. A section left out means every default of the section.
 
-Removing a project is `DELETE /v1/projects/{name}/config`. Its file goes, and with it its apps and jobs, so the removal asks for the acknowledgement, as removing an app does. `GET /v1/jobs` and `GET /v1/databases` show each entry's `project` (its label, or its file's; absent when neither says, and the dashboard derives it).
+## The server file
 
-## Checking a file and editing it with completion
-
-**Check it before it reaches a server.** `keelson-agent config validate` loads the apps file and its project files exactly as the agent does and reports every problem with the file and line, without Docker, without a running agent and without reading a secret file, so it runs on a laptop or in CI:
-
-```console
-$ keelson-agent config validate --apps apps.yaml
-apps.yaml:5: error: unknown key "helth_path" in apps[web]
-apps.yaml:6: error: app "web": duplicate name (first defined in apps.yaml, line 2)
-projects.d/shop.yaml:2: error: app "shop": port "80" must be [hostip:]hostport:containerport[/proto]
-apps.yaml:8: warning: keep_images: 0 is deprecated: 0 meant the default, leave the key out (apps[web].keep_images)
-invalid: 3 errors, 1 warning
-```
-
-The exit status is 0 for a valid configuration (warnings do not change it, `--strict` makes them fail), 1 for an invalid one and 2 for a usage error or a file that cannot be read. `--format github` prints workflow annotations (`::error file=...,line=...::`), `--format json` a machine-readable list. What it cannot see is what only the server has: that a secret file or an `env_file` exists, that a port is free, that Docker or Caddy answer. `keelson-agent doctor` looks at those on the server itself.
-
-**Completion and hover text in your editor.** The structure of the files is published as JSON Schema, generated from the same definitions the agent uses, with the documentation of each key as its hover text: [`apps.schema.json`](../json-schema/apps.schema.json) for the apps file and [`project.schema.json`](../json-schema/project.schema.json) for a file of `projects.d/`. With the YAML language server (VS Code's Red Hat YAML extension, Neovim, JetBrains), start the file with:
+`kind: server`. All keys are optional except `schema` and `kind`.
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/0x2u/keelson/main/docs/json-schema/apps.schema.json
+schema: 2
+kind: server
+server: node-a
+platform:
+  proxy:
+    type: caddy
+    acme_email: ops@example.com
+  allow: [host_steps]
+connections:
+  telegram/ops: {type: telegram, chat_id: "-1001234567890"}
+notifications:
+  events: [deployment.failed, deployment.rolled_back, service.down, service.recovered]
+  channels: [telegram/ops]
 ```
 
-The schema describes keys and types; the rules that need the whole configuration (unique names, a job that finds its app, a free port) are `config validate`'s. The earlier spellings that still load, with a warning, are not in it.
+A complete server file is [`docs/examples/server.yaml`](../examples/server.yaml).
 
-## Editing the configuration while the agent runs
-
-You can change the apps file without restarting the agent, through the API (which is what the dashboard uses) or by editing the file by hand. Both end the same way. The agent validates the whole document, then each part of the agent **applies it or refuses it before anything changes**, so a change is applied everywhere or nowhere.
-
-- **Validation lists every problem**, one per broken app, job or section plus every unknown key, each with its line, and writes nothing.
-- **Secrets never leave the agent.** Environment values (of apps and of previews templates), job HTTP headers and bodies, webhook URLs and the heartbeat URL are replaced by `<hidden>` in everything the API returns. Sending `<hidden>` back keeps the stored value, and a new value replaces it. The dashboard shows such fields as "set".
-- **The file is written atomically** and keeps its mode. Saves of a whole document keep the text exactly as written, comments and blank lines included (only the secrets are swapped back). Saves of one app, one job or the notifications section rewrite the file through the YAML tree, which keeps comments but normalizes blank lines and indentation.
-- **Every state is a version** (the last 100), with its source (`startup`, `api`, `file`, `restore`), who sent it and a comment. You can view a version (secrets hidden) and restore it, which writes it as a new version.
-- **Edits are checked against the version they were based on** (`base_hash`). If the file changed since, the change is refused with the current hash instead of overwriting someone else's work.
-- **Some changes need an explicit confirmation** (`force: true`):
-  - removing an app (its container keeps running but is no longer managed);
-  - removing an app's `previews` block (its live preview environments are removed);
-  - removing a job, or a database that has a backup (which removes its backup job);
-  - changing the proxy section.
-- **A change that cannot be applied now is refused whole.** Removing an app while it is being deployed, or changing the proxy during any deployment, answers `busy`. A new notifications section is built first, so a mistyped secret path is refused instead of applied.
-- **Hand edits are picked up within 5 seconds.** An invalid edit is reported (`GET /v1/config` shows the error) and ignored, and the agent keeps running the last good configuration until the file is valid again. An edit that has to wait for a deployment is applied when it finishes.
-- **The apps file must be writable by the agent**, with its directory (the new file is written beside it and renamed over it). A read-only file only disables saving through the API.
-
-Some things are not hot-reloadable: the listening address, TLS, secrets and the data directory (these are flags, not configuration). Rotating the content of a secret file such as a Telegram token needs a change to the notifications section, or a restart.
-
-| Route | Auth | Description |
+| Key | Default | Meaning |
 |---|---|---|
-| `GET /v1/config` | read token | `{content, hash, modified_at, model, applied_hash, files?, error?}`: the apps file with secrets hidden, the **configuration's** hash (the apps file's own when there are no project files) and the hash of what runs now, the parsed model (the apps file's, with the apps, jobs, databases and previews of every project file added, each of a project file with its `project` filled in), and `files`: `[{path, project, hash, modified_at}]`, the apps file first (`project: ""`). |
-| `POST /v1/config/validate` | signature | `{content}` -> `{ok, issues}`: errors and warnings, no write. |
-| `PUT /v1/config` | signature | `{content, base_hash, comment?, force?}` -> `{hash, version, issues}`, or `400 invalid`, `409 changed`, `409 needs_acknowledgement`, `409 busy`. `content` is the apps file's text; it is validated together with the project files. |
-| `PUT` / `DELETE /v1/config/apps/{name}`, `.../jobs/{name}`, `.../databases/{name}`, `.../previews/{app}` | signature | Create, replace or remove one entity: `{app\|job\|database\|preview, base_hash, ...}`. Same answers. The entity is written **in the file that holds it**; a new one with `project: X` goes into `projects.d/X.yaml` when that file exists, else into the apps file (label kept); a previews template goes where its app is. An entity of a project file cannot be given another `project`. |
-| `PUT /v1/config/notifications` | signature | `{notifications: {...} \| null, base_hash, ...}`. |
-| `GET /v1/config/versions?limit=` | read token | The history, newest first. |
-| `GET /v1/config/versions/{id}` | read token | One version with its text (secrets hidden): `{..., content, files?}`, `content` being the apps file's text and `files` (only when the version has project files) `[{path, project, hash, content}]`. |
-| `POST /v1/config/versions/{id}/restore` | signature | `{base_hash, force?}`: puts that version back as a new one, **every file of it**: a project file the version does not have is removed (its apps leave: `force`). |
-| `GET /v1/projects` | read token | The project files, `[{name, path, hash, applied_hash, modified_at, apps, jobs, databases, previews}]` (`[]` without any). |
-| `GET /v1/projects/{name}/config` | read token | `{project, path, content, hash, applied_hash, config_hash, modified_at, model, error?}`: that project's file with secrets hidden. `hash` is the file's (what the next `PUT` is based on), `config_hash` the whole configuration's. `404` when there is no such file. |
-| `POST /v1/projects/{name}/config/validate` | signature | `{content}` -> `{ok, issues}`: the file checked in the context of the others (names unique across files, a job's app anywhere), no write. |
-| `PUT /v1/projects/{name}/config` | signature | `{content, base_hash?, comment?, force?}` -> `{hash, config_hash, version, issues}`: writes the file, **creating it** when it does not exist (`base_hash` is the file's hash; none checks nothing). Hidden secrets are kept. Same refusals as `PUT /v1/config`; an issue names its `file` and `line`. |
-| `DELETE /v1/projects/{name}/config` | signature | `{base_hash?, comment?, force?}` -> `{hash: "", config_hash, version, issues}`: removes the file. Its apps and jobs leave the configuration, so `409 needs_acknowledgement` until `force: true`, as for any removal. `404` when there is no such file. |
-| `POST /v1/projects/{name}/split` | signature | `{base_hash?, comment?, force?, dry_run?}`: moves what belongs to the project out of the apps file into `projects.d/<name>.yaml`, as one new version -> `{dry_run, hash, file_hash, version, issues, plan: {project, file, apps, jobs, databases, previews, kept}}`. With `dry_run` only the plan is answered. Refused (`400 invalid`) when the file exists, nothing belongs to the project, or the result would not run exactly what runs now. |
-| `GET /v1/audit?limit=&before=` | read token | The audit log, newest first. |
-| `GET /v1/stats/history?container=&range=` | read token | Recorded CPU and memory of a container, or of the app it serves (so the history follows the app across deployments, and the two versions of a switch are added up). `range` is a duration from `1m` to `24h` (default `1h`); a range longer than 2 h is averaged into about 240 points of `step_seconds` each, every point keeping its peak. Only with `--apps`. |
-| `GET /v1/stats/host?range=` | read token | Recorded load, memory and disk of the machine: `{cpus, step_seconds, points: [{time, load, load_max, mem_percent, mem_percent_max, disk_percent, disk_percent_max}]}`. `range` is read as for `stats/history`. Memory and disk are in percent used (memory without what is reclaimable), load is the 1 minute average to read against `cpus`; each value is the average over the point with its peak, and is left out of a point when the machine does not expose it. `404` without `--apps`. |
-| `GET /v1/apps/{app}/availability?range=` | read token | How much of the range the app was up, as the app watcher judged it: `{app, range, from, to, since, covered_seconds, down_seconds, uptime_percent, incidents: [{start, end, duration_seconds}]}`. `range` is `24h` (default), `7d` or `30d`. `since` is where the record starts, later than `from` when the agent has watched the app for less than the range, and `uptime_percent` is computed over that part only; both are `null` for an app that has not been judged yet. `incidents` are the ones that touch the range, newest first, at most 50; `end` is `null` while one lasts. `404` without `--apps`. |
+| `server` | the hostname | How the server is named in project files (`server:`) and in messages. |
+| `labels`, `annotations` | none | Free text, never interpreted. |
+| `platform.runtime` | `docker` | The kind of target the server drives. Only `docker`. |
+| `platform.proxy.type` | `caddy` | The reverse proxy. Only `caddy`. |
+| `platform.proxy.admin` | `http://127.0.0.1:2019` | Caddy's admin API. |
+| `platform.proxy.acme_email` | none | The e-mail registered with the certificate authority. |
+| `platform.proxy.tls` | public certificates | Empty, or `internal` (Caddy's own CA). |
+| `platform.proxy.access_log` | none | Absolute path of Caddy's JSON access log. |
+| `platform.proxy.trusted_proxies` | none | IP addresses or CIDR ranges of proxies in front of Caddy (a CDN). |
+| `platform.proxy.client_ip_header` | none | The header the real client address is read from, for trusted proxies. |
+| `platform.proxy.certificates` | none | Certificates served as they are: `name`, `cert_file`, `key_file` (absolute paths). A route uses one with `tls.certificate`. |
+| `platform.postgres.version` | `16` | Major version of the shared PostgreSQL. |
+| `platform.postgres.port` | `5442` | Its port on the server. |
+| `platform.postgres.memory` | `512m` | Its memory. |
+| `platform.build_limits.memory` | no ceiling | What this server accepts to build for other servers: a request above a ceiling is refused, never clamped. |
+| `platform.build_limits.cpus` | `256` | CPU ceiling. |
+| `platform.build_limits.timeout` | `1h` | Time ceiling (1s to 1h). |
+| `platform.build_limits.max_source` | `8g` | Source archive ceiling. |
+| `platform.build_limits.source_hosts` | `api.github.com`, `codeload.github.com` | Hosts a source may be downloaded from. |
+| `platform.build_limits.host_network` | `false` | Whether a build may use the server's own network. |
+| `platform.build_limits.keep_images` | `3` | Images kept per service (1 to 100). |
+| `platform.builds.parallel` | `1` | Builds that run at once. |
+| `platform.builds.queue` | `20` | Builds that may wait before one is refused. |
+| `platform.labels` | none | What the server announces about itself (`arch`, `os`...). |
+| `platform.allow` | none | Privileges granted to project files, a closed list: `host_steps` (a `host:` command on the server), `docker_privileged`, `docker_socket`, `docker_host_namespaces`. |
+| `platform.retention.deployments` | `200` | Newest deployments kept per service. |
+| `platform.retention.logs` | `30d` | How long logs stay (at least 1h). |
+| `platform.retention.artifacts` | `14d` | How long build artifacts stay. |
+| `platform.retention.stats` | `24h` | How long resource history stays. |
+| `connections` | none | `<type>/<name>` to the non-secret half of a connection. See [Connections](./connections.md). |
+| `registries` | none | Connections of type `registry` the agent pulls private images with. |
+| `notifications` | see [Notifications](./notifications.md) | `name`, `events`, `channels` (connections), `thresholds` (`disk_percent` 85, `memory_percent` 90, `cert_warn_days` 14), `cooldown` (5m). |
+| `observed` | none | Containers that are shown but not managed: `- {container: legacy-api}`. `adopt` turns one into a container service. |
 
-**The stats history** is a ring buffer in the agent's database. Every 30 seconds each running container is sampled once (CPU in percent of one core, memory without reclaimable cache, like `docker stats`), and what is older than 24 hours is deleted. That is about 2,900 rows a day per container. Jobs and release steps are one-offs and are recorded under their own names. A read-only agent (no `--apps`) has no database and records nothing.
+## The project file
 
-**The host history** is recorded in the same cycle: the 1 minute load, memory used and disk used of the filesystem that holds the agent's data directory (`/` when that cannot be measured). It is pruned with the same 24 hours, and is recorded even while the Docker engine does not answer.
+`kind: project`. A project needs a name and at least one service.
 
-**The availability record** keeps when each app went down and when it came back, for 30 days. It uses the rule of the `app.down` alert: an app is down after three observations 15 seconds apart say so, and back at the first healthy one. While a deployment replaces the app or its health check is still starting, it is neither. An app the file stops with `enabled: false` is neither either: an outage open at that moment ends there, and the time stopped counts as up ([Stopping an app](./deployments.md#stopping-an-app)). The record runs whether or not notifications are configured, but it does not apply the alert cooldown, so an app that is down is recorded as down even when its alert was held back. The agent only knows what it watched. An app is recorded from the first time it was judged, and an incident that was open when the agent stopped stays open until the app is seen healthy again.
+```yaml
+schema: 2
+project: blog
+source: {repo: example/blog, branch: main}
+services:
+  web:
+    kind: container
+    image: ghcr.io/example/blog
+    run: {port: 3000, health: {path: /healthz}}
+    on: {push: {branches: [main]}}
+routes:
+  - {host: blog.example.com, to: web}
+```
 
-**The audit log** records every authenticated request that changes something: deployments, rollbacks, preview deployments and removals, job runs, configuration changes, and changes to stored variables (key names only). Each entry has its time, the sender's label (`X-Keelson-Actor`, unsigned, so it labels and does not authenticate), the peer address, the route's name, the HTTP status and a detail (the app, job or new hash). Refused changes appear too, with their status. Requests with a bad signature and validation calls do not, so unauthenticated traffic cannot fill the log. The last 5000 entries are kept.
+| Key | Default | Meaning |
+|---|---|---|
+| `project` | required | The project's name. |
+| `labels`, `annotations` | none | Free text. |
+| `enabled` | `true` | `false` stops every service of the project. |
+| `source.provider` | `github` | Where the code comes from (the others are reserved). |
+| `source.repo` | none | `owner/name` on the provider. |
+| `source.branch` | none | The default branch. |
+| `source.dir` | none | An absolute path to a checkout kept on the server. A source needs `repo` or `dir`. |
+| `source.hosts` | none | Hosts the source lives on, shown by the dashboard. The hosts a build may download from are `build.source_hosts`. |
+| `services` | required | Map of name to [service](#services). |
+| `resources.volumes` | none | Named volumes of the project, `name: {}`. |
+| `secrets` | none | Names of the project's secrets. Values are write-only. See [Environment variables and secrets](./environment.md). |
+| `uses` | none | [Uses](#uses) every service of the project receives. |
+| `routes` | none | [Routes](#routes). |
+| `environments` | `production` only | [Environments](#environments). |
+| `notifications.channels`, `.events` | the server's | Override the server's channels and events for this project. |
 
-## Hand edits and start-up
+### Environments
 
-- **A hand edit of the apps file meets the same guard as the dashboard and the API.** A file that would drop or orphan a running app, or change the proxy in a way the guard refuses, is **not applied**. The running configuration stays, and the reason is in `GET /v1/config` (`error`) and, once, in the log. To confirm that is what you want, write the new file's SHA-256 (the message gives it) into `<apps file>.force`. That one version is then applied and the marker is removed, and an edit after it asks again.
-- **A bad file does not make the agent loop.** If the apps file is invalid at start (or names a secret file that is gone), the agent starts on the newest recorded version that loads, says so loudly (`using version N: the file on disk is invalid because ...`), and applies the file once it is fixed. With no usable version it exits.
-- **The agent's own state is copied.** See [Disk housekeeping](./deployments.md#disk-housekeeping) for the copies of `agent.db` and what happens when it is lost.
+```yaml
+environments:
+  production: {server: node-a}
+  staging:
+    server: node-b
+    on: {push: {branches: [develop]}}
+    routes: [{host: staging.shop.example.com, to: web}]
+    services:
+      web: {env: {FEATURE_FLAGS: all}}
+  previews:
+    from: staging
+    per: pull_request
+    ttl: 72h
+    max: 5
+    routes: [{host: "pr-{pr}.shop.example.com", to: web}]
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `server` | the server that holds the file | The server the environment runs on. |
+| `enabled` | `true` | `false` stops the environment. |
+| `from` | none | Another environment to copy before this one's patches apply. Required with `per`. |
+| `per` | none | `pull_request`: the environment is a template and one is generated per pull request. |
+| `ttl` | `168h` | Life of a generated environment after its last deployment (at least 1m). |
+| `max` | `5` | Generated environments at once, 1 to 100: one more removes the oldest. |
+| `on` | the services' | Triggers for this environment. |
+| `gate` | none | `manual`: a deployment waits for an approval. |
+| `routes` | the project's | **Replace** the project's routes in this environment. A route of a generated environment needs `{pr}` in its host. |
+| `services` | none | Patches merged deeply over the project's services. A patch needs only the keys it changes; the merged result is checked like any service. |
+| `uses`, `secrets` | none | Added to those of the services. |
+
+### Services
+
+Every service has `kind` and the common keys; the rest depends on the kind.
+
+| Common key | Default | Meaning |
+|---|---|---|
+| `kind` | required | `container`, `static`, `files`, `job` or `database`. |
+| `labels`, `annotations` | none | Free text. |
+| `enabled` | `true` | `false` stops the service and keeps everything else. Its routes answer 503. |
+| `server` | the environment's | In an environment's patch: places the service on another server. |
+| `on` | on demand only | Triggers, see [Triggers](#triggers). |
+| `uses` | none | See [Uses](#uses). |
+| `secrets` | none | Names of the project's secrets this service receives. |
+| `env` | none | Plain variables, `NAME: value`. |
+| `env_file` | none | A `KEY=VALUE` file on the server, no interpolation. `env` wins over it. |
+| `accepts` | none | Connection types the dashboard offers first. |
+| `gate` | none | `manual`: a deployment waits for an approval. |
+| `concurrency.cancel_pending` | `true` | A newer waiting deployment replaces an older waiting one; `false` queues (at most 10). |
+
+The variables of a service are, in this order, the last winning: `env_file`, `env`, the secrets, the variables of what it `uses`; the agent sets a few itself (the port). See [Environment variables and secrets](./environment.md).
+
+#### Triggers
+
+`on:` says what starts a deployment. A service without any is deployed on demand only (dashboard, API, CI).
+
+| Key | Meaning |
+|---|---|
+| `push.branches` | Branches whose pushes deploy. |
+| `push.paths` | Globs of changed files: a push must touch one of them (`*` within a directory, `**` across directories). |
+| `tag` | A glob of tags that deploys, such as `v*`. |
+| `pull_request` | `true`: a pull request creates a preview environment (container, static and files services). See [Previews](./previews.md). |
+| `workflow` | The file name of a CI workflow, such as `ci.yml`: the deployment follows its success. |
+
+#### Uses
+
+`uses:` gives a service something outside its own definition.
+
+```yaml
+uses:
+  - {database: db, env: DATABASE_URL}                       # the URL of a database service of the project
+  - {connection: telegram/shop-bot, env: {token: TELEGRAM_BOT_TOKEN, chat_id: TELEGRAM_CHAT_ID}}
+  - {connection: variables/queue}                           # a group of variables
+```
+
+A use names `connection:` or `database:`. For a database, `env` is the name of the variable that receives the URL. For a connection, `env` maps a field of the connection to a variable name; fields not mapped become the type's default variable, if it has one (see [Connections](./connections.md#types)). Two uses that give the same variable name are refused.
+
+#### Steps
+
+A recipe has steps around the build and the activation. A step has a name and exactly one action, and limits.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `name` | none | Unique within the list. |
+| `run.image` | none | `repository:tag`, or `{build: Dockerfile}` to build one from the workspace. |
+| `run.use` | none | Reuse the image an earlier step built. |
+| `run.command` | the image's | An argument list: no shell (use `[sh, -c, "..."]` for one). |
+| `run.dir` | workspace root | Working directory under `/workspace`. |
+| `run.env` | none | Variables of the step. |
+| `host` | none | An argument list run on the server. Needs `platform.allow: [host_steps]`. |
+| `http.url`, `.method`, `.headers`, `.body`, `.expect_status`, `.bearer` | | An HTTP call. `bearer` is `{secret: NAME}` or `{from: <service>, env: NAME}`. |
+| `backup` | none | The name of a database service of the project: takes the same backup as its schedule. |
+| `timeout` | `10m` | At most 1 hour. |
+| `memory`, `cpus` | `2g`, `2` | Caps of a `run` container. |
+| `continue_on_failure` | `false` | Warn and go on. |
+| `on_rollback` | `false` | Replay the step when the deployment is rolled back. |
+| `secrets` | none | The only secrets this step receives. |
+| `retry.attempts`, `.backoff` | none | Repeat a failed step: `attempts` from 1 to 10. |
+
+Where steps go: `before_build`, `before_activate` and `after_activate` (container, static, files), `publish` (static, files), and `steps` (files: its own build). See [Deployments](./deployments.md#steps).
+
+### Container
+
+```yaml
+services:
+  web:
+    kind: container
+    image: ghcr.io/example/blog     # a repository: no tag, no digest
+    build: {preset: node}           # or let the agent build the image from the source
+    run:
+      port: 3000
+      health: {path: /healthz}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `image` | none | The repository, with an optional `:tag` (the tag deployed when none is asked for). A request chooses a tag or a digest, never the repository. |
+| `build` | none | Build the image from the project's source: see [Builds](./builds.md). |
+| `self` | `false` | Marks the dashboard itself: it replaces itself only once the new version is healthy. |
+| `run.strategy` | `switch` when a route targets the service, else `replace` | `switch` is blue/green behind the proxy; `replace` stops the old version and starts the new one in its place. |
+| `run.order` | `start_first`, or `stop_first` with fixed host ports | For `replace`: `stop_first` never runs two instances. |
+| `run.port` | none | The container port the proxy forwards to (`port: 3000`), or `{container: 3000}`, or `{host: [3000, 3001], env: PORT}` for a service on the host network that alternates between two host ports and is told which one through `env` (default `PORT`). |
+| `run.publish` | none | Fixed mappings `[hostip:]hostport:containerport[/proto]`, only with `replace`. |
+| `run.volumes` | none | `source:target[:ro\|rw]`; `source` is a volume declared in `resources.volumes` or an absolute path. |
+| `run.network` | none | A Docker network name or `host`. |
+| `run.restart` | `unless-stopped` | Docker restart policy. |
+| `run.command`, `run.entrypoint` | the image's | Argument lists. |
+| `run.health` | the image's HEALTHCHECK, else none | One probe: `path: /x` (HTTP shorthand), `http: {path, status, port}`, `tcp: {port}`, `exec: [cmd]`, `docker: true` or `none: true`; plus `timeout` (`90s`), `stable_after` (`10s`), `interval` (`1s`), `retries`. |
+| `run.stop_timeout` | `10s` | Grace period before a container is killed. |
+| `run.drain` | `5s` | How long the old version keeps running after the traffic moved (`switch` only). |
+| `run.soak` | `30s` | How long the new version is watched after the traffic moved (`switch` only; `0s` turns it off, 10 minutes at most). |
+| `run.canary` | none | `steps` (rising percentages from 1 to 99) and `hold` (`1m`). `switch` only. |
+| `run.verify` | none | Pages requested on the new version during the soak: `{path, status}` (status 0 or absent: any 2xx). At most 10. |
+| `run.analysis` | none | Prometheus queries that judge the version: `address` (`http://127.0.0.1:9090`), `metrics` (`name`, `query`, `max`, `min`), `interval` (`10s`), `failure_limit` (`3`), `no_data` (`pass`, `fail` or `ignore`; default `pass`). |
+| `run.log` | `json-file`, `10m`, `3` | `driver`, `max_size`, `max_file`. |
+| `run.keep_images` | `3` | Versions kept on the server (1 to 100). |
+| `run.resources` | none | `memory`, `cpus`. |
+| `docker` | none | Pass-through options (a closed list): `user`, `cap_add`, `cap_drop`, `devices`, `extra_hosts`, `dns`, `sysctls`, `init`, `shm_size`, `ulimits`, `tmpfs`, `read_only`, `labels`; and `privileged`, `pid`, `ipc`, which need the matching `platform.allow`. |
+
+`drain`, `soak` and `canary` need strategy `switch`. See [Deployments](./deployments.md).
+
+### Static
+
+A folder of files served by the proxy, versioned behind a `current` link.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `from` | none | Globs, relative to the build workspace, of the files of a version. |
+| `keep` | `3` | Versions kept (the one that serves, and what a rollback goes back to). |
+| `serve.index` | none | The index file. |
+| `serve.not_found` | none | The file answered for a path that does not exist. |
+| `serve.try_files` | none | Candidates tried in order, `{path}` being the request path. |
+| `serve.immutable` | none | Path globs that get a far-future `Cache-Control`. |
+
+### Files
+
+Versioned files built by steps and published, such as a signed extension.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `steps` | none | The steps that build the version. |
+| `publish` | none | Where the result goes. Only `target: local` is implemented: `from` (globs), and a route serves the versions. |
+| `keep` | `3` | Versions kept. |
+
+### Job
+
+A job runs on a schedule or on demand. It has exactly one action: `run`, `host`, `http` or `backup` (same shapes as in [Steps](#steps)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `schedule` | none (manual only) | A cron expression, a descriptor (`@daily`) or `@every 10m`. |
+| `timezone` | UTC | An IANA zone. |
+| `timeout` | `1m` | How long a run may take. |
+| `alert_after` | `1` | Failures in a row that raise an alert. |
+| `realert_after` | `24h` | How long a continuing failure streak waits before the alert is repeated; `0` never repeats. |
+| `catch_up` | `false` | Run a missed schedule once the agent is back. |
+| `paused` | `false` | Keep the definition, run nothing. |
+| `retry` | none | `attempts`, `backoff`. |
+
+See [Scheduled jobs](./jobs.md).
+
+### Database
+
+| Key | Default | Meaning |
+|---|---|---|
+| `engine` | required | `postgres` or `sqlite`. |
+| `managed` | `false` | `true` puts the database on the server's shared PostgreSQL; otherwise the keys below name an existing server. |
+| `shared` | `false` | Only with `managed`: marks the database as shared. |
+| `host`, `port`, `database`, `user` | port `5432` | An existing PostgreSQL server. |
+| `version` | none | The PostgreSQL major version. |
+| `network` | `host` | The Docker network an external database is reached on. |
+| `ssl_mode` | none | The connection's SSL mode. |
+| `volume`, `path` | none | The volume of a SQLite file and the file's path in it. |
+| `backups.schedule` | none | Cron expression, as for a job. |
+| `backups.timezone`, `.timeout`, `.alert_after`, `.realert_after`, `.catch_up`, `.paused` | `UTC`, `30m`, `1`, `24h`, `false`, `false` | As for a job. |
+| `backups.keep` | `14` | Newest scheduled backups kept. |
+| `backups.keep_days` | none | Also drop backups older than this many days. |
+| `backups.keep_pre_deploy` | `5` | Pre-deployment backups kept (and as many pre-restore ones). |
+| `backups.recipients` | none | age public keys the backups are encrypted to. |
+| `backups.destinations` | none | `{local: /path}` or `{connection: s3/backups}`. |
+
+### Routes
+
+```yaml
+routes:
+  - {host: shop.example.com, to: web}
+  - {host: www.shop.example.com, redirect: {to: "https://shop.example.com{uri}", code: 308}}
+  - host: files.example.com
+    to: [extension, site]            # ordered sources: the first that has the file answers
+```
+
+| Key | Meaning |
+|---|---|
+| `host` / `hosts` | One host, or a list. Lower case; a leading `*.` is a wildcard; a host may be routed once. |
+| `to` | A service, or an ordered list of `static` and `files` services. |
+| `paths` | `{path: /api, to: api}`: rules by prefix, first match wins. Refines a route that has `to`. |
+| `headers` | Response headers. |
+| `tls.certificate` | The name of a certificate of `platform.proxy.certificates`. |
+| `redirect` | `to` and `code` (301, 302, 303, 307 or 308). |
+| `upstream` | An http(s) address that is not a Keelson service. |
+| `access.allow` | IP addresses or CIDR ranges allowed to reach the route. |
+
+A route takes one of `to`, `redirect` or `upstream`. A route reaches services on one server only. See [Reverse proxy](./proxy.md).
+
+## Editing while the agent runs
+
+Edit the files by hand, or write them through the API or the dashboard. Every accepted change is validated, saved as a version in a history, and applied.
+
+- `GET /v2/projects/{project}/config` and `GET /v2/server/config` return the file with its `hash`. `PUT` replaces it and `PATCH` edits it by operations with comments kept; both need the `base_hash` they were made on, and a mismatch is refused. A removal or a proxy change needs `force`.
+- `POST .../config/validate` checks without saving. The versions of a file are listed and restored under `.../config/versions`.
+- A file never holds a secret value; the API redacts whatever looks like one.
+- Edits made on the server by hand are picked up and recorded as versions with the source `file`.
+
+See the [API](./api.md) for the routes. `keelson-agent config show` prints what the files make the server run, with each environment's patches applied.

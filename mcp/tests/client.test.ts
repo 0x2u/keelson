@@ -34,11 +34,30 @@ describe("requests", () => {
     expect(req?.headers["user-agent"]).toBe(`keelson-mcp/${VERSION}`);
   });
 
-  test("POST sends a JSON body", async () => {
-    fake.on("POST /api/v1/x", { status: 202, body: { deployment_id: "d1" } });
-    expect(await client.post("/api/v1/x", { tag: "v1" })).toEqual({ deployment_id: "d1" });
-    expect(fake.requests[0]).toMatchObject({ method: "POST", body: '{"tag":"v1"}' });
-    expect(fake.requests[0]?.headers["content-type"]).toBe("application/json");
+  test("a read carries no idempotency key and no body", async () => {
+    fake.on("GET /a", { body: {} });
+    await client.get("/a");
+    expect(fake.requests[0]?.headers["idempotency-key"]).toBeUndefined();
+    expect(fake.requests[0]?.headers["content-type"]).toBeUndefined();
+  });
+
+  test.each(["POST", "PUT", "PATCH", "DELETE"] as const)("%s is a write: its JSON body, and a key of its own", async (method) => {
+    fake.on(`${method} /api/v1/x`, { status: 202, body: { id: "d1" } });
+    expect(await client.send(method, "/api/v1/x", { tag: "v1" })).toEqual({ id: "d1" });
+    expect(await client.send(method, "/api/v1/x", { tag: "v1" })).toEqual({ id: "d1" });
+    const [first, second] = fake.requests;
+    expect(first).toMatchObject({ method, body: '{"tag":"v1"}' });
+    expect(first?.headers["content-type"]).toBe("application/json");
+    const key = first?.headers["idempotency-key"];
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second?.headers["idempotency-key"]).not.toBe(key);
+  });
+
+  test("a write without a body sends none, and an answer of 204 is null", async () => {
+    fake.on("DELETE /api/v1/x", { status: 204, raw: "" });
+    expect(await client.send("DELETE", "/api/v1/x")).toBeNull();
+    expect(fake.requests[0]).toMatchObject({ method: "DELETE", body: "" });
+    expect(fake.requests[0]?.headers["content-type"]).toBeUndefined();
   });
 
   test("keeps a path prefix of the base URL", async () => {
@@ -58,7 +77,7 @@ describe("error mapping", () => {
 
   test("403 carries the reason", async () => {
     fake.on("POST /api/v1/p", { status: 403, body: { error: "forbidden: token lacks the deploy scope" } });
-    const err = await failure(client.post("/api/v1/p", {}));
+    const err = await failure(client.send("POST", "/api/v1/p", {}));
     expect(err).toMatchObject({ status: 403, message: "Forbidden: token lacks the deploy scope." });
   });
 
@@ -71,6 +90,26 @@ describe("error mapping", () => {
     expect((await failure(client.get("/c"))).message).toMatch(/Retry later\./);
   });
 
+  test("a refused document says where it is wrong, a changed file says its new hash", async () => {
+    fake.on("PATCH /a", {
+      status: 400,
+      body: { error: "the document is refused", code: "invalid", issues: [{ severity: "error", path: "shop/web.run.health.path", line: 12, message: "unknown key" }, { severity: "error", path: "", message: "second" }] },
+    });
+    expect((await failure(client.send("PATCH", "/a", {}))).message).toBe("Rejected (HTTP 400): the document is refused Issues: shop/web.run.health.path (line 12): unknown key; second.");
+    fake.on("PATCH /b", { status: 409, body: { error: "the file changed", code: "changed", hash: "sha256:abc123" } });
+    expect((await failure(client.send("PATCH", "/b", {}))).message).toBe("Conflict (HTTP 409): the file changed Current hash: sha256:abc123.");
+  });
+
+  test("issues are bounded, one line each, and carry no token", async () => {
+    const issues = Array.from({ length: 15 }, (_, i) => ({ severity: "error", path: `p${i}`, message: `bad\n${"x".repeat(500)} ${TOKEN}` }));
+    fake.on("PATCH /a", { status: 400, body: { error: "refused", issues } });
+    const err = await failure(client.send("PATCH", "/a", {}));
+    expect(err.message).not.toContain(TOKEN);
+    expect(err.message).not.toContain("\n");
+    expect(err.message).toContain("and 5 more");
+    expect(err.message.length).toBeLessThan(3000);
+  });
+
   test("502 passes the dashboard's agent message through", async () => {
     fake.on("GET /a", { status: 502, body: { error: "agent unreachable: connection refused" } });
     expect(await failure(client.get("/a"))).toMatchObject({ status: 502, message: "agent unreachable: connection refused" });
@@ -78,12 +117,12 @@ describe("error mapping", () => {
 
   test.each([
     [400, "bad digest", "Rejected (HTTP 400): bad digest"],
-    [404, "unknown app", "Not found (HTTP 404): unknown app"],
+    [404, "unknown service", "Not found (HTTP 404): unknown service"],
     [409, "a deployment is already running", "Conflict (HTTP 409): a deployment is already running"],
     [500, "boom", "Keelson returned HTTP 500: boom"],
   ])("%i passes the message through", async (status, error, message) => {
     fake.on("POST /a", { status, body: { error } });
-    expect(await failure(client.post("/a", {}))).toMatchObject({ status, message });
+    expect(await failure(client.send("POST", "/a", {}))).toMatchObject({ status, message });
   });
 
   test("an error message is one bounded line, and a token in it is redacted", async () => {
@@ -110,7 +149,7 @@ describe("error mapping", () => {
 
   test("a timeout is reported, and a write is not retried", async () => {
     fake.on("POST /slow", { status: 202, body: {}, delayMs: 600 });
-    const err = await failure(clientFor(fake.url, 150).post("/slow", {}));
+    const err = await failure(clientFor(fake.url, 150).send("POST", "/slow", {}));
     expect(err.message).toBe(`Keelson did not answer within 150 ms (${fake.url}).`);
     await new Promise((r) => setTimeout(r, 800));
     expect(fake.requests.filter((r) => r.path === "/slow")).toHaveLength(1);
@@ -118,7 +157,7 @@ describe("error mapping", () => {
 
   test("a failed write is not retried either", async () => {
     fake.on("POST /w", { status: 500, body: { error: "boom" } });
-    await failure(client.post("/w", {}));
+    await failure(client.send("POST", "/w", {}));
     expect(fake.requests).toHaveLength(1);
   });
 

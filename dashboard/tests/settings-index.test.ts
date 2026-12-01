@@ -1,20 +1,19 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ConfigDocument } from "@/lib/agent-types";
+import type { ConfigDocument, Retention } from "@/contract/types";
 import { dashboardBackupItem } from "@/lib/readiness-core";
-import { backupStatus, cloudflareStatus, githubStatus, notificationChannels, notificationState, securityStatus, settingsCards, tokensStatus, type SettingsInput } from "@/lib/settings-core";
+import { backupStatus, capabilitiesStatus, cloudflareStatus, githubStatus, notificationState, retentionStatus, securityStatus, settingsCards, tokensStatus, type SettingsInput } from "@/lib/settings-core";
 
 const { SettingsIndex } = await import("@/components/settings/SettingsIndex");
 
 const NOW = Date.parse("2026-11-02T12:00:00Z");
 const backupItem = (lastBackupAt: number | null) => dashboardBackupItem(lastBackupAt, NOW);
-const input = (over: Partial<SettingsInput> = {}): SettingsInput => ({ totp: true, passkeys: 2, tokens: ["active", "active", "expired", "revoked"], githubApp: { label: "keelson-acme" }, githubAccount: null, cloudflare: { expiresOn: "2027-01-01T00:00:00Z" }, backup: backupItem(NOW - 3 * 86_400_000), now: NOW, ...over });
+const DAY = 86_400;
+const retention = (over: Partial<Retention> = {}): Retention => ({ deployments: 200, logs_seconds: 30 * DAY, artifacts_seconds: 14 * DAY, stats_seconds: DAY, ...over });
+const input = (over: Partial<SettingsInput> = {}): SettingsInput => ({ totp: true, passkeys: 2, tokens: ["active", "active", "expired", "revoked"], githubApp: { label: "keelson-acme" }, githubAccount: null, cloudflare: { expiresOn: "2027-01-01T00:00:00Z" }, backup: backupItem(NOW - 3 * 86_400_000), retentions: [retention()], capabilities: { active: 30, planned: 12 }, now: NOW, ...over });
 
-const doc = (over: Partial<ConfigDocument> & { notifications?: NonNullable<ConfigDocument["model"]["notifications"]> } = {}): ConfigDocument => {
-  const { notifications, ...rest } = over;
-  return { content: "", hash: "h", modified_at: "", applied_hash: "h", deprecations: [], model: { apps: [], jobs: [], databases: [], ...(notifications ? { notifications } : {}) } as never, ...rest };
-};
+const doc = (content: string, over: Partial<ConfigDocument> = {}): ConfigDocument => ({ content, hash: "h", applied_hash: "h", modified_at: "", issues: [], ...over });
 
 describe("the one-line status of each settings section", () => {
   it("says what protects the dashboard", () => {
@@ -49,31 +48,41 @@ describe("the one-line status of each settings section", () => {
     expect(cloudflareStatus(null)).toEqual({ tone: "muted", label: "Not connected" });
   });
 
-  it("orders the cards Security, Backup, API tokens, GitHub, Cloudflare and links the integrations to their page", () => {
+  it("says what the servers keep: one span, or the range when they differ", () => {
+    expect(retentionStatus([])).toEqual({ tone: "muted", label: "No server reports what it keeps" });
+    expect(retentionStatus([retention(), retention()])).toEqual({ tone: "success", label: "Logs kept 30 days" });
+    expect(retentionStatus([retention(), retention({ logs_seconds: 7 * DAY })]).label).toBe("Logs kept from 7 days to 30 days, by server");
+  });
+
+  it("says how much of the registry is active, or that no server answers", () => {
+    expect(capabilitiesStatus({ active: 30, planned: 12 })).toEqual({ tone: "success", label: "30 active, 12 planned" });
+    expect(capabilitiesStatus(null)).toEqual({ tone: "muted", label: "No server answers yet" });
+  });
+
+  it("orders the cards, links GitHub and Cloudflare to the connections and adds Retention and Capabilities", () => {
     const cards = settingsCards(input());
     expect(cards.map((c) => [c.id, c.href])).toEqual([
       ["security", "/settings/security"],
       ["backup", "/settings/backup"],
       ["api-tokens", "/settings/api-tokens"],
-      ["github", "/settings/integrations"],
-      ["cloudflare", "/settings/integrations"],
+      ["github", "/settings/connections"],
+      ["cloudflare", "/settings/connections"],
+      ["retention", "/settings/retention"],
+      ["capabilities", "/settings/capabilities"],
     ]);
   });
 });
 
 describe("a server's notifications", () => {
-  it("lists the channels that are set", () => {
-    expect(notificationChannels({ webhooks: [{ url: "https://a" }, { url: "https://b" }], telegram: { bot_token_file: "/t", chat_id: "1" }, heartbeat: { url: "https://h" } })).toEqual(["2 webhooks", "Telegram", "heartbeat"]);
-    expect(notificationChannels({ events: ["deploy"] })).toEqual([]);
-    expect(notificationChannels(undefined)).toEqual([]);
+  it("derives the channels from the server's file", () => {
+    expect(notificationState({ data: doc("notifications:\n  channels: [telegram/ops, webhook/pager]\n") })).toEqual({ kind: "configured", channels: ["telegram/ops", "webhook/pager"] });
+    expect(notificationState({ data: doc("name: alpha\n") })).toEqual({ kind: "none" });
+    expect(notificationState({ data: doc("notifications:\n  events: [service.down]\n") })).toEqual({ kind: "none" });
   });
 
-  it("derives the state from what the agent answered", () => {
-    expect(notificationState({ data: doc({ notifications: { heartbeat: { url: "https://h" } } }) })).toEqual({ kind: "configured", channels: ["heartbeat"] });
-    expect(notificationState({ data: doc() })).toEqual({ kind: "none" });
-    expect(notificationState({ data: null })).toEqual({ kind: "read-only" });
+  it("says it can't tell when the file could not be read or is not in force", () => {
     expect(notificationState({ error: "connect ECONNREFUSED" })).toEqual({ kind: "unknown", reason: "connect ECONNREFUSED" });
-    expect(notificationState({ data: doc({ error: "yaml: bad" }) })).toMatchObject({ kind: "unknown" });
+    expect(notificationState({ data: doc("name: alpha\n", { error: "yaml: bad" }) })).toMatchObject({ kind: "unknown" });
   });
 });
 
@@ -82,14 +91,16 @@ const render = (over: Partial<SettingsInput> = {}, notifications: Parameters<typ
 
 describe("the settings index", () => {
   it("links every section and says where each stands when all is set up", () => {
-    const html = render({}, [{ id: "s1", name: "alpha", state: { kind: "configured", channels: ["Telegram"] } }]);
-    for (const href of ["/settings/security", "/settings/api-tokens", "/settings/integrations"]) expect(html).toContain(`href="${href}"`);
+    const html = render({}, [{ id: "s1", name: "alpha", state: { kind: "configured", channels: ["telegram/ops"] } }]);
+    for (const href of ["/settings/security", "/settings/api-tokens", "/settings/connections", "/settings/retention", "/settings/capabilities"]) expect(html).toContain(`href="${href}"`);
     expect(html).toContain("2FA on: an authenticator app and 2 passkeys");
     expect(html).toContain("2 active tokens, 1 expired");
     expect(html).toContain("Connected: GitHub App keelson-acme");
     expect(html).toContain("Connected, token expires 2027-01-01");
-    expect(html).toContain('href="/servers/s1/config/notifications"');
-    expect(html).toContain("Telegram");
+    expect(html).toContain('href="/settings/notifications"');
+    expect(html).toContain("telegram/ops");
+    expect(html).toContain("Logs kept 30 days");
+    expect(html).toContain("30 active, 12 planned");
   });
 
   it("warns when the dashboard has no second factor and nothing is connected", () => {
@@ -103,12 +114,10 @@ describe("the settings index", () => {
     const html = render({}, [
       { id: "s1", name: "alpha", state: { kind: "none" } },
       { id: "s2", name: "beta", state: { kind: "unknown", reason: "connect ECONNREFUSED" } },
-      { id: "s3", name: "gamma", state: { kind: "read-only" } },
     ]);
-    expect(html).toContain("Not configured");
+    expect(html).toContain("No channel yet");
     expect(html).toContain("Can&#x27;t tell: connect ECONNREFUSED");
-    expect(html).toContain("Read-only server");
-    expect(html.match(/data-server=/g)).toHaveLength(3);
+    expect(html.match(/data-server=/g)).toHaveLength(2);
   });
 
   it("says which Keelson this is and what agent it carries, with the release notes only for a published tag", () => {

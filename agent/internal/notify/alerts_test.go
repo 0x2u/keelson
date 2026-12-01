@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
 )
 
@@ -27,12 +27,12 @@ func TestDeliveryIsRecordedAndTheSenderIsToldWhetherItGotThrough(t *testing.T) {
 		"no channel": {nil, StatusNoChannel, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			n := newNotifier(&config.Notifications{}, tc.senders...)
+			n := newNotifier("x", nil, tc.senders...)
 			l := OpenLedger("", quiet)
 			n.SetLedger(l)
 			told := make(chan bool, 1)
 			n.Start()
-			n.Emit(Event{Type: config.EventAppDown, App: "web", Done: func(ok bool) { told <- ok }})
+			n.Emit(Event{Type: EventServiceDown, Ref: svc("web"), Done: func(ok bool) { told <- ok }})
 			n.Close(time.Second)
 			if got := <-told; got != tc.got {
 				t.Errorf("told %v, want %v", got, tc.got)
@@ -46,12 +46,12 @@ func TestDeliveryIsRecordedAndTheSenderIsToldWhetherItGotThrough(t *testing.T) {
 
 func TestAnEventThatIsNotSelectedIsNotSentNorRecordedAndTheSenderKnows(t *testing.T) {
 	s := &fakeSender{name: "a"}
-	n := newNotifier(&config.Notifications{}, s)
+	n := newNotifier("x", nil, s)
 	l := OpenLedger("", quiet)
 	n.SetLedger(l)
 	n.Start()
 	var told, ok bool
-	n.Emit(Event{Type: config.EventDiskHigh, Done: func(d bool) { told, ok = true, d }})
+	n.Emit(Event{Type: EventDiskHigh, Done: func(d bool) { told, ok = true, d }})
 	n.Close(time.Second)
 	if !told || ok || len(s.delivered()) != 0 || len(l.Events(10)) != 0 {
 		t.Errorf("told=%v delivered=%v sent=%d recorded=%d", told, ok, len(s.delivered()), len(l.Events(10)))
@@ -59,11 +59,11 @@ func TestAnEventThatIsNotSelectedIsNotSentNorRecordedAndTheSenderKnows(t *testin
 }
 
 func TestAFailedChannelIsNamedInTheHistoryWithoutItsError(t *testing.T) {
-	n := newNotifier(&config.Notifications{}, &fakeSender{name: "webhook", fails: 100}, &fakeSender{name: "telegram"})
+	n := newNotifier("x", nil, &fakeSender{name: "webhook", fails: 100}, &fakeSender{name: "telegram"})
 	l := OpenLedger("", quiet)
 	n.SetLedger(l)
 	n.Start()
-	n.Emit(Event{Type: config.EventAppDown})
+	n.Emit(Event{Type: EventServiceDown})
 	n.Close(time.Second)
 	r := l.Events(1)[0]
 	if r.Status != StatusPartial || len(r.FailedChannels) != 1 || r.FailedChannels[0] != "webhook" {
@@ -77,24 +77,24 @@ func TestTheLedgerKeepsTheNewestEventsAndSurvivesARestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "n.json")
 	l := OpenLedger(path, quiet)
 	for i := range KeepHistory + 5 {
-		l.Add(Record{Event: Event{Type: config.EventJobFailed, Job: string(rune('a' + i%26)), Time: time.Unix(int64(i), 0)}, Status: StatusDelivered})
+		l.Add(Record{Event: Event{Type: EventJobFailed, Ref: model.Of("shop", string(rune('a'+i%26)), model.EnvProduction), Time: time.Unix(int64(i), 0)}, Status: StatusDelivered})
 	}
-	l.SetJobAlert("backup", JobAlert{At: time.Unix(99, 0), Delivered: false})
+	l.SetJobAlert(svc("backup"), JobAlert{At: time.Unix(99, 0), Delivered: false})
 	again := OpenLedger(path, quiet)
 	if got := again.Events(1000); len(got) != KeepHistory || got[0].Time.Unix() != int64(KeepHistory+4) {
 		t.Errorf("%d events, newest first: %v", len(got), got[0].Time)
 	}
-	if a, ok := again.JobAlert("backup"); !ok || a.Delivered || a.At.Unix() != 99 {
+	if a, ok := again.JobAlert(svc("backup")); !ok || a.Delivered || a.At.Unix() != 99 {
 		t.Errorf("the alert state of a job must survive a restart: %+v %v", a, ok)
 	}
-	again.ClearJobAlert("backup")
-	if _, ok := OpenLedger(path, quiet).JobAlert("backup"); ok {
+	again.ClearJobAlert(svc("backup"))
+	if _, ok := OpenLedger(path, quiet).JobAlert(svc("backup")); ok {
 		t.Error("a cleared alert stays cleared")
 	}
 	if got := again.Events(3); len(got) != 3 {
 		t.Errorf("limit: %d", len(got))
 	}
-	if n := again.Count(config.EventJobFailed, time.Unix(int64(KeepHistory+3), 0)); n != 2 {
+	if n := again.Count(EventJobFailed, time.Unix(int64(KeepHistory+3), 0)); n != 2 {
 		t.Errorf("count since: %d", n)
 	}
 }
@@ -103,7 +103,7 @@ func TestAnUnreadableLedgerIsSetAsideAndNeverStopsTheAgent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "n.json")
 	os.WriteFile(path, []byte("{not json"), 0o600)
 	l := OpenLedger(path, quiet)
-	l.Add(Record{Event: Event{Type: config.EventAppDown}, Status: StatusDelivered})
+	l.Add(Record{Event: Event{Type: EventServiceDown}, Status: StatusDelivered})
 	if _, err := os.Stat(path + ".corrupt"); err != nil {
 		t.Errorf("the unreadable file is kept for inspection: %v", err)
 	}
@@ -166,7 +166,7 @@ func hostWith(usedPercent float64, availPercent float64, dev uint64) HostReader 
 func TestDiskHighHasHysteresisAndTwoPathsOnOneFilesystemCountOnce(t *testing.T) {
 	rec := &recorder{}
 	used := 90.0
-	m := NewHostMonitor(func(p ...string) sysinfo.Host { return hostWith(used, 50, 7)(p...) }, func() []string { return []string{"/var/lib/docker", "/var/lib/keelson"} }, rec.emit, 85, 10, quiet)
+	m := NewHostMonitor(func(p ...string) sysinfo.Host { return hostWith(used, 50, 7)(p...) }, func() []string { return []string{"/var/lib/docker", "/var/lib/keelson"} }, rec.emit, func() (int, int) { return 85, 90 }, quiet)
 	m.Check()
 	m.Check()
 	if rec.types() != "disk.high:" {
@@ -186,25 +186,42 @@ func TestDiskHighHasHysteresisAndTwoPathsOnOneFilesystemCountOnce(t *testing.T) 
 	}
 }
 
-func TestMemoryLowAlertsOnceAndRearmsOnlyWellAboveTheThreshold(t *testing.T) {
+func TestMemoryLowAlertsOnceAndRearmsOnlyWellBelowTheThreshold(t *testing.T) {
 	rec := &recorder{}
-	avail := 5.0
-	m := NewHostMonitor(func(p ...string) sysinfo.Host { return hostWith(10, avail, 1)(p...) }, func() []string { return nil }, rec.emit, 85, 10, quiet)
+	memUsed := 95.0 // percent of the memory in use
+	threshold := 90
+	m := NewHostMonitor(func(p ...string) sysinfo.Host { return hostWith(10, 100-memUsed, 1)(p...) }, func() []string { return nil }, rec.emit,
+		func() (int, int) { return 85, threshold }, quiet)
 	m.Check()
 	m.Check()
-	avail = 12 // above 10 but not 15
+	memUsed = 88 // under 90 but not 5 points under
 	m.Check()
-	avail = 8
+	memUsed = 92
 	m.Check()
 	if rec.types() != "memory.low:" {
 		t.Fatalf("a value hovering around the threshold alerts once: %s", rec.types())
 	}
-	avail = 30
+	if title := rec.events[0].Title; !strings.Contains(title, "95% in use") {
+		t.Errorf("the title says how much is in use: %q", title)
+	}
+	memUsed = 70
 	m.Check()
-	avail = 4
+	memUsed = 96
 	m.Check()
 	if rec.types() != "memory.low:,memory.low:" {
 		t.Errorf("re-armed after a real recovery: %s", rec.types())
+	}
+	memUsed, threshold = 75, 70 // a reload lowered the threshold: it applies to the next check
+	m.Check()
+	if rec.types() != "memory.low:,memory.low:" {
+		t.Errorf("a monitor still alerting stays quiet: %s", rec.types())
+	}
+	memUsed = 50
+	m.Check()
+	memUsed = 75
+	m.Check()
+	if rec.types() != "memory.low:,memory.low:,memory.low:" {
+		t.Errorf("the new threshold is the one in force: %s", rec.types())
 	}
 }
 
@@ -220,12 +237,12 @@ func TestAFlappingAppAlertsOncePerCooldownAndABlipInsideItIsNeverAnnounced(t *te
 	*clock = clock.Add(time.Minute)
 	check(t, w, src, exited) // inside the cooldown: held back
 	check(t, w, src, up)     // and it came back before the cooldown ended: nobody hears about the blip
-	if rec.types() != "app.down:web,app.recovered:web" {
+	if rec.types() != "service.down:web,service.recovered:web" {
 		t.Fatalf("one pair for a flapping app: %s", rec.types())
 	}
 	*clock = clock.Add(10 * time.Minute)
 	check(t, w, src, exited)
-	if !strings.HasSuffix(rec.types(), "app.down:web") || strings.Count(rec.types(), "app.down") != 2 {
+	if !strings.HasSuffix(rec.types(), "service.down:web") || strings.Count(rec.types(), "service.down") != 2 {
 		t.Errorf("past the cooldown it alerts again: %s", rec.types())
 	}
 
@@ -240,7 +257,7 @@ func TestAFlappingAppAlertsOncePerCooldownAndABlipInsideItIsNeverAnnounced(t *te
 	check(t, w2, src2, exited)
 	*clock2 = clock2.Add(5 * time.Minute)
 	check(t, w2, src2, exited)
-	if strings.Count(rec2.types(), "app.down") != 2 {
+	if strings.Count(rec2.types(), "service.down") != 2 {
 		t.Errorf("an outage that outlasts the cooldown is announced: %s", rec2.types())
 	}
 }
@@ -254,20 +271,12 @@ func TestTheServiceStartsTheWatchersForTheEventsAskedForAndSaysTheAgentStartedOn
 	ledger := OpenLedger("", quiet)
 	svc.SetHooks(Hooks{Ledger: ledger, Version: "v9"})
 	hook := &fakeSender{name: "s"}
-	nc := &config.Notifications{Events: []string{config.EventAgentStarted}}
-	n, err := New(nc, quiet)
-	if err != nil {
-		t.Fatal(err)
-	}
-	n.senders = []Sender{hook}
-	svc.swap(nc, n)
-	n2, _ := New(nc, quiet)
-	n2.senders = []Sender{hook}
-	svc.swap(nc, n2) // a reconfiguration must not announce a start again
+	svc.apply(testPlan("x", []string{EventAgentStarted}, hook))
+	svc.apply(testPlan("x", []string{EventAgentStarted, EventServiceDown}, hook)) // a reconfiguration must not announce a start again
 	time.Sleep(50 * time.Millisecond)
 	svc.Close(time.Second)
 	got := hook.delivered()
-	if len(got) != 1 || got[0].Type != config.EventAgentStarted || !strings.Contains(got[0].Message, "v9") {
+	if len(got) != 1 || got[0].Type != EventAgentStarted || !strings.Contains(got[0].Message, "v9") {
 		t.Errorf("agent.started once per process: %+v", got)
 	}
 	if svc.Events(5) == nil || len(svc.Events(5)) != 1 {
@@ -277,17 +286,13 @@ func TestTheServiceStartsTheWatchersForTheEventsAskedForAndSaysTheAgentStartedOn
 
 func TestARestartLoopAnnouncesTheStartOncePerMinute(t *testing.T) {
 	ledger := OpenLedger("", quiet)
-	ledger.Add(Record{Event: Event{Type: config.EventAgentStarted, Time: time.Now().Add(-10 * time.Second)}, Status: StatusDelivered})
+	ledger.Add(Record{Event: Event{Type: EventAgentStarted, Time: time.Now().Add(-10 * time.Second)}, Status: StatusDelivered})
 	svc := NewService(context.Background(), &fakeSource{}, quiet)
 	svc.SetHooks(Hooks{Ledger: ledger})
 	hook := &fakeSender{name: "s"}
-	nc := &config.Notifications{Events: []string{config.EventAgentStarted}}
-	n, _ := New(nc, quiet)
-	n.senders = []Sender{hook}
-	n.SetLedger(ledger)
-	n.Start()
-	svc.announceStart(n)
-	n.Close(time.Second)
+	svc.n.plan.Store(testPlan("x", []string{EventAgentStarted}, hook))
+	svc.announceStart()
+	svc.Close(time.Second)
 	if len(hook.delivered()) != 0 {
 		t.Error("a second start within a minute is not announced")
 	}

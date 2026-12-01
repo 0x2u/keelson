@@ -1,583 +1,269 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentError } from "@/lib/agent";
-import type { WebhookDeps } from "@/lib/github-webhook";
-import { signBody } from "@/lib/github-webhook-core";
+import { Agent } from "undici";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { AgentClient } from "@/lib/agent";
+import type { OpAuditEntry } from "@/lib/ops/context";
+import { MAX_BODY_BYTES, signBody } from "@/lib/github-webhook-core";
+import { FakeAgent } from "./fake-agent";
+import { environment, meta, project, service, snapshot } from "./fixtures";
 
 const dir = mkdtempSync(path.join(tmpdir(), "keelson-webhook-"));
 process.env.KEELSON_DASHBOARD_DATA_DIR = dir;
 
-// Imported after the data dir is set: the database opens lazily on first use.
 const { db } = await import("@/lib/db");
 const { handleGithubWebhook } = await import("@/lib/github-webhook");
-const { POST } = await import("@/app/api/webhooks/github/route");
-const integrations = await import("@/lib/integrations");
-const deliveries = await import("@/lib/webhook-deliveries");
-const servers = await import("@/lib/servers");
-const store = await import("@/lib/auth/store");
+const { recentDeliveries, recentPreviewDeliveries } = await import("@/lib/webhook-deliveries");
 
+const pool = new Agent();
+let fake: FakeAgent;
+let audits: OpAuditEntry[];
+/** Delivery ids are made per test: the fake agent answers a repeated idempotency key with the first answer, across tests. */
+let prefix = 0;
+const SECRET = "whsec_test";
 const SHA = "a".repeat(40);
-const OLD = "b".repeat(40);
-const NEWER = "c".repeat(40);
+const NEXT = "c".repeat(40);
 
-let secret = "";
-let staging = "";
-let production = "";
-
-beforeAll(() => {
-  staging = servers.createServer({ name: "staging", url: "https://stg.example.com", token: "t".repeat(40), deploySecret: "s".repeat(40) });
-  production = servers.createServer({ name: "production", url: "https://prod.example.com", token: "t".repeat(40), deploySecret: "s".repeat(40) });
+beforeAll(async () => {
+  fake = await FakeAgent.start({ name: "vps-1" });
 });
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(async () => {
+  await pool.close();
+  await fake.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const push = (extra: Record<string, unknown> = {}) => ({ ref: "refs/heads/main", after: SHA, repository: { full_name: "acme/shop" }, head_commit: { timestamp: "2026-11-20T10:00:00Z" }, ...extra });
 
 beforeEach(() => {
-  for (const table of ["webhook_deliveries", "app_repos", "audit_log", "integrations"]) db().exec(`DELETE FROM ${table}`);
-  secret = integrations.regenerateWebhookSecret();
-  integrations.saveGithubConnection("ghp_x", "me");
-  integrations.setAppRepo(staging, "shop", { repo: "acme/shop", branch: "main" });
-  integrations.setAutoDeployWorkflow(staging, "shop", "Build and push");
-  integrations.setAppRepo(production, "shop", { repo: "Acme/Shop", branch: "main" });
-  integrations.setAutoDeployWorkflow(production, "shop", "Build and push");
+  db().exec("DELETE FROM webhook_deliveries");
+  audits = [];
+  prefix += 1;
+  fake.requests.length = 0;
+  fake.setDown(false);
+  fake.autoFinish(true);
+  fake.state.deployments = [];
+  fake.state.projects = [
+    project({
+      source: { provider: "github", repo: "acme/shop", branch: "main", hosts: [] },
+      environments: [environment({ name: "production", services: ["web", "worker"] }), environment({ name: "preview", kind: "template", per: "pull_request", services: [] })],
+      services: [
+        service({ service: "web", triggers: { manual: false, push: true, push_branches: [], push_paths: [], pull_request: true, workflow: "CI" } }),
+        service({ service: "worker", triggers: { manual: true, push: false, push_branches: [], push_paths: [], pull_request: false, tag: "v*" } }),
+      ],
+    }),
+  ];
 });
 
-interface FakeAgent {
-  serving: string | null;
-  deployError?: AgentError;
-  appsError?: AgentError;
-  deploys: { app: string; tag: string }[];
+/** What the handler is given: the fake agent's projects as a snapshot, an operations context per server, a fixed clock. */
+const deps = (over: Partial<Parameters<typeof handleGithubWebhook>[1]> = {}): NonNullable<Parameters<typeof handleGithubWebhook>[1]> => ({
+  secrets: () => [SECRET],
+  snapshots: async () => [snapshot({ server: meta({ id: "s1", name: "vps-1" }), projects: fake.state.projects })],
+  context: (id) =>
+    id === "s1" ? { agent: new AgentClient(fake.connection(), pool), server: { id: "s1", name: "vps-1" }, actor: "github-webhook", scope: "deploy", audit: (e) => audits.push(e) } : undefined,
+  now: () => Date.parse("2026-11-20T12:00:00Z"),
+  ...over,
+});
+
+function delivery(event: string, payload: unknown, over: { id?: string; rawId?: string; secret?: string; signature?: string | null; body?: string } = {}): Request {
+  const body = over.body ?? JSON.stringify(payload);
+  const id = over.rawId ?? `t${prefix}-${over.id ?? "first"}`;
+  const headers: Record<string, string> = { "content-type": "application/json", "x-github-event": event, "x-github-delivery": id };
+  if (over.signature !== null) headers["x-hub-signature-256"] = over.signature ?? signBody(over.secret ?? SECRET, body);
+  return new Request("https://keelson.example.com/api/webhooks/github", { method: "POST", headers, body });
 }
 
-function fakes(agents: Record<string, FakeAgent>, compare: WebhookDeps["compare"] = async () => ({ aheadBy: 1, behindBy: 0 })) {
-  const deps: WebhookDeps = {
-    agent: (server) => {
-      const fake = agents[server.id]!;
-      return {
-        apps: async () => {
-          if (fake.appsError) throw fake.appsError;
-          return [{ name: "shop", image: "", project: "", environment: "", digest: "", container: fake.serving === null ? null : ({ image: fake.serving } as never), last_deployment: null }];
-        },
-        deploy: async (app, target) => {
-          if (fake.deployError) throw fake.deployError;
-          if (!("tag" in target) || !target.tag) throw new Error("expected a tag");
-          fake.deploys.push({ app, tag: target.tag });
-          return `dep-${server.name}-${fake.deploys.length}`;
-        },
-      };
-    },
-    compare,
-  };
-  return deps;
-}
+const handle = async (event: string, payload: unknown, over: Parameters<typeof delivery>[2] = {}, d = deps()) => {
+  const res = await handleGithubWebhook(delivery(event, payload, over), d);
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+};
 
-function runPayload(over: Record<string, unknown> = {}) {
-  return {
-    action: "completed",
-    repository: { full_name: "Acme/Shop" },
-    workflow_run: { id: 100, run_attempt: 1, name: "Build and push", conclusion: "success", event: "push", head_sha: SHA, head_branch: "main", head_repository: { full_name: "Acme/Shop" }, ...over },
-  };
-}
+/** The deployments the agent accepted: a request it answered with an error did not start one. */
+const deployments = () => fake.writes.filter((w) => w.method === "POST" && w.path.endsWith("/deployments") && w.status < 300).map((w) => JSON.parse(w.body) as Record<string, unknown>);
 
-function delivery(body: unknown, opts: { event?: string; id?: string; secret?: string; type?: string; signature?: string | null } = {}): Request {
-  const raw = typeof body === "string" ? body : JSON.stringify(body);
-  const headers: Record<string, string> = {
-    "content-type": opts.type ?? "application/json",
-    "x-github-event": opts.event ?? "workflow_run",
-    "x-github-delivery": opts.id ?? "delivery-1",
-  };
-  if (opts.signature !== null) headers["x-hub-signature-256"] = opts.signature ?? signBody(opts.secret ?? secret, raw);
-  return new Request("http://localhost/api/webhooks/github", { method: "POST", headers, body: raw });
-}
-
-describe("the route's gates", () => {
-  it("is 404 when no secret is configured, before anything is read", async () => {
-    integrations.removeWebhookSecret();
-    expect((await POST(delivery(runPayload()))).status).toBe(404);
+describe("who may call", () => {
+  it("refuses everything while no webhook secret is configured", async () => {
+    const out = await handle("push", push(), {}, deps({ secrets: () => [] }));
+    expect(out.status).toBe(503);
+    expect(deployments()).toEqual([]);
   });
 
-  it("asks for application/json", async () => {
-    const res = await POST(delivery(runPayload(), { type: "application/x-www-form-urlencoded" }));
-    expect(res.status).toBe(415);
-    expect(JSON.stringify(await res.json())).toContain("application/json");
-    expect((await POST(delivery(runPayload(), { type: "application/json; charset=utf-8" }))).status).not.toBe(415);
-  });
-
-  it("is 401 for a missing or wrong signature, without detail, and never reads the database for the body", async () => {
-    for (const request of [delivery(runPayload(), { signature: null }), delivery(runPayload(), { secret: "wrong" }), delivery(runPayload(), { signature: "sha256=00" })]) {
-      const res = await POST(request);
-      expect(res.status).toBe(401);
-      expect(await res.json()).toEqual({ error: "unauthorized" });
+  it("refuses a body that is not signed with one of the secrets, before reading it", async () => {
+    for (const over of [{ signature: null }, { secret: "other" }, { signature: "sha256=" + "0".repeat(64) }]) {
+      expect((await handle("push", push(), over)).status).toBe(401);
     }
-    expect(deliveries.recentDeliveries(staging, "shop")).toEqual([]);
+    expect(deployments()).toEqual([]);
+    expect(db().prepare("SELECT count(*) AS n FROM webhook_deliveries").get()).toEqual({ n: 0 });
   });
 
-  it("checks the signature before looking at the JSON: garbage with a bad signature is 401, with a good one 400", async () => {
-    expect((await POST(delivery("{not json", { secret: "wrong" }))).status).toBe(401);
-    expect((await POST(delivery("{not json"))).status).toBe(400);
+  it("believes any of the secrets: the App's and one set up by hand", async () => {
+    const out = await handle("push", push(), { secret: "second" }, deps({ secrets: () => ["first", "second"] }));
+    expect(out.status).toBe(200);
   });
 
-  it("is 413 above 1 MiB, by declared length and by actual bytes", async () => {
-    const big = "x".repeat(1024 * 1024 + 1);
-    expect((await POST(delivery(big))).status).toBe(413);
-    const streamed = new Request("http://localhost/api/webhooks/github", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-hub-signature-256": signBody(secret, big) },
-      body: new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode(big));
-          controller.close();
-        },
-      }),
-      // @ts-expect-error Node's fetch needs this for a streamed body
-      duplex: "half",
-    });
-    expect((await POST(streamed)).status).toBe(413);
+  it("refuses a delivery larger than the limit", async () => {
+    const big = JSON.stringify({ pad: "x".repeat(MAX_BODY_BYTES) });
+    expect((await handle("push", null, { body: big })).status).toBe(413);
   });
 
-  it("answers ping, and ignores other events", async () => {
-    const ping = await POST(delivery({ zen: "x" }, { event: "ping" }));
-    expect(ping.status).toBe(200);
-    expect(await ping.json()).toEqual({ ok: true });
-    const other = await POST(delivery({ action: "created" }, { event: "issues" }));
-    expect(other.status).toBe(200);
-    expect(await other.json()).toMatchObject({ ignored: "event not used", results: [] });
-    expect(deliveries.recentDeliveries(staging, "shop")).toEqual([]);
+  it("answers a ping, and ignores the events it does not use", async () => {
+    expect(await handle("ping", { zen: "x" })).toEqual({ status: 200, body: { pong: true } });
+    expect(await handle("issues", {})).toMatchObject({ status: 202, body: { ignored: "issues deliveries are not used" } });
   });
 
-  it("is 400 for a workflow_run that is malformed", async () => {
-    expect((await POST(delivery({ action: "completed" }))).status).toBe(400);
+  it("refuses a delivery with no usable id or a payload it cannot read", async () => {
+    expect((await handle("push", push(), { rawId: "x" })).status).toBe(400);
+    expect((await handle("push", { nonsense: true })).body).toEqual({ error: "the push payload is not what was expected" });
+    expect((await handle("push", null, { body: "not json" })).status).toBe(400);
   });
 });
 
-describe("deploying", () => {
-  it("deploys the commit's tag to every linked app that matches, on any server, and records each", async () => {
-    const agents = { [staging]: { serving: `ghcr.io/acme/shop:${OLD}`, deploys: [] }, [production]: { serving: `ghcr.io/acme/shop:${OLD}`, deploys: [] } };
-    const res = await handleGithubWebhook(delivery(runPayload()), fakes(agents));
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { results: { server: string; app: string; outcome: string; deployment_id?: string }[] };
-    expect(body.results.map((r) => `${r.server}/${r.app}:${r.outcome}`).sort()).toEqual(["production/shop:deployed", "staging/shop:deployed"]);
-    expect(agents[staging].deploys).toEqual([{ app: "shop", tag: SHA }]);
-    expect(agents[production].deploys).toEqual([{ app: "shop", tag: SHA }]);
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "deployed", sha: SHA, deploymentId: expect.stringMatching(/^dep-/) });
-    expect(JSON.stringify(body)).not.toContain(secret);
+describe("a push", () => {
+  it("deploys the service whose push trigger matches, through the deploy operation, and records it", async () => {
+    const out = await handle("push", push());
+    expect(out.status).toBe(200);
+    expect(out.body).toMatchObject({ event: "push", repo: "acme/shop", results: [{ server: "vps-1", project: "shop", target: "web@production", outcome: "deployed" }] });
+    expect(deployments()).toEqual([{ sha: SHA, branch: "main", trigger: "push", committed_at: "2026-11-20T10:00:00Z" }]);
+    expect(audits.map((a) => a.event)).toEqual(["deployment_deploy"]);
+    expect(audits[0]).toMatchObject({ actor: "github-webhook" });
+    const [row] = recentDeliveries("s1", { project: "shop", service: "web", env: "production" });
+    expect(row).toMatchObject({ outcome: "deployed", sha: SHA, branch: "main", repo: "acme/shop", deploymentId: expect.stringMatching(/^d-/) });
   });
 
-  it("leaves alone apps whose workflow, branch or switch does not match", async () => {
-    integrations.setAutoDeployWorkflow(production, "shop", "Another workflow");
-    integrations.setAutoDeployWorkflow(staging, "shop", "Build and push");
-    const agents = { [staging]: { serving: null, deploys: [] }, [production]: { serving: null, deploys: [] } };
-    await handleGithubWebhook(delivery(runPayload()), fakes(agents));
-    expect(agents[staging].deploys).toHaveLength(1);
-    expect(agents[production].deploys).toHaveLength(0);
-
-    const res = await handleGithubWebhook(delivery(runPayload({ head_branch: "feature" }), { id: "d2" }), fakes(agents));
-    expect(await res.json()).toMatchObject({ results: [] });
-    expect(agents[staging].deploys).toHaveLength(1);
+  it("does nothing for a branch the trigger does not name, and says so", async () => {
+    const out = await handle("push", push({ ref: "refs/heads/feature" }));
+    expect(out.status).toBe(200);
+    expect(out.body).toMatchObject({ results: [], skipped: [{ service: "web@production", reason: "feature is not one of its branches" }] });
+    expect(deployments()).toEqual([]);
   });
 
-  it("never deploys fork or pull request runs, nor failed ones", async () => {
-    const agents = { [staging]: { serving: null, deploys: [] }, [production]: { serving: null, deploys: [] } };
-    for (const over of [{ head_repository: { full_name: "mallory/shop" } }, { event: "pull_request" }, { conclusion: "failure" }, { head_sha: "abc1234" }]) {
-      await handleGithubWebhook(delivery(runPayload(over)), fakes(agents));
-    }
-    expect(agents[staging].deploys).toHaveLength(0);
-    expect(deliveries.recentDeliveries(staging, "shop")).toEqual([]);
+  it("answers 202 for a repository no project declares, and for a push that deletes a branch", async () => {
+    expect((await handle("push", push({ repository: { full_name: "acme/other" } }))).body).toEqual({ ignored: "no project declares this repository as its source" });
+    expect((await handle("push", push({ deleted: true }))).status).toBe(202);
   });
 
-  it("skips what is already serving, and a run older than what is serving", async () => {
-    const agents = { [staging]: { serving: `ghcr.io/acme/shop:${SHA}`, deploys: [] }, [production]: { serving: `ghcr.io/acme/shop:${NEWER}`, deploys: [] } };
-    store.audit("noise");
-    integrations.saveGithubConnection("ghp_x", "me");
-    const compare = vi.fn<WebhookDeps["compare"]>(async () => ({ aheadBy: 0, behindBy: 2 }));
-    const res = await handleGithubWebhook(delivery(runPayload()), fakes(agents, compare));
-    const { results } = (await res.json()) as { results: { server: string; outcome: string; detail: string }[] };
-    expect(results.find((r) => r.server === "staging")).toMatchObject({ outcome: "skipped", detail: "already serving" });
-    expect(results.find((r) => r.server === "production")).toMatchObject({ outcome: "skipped", detail: "older than what is serving" });
-    expect(agents[staging].deploys).toHaveLength(0);
-    expect(agents[production].deploys).toHaveLength(0);
-    expect(compare).toHaveBeenCalledWith("ghp_x", "Acme/Shop", NEWER, SHA);
+  it("deploys the services whose tag glob matches a pushed tag", async () => {
+    const out = await handle("push", push({ ref: "refs/tags/v1.4.0" }));
+    expect(out.body).toMatchObject({ results: [{ target: "worker@production", outcome: "deployed" }] });
+    expect(deployments()).toEqual([{ sha: SHA, trigger: "tag", committed_at: "2026-11-20T10:00:00Z" }]);
   });
 
-  it("skips, with the order unknown as the reason, when GitHub cannot compare, and records it", async () => {
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    const compare: WebhookDeps["compare"] = async () => {
-      throw new Error("rate limited");
-    };
-    const { results } = (await (await handleGithubWebhook(delivery(runPayload()), fakes(agents, compare))).json()) as { results: { outcome: string; detail: string }[] };
-    for (const r of results) {
-      expect(r.outcome).toBe("skipped");
-      expect(r.detail).toMatch(/ordering unknown/);
-    }
-    expect(agents[staging].deploys).toHaveLength(0);
-    expect(agents[production].deploys).toHaveLength(0);
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "skipped", detail: expect.stringContaining("ordering unknown") });
+  it("deploys once: GitHub's redelivery of the same id, and a new id for the same commit, are not a second deployment", async () => {
+    await handle("push", push());
+    const again = await handle("push", push());
+    expect(again.body).toMatchObject({ results: [{ outcome: "skipped", detail: expect.stringContaining("already handled (deployed") }] });
+    const renamed = await handle("push", push(), { id: "00000000-0000-0000-0000-000000000002" });
+    expect(renamed.body).toMatchObject({ results: [{ outcome: "skipped" }] });
+    expect(deployments()).toHaveLength(1);
   });
 
-  it("gives the comparison a budget of its own, however long the lookup took", async () => {
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    const base = fakes(agents, () => new Promise(() => {}));
-    const deps: WebhookDeps = {
-      ...base,
-      budgetMs: 1000,
-      compareBudgetMs: 40,
-      agent: (server) => ({ ...base.agent(server), apps: async () => (await new Promise((r) => setTimeout(r, 30)), base.agent(server).apps()) }),
-    };
-    const started = Date.now();
-    const { results } = (await (await handleGithubWebhook(delivery(runPayload()), deps)).json()) as { results: { outcome: string; detail: string }[] };
-    expect(Date.now() - started).toBeLessThan(900);
-    expect(results.map((r) => r.outcome)).toEqual(["skipped", "skipped"]);
-    expect(results[0]!.detail).toContain("failed or timed out");
+  it("deploys a later commit on the same branch", async () => {
+    await handle("push", push());
+    const next = await handle("push", push({ after: NEXT }), { id: "00000000-0000-0000-0000-000000000003" });
+    expect(next.body).toMatchObject({ results: [{ outcome: "deployed" }] });
+    expect(deployments().map((d) => d.sha)).toEqual([SHA, NEXT]);
   });
 
-  it("skips without a GitHub token when the app serves a commit, and does not compare", async () => {
-    integrations.removeGithubConnection();
-    const compare = vi.fn<WebhookDeps["compare"]>(async () => null);
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    const { results } = (await (await handleGithubWebhook(delivery(runPayload()), fakes(agents, compare))).json()) as { results: { outcome: string; detail: string }[] };
-    expect(compare).not.toHaveBeenCalled();
-    expect(agents[staging].deploys).toHaveLength(0);
-    expect(results[0]).toMatchObject({ outcome: "skipped", detail: expect.stringContaining("no GitHub token") });
+  it("answers 502 when the agent could not be asked, records the failure, and deploys on the redelivery", async () => {
+    fake.setDown(true);
+    const out = await handle("push", push());
+    expect(out.status).toBe(502);
+    expect(out.body).toMatchObject({ results: [{ outcome: "failed" }] });
+    expect(recentDeliveries("s1", { project: "shop", service: "web", env: "production" })[0]).toMatchObject({ outcome: "failed" });
+    expect(audits.at(-1)!.event).toBe("deployment_deploy_failed");
+    fake.setDown(false);
+    const redelivered = await handle("push", push());
+    expect(redelivered.status).toBe(200);
+    expect(redelivered.body).toMatchObject({ results: [{ outcome: "deployed" }] });
+    expect(deployments()).toHaveLength(1);
   });
 
-  it("skips when the serving image is not tagged with a commit, but deploys the first time (nothing serving), token or not", async () => {
-    const tagged = { [staging]: { serving: "ghcr.io/acme/shop:v1", deploys: [] }, [production]: { serving: null, deploys: [] } };
-    integrations.removeGithubConnection();
-    const { results } = (await (await handleGithubWebhook(delivery(runPayload()), fakes(tagged))).json()) as { results: { server: string; outcome: string; detail: string }[] };
-    expect(results.find((r) => r.server === "staging")).toMatchObject({ outcome: "skipped", detail: expect.stringContaining("not tagged with a commit") });
-    expect(results.find((r) => r.server === "production")?.outcome).toBe("deployed");
-    expect(tagged[staging].deploys).toHaveLength(0);
-  });
-
-  it("skips a diverged history instead of deploying", async () => {
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    const { results } = (await (await handleGithubWebhook(delivery(runPayload()), fakes(agents, async () => ({ aheadBy: 2, behindBy: 1 })))).json()) as {
-      results: { outcome: string; detail: string }[];
-    };
-    expect(results.map((r) => r.outcome)).toEqual(["skipped", "skipped"]);
-    expect(results[0]!.detail).toContain("diverged");
-    expect(agents[staging].deploys).toHaveLength(0);
-  });
-
-  it("reports agent errors as failed, with a readable detail", async () => {
-    const agents = {
-      [staging]: { serving: null, deploys: [], deployError: new AgentError(409, "busy") },
-      [production]: { serving: null, deploys: [], appsError: new AgentError(0, "cannot reach the agent: connection refused") },
-    };
-    const res = await handleGithubWebhook(delivery(runPayload()), fakes(agents));
-    const { results } = (await res.json()) as { results: { server: string; outcome: string; detail: string }[] };
-    expect(results.find((r) => r.server === "staging")).toMatchObject({ outcome: "failed", detail: "a deployment is already running" });
-    expect(results.find((r) => r.server === "production")).toMatchObject({ outcome: "failed", detail: "cannot reach the agent: connection refused" });
-  });
-
-  it("writes one audit line per delivery that acted, without the secret", async () => {
-    const agents = { [staging]: { serving: null, deploys: [] }, [production]: { serving: null, deploys: [] } };
-    await handleGithubWebhook(delivery(runPayload()), fakes(agents));
-    await handleGithubWebhook(delivery(runPayload({ head_branch: "feature" }), { id: "d2" }), fakes(agents));
-    const lines = store.recentAudit(50).filter((e) => e.event === "webhook_delivery");
-    expect(lines).toHaveLength(1);
-    expect(lines[0].detail).toContain("Acme/Shop@aaaaaaa");
-    expect(lines[0].detail).toContain("staging/shop deployed");
-    expect(JSON.stringify(lines)).not.toContain(secret);
+  it("records a refusal of the agent (a busy service) as a failure of that service only", async () => {
+    fake.autoFinish(false);
+    await handle("push", push());
+    const out = await handle("push", push({ after: NEXT }), { id: "00000000-0000-0000-0000-000000000004" });
+    expect(out.status).toBe(502);
+    expect(out.body).toMatchObject({ results: [{ outcome: "failed", detail: expect.stringContaining("another deployment") }] });
   });
 });
 
-describe("answer time", () => {
-  const runOnBoth = (deps: WebhookDeps) => handleGithubWebhook(delivery(runPayload()), deps);
+const run = (over: Record<string, unknown> = {}) => ({
+  action: "completed",
+  repository: { full_name: "acme/shop" },
+  workflow_run: { id: 9, run_attempt: 1, name: "CI", path: ".github/workflows/ci.yml", conclusion: "success", event: "push", head_sha: SHA, head_branch: "main", head_repository: { full_name: "acme/shop" }, ...over },
+});
 
-  it("turns an agent that never answers into a recorded failure within the budget, and the others still deploy", async () => {
-    const healthy: FakeAgent = { serving: null, deploys: [] };
-    const base = fakes({ [staging]: healthy, [production]: healthy });
-    const deps: WebhookDeps = {
-      ...base,
-      budgetMs: 80,
-      agent: (server) => (server.id === production ? { apps: () => new Promise(() => {}), deploy: () => new Promise(() => {}) } : base.agent(server)),
-    };
-    const started = Date.now();
-    const res = await runOnBoth(deps);
-    expect(Date.now() - started).toBeLessThan(1500);
-    const { results } = (await res.json()) as { results: { server: string; outcome: string; detail: string }[] };
-    expect(results.find((r) => r.server === "production")).toMatchObject({ outcome: "failed", detail: "the agent did not answer in time" });
-    expect(results.find((r) => r.server === "staging")?.outcome).toBe("deployed");
-    expect(deliveries.findDelivery("delivery-1", production, "shop")).toMatchObject({ outcome: "failed", detail: "the agent did not answer in time" });
+describe("a finished CI run", () => {
+  it("deploys the service whose workflow trigger names it, with the trigger the agent calls workflow", async () => {
+    const out = await handle("workflow_run", run());
+    expect(out.body).toMatchObject({ results: [{ target: "web@production", outcome: "deployed" }] });
+    expect(deployments()).toEqual([{ sha: SHA, branch: "main", trigger: "workflow" }]);
   });
 
-  it("bounds the request for the deployment too", async () => {
-    const base = fakes({ [staging]: { serving: null, deploys: [] }, [production]: { serving: null, deploys: [] } });
-    const deps: WebhookDeps = { ...base, deployBudgetMs: 50, agent: (server) => ({ apps: base.agent(server).apps, deploy: () => new Promise(() => {}) }) };
-    const { results } = (await (await runOnBoth(deps)).json()) as { results: { outcome: string; detail: string }[] };
-    // No answer to the deploy request does not mean it did not start: recorded as unknown, not failed.
-    expect(results.map((r) => r.outcome)).toEqual(["unknown", "unknown"]);
-    expect(results[0]!.detail).toContain("may have started");
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "unknown" });
+  it("does nothing for a failed run, a fork, or a workflow nothing names", async () => {
+    expect((await handle("workflow_run", run({ conclusion: "failure" }))).status).toBe(202);
+    expect((await handle("workflow_run", run({ head_repository: { full_name: "evil/shop" } }))).status).toBe(202);
+    expect((await handle("workflow_run", run({ name: "Lint", path: ".github/workflows/lint.yml" }))).body).toMatchObject({ results: [] });
+    expect(deployments()).toEqual([]);
   });
 
-  it("handles the targets concurrently: each lookup waits until both have started (a sequential run would never get there)", async () => {
-    let started = 0;
-    const bothStarted = Promise.withResolvers<void>();
-    const base = fakes({ [staging]: { serving: null, deploys: [] }, [production]: { serving: null, deploys: [] } });
-    const deps: WebhookDeps = {
-      ...base,
-      budgetMs: 2000,
-      agent: (server) => ({
-        apps: async () => {
-          if (++started === 2) bothStarted.resolve();
-          await bothStarted.promise;
-          return base.agent(server).apps();
-        },
-        deploy: base.agent(server).deploy,
-      }),
-    };
-    const { results } = (await (await runOnBoth(deps)).json()) as { results: { outcome: string }[] };
-    expect(started).toBe(2);
-    expect(results.map((r) => r.outcome)).toEqual(["deployed", "deployed"]);
+  it("deploys once per run, whatever the delivery id", async () => {
+    await handle("workflow_run", run());
+    const again = await handle("workflow_run", run(), { id: "00000000-0000-0000-0000-000000000005" });
+    expect(again.body).toMatchObject({ results: [{ outcome: "skipped" }] });
+    expect(deployments()).toHaveLength(1);
   });
 });
 
-describe("redelivery", () => {
-  it("does not deploy again what a delivery already deployed", async () => {
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    await handleGithubWebhook(delivery(runPayload()), fakes(agents));
-    const again = await handleGithubWebhook(delivery(runPayload()), fakes(agents));
-    expect(agents[staging].deploys).toHaveLength(1);
-    const { results } = (await again.json()) as { results: { outcome: string; deployment_id?: string }[] };
-    expect(results.every((r) => r.outcome === "deployed" && r.deployment_id !== undefined)).toBe(true);
-  });
-
-  it("evaluates a failed delivery again and replaces its row", async () => {
-    const failing = { [staging]: { serving: null, deploys: [], deployError: new AgentError(409, "busy") }, [production]: { serving: null, deploys: [] } };
-    await handleGithubWebhook(delivery(runPayload()), fakes(failing));
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "failed" });
-
-    const healthy = { [staging]: { serving: null, deploys: [] }, [production]: { serving: null, deploys: [] } };
-    await handleGithubWebhook(delivery(runPayload()), fakes(healthy));
-    expect(healthy[staging].deploys).toHaveLength(1);
-    expect(healthy[production].deploys).toHaveLength(0); // production had deployed: left alone
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "deployed" });
-    expect(db().prepare("SELECT count(*) AS n FROM webhook_deliveries WHERE delivery_id = 'delivery-1' AND server_id = ?").get(staging)).toEqual({ n: 1 });
-  });
-
-  it("evaluates a skipped delivery again", async () => {
-    const serving = { [staging]: { serving: `x:${SHA}`, deploys: [] }, [production]: { serving: `x:${SHA}`, deploys: [] } };
-    await handleGithubWebhook(delivery(runPayload()), fakes(serving));
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "skipped" });
-    const moved = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    await handleGithubWebhook(delivery(runPayload()), fakes(moved));
-    expect(moved[staging].deploys).toHaveLength(1);
-  });
+const pull = (action: string, over: Record<string, unknown> = {}) => ({
+  action,
+  repository: { full_name: "acme/shop" },
+  pull_request: { number: 12, head: { sha: SHA, ref: "feature", repo: { full_name: "acme/shop" } }, base: { ref: "main", repo: { full_name: "acme/shop" } }, ...over },
 });
 
-describe("concurrency and replays", () => {
-  type Results = { results: { server: string; outcome: string; detail: string; deployment_id?: string }[] };
-
-  /** An agent whose deploy takes a moment, so concurrent handlers overlap. */
-  function slow(agents: Record<string, FakeAgent>, compare?: WebhookDeps["compare"]): WebhookDeps {
-    const base = fakes(agents, compare);
-    return { ...base, agent: (server) => ({ ...base.agent(server), deploy: async (app, target) => (await new Promise((r) => setTimeout(r, 25)), base.agent(server).deploy(app, target)) }) };
-  }
-
-  it("deploys once when two identical deliveries arrive together, and the record stays deployed", async () => {
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    const deps = slow(agents);
-    const [a, b] = await Promise.all([handleGithubWebhook(delivery(runPayload()), deps), handleGithubWebhook(delivery(runPayload()), deps)]);
-    expect(agents[staging].deploys).toHaveLength(1);
-    expect(agents[production].deploys).toHaveLength(1);
-    const outcomes = [...((await a.json()) as Results).results, ...((await b.json()) as Results).results].map((r) => r.outcome).sort();
-    expect(outcomes).toEqual(["deployed", "deployed", "pending", "pending"]);
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "deployed", deploymentId: expect.stringMatching(/^dep-/) });
-    expect(db().prepare("SELECT count(*) AS n FROM webhook_deliveries WHERE server_id = ?").get(staging)).toEqual({ n: 1 });
+describe("a pull request", () => {
+  it("creates the preview with every service at the head commit, and records it under the preview's name", async () => {
+    const out = await handle("pull_request", pull("opened"));
+    expect(out.body).toMatchObject({ results: [{ target: "pr-12", outcome: "deployed", detail: `created at ${SHA.slice(0, 7)}` }] });
+    const put = fake.writes.find((w) => w.method === "PUT" && w.path === "/v2/projects/shop/environments/pr-12")!;
+    expect(JSON.parse(put.body)).toEqual({ template: "preview", services: { web: { sha: SHA, branch: "feature" }, worker: { sha: SHA, branch: "feature" } } });
+    expect(fake.state.projects[0]!.environments.some((e) => e.name === "pr-12" && e.kind === "instance")).toBe(true);
+    expect(recentPreviewDeliveries("s1", "shop")[0]).toMatchObject({ env: "pr-12", service: "*", outcome: "deployed", sha: SHA });
+    expect(audits.map((a) => a.event)).toEqual(["preview_put"]);
   });
 
-  it("deploys once when a second delivery id carries the same workflow run, together or later", async () => {
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    const deps = slow(agents);
-    await Promise.all([handleGithubWebhook(delivery(runPayload(), { id: "first" }), deps), handleGithubWebhook(delivery(runPayload(), { id: "second" }), deps)]);
-    expect(agents[staging].deploys).toHaveLength(1);
-
-    const later = (await (await handleGithubWebhook(delivery(runPayload(), { id: "third" }), deps)).json()) as Results;
-    expect(agents[staging].deploys).toHaveLength(1);
-    expect(later.results.every((r) => r.outcome === "deployed")).toBe(true);
+  it("renews the preview when the pull request is pushed to", async () => {
+    await handle("pull_request", pull("opened"));
+    fake.state.projects[0]!.environments.push(environment({ name: "pr-12", kind: "instance", template: "preview" }));
+    const out = await handle("pull_request", pull("synchronize", { head: { sha: NEXT, ref: "feature", repo: { full_name: "acme/shop" } } }), { id: "00000000-0000-0000-0000-000000000006" });
+    expect(out.body).toMatchObject({ results: [{ target: "pr-12", outcome: "deployed", detail: expect.stringContaining("updated at ccccccc") }] });
   });
 
-  it("treats another attempt of the run, or another run, as a new event", async () => {
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    await handleGithubWebhook(delivery(runPayload(), { id: "a" }), fakes(agents));
-    await handleGithubWebhook(delivery({ ...runPayload(), workflow_run: { ...runPayload().workflow_run, run_attempt: 2 } }, { id: "b" }), fakes(agents));
-    await handleGithubWebhook(delivery({ ...runPayload(), workflow_run: { ...runPayload().workflow_run, id: 101 } }, { id: "c" }), fakes(agents));
-    expect(agents[staging].deploys).toHaveLength(3);
+  it("removes the preview when the pull request closes, and does nothing when there is none", async () => {
+    expect((await handle("pull_request", pull("closed"))).body).toMatchObject({ results: [] });
+    fake.state.projects[0]!.environments.push(environment({ name: "pr-12", kind: "instance", template: "preview" }));
+    const out = await handle("pull_request", pull("closed"), { id: "00000000-0000-0000-0000-000000000007" });
+    expect(out.body).toMatchObject({ results: [{ target: "pr-12", outcome: "deployed", detail: "removed" }] });
+    expect(fake.state.projects[0]!.environments.some((e) => e.name === "pr-12")).toBe(false);
+    expect(audits.map((a) => a.event)).toEqual(["preview_delete"]);
   });
 
-  it("never lets a later failure replace a deployed record", async () => {
-    const healthy = { [staging]: { serving: null, deploys: [] }, [production]: { serving: null, deploys: [] } };
-    await handleGithubWebhook(delivery(runPayload()), fakes(healthy));
-    const row = { deliveryId: "delivery-1", repo: "Acme/Shop", branch: "main", sha: SHA, serverId: staging, app: "shop", outcome: "failed" as const, detail: "late", deploymentId: null };
-    expect(deliveries.recordDelivery(row)).toMatchObject({ outcome: "deployed", detail: "deployment started" });
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "deployed" });
-    // And the agent being down when the delivery is replayed neither deploys nor rewrites the record.
-    const down = { [staging]: { serving: null, deploys: [], appsError: new AgentError(0, "cannot reach the agent") }, [production]: { serving: null, deploys: [] } };
-    const again = (await (await handleGithubWebhook(delivery(runPayload()), fakes(down))).json()) as Results;
-    expect(again.results.map((r) => r.outcome)).toEqual(["deployed", "deployed"]);
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "deployed" });
-  });
-
-  it("does not let a crashed claim block redelivery forever, but does while it is fresh", async () => {
-    const claim = (at: number) =>
-      deliveries.claimDelivery({ deliveryId: "delivery-1", repo: "Acme/Shop", branch: "main", sha: SHA, serverId: staging, app: "shop", runKey: "acme/shop#100#1" }, at);
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-
-    expect(claim(Date.now()).claimed).toBe(true);
-    const blocked = (await (await handleGithubWebhook(delivery(runPayload()), fakes(agents))).json()) as Results;
-    expect(blocked.results.find((r) => r.server === "staging")).toMatchObject({ outcome: "pending" });
-    expect(agents[staging].deploys).toHaveLength(0);
-
-    db().prepare("UPDATE webhook_deliveries SET at = ?").run(Date.now() - deliveries.PENDING_STALE_MS - 1000);
-    await handleGithubWebhook(delivery(runPayload()), fakes(agents));
-    expect(agents[staging].deploys).toHaveLength(1);
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "deployed" });
-  });
-});
-
-describe("a deploy request that got no answer", () => {
-  type Results = { results: { server: string; outcome: string; detail: string }[] };
-  const hang = (agents: Record<string, FakeAgent>, over: Partial<WebhookDeps> = {}): WebhookDeps => {
-    const base = fakes(agents);
-    return { ...base, deployBudgetMs: 30, agent: (server) => ({ ...base.agent(server), deploy: () => new Promise(() => {}) }), ...over };
-  };
-
-  it("is recorded as unknown, shown as such, and not deployed again by a redelivery", async () => {
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    const first = (await (await handleGithubWebhook(delivery(runPayload()), hang(agents))).json()) as Results;
-    expect(first.results.map((r) => r.outcome)).toEqual(["unknown", "unknown"]);
-    expect(deliveries.recentDeliveries(staging, "shop")[0]).toMatchObject({ outcome: "unknown" });
-
-    // The app cannot be read: the unknown outcome stands, for the same delivery id and for the same commit under a new id and run.
-    const unreadable = { [staging]: { serving: null, deploys: [], appsError: new AgentError(0, "cannot reach the agent") }, [production]: { serving: null, deploys: [], appsError: new AgentError(0, "cannot reach the agent") } };
-    const same = (await (await handleGithubWebhook(delivery(runPayload()), fakes(unreadable))).json()) as Results;
-    const other = (await (await handleGithubWebhook(delivery({ ...runPayload(), workflow_run: { ...runPayload().workflow_run, id: 777 } }, { id: "other" }), fakes(unreadable))).json()) as Results;
-    expect(same.results.map((r) => r.outcome)).toEqual(["unknown", "unknown"]);
-    expect(other.results.map((r) => r.outcome)).toEqual(["unknown", "unknown"]);
-    expect(unreadable[staging].deploys).toHaveLength(0);
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "unknown" });
-  });
-
-  it("is settled once the serving ref can be read: serving the commit means skipped, otherwise the redelivery proceeds", async () => {
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    await handleGithubWebhook(delivery(runPayload()), hang(agents));
-
-    const started = { [staging]: { serving: `x:${SHA}`, deploys: [] }, [production]: { serving: `x:${SHA}`, deploys: [] } };
-    const seen = (await (await handleGithubWebhook(delivery(runPayload()), fakes(started))).json()) as Results;
-    expect(seen.results.map((r) => r.detail)).toEqual(["already serving", "already serving"]);
-    expect(started[staging].deploys).toHaveLength(0);
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "skipped" });
-  });
-
-  it("proceeds with a redelivery when the app is readable and still serves the old commit", async () => {
-    const agents = { [staging]: { serving: `x:${OLD}`, deploys: [] }, [production]: { serving: `x:${OLD}`, deploys: [] } };
-    await handleGithubWebhook(delivery(runPayload()), hang(agents));
-    await handleGithubWebhook(delivery(runPayload()), fakes(agents));
-    expect(agents[staging].deploys).toHaveLength(1);
-    expect(deliveries.findDelivery("delivery-1", staging, "shop")).toMatchObject({ outcome: "deployed" });
-  });
-});
-
-describe("failures in the logging and the secret", () => {
-  it("answers a deployment the same when the audit log cannot be written", async () => {
-    const agents = { [staging]: { serving: null, deploys: [] }, [production]: { serving: null, deploys: [] } };
-    db().exec("ALTER TABLE audit_log RENAME TO audit_log_away");
-    let res: Response;
-    try {
-      res = await handleGithubWebhook(delivery(runPayload()), fakes(agents));
-    } finally {
-      db().exec("ALTER TABLE audit_log_away RENAME TO audit_log");
-    }
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { results: { outcome: string }[] }).results.map((r) => r.outcome)).toEqual(["deployed", "deployed"]);
-    expect(agents[staging].deploys).toHaveLength(1);
-  });
-
-  it("says so, not a bare 500, when the stored secret cannot be decrypted", async () => {
-    db().prepare("UPDATE integrations SET token_enc = 'not-encrypted' WHERE provider = 'github-webhook'").run();
-    const res = await POST(delivery(runPayload()));
-    expect(res.status).toBe(500);
-    expect(JSON.stringify(await res.json())).toContain("webhook secret cannot be read");
-  });
-});
-
-describe("the deliveries table of an existing database", () => {
-  it("keeps its rows when the table gains the new outcomes", async () => {
-    const { DatabaseSync } = await import("node:sqlite");
-    const { openDatabase } = await import("@/lib/db");
-    const file = path.join(dir, "old.db");
-    const old = new DatabaseSync(file);
-    old.exec(`
-      CREATE TABLE webhook_deliveries (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, delivery_id TEXT NOT NULL, at INTEGER NOT NULL, repo TEXT NOT NULL, branch TEXT NOT NULL,
-        sha TEXT NOT NULL, server_id TEXT NOT NULL, app TEXT NOT NULL,
-        outcome TEXT NOT NULL CHECK (outcome IN ('deployed', 'skipped', 'failed')), detail TEXT NOT NULL, deployment_id TEXT,
-        UNIQUE (delivery_id, server_id, app)
-      );
-      CREATE TABLE app_repos (server_id TEXT NOT NULL, app TEXT NOT NULL, repo TEXT NOT NULL, branch TEXT NOT NULL, auto_deploy_workflow TEXT, PRIMARY KEY (server_id, app));
-      INSERT INTO webhook_deliveries (delivery_id, at, repo, branch, sha, server_id, app, outcome, detail, deployment_id)
-        VALUES ('old-1', 5, 'a/b', 'main', '${SHA}', 's', 'shop', 'deployed', 'deployment started', 'dep-1');
-      CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, event TEXT NOT NULL, detail TEXT, ip TEXT);
-      -- a later migration adds a column to servers
-      CREATE TABLE servers (id TEXT PRIMARY KEY);
-      CREATE TABLE sessions (id TEXT PRIMARY KEY); -- a later migration adds the step-up column to it
-      PRAGMA user_version = 5;
-    `);
-    old.close();
-
-    const upgraded = openDatabase(file);
-    try {
-      expect(upgraded.prepare("SELECT delivery_id, outcome, deployment_id, run_key FROM webhook_deliveries").all()).toEqual([
-        { delivery_id: "old-1", outcome: "deployed", deployment_id: "dep-1", run_key: null },
-      ]);
-      for (const outcome of ["pending", "unknown"]) {
-        upgraded
-          .prepare("INSERT INTO webhook_deliveries (delivery_id, at, repo, branch, sha, server_id, app, outcome, detail) VALUES (?, 1, 'a/b', 'main', 'x', 's', 'shop', ?, '')")
-          .run(`new-${outcome}`, outcome);
-      }
-      expect(() => upgraded.exec("INSERT INTO webhook_deliveries (delivery_id, at, repo, branch, sha, server_id, app, outcome, detail) VALUES ('z', 1, 'a/b', 'main', 'x', 's', 'shop', 'bogus', '')")).toThrow();
-    } finally {
-      upgraded.close();
+  it("closing, reopening and closing again removes the preview each time", async () => {
+    for (const id of ["00000000-0000-0000-0000-000000000008", "00000000-0000-0000-0000-000000000009"]) {
+      fake.state.projects[0]!.environments.push(environment({ name: "pr-12", kind: "instance", template: "preview" }));
+      expect((await handle("pull_request", pull("closed"), { id })).body).toMatchObject({ results: [{ outcome: "deployed" }] });
     }
   });
-});
 
-describe("delivery table", () => {
-  it("keeps the newest 500 rows and lists an app's latest first", () => {
-    for (let i = 0; i < 510; i++) {
-      deliveries.recordDelivery(
-        { deliveryId: `d${i}`, repo: "a/b", branch: "main", sha: SHA, serverId: staging, app: "shop", outcome: "skipped", detail: "x", deploymentId: null },
-        1000 + i,
-      );
-    }
-    expect(db().prepare("SELECT count(*) AS n FROM webhook_deliveries").get()).toEqual({ n: 500 });
-    expect(deliveries.findDelivery("d0", staging, "shop")).toBeNull();
-    expect(deliveries.findDelivery("d10", staging, "shop")).not.toBeNull();
-    expect(deliveries.recentDeliveries(staging, "shop").map((r) => r.deliveryId)).toEqual(["d509", "d508", "d507", "d506", "d505", "d504", "d503", "d502", "d501", "d500"]);
-  });
-});
-
-describe("settings storage", () => {
-  it("stores the secret encrypted, replaces it on regeneration, and deletes it on removal", () => {
-    const raw = JSON.stringify(db().prepare("SELECT * FROM integrations WHERE provider = 'github-webhook'").get());
-    expect(raw).not.toContain(secret);
-    expect(secret).toMatch(/^[0-9a-f]{64}$/);
-    expect(integrations.webhookSecret()).toBe(secret);
-    const next = integrations.regenerateWebhookSecret();
-    expect(next).not.toBe(secret);
-    expect(integrations.webhookSecret()).toBe(next);
-    expect(integrations.webhookSecretSince()).not.toBeNull();
-    integrations.removeWebhookSecret();
-    expect(integrations.webhookSecret()).toBeNull();
-    expect(integrations.webhookSecretSince()).toBeNull();
+  it("never builds a pull request from a fork", async () => {
+    const out = await handle("pull_request", pull("opened", { head: { sha: SHA, ref: "x", repo: { full_name: "evil/shop" } } }));
+    expect(out.status).toBe(202);
+    expect(fake.writes).toEqual([]);
   });
 
-  it("keeps automatic deploys when the same link is saved again, and turns them off when the source changes", () => {
-    integrations.setAppRepo(staging, "shop", { repo: "acme/shop", branch: "main" });
-    expect(integrations.getAppRepo(staging, "shop")?.autoDeployWorkflow).toBe("Build and push");
-    integrations.setAppRepo(staging, "shop", { repo: "acme/shop", branch: "release" });
-    expect(integrations.getAppRepo(staging, "shop")?.autoDeployWorkflow).toBeNull();
+  it("does nothing for a project without a template", async () => {
+    fake.state.projects[0]!.environments = [environment({ name: "production" })];
+    expect((await handle("pull_request", pull("opened"))).body).toMatchObject({ results: [], skipped: [] });
   });
 });

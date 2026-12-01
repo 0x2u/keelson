@@ -15,7 +15,7 @@ for tool in curl openssl jq; do
 done
 
 : "${KEELSON_URL:?url is required}"
-: "${KEELSON_APP:?app is required}"
+: "${KEELSON_SERVICE:?service is required}"
 : "${KEELSON_DEPLOY_SECRET:?deploy-secret is required}"
 : "${KEELSON_READ_TOKEN:?read-token is required}"
 TIMEOUT="${KEELSON_TIMEOUT:-600}"
@@ -25,7 +25,7 @@ echo "::add-mask::$KEELSON_DEPLOY_SECRET"
 echo "::add-mask::$KEELSON_READ_TOKEN"
 
 [[ "$TIMEOUT" =~ ^[0-9]+$ && "$TIMEOUT" -ge 1 ]] || fail "timeout must be a positive number of seconds"
-[[ "$KEELSON_APP" =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] || fail "app has an invalid name"
+[[ "$KEELSON_SERVICE" =~ ^[a-z0-9][a-z0-9_-]{0,62}/[a-z0-9][a-z0-9_-]{0,62}(@[a-z0-9][a-z0-9_-]{0,62})?$ ]] || fail "service must look like project/service or project/service@environment"
 
 BASE="${KEELSON_URL%/}"
 case "$BASE" in
@@ -87,30 +87,32 @@ api_get() { # path [extra curl args...]
 
 # --- start the deployment ----------------------------------------------------
 
-PATH_DEPLOY="/v1/apps/$KEELSON_APP/deploy"
+# The reference is one path segment: its slash is escaped.
+PATH_DEPLOY="/v2/services/${KEELSON_SERVICE//\//%2F}/deployments"
 TS="$(date +%s)"
+NONCE="$(openssl rand -hex 16)"
 BODY_HASH="$(printf '%s' "$BODY" | openssl dgst -sha256 | awk '{print $NF}')"
 # Canonical string and signature as documented in docs/reference/api.md: HMAC-SHA256 of
-# "<timestamp>\nPOST\n<request URI>\n<hex sha256 of body>" keyed with the secret.
-SIG="$(printf '%s\n%s\n%s\n%s' "$TS" POST "$PATH_DEPLOY" "$BODY_HASH" |
+# "<timestamp>\n<nonce>\nPOST\n<request URI>\n<hex sha256 of body>" keyed with the secret.
+SIG="$(printf '%s\n%s\n%s\n%s\n%s' "$TS" "$NONCE" POST "$PATH_DEPLOY" "$BODY_HASH" |
   openssl dgst -sha256 -hmac "$KEELSON_DEPLOY_SECRET" | awk '{print $NF}')"
 
-echo "Deploying $WHAT to $KEELSON_APP via $BASE"
+echo "Deploying $WHAT to $KEELSON_SERVICE via $BASE"
 HTTP_CODE="$(curl -sS ${CURL_TLS[@]+"${CURL_TLS[@]}"} --max-time 30 -o "$WORK/start.json" -w '%{http_code}' \
-  -X POST -H "X-Keelson-Timestamp: $TS" -H "X-Keelson-Signature: $SIG" \
+  -X POST -H "X-Keelson-Timestamp: $TS" -H "X-Keelson-Nonce: $NONCE" -H "X-Keelson-Signature: $SIG" \
   -H 'Content-Type: application/json' --data "$BODY" "$BASE$PATH_DEPLOY")" ||
   fail "could not reach the agent at $BASE"
 
 case "$HTTP_CODE" in
   202) ;;
   401) fail "the agent rejected the signature (wrong deploy-secret, or the runner clock is off by more than 5 minutes)" ;;
-  404) fail "the agent does not know the app '$KEELSON_APP'" ;;
-  409) fail "a deployment is already running for '$KEELSON_APP': try again when it has finished" ;;
+  404) fail "the agent does not know the service '$KEELSON_SERVICE'" ;;
+  409) fail "'$KEELSON_SERVICE' refuses a deployment now (stopped, or another one holds its turn): $(head -c 300 "$WORK/start.json")" ;;
   *) fail "the agent answered HTTP $HTTP_CODE: $(head -c 300 "$WORK/start.json")" ;;
 esac
 
-ID="$(jq -er '.deployment_id' "$WORK/start.json")" || fail "the agent's answer had no deployment_id"
-[[ "$ID" =~ ^[a-f0-9]+$ ]] || fail "the agent returned an unexpected deployment id"
+ID="$(jq -er '.id' "$WORK/start.json")" || fail "the agent's answer had no deployment id"
+[[ "$ID" =~ ^[A-Za-z0-9_-]+$ ]] || fail "the agent returned an unexpected deployment id"
 echo "deployment $ID started"
 
 # GITHUB_OUTPUT is unset when the script runs outside Actions.
@@ -123,11 +125,11 @@ emit deployment-id "$ID"
 
 DEADLINE=$((SECONDS + TIMEOUT))
 LAST_SEQ=0
-STATUS=""
+ENDED=""
 
 # The events endpoint replays the whole log, so after a dropped connection we
 # simply reconnect and skip what was already printed.
-while [[ -z "$STATUS" ]]; do
+while [[ -z "$ENDED" ]]; do
   REMAINING=$((DEADLINE - SECONDS))
   if ((REMAINING <= 0)); then
     emit status timeout
@@ -148,21 +150,21 @@ while [[ -z "$STATUS" ]]; do
               LAST_SEQ="$SEQ"
             fi
             ;;
-          end) STATUS="$(jq -r '.status' <<<"$DATA")" ;;
+          end) ENDED=1 ;;
           error) echo "stream interrupted, reconnecting" >&2 ;;
         esac
         ;;
     esac
-  done < <(api_get "/v1/deployments/$ID/events" -N --max-time "$REMAINING" 2>/dev/null || true)
+  done < <(api_get "/v2/deployments/$ID/events" -N --max-time "$REMAINING" 2>/dev/null || true)
 
-  [[ -n "$STATUS" ]] || sleep 2
+  [[ -n "$ENDED" ]] || sleep 2
 done
 
-emit status "$STATUS"
-
-# The record is the source of truth for the final result and the error text.
-FINAL="$(api_get "/v1/deployments/$ID" --max-time 30)" || fail "could not read the final deployment record"
+# The record is the source of truth for the final result and the error text: the end of the stream carries no data.
+FINAL="$(api_get "/v2/deployments/$ID" --max-time 30)" || fail "could not read the final deployment record"
+STATUS="$(jq -r '.status' <<<"$FINAL")"
 ERROR_TEXT="$(jq -r '.error // empty' <<<"$FINAL")"
+emit status "$STATUS"
 
 case "$STATUS" in
   succeeded)
@@ -172,7 +174,7 @@ case "$STATUS" in
     fail "deployment $ID failed and the previous version was restored: $ERROR_TEXT"
     ;;
   rollback_failed)
-    fail "deployment $ID failed AND the previous version could not be restored, the app may be down: $ERROR_TEXT"
+    fail "deployment $ID failed AND the previous version could not be restored, the service may be down: $ERROR_TEXT"
     ;;
   *)
     fail "deployment $ID ended as '$STATUS': $ERROR_TEXT"

@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { ServerDelivery } from "@/lib/agent-types";
-import { duration, failureBand, fleetDelivery, frequency, frequencyBand, isRange, leadTimeBand, percent, quantile, restoreBand, type ServerReport } from "@/lib/delivery-core";
+import type { Delivery } from "@/contract/types";
+import { deliveryHref, duration, failureBand, fleetDelivery, frequency, frequencyBand, isRange, parseScope, leadTimeBand, percent, quantile, restoreBand, type ServerReport } from "@/lib/delivery-core";
 
-const answer = (over: Partial<ServerDelivery> = {}): ServerDelivery => ({
-  range: "30d",
+const answer = (over: Partial<Delivery> = {}): Delivery => ({
   from: "2026-10-13T00:00:00Z",
   to: "2026-11-12T00:00:00Z",
   days: 30,
@@ -15,7 +14,7 @@ const answer = (over: Partial<ServerDelivery> = {}): ServerDelivery => ({
   ...over,
 });
 
-const report = (name: string, delivery: ServerDelivery | null, problem?: string): ServerReport => ({ server: { id: name, name }, delivery, problem });
+const report = (name: string, delivery: Delivery | null, problem?: string): ServerReport => ({ server: { id: name, name }, delivery, problem });
 
 describe("the fleet's delivery numbers", () => {
   it("adds up the outcomes and recomputes the rates over the whole fleet", () => {
@@ -139,5 +138,18 @@ describe("how the numbers read", () => {
     expect(isRange("7d")).toBe(true);
     expect(isRange("90d")).toBe(false);
     expect(isRange(undefined)).toBe(false);
+  });
+});
+
+describe("the scope", () => {
+  it("keeps a service only with its project", () => {
+    expect(parseScope({ service: "web" })).toEqual({});
+    expect(parseScope({ project: "shop", service: ["web"] })).toEqual({ project: "shop", service: "web" });
+    expect(parseScope({ project: "" })).toEqual({});
+  });
+  it("leaves the defaults out of the address", () => {
+    expect(deliveryHref("30d")).toBe("/delivery");
+    expect(deliveryHref("7d", { project: "shop", service: "web" })).toBe("/delivery?range=7d&project=shop&service=web");
+    expect(deliveryHref("30d", { service: "web" })).toBe("/delivery");
   });
 });

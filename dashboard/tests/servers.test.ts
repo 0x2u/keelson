@@ -137,60 +137,24 @@ describe("the public address", () => {
   });
 });
 
-describe("the apps domain", () => {
+describe("the services domain", () => {
   const update = { name: "dom", url: "https://d.example.com", caCert: "", clientCert: "" };
 
   it("is empty until set, replaced when set again, cleared with null, and left alone by an update of the server", () => {
     const id = servers.createServer({ name: "dom", url: "https://d.example.com", token: TOKEN });
-    expect(servers.getServer(id)!.appsDomain).toBeNull();
-    expect(servers.setAppsDomain(id, "apps.example.com")).toBe(true);
-    expect(servers.getServer(id)!.appsDomain).toBe("apps.example.com");
-    expect(servers.getCredentials(id)!.appsDomain).toBe("apps.example.com");
+    expect(servers.getServer(id)!.servicesDomain).toBeNull();
+    expect(servers.setServicesDomain(id, "services.example.com")).toBe(true);
+    expect(servers.getServer(id)!.servicesDomain).toBe("services.example.com");
+    expect(servers.getCredentials(id)!.servicesDomain).toBe("services.example.com");
     servers.updateServer(id, { ...update, publicIp: "203.0.113.7" });
-    expect(servers.getServer(id)!.appsDomain).toBe("apps.example.com");
-    expect(servers.setAppsDomain(id, "other.example.org")).toBe(true);
-    expect(servers.getServer(id)!.appsDomain).toBe("other.example.org");
-    expect(servers.setAppsDomain(id, null)).toBe(true);
-    expect(servers.getServer(id)!.appsDomain).toBeNull();
+    expect(servers.getServer(id)!.servicesDomain).toBe("services.example.com");
+    expect(servers.setServicesDomain(id, "other.example.org")).toBe(true);
+    expect(servers.getServer(id)!.servicesDomain).toBe("other.example.org");
+    expect(servers.setServicesDomain(id, null)).toBe(true);
+    expect(servers.getServer(id)!.servicesDomain).toBeNull();
   });
 
   it("is not set for a server that is not there", () => {
-    expect(servers.setAppsDomain("nope", "apps.example.com")).toBe(false);
-  });
-});
-
-describe("the schema upgrade for the public address and the apps domain", () => {
-  it("adds the new columns to the version before them, keeping the servers (which stay direct)", async () => {
-    const { openDatabase, SCHEMA_VERSION } = await import("@/lib/db");
-    const file = path.join(dir, "before-public-ip.db");
-    const old = openDatabase(file);
-    old.exec("ALTER TABLE servers DROP COLUMN serves");
-    old.exec("DROP TABLE relay_codes");
-    old.exec("DROP INDEX servers_relay_credential");
-    old.exec("ALTER TABLE servers DROP COLUMN relay_credential_hash");
-    old.exec("ALTER TABLE servers DROP COLUMN transport");
-    old.exec("ALTER TABLE app_repos DROP COLUMN build_server");
-    old.exec("ALTER TABLE servers DROP COLUMN apps_domain");
-    old.exec("ALTER TABLE servers DROP COLUMN public_ip");
-    old.exec(`INSERT INTO servers (id, name, url, token_enc, created_at, updated_at) VALUES ('s1', 'old', 'https://o.example.com', 'x', 1, 1)`);
-    old.exec("ALTER TABLE sessions DROP COLUMN elevated_until");
-    old.exec("DROP TABLE key_check");
-    old.exec("DROP TABLE dashboard_backup");
-    old.exec("DROP TABLE notifications_default");
-    old.exec("DROP TABLE pending_logins");
-    for (const table of ["admin_password", "setup_token", "setup_recovery"]) old.exec(`DROP TABLE ${table}`);
-    old.exec(`PRAGMA user_version = ${SCHEMA_VERSION - 12}`);
-    old.close();
-
-    const upgraded = openDatabase(file);
-    try {
-      expect(upgraded.prepare("SELECT name, public_ip, apps_domain, transport, serves, relay_credential_hash FROM servers").all()).toEqual([
-        { name: "old", public_ip: null, apps_domain: null, transport: "direct", serves: 0, relay_credential_hash: null },
-      ]);
-      expect(upgraded.prepare("SELECT COUNT(*) AS n FROM notifications_default").get()).toEqual({ n: 0 });
-      expect(upgraded.prepare("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
-    } finally {
-      upgraded.close();
-    }
+    expect(servers.setServicesDomain("nope", "services.example.com")).toBe(false);
   });
 });

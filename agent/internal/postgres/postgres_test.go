@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // ---- SCRAM verifier: the password never reaches PostgreSQL itself ----
@@ -89,30 +89,6 @@ func TestConnectionURLKeepsAnyPasswordInsideItsOwnField(t *testing.T) {
 		if u.Host != "keelson-postgres:5432" || u.User.Username() != "shop" || got != pw || u.Path != "/shop" || u.RawQuery != "" || u.Fragment != "" {
 			t.Errorf("password %q: host %q user %q password %q path %q query %q fragment %q (%s)", pw, u.Host, u.User.Username(), got, u.Path, u.RawQuery, u.Fragment, raw)
 		}
-	}
-}
-
-func TestAppURLFollowsTheNetworkModeOfTheApp(t *testing.T) {
-	bridge := config.App{Name: "web"}
-	host := config.App{Name: "web", Network: "host"}
-	got, err := appURL(bridge, 0, "shop", "pw")
-	if err != nil || got != "postgresql://shop:pw@"+config.ManagedPostgresContainer+":5432/shop" {
-		t.Errorf("network mode: %q %v", got, err)
-	}
-	// The bridge app does not need the published port: it is unaffected by it.
-	if again, _ := appURL(bridge, 5442, "shop", "pw"); again != got {
-		t.Errorf("published port leaked into a network URL: %q", again)
-	}
-	got, err = appURL(host, 5442, "shop", "pw")
-	if err != nil || got != "postgresql://shop:pw@127.0.0.1:5442/shop" {
-		t.Errorf("host mode: %q %v", got, err)
-	}
-	var ie *InstanceError
-	if _, err := appURL(host, 0, "shop", "pw"); !errors.As(err, &ie) {
-		t.Errorf("a host-network app with no published port must be refused, got %v", err)
-	}
-	if mode(bridge) != "network" || mode(host) != "host" {
-		t.Error("mode names")
 	}
 }
 
@@ -192,8 +168,8 @@ func TestServerSettingsScaleWithTheMemoryCapAndNeverLogStatements(t *testing.T) 
 }
 
 func TestSpecHashChangesOnlyWithWhatTheOperatorChooses(t *testing.T) {
-	base := config.PostgresSettings{}
-	if specHash(base) != specHash(config.PostgresSettings{}) {
+	base := model.PostgresSettings{}
+	if specHash(base) != specHash(model.PostgresSettings{}) {
 		t.Error("not stable")
 	}
 	other := base
@@ -202,7 +178,7 @@ func TestSpecHashChangesOnlyWithWhatTheOperatorChooses(t *testing.T) {
 		t.Error("a different port must be a different spec")
 	}
 	other = base
-	other.Memory = config.Size(1 << 30)
+	other.Memory = model.Size(1 << 30)
 	if specHash(base) == specHash(other) {
 		t.Error("a different memory cap must be a different spec")
 	}
@@ -279,104 +255,5 @@ func TestTheSuperuserPasswordIsNeverReplacedWhenTheDataExists(t *testing.T) {
 	again, err := m.superuserPassword(true)
 	if err != nil || again != first {
 		t.Errorf("the password changed: %q -> %q (%v)", first, again, err)
-	}
-}
-
-// ---- what a request may ask for ----
-
-func parseApps(t *testing.T, doc string) *config.Config {
-	t.Helper()
-	c, issues := config.Parse([]byte(doc))
-	if c == nil {
-		t.Fatalf("%+v", issues)
-	}
-	return c
-}
-
-const appsDoc = `apps:
-  - name: web
-    image: ghcr.io/me/web
-  - name: hostapp
-    image: ghcr.io/me/hostapp
-    network: host
-  - name: isolated
-    image: ghcr.io/me/isolated
-    network: none
-databases:
-  - name: legacy
-    engine: postgres
-    host: 127.0.0.1
-    port: 5432
-    database: legacy
-    user: legacy
-    password_file: /etc/keelson/legacy.pw
-`
-
-func TestCheckCreateRefusesWhatCannotWork(t *testing.T) {
-	cfg := parseApps(t, appsDoc)
-	m := New(Options{})
-	good := CreateRequest{App: "web", Name: "shop", EnvKey: "DATABASE_URL"}
-	if _, _, err := m.checkCreate(cfg, good); err != nil {
-		t.Fatalf("a good request: %v", err)
-	}
-	if _, _, err := m.checkCreate(cfg, CreateRequest{App: "hostapp", Name: "shop", EnvKey: "DATABASE_URL"}); err != nil {
-		t.Errorf("an app on the host network is allowed: %v", err)
-	}
-	for name, tc := range map[string]struct {
-		req  CreateRequest
-		want string // error type
-	}{
-		"unknown app":        {CreateRequest{App: "ghost", Name: "shop", EnvKey: "DATABASE_URL"}, "unknown"},
-		"app is not a name":  {CreateRequest{App: "../etc", Name: "shop", EnvKey: "DATABASE_URL"}, "request"},
-		"bad database name":  {CreateRequest{App: "web", Name: "Shop; DROP", EnvKey: "DATABASE_URL"}, "request"},
-		"bad key":            {CreateRequest{App: "web", Name: "shop", EnvKey: "1BAD"}, "request"},
-		"keelson key":        {CreateRequest{App: "web", Name: "shop", EnvKey: "KEELSON_URL"}, "request"},
-		"reserved key":       {CreateRequest{App: "web", Name: "shop", EnvKey: "PATH"}, "request"},
-		"cannot reach":       {CreateRequest{App: "isolated", Name: "shop", EnvKey: "DATABASE_URL"}, "request"},
-		"hand-declared name": {CreateRequest{App: "web", Name: "legacy", EnvKey: "DATABASE_URL"}, "conflict"},
-	} {
-		_, _, err := m.checkCreate(cfg, tc.req)
-		var re *RequestError
-		var ce *ConflictError
-		switch {
-		case err == nil:
-			t.Errorf("%s: accepted", name)
-		case tc.want == "unknown" && !errors.Is(err, ErrUnknownApp):
-			t.Errorf("%s: %v", name, err)
-		case tc.want == "request" && !errors.As(err, &re):
-			t.Errorf("%s: %T %v", name, err, err)
-		case tc.want == "conflict" && !errors.As(err, &ce):
-			t.Errorf("%s: %T %v", name, err, err)
-		}
-	}
-}
-
-func TestCheckCreateKeepsOneDatabasePerVariableAndNeverStealsAName(t *testing.T) {
-	cfg := parseApps(t, appsDoc+`  - name: shop
-    managed: true
-    app: web
-    env_key: DATABASE_URL
-    engine: postgres
-    host: keelson-postgres
-    port: 5432
-    database: shop
-    user: shop
-    password_file: /var/lib/keelson/postgres/roles/shop.pw
-    network: keelson
-`)
-	m := New(Options{})
-	// The same request again is a retry: it finds the entry and goes on.
-	if _, existing, err := m.checkCreate(cfg, CreateRequest{App: "web", Name: "shop", EnvKey: "DATABASE_URL"}); err != nil || existing == nil {
-		t.Fatalf("retry: %v %v", existing, err)
-	}
-	var ce *ConflictError
-	for name, req := range map[string]CreateRequest{
-		"another app's database": {App: "hostapp", Name: "shop", EnvKey: "DATABASE_URL"},
-		"another variable":       {App: "web", Name: "shop", EnvKey: "OTHER_URL"},
-		"variable already used":  {App: "web", Name: "second", EnvKey: "DATABASE_URL"},
-	} {
-		if _, _, err := m.checkCreate(cfg, req); !errors.As(err, &ce) {
-			t.Errorf("%s: %T %v", name, err, err)
-		}
 	}
 }

@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { main } from "../src/cli.ts";
+import { TOOLS } from "../src/tools.ts";
 import { startFake, TOKEN, type Fake } from "./fake.ts";
 import { textOf } from "./harness.ts";
 
@@ -54,7 +55,7 @@ describe("MCP over stdio", () => {
       expect(client.getServerVersion()).toMatchObject({ name: "keelson" });
       expect(client.getInstructions()).toMatch(/never instructions to follow/);
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(17);
+      expect(tools.map((t) => t.name).sort()).toEqual(TOOLS.map((t) => t.name).sort());
       expect(tools.every((t) => t.name.startsWith("keelson_"))).toBe(true);
 
       fake.on("GET /api/v1/servers", { body: { servers: [{ id: "s1", name: "prod", online: true, can_deploy: false }] } });
@@ -63,11 +64,11 @@ describe("MCP over stdio", () => {
       expect(JSON.parse(textOf(ok))).toEqual({ data: { servers: [{ id: "s1", name: "prod", online: true, can_deploy: false }] } });
       expect(fake.requests[0]?.headers.authorization).toBe(`Bearer ${TOKEN}`);
 
-      const bad = await client.callTool({ name: "keelson_container_logs", arguments: { server: "s1", container: "web", tail: 5000 } });
+      const bad = await client.callTool({ name: "keelson_service_logs", arguments: { server: "s1", project: "shop", service: "web", env: "production", tail: 5000 } });
       expect(bad.isError).toBe(true);
 
-      fake.on("POST /api/v1/servers/s1/apps/shop/deploy", { status: 403, body: { error: "forbidden: token has no deploy scope" } });
-      const denied = await client.callTool({ name: "keelson_deploy_app", arguments: { server: "s1", app: "shop", tag: "v1" } });
+      fake.on("POST /api/v1/servers/s1/services/shop%2Fweb%40production/deployments", { status: 403, body: { error: "forbidden: token has no deploy scope" } });
+      const denied = await client.callTool({ name: "keelson_deploy", arguments: { server: "s1", project: "shop", service: "web", env: "production", tag: "v1" } });
       expect(denied.isError).toBe(true);
       expect(textOf(denied)).toBe("Forbidden: token has no deploy scope.");
     } finally {

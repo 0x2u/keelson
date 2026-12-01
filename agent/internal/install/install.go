@@ -1,5 +1,5 @@
 // Package install puts the agent on a server: an unprivileged account, its files, certificates for mutual TLS, a
-// systemd unit and, when asked, the few privileges nginx needs. It is the one thing the dashboard asks a server to
+// systemd unit and the firewall rule it needs. It is the one thing the dashboard asks a server to
 // do over SSH, once; after that the agent runs on its own.
 package install
 
@@ -37,7 +37,8 @@ func (p Paths) at(rel string) string { return filepath.Join(p.Root, rel) }
 func (p Paths) Binary() string       { return p.at("usr/local/bin/keelson-agent") }
 func (p Paths) ConfDir() string      { return p.at("etc/keelson") }
 func (p Paths) ConfigDir() string    { return p.at("etc/keelson/config") }
-func (p Paths) Apps() string         { return p.at("etc/keelson/config/apps.yaml") }
+func (p Paths) Server() string       { return p.at("etc/keelson/config/server.yaml") }
+func (p Paths) ProjectsDir() string  { return p.at("etc/keelson/config/projects.d") }
 func (p Paths) TLSDir() string       { return p.at("etc/keelson/tls") }
 func (p Paths) Token() string        { return p.at("etc/keelson/token") }
 func (p Paths) DeploySecret() string { return p.at("etc/keelson/deploy-secret") }
@@ -50,7 +51,6 @@ func (p Paths) Meta() string         { return p.at("etc/keelson/install.json") }
 func (p Paths) DataDir() string      { return p.at("var/lib/keelson") }
 func (p Paths) Unit() string         { return p.at("etc/systemd/system/" + unitName) }
 func (p Paths) Sudoers() string      { return p.at("etc/sudoers.d/keelson") }
-func (p Paths) NginxDir() string     { return p.at("etc/nginx/keelson") }
 
 // Options configure an installation.
 type Options struct {
@@ -66,9 +66,6 @@ type Options struct {
 	// Name labels the server in the dashboard.
 	Name    string
 	Version string
-	// WithNginx gives the agent what it needs to switch traffic through nginx: a directory it can write the upstream
-	// file to, and permission to test and reload nginx, nothing else.
-	WithNginx bool
 	// AllowFrom, when set, is opened in ufw (if it is active) for the agent's port: the dashboard's address.
 	AllowFrom string
 
@@ -81,8 +78,8 @@ type Options struct {
 	// SkipDockerCheck lets tests install on a machine without Docker.
 	SkipDockerCheck bool
 	// Upgrade installs this binary over the one already installed, with the settings the installation remembers
-	// (listen address, host names, name, nginx): nothing else has to be given, and an agent that is not installed
-	// is refused. The apps file, secrets and certificate authority are kept as for any re-install.
+	// (listen address, host names, name): nothing else has to be given, and an agent that is not installed
+	// is refused. The configuration, secrets and certificate authority are kept as for any re-install.
 	Upgrade bool
 	// NoEnrolmentCode skips the enrolment code a fresh install ends with (an upgrade never makes one).
 	NoEnrolmentCode bool
@@ -101,7 +98,7 @@ type Bundle struct {
 	ClientCert   string `json:"client_cert"`
 	ClientKey    string `json:"client_key"`
 	AgentVersion string `json:"agent_version"`
-	// Notes are things the person installing should know (a closed firewall, nginx steps).
+	// Notes are things the person installing should know (a closed firewall).
 	Notes []string `json:"notes,omitempty"`
 	// Enrolment is an enrolment string for pasting into the dashboard instead of the five values above, valid until
 	// EnrolmentExpires (RFC 3339). It is absent for an upgrade and when the install was asked not to make one.
@@ -114,7 +111,6 @@ type meta struct {
 	Listen    string   `json:"listen"`
 	Hosts     []string `json:"hosts"`
 	Name      string   `json:"name"`
-	Nginx     bool     `json:"nginx"`
 	AllowFrom []string `json:"allow_from,omitempty"`
 }
 
@@ -214,7 +210,7 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 	if err := mkdir(sys, p.ConfDir(), 0o750, "root", ServiceUser); err != nil {
 		return Bundle{}, err
 	}
-	// The agent rewrites its apps file by renaming a new one over it, so it needs write access to the directory.
+	// The agent rewrites its configuration files by renaming new ones over them, so it needs write access to the directory.
 	if err := mkdir(sys, p.ConfigDir(), 0o750, ServiceUser, ServiceUser); err != nil {
 		return Bundle{}, err
 	}
@@ -238,10 +234,8 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 	if err != nil {
 		return Bundle{}, err
 	}
-	if !fileExists(p.Apps()) {
-		if err := put(sys, p.Apps(), []byte(starterApps), 0o640, ServiceUser, ServiceUser); err != nil {
-			return Bundle{}, err
-		}
+	if err := ensureConfig(sys, p); err != nil {
+		return Bundle{}, err
 	}
 
 	o.Log("preparing certificates for mutual TLS")
@@ -258,13 +252,6 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 	}
 
 	var notes []string
-	if o.WithNginx {
-		n, err := setUpNginx(sys, p)
-		if err != nil {
-			return Bundle{}, err
-		}
-		notes = append(notes, n...)
-	}
 
 	o.Log("installing the agent")
 	previous := readMeta(p)
@@ -276,12 +263,12 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 	if err := copyBinary(o.Binary, p.Binary()); err != nil {
 		return Bundle{}, fmt.Errorf("install the binary: %w", err)
 	}
-	unit := renderUnit(unitSpec{Listen: o.Listen, Nginx: o.WithNginx})
+	unit := renderUnit(unitSpec{Listen: o.Listen})
 	if err := put(sys, p.Unit(), []byte(unit), 0o644, "", ""); err != nil {
 		return Bundle{}, err
 	}
 
-	m := meta{Listen: o.Listen, Hosts: o.Hosts, Name: o.Name, Nginx: o.WithNginx, AllowFrom: previous.AllowFrom}
+	m := meta{Listen: o.Listen, Hosts: o.Hosts, Name: o.Name, AllowFrom: previous.AllowFrom}
 	port := listenPort(o.Listen)
 	if o.AllowFrom != "" {
 		switch {
@@ -352,8 +339,23 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 	return b, nil
 }
 
-// starterApps is the apps file a new agent starts with: nothing to manage yet. It is edited from the dashboard.
-const starterApps = "# Keelson apps file. Edit it here or from the dashboard: changes apply without a restart.\napps: []\n"
+// StarterServer is the server file a new agent starts with: nothing to manage yet, the platform's defaults. It is
+// edited here or from the dashboard, and changes apply without a restart.
+const StarterServer = "# Keelson server file: what belongs to this machine (proxy, notification channels, connections).\n" +
+	"# Projects go in projects.d/, one file each. Changes apply without a restart.\n" +
+	"schema: 2\nkind: server\n"
+
+// ensureConfig makes the configuration the agent starts from when there is none: the starter server file and an empty
+// projects.d, both writable by the agent's account. What exists is left alone.
+func ensureConfig(sys System, p Paths) error {
+	if err := mkdir(sys, p.ProjectsDir(), 0o750, ServiceUser, ServiceUser); err != nil {
+		return err
+	}
+	if fileExists(p.Server()) {
+		return nil
+	}
+	return put(sys, p.Server(), []byte(StarterServer), 0o640, ServiceUser, ServiceUser)
+}
 
 func mkdir(sys System, path string, mode os.FileMode, owner, group string) error {
 	if err := os.MkdirAll(path, mode); err != nil {
@@ -444,34 +446,6 @@ func ensureServerCert(sys System, p Paths, ca *CA, hosts []string, now time.Time
 		return err
 	}
 	return put(sys, p.ServerCert(), leaf.CertPEM, 0o644, "root", ServiceUser)
-}
-
-// setUpNginx gives the agent exactly what the nginx driver needs: a directory for the upstream file, and the right
-// to test and reload nginx. It returns the instructions the person still has to follow in nginx itself.
-func setUpNginx(sys System, p Paths) ([]string, error) {
-	if err := mkdir(sys, p.NginxDir(), 0o755, ServiceUser, ServiceUser); err != nil {
-		return nil, err
-	}
-	nginxBin, err := sys.LookPath("nginx")
-	if err != nil {
-		return nil, errors.New("nginx was asked for but is not installed on this server")
-	}
-	systemctl, err := sys.LookPath("systemctl")
-	if err != nil {
-		return nil, err
-	}
-	rule := fmt.Sprintf("# Written by keelson-agent install: the agent may test and reload nginx, nothing else.\n%s ALL=(root) NOPASSWD: %s reload nginx, %s -t\n", ServiceUser, systemctl, nginxBin)
-	if err := put(sys, p.Sudoers(), []byte(rule), 0o440, "root", "root"); err != nil {
-		return nil, err
-	}
-	if err := sys.ValidateSudoers(p.Sudoers()); err != nil {
-		_ = os.Remove(p.Sudoers())
-		return nil, fmt.Errorf("the sudoers rule for nginx was rejected: %w", err)
-	}
-	return []string{
-		"nginx: add `include /etc/nginx/keelson/*.conf;` to the http block, then use these in the apps file: " +
-			fmt.Sprintf("proxy: {type: nginx, upstreams_file: /etc/nginx/keelson/upstreams.conf, test: [sudo, %s, -t], reload: [sudo, %s, reload, nginx]}", nginxBin, systemctl),
-	}, nil
 }
 
 func copyBinary(from, to string) error {

@@ -12,8 +12,8 @@ import { KeelsonMark, KeelsonWordmark } from "@/components/brand";
 import { useFleetHealth } from "@/components/shell/use-fleet-health";
 import { useShellOwner } from "@/components/shell/shell-owner";
 import { serverDot } from "@/lib/server-dot-core";
-import { FOOTER_NAV, NAV, projectHref, projectsEntryLit, serversEntryLit, sidebarActive } from "@/lib/nav-core";
-import type { Tone } from "@/lib/status";
+import { FOOTER_NAV, NAV, projectHref, projectsEntryLit, serverHref, serversEntryLit, sidebarActive } from "@/lib/nav-core";
+import type { Tone } from "@/lib/status-core";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   DropdownMenu,
@@ -51,9 +51,11 @@ export interface SidebarServer {
 const NAV_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   "/": ICONS.home,
   "/projects": ICONS.project,
+  "/environments": ICONS.environment,
   "/servers": ICONS.server,
   "/delivery": ICONS.delivery,
   "/activity": ICONS.activity,
+  "/settings/connections": ICONS.connection,
   "/settings": ICONS.settings,
 };
 
@@ -213,10 +215,10 @@ function ServersMenu({ servers, onNavigate }: { servers: SidebarServer[]; onNavi
       icon={ICONS.server}
       items={servers.map((s) => {
         const view = serverDot(health[s.id]);
-        return { key: s.id, href: `/servers/${s.id}`, label: s.name, tone: view.tone, status: view.label, active: active.server === s.id };
+        return { key: s.id, href: serverHref(s.id), label: s.name, tone: view.tone, status: view.label, active: active.server === s.id };
       })}
       add={{ href: "/servers/new", label: "Add server", active: active.addServer }}
-      lit={(listShown) => serversEntryLit(pathname, listShown, owner)}
+      lit={(listShown) => serversEntryLit(pathname, listShown)}
       onNavigate={onNavigate}
     />
   );

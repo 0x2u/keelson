@@ -1,14 +1,19 @@
-// A Docker engine for scripts/capture-contract.sh, on a unix socket: the part of the Engine API that an agent with an apps
-// file touches while it runs, deploys an app without a proxy and answers its read endpoints. It runs nothing and pulls
-// nothing: a container exists in memory from `create` until `remove`, an image is "pulled" the moment it is asked for.
-// What the agent sends back to the dashboard is still its own code's doing; this only gives it an engine to ask.
+// The two servers scripts/capture-contract.sh puts around a real agent, in one process:
 //
-//   node scripts/contract-engine.mjs SOCKET [LOG]
+// - A Docker engine on a unix socket: the part of the Engine API that an agent with a configuration touches while it runs,
+//   deploys a container service and answers its read endpoints. It runs nothing and pulls nothing: a container exists in
+//   memory from `create` until `remove`, an image is "pulled" the moment it is asked for.
+// - Caddy's admin API on a loopback port: it keeps the configuration the agent loads and gives back any part of it, which
+//   is all the agent asks of Caddy.
+//
+// What the agent sends back to the dashboard is still its own code's doing; this only gives it something to ask.
+//
+//   node scripts/contract-engine.mjs SOCKET LOG ADMIN_PORT
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import http from "node:http";
 
-const [socket, log] = process.argv.slice(2);
+const [socket, log, adminPort] = process.argv.slice(2);
 const AT = "2026-01-01T00:00:00.000000000Z";
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
@@ -94,6 +99,8 @@ const engine = (method, path, query, body) => {
     if (method === "POST" && act === "restart") { c.running = true; return [204]; }
     if (method === "DELETE" && act === "") { containers.delete(c.Name); return [204]; }
     if (method === "POST" && act === "wait") return [200, { StatusCode: 0 }];
+    // What a step prints: nothing.
+    if (method === "GET" && act === "logs") return ["text", ""];
   }
   if (path === "/images/create" && method === "POST") {
     // A tag that does not exist, as a registry answers for it: the pull, and so the deployment, fails.
@@ -102,6 +109,10 @@ const engine = (method, path, query, body) => {
     return [200, { status: "Status: Image is up to date" }];
   }
   if (path === "/images/json") return [200, []];
+  if (path === "/system/df") {
+    const list = [...images.entries()].map(([ref, id]) => ({ Id: id, RepoTags: [ref], Created: Date.parse(AT) / 1000, Size: 1 << 20, SharedSize: 0, Containers: 0 }));
+    return [200, { LayersSize: list.length << 20, Images: list, Containers: [], Volumes: [], BuildCache: [] }];
+  }
   m = path.match(/^\/images\/(.+)\/json$/);
   if (m) {
     const ref = decodeURIComponent(m[1]);
@@ -142,3 +153,31 @@ http
     });
   })
   .listen(socket);
+
+// --- Caddy's admin API ---------------------------------------------------------------------------------------------
+
+let loaded = {};
+http
+  .createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (d) => chunks.push(d));
+    req.on("end", () => {
+      const url = new URL(req.url, "http://admin");
+      const reply = (status, payload) => {
+        if (log) appendFileSync(log, `admin ${req.method} ${req.url} -> ${status}\n`);
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(payload === undefined ? undefined : JSON.stringify(payload));
+      };
+      if (req.method === "POST" && url.pathname === "/load") {
+        try { loaded = JSON.parse(Buffer.concat(chunks).toString()); } catch { return reply(400, { error: "not JSON" }); }
+        return reply(200);
+      }
+      if (req.method === "GET" && url.pathname.startsWith("/config/")) {
+        let at = loaded;
+        for (const key of url.pathname.slice("/config/".length).split("/").filter(Boolean)) at = at?.[key];
+        return at === undefined ? reply(404, { error: "unknown path" }) : reply(200, at);
+      }
+      reply(404, { error: "the stand-in for Caddy does not serve " + req.method + " " + url.pathname });
+    });
+  })
+  .listen(Number(adminPort), "127.0.0.1");

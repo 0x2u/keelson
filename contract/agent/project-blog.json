@@ -1,0 +1,188 @@
+{
+  "applied_hash": "<hash>",
+  "enabled": true,
+  "environments": [
+    {
+      "enabled": true,
+      "from": "production",
+      "hosts": [],
+      "kind": "template",
+      "max": 3,
+      "name": "previews",
+      "per": "pull_request",
+      "server": "node-a",
+      "services": [],
+      "state": "unknown",
+      "ttl_seconds": 86400
+    },
+    {
+      "enabled": true,
+      "hosts": [
+        "blog.example.com",
+        "www.blog.example.com"
+      ],
+      "kind": "declared",
+      "name": "production",
+      "server": "node-a",
+      "services": [
+        "db",
+        "reindex",
+        "web"
+      ],
+      "state": "unknown"
+    }
+  ],
+  "hash": "<hash>",
+  "issues": [],
+  "modified_at": "2026-01-01T00:00:00Z",
+  "name": "blog",
+  "routes": [
+    {
+      "allow": [],
+      "env": "production",
+      "headers": {},
+      "hosts": [
+        "blog.example.com"
+      ],
+      "paths": [],
+      "to": [
+        "web"
+      ]
+    },
+    {
+      "allow": [],
+      "env": "production",
+      "headers": {},
+      "hosts": [
+        "www.blog.example.com"
+      ],
+      "paths": [],
+      "redirect": {
+        "code": 308,
+        "to": "https://blog.example.com{uri}"
+      },
+      "to": []
+    }
+  ],
+  "secrets": [
+    "SESSION_SECRET"
+  ],
+  "services": [
+    {
+      "database": {
+        "backups": {
+          "destinations": [
+            "local:/work/backups"
+          ],
+          "keep": 14,
+          "keep_days": 0,
+          "next_run": "2026-01-01T00:00:00Z",
+          "paused": false,
+          "recipients": 0,
+          "schedule": "40 3 * * *"
+        },
+        "database": "blog",
+        "engine": "postgres",
+        "has_password": false,
+        "host": "db.internal.example.com",
+        "managed": false,
+        "port": 5432,
+        "user": "blog"
+      },
+      "enabled": true,
+      "env": "production",
+      "hosts": [],
+      "kind": "database",
+      "project": "blog",
+      "service": "db",
+      "stale": [],
+      "state": "unknown",
+      "state_reason": "never deployed",
+      "triggers": {
+        "manual": true,
+        "pull_request": false,
+        "push": false,
+        "push_branches": [],
+        "push_paths": []
+      },
+      "uses": []
+    },
+    {
+      "enabled": true,
+      "env": "production",
+      "hosts": [],
+      "job": {
+        "action": "run",
+        "last_run": {
+          "env": "production",
+          "finished_at": "2026-01-01T00:00:00Z",
+          "id": "<run-1>",
+          "output": "pulling ghcr.io/example/blog-tools\nStatus: Image is up to date\nrunning reindex",
+          "project": "blog",
+          "service": "reindex",
+          "started_at": "2026-01-01T00:00:00Z",
+          "status": "succeeded",
+          "trigger": "manual"
+        },
+        "next_run": "2026-01-01T00:00:00Z",
+        "paused": false,
+        "schedule": "@hourly"
+      },
+      "kind": "job",
+      "project": "blog",
+      "service": "reindex",
+      "stale": [],
+      "state": "unknown",
+      "state_reason": "never deployed",
+      "triggers": {
+        "manual": true,
+        "pull_request": false,
+        "push": false,
+        "push_branches": [],
+        "push_paths": []
+      },
+      "uses": []
+    },
+    {
+      "enabled": true,
+      "env": "production",
+      "hosts": [
+        "blog.example.com"
+      ],
+      "kind": "container",
+      "last_deployment": {
+        "actor": "api",
+        "change_id": "<change-2>",
+        "created_at": "2026-01-01T00:00:00Z",
+        "env": "production",
+        "error": "docker: status 404: manifest for ghcr.io/example/blog:missing not found: manifest unknown: manifest unknown",
+        "finished_at": "2026-01-01T00:00:00Z",
+        "id": "<deployment-2>",
+        "kind": "container",
+        "project": "blog",
+        "service": "web",
+        "serving_version": "ghcr.io/example/blog:latest",
+        "started_at": "2026-01-01T00:00:00Z",
+        "status": "failed",
+        "trigger": "api",
+        "version": "ghcr.io/example/blog:missing"
+      },
+      "project": "blog",
+      "service": "web",
+      "stale": [],
+      "state": "live",
+      "triggers": {
+        "manual": true,
+        "pull_request": false,
+        "push": false,
+        "push_branches": [],
+        "push_paths": []
+      },
+      "updated_at": "2026-01-01T00:00:00Z",
+      "uses": [],
+      "version": "ghcr.io/example/blog:latest"
+    }
+  ],
+  "uses": [],
+  "volumes": []
+}

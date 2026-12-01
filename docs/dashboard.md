@@ -1,32 +1,121 @@
 # The dashboard
 
-The dashboard is a web application (Next.js, React, TypeScript) for one operator to control and observe every server. Agents deploy, health-gate, roll back, run jobs and send alerts on their own, so nothing breaks when the dashboard is off. This page describes what it shows and does. Installing and securing it is in [Hosting](./hosting.md), and the interface rules are in [UI guidelines](./design.md).
+The dashboard is a web application (Next.js, React, TypeScript) for one operator to control and observe every server. Agents deploy, health-gate, roll back, run jobs and send alerts on their own, so nothing breaks when the dashboard is off. This page describes what the dashboard shows and does, page by page. The words it uses (project, service, environment, deployment, connection, route) are defined in [Concepts](./concepts.md). Installing and securing it is in [Hosting](./hosting.md), and the interface rules are in [UI guidelines](./design.md).
 
-## What it shows
+## Layout
 
-- **Servers**: an overview of every server with its health, and a page per server with its apps (what they serve and their last deployment), every container with its state and health, scheduled jobs and recent deployments. A container shows live CPU, memory, network and process statistics and a live, filterable log. An app has a deploy dialog, a rollback and its history. A deployment shows its log as it happens, drawn as the pipeline *Source → Build → Release → Switch → Soak → Live*. A job lists its runs with their output and has a *Run now*.
-- **Projects**: one card per project (its live address, whether it is up, the commit that serves or is being deployed, a chip per environment) and a page per project. The page lists production first, then the other environments, the latest deployments and builds, and whether the last deployment failed while the previous version still serves. The verbs are **Deploy**, **Roll back** and **Promote** (staging to production, with the exact image).
-- **Jobs, Databases and Activity** across all servers. Activity is one feed of deployments, job runs, backups, alerts, the agents' audit entries and the dashboard's security events, filterable by kind, server, app, failures and period. An alert row shows its title, severity, server and app, and how its delivery ended: delivered, partly delivered (the failed channels are named), not delivered, not sent (no channel is set up), dropped, or suppressed by the cooldown. The list is the last 200 notifications each server keeps. A server on an older agent lists none, and a server whose history cannot be read says so. If a server's most recent alert was not delivered (or only partly) in the last 24 hours, Home and the sidebar flag it as needing attention.
-- **Fleet resources**: on wide screens the Servers list shows each server's disk, memory (used share) and load (per CPU) next to its status. They are coloured like the server's own verdict (from 85 % worth a look, from 95 % urgent; load from 1 per CPU), with a dash when the agent reports no value. Home shows the same three numbers on each server's card. The dashboard's thresholds are fixed. An agent alerts at the `disk_alert_percent` and `memory_alert_percent` of its own notification settings.
-- **Readiness**: a checklist per project and per server, computed from facts the agent keeps: a backup configured, a restore tested, an off-site copy, the encryption key proven, an alert channel tested, a health check, a rollback target, a second factor on the dashboard, matching versions, and the dashboard's own state backed up.
-- **A command palette** (`Ctrl+K` or `⌘K`) jumps to any page, project, server, app, domain, job, database or container. It also opens the dialog of an action (deploy, roll back, run a job, restart, start) with the target already chosen, but never acts by itself. `g` then `h`, `p`, `s`, `d`, `j` or `a` goes to a page, and `?` lists the shortcuts. There are light and dark themes.
+The sidebar has Home, Projects, Environments, Servers, Delivery and Activity. Under Projects and Servers a live list shows every project and server with a status dot (a project shows its worst environment), and a last line adds one (*New project*, *Add server*). Both lists fold away. The footer has Connections, Settings, the account menu (theme, a link to the documentation, sign out) and the dashboard's version, with *Update available* when a newer release is known.
 
-## Connecting GitHub
+The top bar has the search box, which opens the command palette, then a small indicator that says whether the pages follow the servers live (*Live*, *Reconnecting…*, or *Stale since* a time), the notifications bell, and, when `KEELSON_STEP_UP=on`, a padlock that unlocks sensitive changes.
 
-Three pieces, each optional, set under *Settings → Integrations*:
+- `Ctrl+K` or `⌘K` opens the command palette. It jumps to any page, project (and each of its tabs), service, environment, server, connection, host or deployment waiting for approval. It also opens the dialog of an action (deploy, roll back, promote) with the service already chosen, but never acts by itself.
+- `g` then `h`, `p`, `e`, `s`, `a` or `c` goes to Home, Projects, Environments, Servers, Activity or Connections. `?` lists the shortcuts.
+- There are light and dark themes, and a theme that follows the system.
 
-- **A token** (read-only, plus an optional commit status). Paste a fine-grained token with read access to Contents, Actions and Metadata on the repositories you deploy. It is stored encrypted, checked against GitHub before it is saved, and only used from the dashboard's server. The only thing Keelson writes to GitHub is commit statuses: `keelson/preview` for a preview and `keelson/build` for a build (they need *Commit statuses: read and write*; without it previews work and no status is posted). An app's **Source** page then links the app to its repository and branch and shows the latest commits in one table with their CI result and what happened to each on this server (serving, deploying, deployed before, deploy failed), the commit currently serving and how many commits it is behind the branch, and the latest workflow runs. A commit is matched to a deployment when the image is tagged with its SHA (what `${{ github.sha }}` gives in CI); an image tagged otherwise, or deployed by digest, is shown as not matching a commit. **Deploy** on a commit rolls out that commit's image, and is disabled while its CI failed or is unfinished, while another deployment runs, or without a deploy secret. Answers are cached for 30 seconds to stay under GitHub's hourly quota.
-- **A webhook** for automatic deploys when a CI workflow succeeds, and for previews: [Hosting](./hosting.md#github-webhook-automatic-deploys-and-previews).
-- **A GitHub App** so that the agent builds and deploys each push or pull request without a CI workflow, and so that an app can be added from a repository: [Hosting](./hosting.md#github-app-build-and-deploy-from-pushes-and-pull-requests) and [Add an app from a repository](./hosting.md#add-an-app-from-a-repository). The App needs the dashboard to have an https address (`KEELSON_PUBLIC_URL`, set by the installer's `--domain`); without GitHub, **New project → From an image** deploys a ready-made image, see [Add an app from an image](./hosting.md#add-an-app-from-an-image).
+The pages refresh themselves when a server reports a change. A server that does not answer is said so where its data would be (*Not answering*, *Can't tell*), never shown as an empty list.
 
-## Other features, documented with hosting
+## Home
 
-- [Domains](./hosting.md#domains-cloudflare-dns-and-domain-checks): Cloudflare DNS records and live DNS, HTTPS and certificate checks while an app is added. The HTTPS check warns when the certificate has 14 days or fewer left and fails at 3 days or fewer (or once expired): the proxy renews certificates itself, so check that ports 80 and 443 are reachable and that DNS points at the server.
-- [Environment variables](./hosting.md#environment-variables-write-only): add, replace, delete or import a `.env` file for an app (and for its previews) without SSH. Values are write-only once saved; agent-side storage is in [Environment variables and secrets](./reference/environment.md).
-- [API tokens](./hosting.md#api-tokens-rest-api-and-mcp): scoped, expiring tokens for scripts, CI and the [MCP server](./mcp.md).
-- **Delivery**: the four DORA numbers for the whole fleet over 24 hours, 7 days or 30 days, with a line per server ([Delivery performance](./reference/delivery.md)).
-- Notifications: *Settings → Notifications* edits the agent's notification settings across servers ([Notifications](./reference/notifications.md)).
-- Server settings: configuration editing (forms and a YAML editor with validation, diff and versions), updating the agent, and removing a server ([Servers](./reference/servers.md)).
+A matrix: a row per project, a column per environment (production, then staging, then the others by name). Each cell has a status dot, the version that serves and since when. A cell that is not fine says why in one line under it (for example `Down: connection refused`, or that the last deployment failed while the previous version still serves). A failed deployment stops being flagged 24 hours after it ended, except a failed rollback, which stays until something else serves. A server that does not answer shows as *Not answering* in the cells of its projects, with when it last answered. Rows with a problem come first, and a project that has previews shows how many, linking to [Environments](#environments).
+
+Under the matrix, *Recent activity* lists the last five deployments and failed job runs of the last 24 hours, with links to *Failures only* and *All activity*. Home has *New project* and *Add server* in its header. With no server yet it says so and points at *Add server*.
+
+## Projects
+
+`/projects` lists every project: its state, its environments with their dots, its latest deployment and the servers that hold it. A line says when services need a redeploy or the project's file has issues.
+
+**New project** (`/projects/new`) has three doors. All of them end at the project file, shown as text, checked by the agent as you type, and written only when you press *Create*.
+
+- **From a repository.** Pick a repository the connected GitHub can reach, or a checkout on the server (a directory the agent builds from), and optionally a branch. Keelson reads the repository and proposes the services: it recognises a Dockerfile, a Next.js app (server or static export), a Vite app or a static site generator (Astro, Eleventy, Gatsby, Docusaurus, VitePress, Create React App, SvelteKit with the static adapter), a Node API, a Go or Python service, a Discord, Telegram or Slack bot, a browser extension, a static site and a compose file, with a sentence saying what made each guess. Without GitHub connected, public repositories can be read and private ones need a connection ([Hosting](./hosting.md#github)). The next step, *What it is*, lets you keep or drop each proposed service, give a host to the ones that answer HTTP, choose the connections they need (a bot needs its Discord or Telegram connection), pick the trigger (as suggested, every push, or a release tag) and the branch, and add a service by hand when the detection missed one. What the detection cannot tell, such as a port, is asked for rather than guessed.
+- **From an image.** Run a public image, with its tag (`traefik/whoami:v1.10.3`), on a port, with an optional health path and an optional domain.
+- **Import a project file.** Paste a project file you already have. It is checked as you paste it and created as it is.
+
+Each door asks for the project's name and the server it goes to. A project goes to an online server that is not read-only here. The file step has *Take the proposal back* after you edit the text by hand, because editing ends the link with the form. It warns about a service that answers HTTP and has no host.
+
+**A project page** (`/projects/[project]`) has a header (its state, the server and the repository it is built from) and tabs. When several servers hold the project a picker chooses which one is shown, and `?server=` follows you from tab to tab. A count and a dot on a tab say how many things it holds and whether one needs a look.
+
+| Tab | Shows |
+|---|---|
+| Services | A row per service (its kind beside it) and a column per environment. Each cell: a dot, the version (a link to the service), when it changed, and a line when it is not fine or must be deployed again. |
+| Environments | The declared environments with their state, what they serve and their hosts, and the previews. *New preview* creates one from a template with the versions you name, and each preview can be deleted. |
+| Routes | The hosts of the project, their environment and kind, where they go and their restrictions. |
+| Resources | Databases (engine, state), volumes and declared secrets. |
+| Connections | The connections the project's services use, whether the server holds them in full, and who uses them. |
+| Configuration | The project's file as text with a live check, its versions, and *Delete the project*. |
+| Activity | The Activity feed filtered to this project. |
+
+## Services
+
+A service has one page per environment (`/projects/[project]/services/[service]?env=staging`), and a switch at the right of its tabs moves between its environments. The header shows its state and, when it is not fine, the cause.
+
+**Overview.** *Serving*: the version, the previous one, hosts, health and, by kind, a job's schedule and last run, or a database's engine and backups. *Deployments*: the latest deployments with their version, trigger, who started them and how long they took, each linking to its page. *Logs and stats*: for a container, live CPU, memory, network and a filterable log.
+
+**Configuration.** *Variables and secrets*: the names the project declares, where each has a value (this service, every service in the environment, the project or the server) and which wins. Values are write-only: you can *Set*, *Replace* or remove one, and a change that needs a redeploy says so. *Build variables* are arguments of the service's builds and end up in the image. *Connections used*. *Recipe*: what starts a deployment, what a deployment goes through and, for a service that publishes, where.
+
+**Actions** are in the header. *Deploy* opens a dialog that takes a tag or a digest (container, database) or a version (the other kinds), or a commit to build, and offers the versions that ran before. The menu has *Roll back* (to the version served before the current one), *Promote* (what serves here, as it is, to another environment of the service), and for a container *Start*, *Restart* and *Stop*. Each action says what it will change before it runs, and is disabled with its reason when it cannot be used. A server without a deploy secret is read-only here: every action is disabled with *Read-only server*. A service whose deployments wait for approval says so.
+
+## Deployments
+
+A deployment page (`/deployments/[id]`) opens from a service's history, Home, Activity or a notification. The header has the service and environment, the status, the version and the server.
+
+- **Summary.** One paragraph: a deployment that went well says what serves since when. One that failed, was cancelled or was rolled back says why, at which step, and which version still serves.
+- **Steps.** A vertical timeline of what the deployment planned: fetch the source, before the build, build, before activation, activate, verify it is healthy, after activation, live. Each step has its status and duration, a failed step is open with what the engine said, and the ones never reached are muted. A deployment that went well collapses to one line.
+- **Log.** Streamed while the deployment runs and grouped by step, with copy and download.
+- **Facts.** Trigger, who, commit, version, previous version, the version serving after it, times and, when asked, the approval.
+- **Approval.** A deployment held by a manual gate shows who asked to deploy what, what keeps serving until then, and *Approve* and *Reject* (each with an optional comment, kept in the audit log).
+
+Actions follow the state. One button leads: *Approve* while a decision is owed, *Cancel* while it runs, *Roll back* or *Retry* once it is over. The menu holds the rest: *Retry* (deploys the same version again as a new deployment), *Roll back* and *Promote* (offered on the deployment that is the service's latest). See [Deployments](./reference/deployments.md) for what the agent does.
+
+## Environments
+
+`/environments` shows which version runs where: a row per service, a column per environment, and under a cell that is not what production runs, *differs from production* and a *Promote* that would align it. `?project=` narrows it to one project. Previews are listed under it with their address, status, commit and expiry ([Previews](./reference/previews.md)).
+
+## Servers
+
+`/servers` lists every server: its state, agent version (with *Update available* when the dashboard carries a newer one, or *Newer than this dashboard*), how many services it runs and when it last answered. A server that connects out says so, and a build machine is marked as one.
+
+**Add server** (`/servers/new`) has one main card, *Connect with one command*: a one-time code and a `curl … | sudo sh` line to run on the server. The page waits and turns into a link when the server connects ([Agents that connect out](./reference/relay.md)). The dashboard must have an https address for this ([Hosting](./hosting.md#reaching-the-agents)). *Advanced* folds away the other ways, each a tab: *Install over SSH*, *Enrol with a code*, *A computer that connects* (a Mac or laptop that builds images and serves nothing), *Run it yourself*, *Existing agent* (an address and a token) and *Import a file* (several servers from a JSON file). See [Servers](./reference/servers.md).
+
+**A server page** has these tabs:
+
+| Tab | Shows |
+|---|---|
+| Overview | The verdict when the agent does not answer, *Services here* (each with its state and cause, and links to the server's jobs, databases and containers), the machine's resources, the latest three deployments and the proxy in one line. |
+| Proxy | The routes the proxy serves (hosts, where they go, version, state), whether its live configuration matches what the agent generates, and the services without a route ([Proxy](./reference/proxy.md)). |
+| System | The build queue, the machine's resources over a range of hours, what the agent stores and for how long, the platform (agent, Docker and system facts, *Agent update available*) and, folded away, what Docker keeps on disk. |
+| Observed | The containers Docker holds that no project's file declares. Keelson shows them and does not manage them; *Adopt* writes one into a project's file from its real state. |
+| Settings | How the dashboard reaches the server (its address and certificates, or the connection the server keeps open), the *Agent* card with its update and uninstall, the public address, the domain new projects get by default, and *Remove this server*. |
+
+A machine that only builds has Overview, System and Settings. Pages without a tab bar: the server's containers (`/servers/[id]/containers`, with a page per container), its jobs and databases (`/servers/[id]/jobs`, `/servers/[id]/databases`, each with a *Run now*, *Back up now* or *Restore* where the kind has it), its **Configuration** (`/servers/[id]/config`, the server's own file as text with versions, see [Configuration](./reference/configuration.md)), **Update the agent** and **Uninstall the agent**. *Update the agent* shows the version running and the one this dashboard carries. For a server that connects out it shows the command to run on the server, and for one added over SSH a wizard. A server whose agent is newer than the dashboard is not offered the update: update the dashboard first.
+
+## Notifications
+
+The bell in the top bar counts what is new and lists it for the last seven days: a failed or rolled-back deployment, a deployment waiting for approval, a service that is down, degraded or blocked, an agent that does not answer, a failed backup or restore test, a proxy out of sync. A condition that lasts is one item, and it stays in the list, quiet, once it ends. Each item links to the page that explains it, and *Mark all as read* clears the count. A successful deployment is not a notification. Where an agent sends alerts is set in [Settings](#settings), under Notifications.
+
+## Activity
+
+`/activity` is the record of everything, newest first: deployments, job runs, backups, alerts, changes made through the dashboard, the API or a CI workflow (who, from where), and security events. It filters by kind, server, project, service, person, failures only and period, and the filters are in the address. A server that does not answer is a row of its own, and one whose history cannot be read is named above the list. Home, projects and servers link here with their filter set.
+
+## Delivery
+
+`/delivery` shows the four delivery measures for the whole fleet over 24 hours, 7 days or 30 days, with a line per server ([Delivery performance](./reference/delivery.md)).
+
+## Connections
+
+*Connections* (`/settings/connections`) is the library of connections: bots, webhooks, backup buckets, registries and accounts, each named `<type>/<name>`, added once and assigned to the servers that use them. The secret half of a connection is stored encrypted and sent to a server only when you assign it. Each row can be tested, assigned to servers, edited and deleted. See [Connections](./reference/connections.md). GitHub and Cloudflare are connections of the dashboard's own scope: no agent ever receives them.
+
+## Settings
+
+`/settings` is the dashboard's own: who can sign in, what can call its API, the outside services it talks to. Its overview says where each section stands in one line and ends with *About* (the dashboard's version, the agent it installs, and the update, see [Hosting](./hosting.md#upgrading)). The sections:
+
+- **Security**: an authenticator app, passkeys, recovery codes, and the signed-in sessions, each of which can be revoked ([Security](./reference/security.md)).
+- **API tokens**: scoped, expiring tokens for scripts, CI and the [MCP server](./mcp.md) ([Hosting](./hosting.md#api-tokens-rest-api-and-mcp)).
+- **Connections**: the library above.
+- **Notifications**: one place for where each server reports deployments, services going down and failing jobs. The channels are connections from the library, and a server's file names the ones it uses ([Notifications](./reference/notifications.md)).
+- **Retention**: for each server, how many deployments and how long logs, artifacts and stats are kept, and the form that changes it in the server's file.
+- **Capabilities**: what the model can express and what the agent runs today, from the agents themselves. The dashboard builds its menus and forms from this list.
+- **Backup**: downloads a consistent copy of the dashboard's own database, and says when the last one was taken ([Hosting](./hosting.md#what-to-back-up)).
+- **Integrations** (`/settings/integrations`): connecting the GitHub App and Cloudflare, described in [Hosting](./hosting.md#github).
 
 ## Versions
 

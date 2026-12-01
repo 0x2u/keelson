@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { canRunApps, platformFor, runTargets } from "@/lib/machine-core";
+import { canRunServices, platformFor, runTargets } from "@/lib/machine-core";
 
-describe("which servers run apps", () => {
+describe("which servers run services", () => {
   const direct = { transport: "direct" as const, serves: false };
   const server = { transport: "relay" as const, serves: true };
   const laptop = { transport: "relay" as const, serves: false };
@@ -14,12 +14,12 @@ describe("which servers run apps", () => {
 
   it("leaves out the servers that do not serve, keeping the order of the others", () => {
     expect(runTargets(servers).map((s) => s.id)).toEqual(["a", "s", "b"]);
-    expect(servers.map(canRunApps)).toEqual([true, false, true, true]);
+    expect(servers.map(canRunServices)).toEqual([true, false, true, true]);
   });
 
-  it("treats a direct server as one that runs apps whatever its serves flag says", () => {
-    expect(canRunApps({ transport: "direct", serves: true })).toBe(true);
-    expect(canRunApps({ transport: "direct", serves: false })).toBe(true);
+  it("treats a direct server as one that runs services whatever its serves flag says", () => {
+    expect(canRunServices({ transport: "direct", serves: true })).toBe(true);
+    expect(canRunServices({ transport: "direct", serves: false })).toBe(true);
   });
 });
 

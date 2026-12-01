@@ -1,0 +1,179 @@
+import type { Deployment, Ref } from "@/contract/types";
+import { refKey } from "@/lib/agent-core";
+import { audited } from "@/lib/ops/audit";
+import { requireScope, type OpsContext } from "@/lib/ops/context";
+import { fromError, invalid, ok, type OpResult } from "@/lib/ops/result";
+
+// The operations on deployments, written once for the pages' actions, the operator API and the MCP. Each one checks the
+// credential's scope, checks its input, asks the agent, and writes the audit line. The agent decides the rest (a gate, a
+// busy service, nothing to roll back to) and its refusal comes back as the operation's own.
+
+const subjectOf = (r: Ref): string => `${r.project}/${r.service}@${r.env}`;
+const DIGEST = /^sha256:[a-f0-9]{64}$/;
+const TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
+const COMMIT = /^[0-9a-f]{7,64}$/;
+const ENVIRONMENT = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+export interface DeployInput {
+  ref: Ref;
+  /** Exactly one of these says what to deploy. */
+  version?: string;
+  tag?: string;
+  digest?: string;
+  /** A commit, to build. */
+  sha?: string;
+  branch?: string;
+  /** Who asks, for a request that does not come from the API itself (a webhook says "push", "tag" or "workflow", as the agent names its triggers); "api" when absent. */
+  trigger?: string;
+  /** When the code was committed (RFC 3339): the agent measures the lead time of a change from it. */
+  committedAt?: string;
+  /** One per intended action: a repeat of the same call is answered with the first one's result. */
+  idempotencyKey?: string;
+}
+
+/** Checks the input of a deploy: one thing to deploy, and a well-formed one. Returns what to send. */
+function deployBody(input: DeployInput): OpResult<{ version?: string; tag?: string; digest?: string; sha?: string; branch?: string }> {
+  const given = (["version", "tag", "digest", "sha"] as const).filter((k) => (input[k] ?? "").trim() !== "");
+  if (given.length !== 1) return invalid("version", given.length === 0 ? "Say what to deploy: a version, a tag, a digest or a commit." : "Say one thing to deploy: a version, a tag, a digest or a commit, not several.");
+  const key = given[0];
+  const value = (input[key] as string).trim();
+  if (key === "digest" && !DIGEST.test(value)) return invalid("digest", "A digest looks like sha256: followed by 64 hexadecimal characters.");
+  if (key === "tag" && !TAG.test(value)) return invalid("tag", "A tag has letters, digits, dots, dashes and underscores, and no spaces.");
+  if (key === "sha" && !COMMIT.test(value)) return invalid("sha", "A commit is 7 to 64 hexadecimal characters.");
+  if (key === "version" && (value.length > 200 || /\s/.test(value))) return invalid("version", "A version has no spaces.");
+  const branch = input.branch?.trim();
+  return ok({ [key]: value, ...(branch ? { branch } : {}) });
+}
+
+export async function deploy(ctx: OpsContext, input: DeployInput): Promise<OpResult<Deployment>> {
+  return audited(
+    ctx,
+    "deployment_deploy",
+    subjectOf(input.ref),
+    async () => {
+      const refused = requireScope(ctx, "deploy");
+      if (refused) return refused;
+      const body = deployBody(input);
+      if (!body.ok) return body;
+      try {
+        // A commit is built from an archive the agent downloads: it is told where, with a token that only lives for this build.
+        const source = body.value.sha && ctx.sourceFor ? await ctx.sourceFor(input.ref, body.value.sha) : undefined;
+        return ok(
+          await ctx.agent.send("POST /v2/services/{ref}/deployments", {
+            params: { ref: refKey(input.ref) },
+            body: { ...body.value, ...(source ? { source } : {}), trigger: input.trigger ?? "api", ...(input.committedAt ? { committed_at: input.committedAt } : {}) },
+            idempotencyKey: input.idempotencyKey,
+          }),
+        );
+      } catch (err) {
+        return fromError(err);
+      }
+    },
+    (d) => d.version,
+  );
+}
+
+export interface RollbackInput {
+  ref: Ref;
+  idempotencyKey?: string;
+}
+
+/** Puts the service back to the version it served before its last deployment. */
+export async function rollback(ctx: OpsContext, input: RollbackInput): Promise<OpResult<Deployment>> {
+  return audited(
+    ctx,
+    "deployment_rollback",
+    subjectOf(input.ref),
+    async () => {
+      const refused = requireScope(ctx, "deploy");
+      if (refused) return refused;
+      try {
+        return ok(await ctx.agent.send("POST /v2/services/{ref}/rollback", { params: { ref: refKey(input.ref) }, idempotencyKey: input.idempotencyKey }));
+      } catch (err) {
+        return fromError(err);
+      }
+    },
+    (d) => `to ${d.version}`,
+  );
+}
+
+export interface PromoteInput {
+  /** The service whose version is promoted. */
+  ref: Ref;
+  /** The environment that receives it. */
+  to: string;
+  idempotencyKey?: string;
+}
+
+/** Deploys to another environment exactly what serves in this one, with no rebuild. */
+export async function promote(ctx: OpsContext, input: PromoteInput): Promise<OpResult<Deployment>> {
+  return audited(
+    ctx,
+    "deployment_promote",
+    `${subjectOf(input.ref)} to ${input.to}`,
+    async () => {
+      const refused = requireScope(ctx, "deploy");
+      if (refused) return refused;
+      const to = input.to.trim();
+      if (!ENVIRONMENT.test(to)) return invalid("to", "Name the environment to promote to.");
+      if (to === input.ref.env) return invalid("to", "An environment cannot be promoted to itself.");
+      try {
+        return ok(await ctx.agent.send("POST /v2/services/{ref}/promote", { params: { ref: refKey(input.ref) }, body: { to }, idempotencyKey: input.idempotencyKey }));
+      } catch (err) {
+        return fromError(err);
+      }
+    },
+    (d) => d.version,
+  );
+}
+
+export interface DeploymentInput {
+  id: string;
+  idempotencyKey?: string;
+}
+
+/** An id is what the agent wrote: a short run of characters that cannot climb a path. */
+const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+async function onDeployment(ctx: OpsContext, event: string, input: DeploymentInput, call: () => Promise<Deployment>): Promise<OpResult<Deployment>> {
+  return audited(ctx, event, `deployment ${input.id}`, async () => {
+    const refused = requireScope(ctx, "deploy");
+    if (refused) return refused;
+    if (!ID.test(input.id)) return invalid("id", "That is not a deployment id.");
+    try {
+      return ok(await call());
+    } catch (err) {
+      return fromError(err);
+    }
+  });
+}
+
+/** Stops a deployment that is pending or running. */
+export const cancel = (ctx: OpsContext, input: DeploymentInput): Promise<OpResult<Deployment>> =>
+  onDeployment(ctx, "deployment_cancel", input, () => ctx.agent.send("POST /v2/deployments/{id}/cancel", { params: { id: input.id }, idempotencyKey: input.idempotencyKey }));
+
+/** Deploys the same version again as a new deployment. */
+export const retry = (ctx: OpsContext, input: DeploymentInput): Promise<OpResult<Deployment>> =>
+  onDeployment(ctx, "deployment_retry", input, () => ctx.agent.send("POST /v2/deployments/{id}/retry", { params: { id: input.id }, idempotencyKey: input.idempotencyKey }));
+
+export interface DecisionInput extends DeploymentInput {
+  comment?: string;
+}
+
+const COMMENT_MAX = 500;
+
+function decision(event: string, path: "POST /v2/deployments/{id}/approve" | "POST /v2/deployments/{id}/reject") {
+  return async (ctx: OpsContext, input: DecisionInput): Promise<OpResult<Deployment>> => {
+    const comment = input.comment?.trim();
+    if (comment && comment.length > COMMENT_MAX) {
+      return audited(ctx, event, `deployment ${input.id}`, async () => invalid("comment", `A comment is at most ${COMMENT_MAX} characters.`));
+    }
+    return onDeployment(ctx, event, input, () => ctx.agent.send(path, { params: { id: input.id }, body: comment ? { comment } : {}, idempotencyKey: input.idempotencyKey }));
+  };
+}
+
+/** Lets a deployment that waits behind a manual gate go on. */
+export const approve = decision("deployment_approve", "POST /v2/deployments/{id}/approve");
+
+/** Refuses a deployment that waits behind a manual gate: it is cancelled. */
+export const reject = decision("deployment_reject", "POST /v2/deployments/{id}/reject");

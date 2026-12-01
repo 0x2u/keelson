@@ -1,0 +1,33 @@
+{
+  "items": [
+    {
+      "enabled": true,
+      "from": "production",
+      "hosts": [],
+      "kind": "template",
+      "max": 3,
+      "name": "previews",
+      "per": "pull_request",
+      "server": "node-a",
+      "services": [],
+      "state": "unknown",
+      "ttl_seconds": 86400
+    },
+    {
+      "enabled": true,
+      "hosts": [
+        "blog.example.com",
+        "www.blog.example.com"
+      ],
+      "kind": "declared",
+      "name": "production",
+      "server": "node-a",
+      "services": [
+        "db",
+        "reindex",
+        "web"
+      ],
+      "state": "unknown"
+    }
+  ]
+}

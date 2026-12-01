@@ -2,7 +2,7 @@
   "name": "keelson-mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "MCP server for Keelson: a thin, token-scoped client of the dashboard API v1.",
+  "description": "MCP server for Keelson: a thin, token-scoped client of the dashboard's operator API (/api/v1).",
   "type": "module",
   "license": "MIT",
   "packageManager": "pnpm@12.14.0",

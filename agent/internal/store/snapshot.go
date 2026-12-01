@@ -28,8 +28,8 @@ func (s *Store) Snapshot(ctx context.Context, dest string) error {
 // (so an agent that restarts in a loop does not push the good copies out with copies of whatever it found), then removes the
 // oldest beyond keep. It returns the path written, or "" when the newest copy was recent enough.
 //
-// agent.db holds the deployment history, the state of what serves (app_state), the previews and the replay and enrolment
-// ledgers. Without it the agent starts blank: the apps file still says what to run, but not what was serving.
+// agent.db holds the deployment history, the state of what serves (service_state), the generated environments and the replay
+// and enrolment ledgers. Without it the agent starts blank: the project files still say what to run, but not what was serving.
 func (s *Store) SnapshotInto(ctx context.Context, dir string, now time.Time, every time.Duration, keep int) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err

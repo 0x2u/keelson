@@ -1,0 +1,14 @@
+{
+  "hash": "<hash>",
+  "issues": [
+    {
+      "code": "unknown_key",
+      "file": "projects.d/blog.yaml",
+      "line": 37,
+      "message": "unknown key \"colour\" in the document",
+      "path": "blog.colour",
+      "severity": "error"
+    }
+  ],
+  "ok": false
+}

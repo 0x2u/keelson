@@ -13,16 +13,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // metricTimeout bounds one query to Prometheus. A slow Prometheus counts as a failed evaluation, not as a hung deployment.
 const metricTimeout = 10 * time.Second
 
-// metricGate is one metric of the app's analysis while a soak runs.
+// metricGate is one metric of the service's analysis while a soak runs.
 type metricGate struct {
-	m     config.Metric
-	query string    // the query with {{app}}, {{container}} and {{version}} replaced
+	m     model.Metric
+	query string    // the query with {{service}}, {{container}} and {{version}} replaced
 	next  time.Time // when it is asked next
 	evals int
 	bad   int // evaluations in a row that failed
@@ -30,18 +30,26 @@ type metricGate struct {
 	ok    bool // the last evaluation held: the events say it again only when this changes
 }
 
-// newGates prepares the metrics of the app for a soak that starts now. The first evaluation is one interval in, so that a
-// rate has samples of the new version to work on.
-func (d *Deployer) newGates(a config.App, container, ref string) []*metricGate {
-	if a.Analysis == nil {
+// newGates prepares the metrics of the service's analysis for a soak that starts now. The first evaluation is one
+// interval in, so that a rate has samples of the new version to work on.
+func (e *Engine) newGates(r *Run, container string) []*metricGate {
+	an := analysisOf(r.Container())
+	if an == nil {
 		return nil
 	}
-	start := d.now()
-	gates := make([]*metricGate, 0, len(a.Analysis.Metrics))
-	for _, m := range a.Analysis.Metrics {
-		gates = append(gates, &metricGate{m: m, query: config.ExpandQuery(m.Query, a.Name, container, ref), next: start.Add(m.EveryOrDefault())})
+	start := e.now()
+	gates := make([]*metricGate, 0, len(an.Metrics))
+	for _, m := range an.Metrics {
+		gates = append(gates, &metricGate{m: m, query: expandQuery(m.Query, r.Ref.Base(), container, r.Version), next: start.Add(an.Every())})
 	}
 	return gates
+}
+
+// expandQuery replaces {{service}}, {{container}} and {{version}} in a query. The values go inside a PromQL string, so a
+// backslash, a double quote and a newline in them are escaped.
+func expandQuery(query, service, container, version string) string {
+	esc := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
+	return strings.NewReplacer("{{service}}", esc.Replace(service), "{{container}}", esc.Replace(container), "{{version}}", esc.Replace(version)).Replace(query)
 }
 
 // nextGate is the earliest moment a gate wants to be asked, the zero time when there is none.
@@ -65,16 +73,16 @@ func describeGates(gates []*metricGate) string {
 
 // gateRound asks every gate that is due, and the ones that were never asked when final is set, and returns the error that
 // ends the soak: a gate whose evaluation failed failure_limit times in a row.
-func (d *Deployer) gateRound(ctx context.Context, id string, a config.App, gates []*metricGate, final bool) error {
+func (e *Engine) gateRound(ctx context.Context, r *Run, an *model.Analysis, gates []*metricGate, final bool) error {
 	for _, g := range gates {
-		if now := d.now(); now.Before(g.next) && !(final && g.evals == 0) {
+		if now := e.now(); now.Before(g.next) && !(final && g.evals == 0) {
 			continue
 		}
-		g.next = g.next.Add(g.m.EveryOrDefault())
-		for !g.next.After(d.now()) { // a slow round must not make it ask twice to catch up
-			g.next = g.next.Add(g.m.EveryOrDefault())
+		g.next = g.next.Add(an.Every())
+		for !g.next.After(e.now()) { // a slow round must not make it ask twice to catch up
+			g.next = g.next.Add(an.Every())
 		}
-		if err := d.evaluate(ctx, id, a, g); err != nil {
+		if err := e.evaluate(ctx, r, an, g); err != nil {
 			return err
 		}
 	}
@@ -82,8 +90,8 @@ func (d *Deployer) gateRound(ctx context.Context, id string, a config.App, gates
 }
 
 // evaluate asks one gate its query once and judges the answer.
-func (d *Deployer) evaluate(ctx context.Context, id string, a config.App, g *metricGate) error {
-	values, err := d.queryPrometheus(ctx, a.Analysis.PrometheusAddress(), g.query)
+func (e *Engine) evaluate(ctx context.Context, r *Run, an *model.Analysis, g *metricGate) error {
+	values, err := e.queryPrometheus(ctx, an.PrometheusAddress(), g.query)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -93,8 +101,10 @@ func (d *Deployer) evaluate(ctx context.Context, id string, a config.App, g *met
 	switch {
 	case err != nil:
 		text, bad = fmt.Sprintf("the query failed: %v", err), true
+	case len(values) == 0 && an.OnNoData() == model.NoDataIgnore:
+		return nil // no evaluation: it neither counts for nor against the version
 	case len(values) == 0:
-		text, bad = "the query returned no data", g.m.FailsOnNoData()
+		text, bad = "the query returned no data", an.OnNoData() == model.NoDataFail
 	default:
 		text, bad = judge(g.m, values)
 	}
@@ -107,11 +117,11 @@ func (d *Deployer) evaluate(ctx context.Context, id string, a config.App, g *met
 	}
 	switch {
 	case bad:
-		d.event(id, "warn", "metric %s: %s (%d of %d)", g.m.Name, text, g.bad, g.m.LimitOrDefault())
+		r.Log.Warn("metric %s: %s (%d of %d)", g.m.Name, text, g.bad, an.Limit())
 	case g.evals == 1 || !wasOK:
-		d.event(id, "info", "metric %s: %s", g.m.Name, text)
+		r.Log.Info("metric %s: %s", g.m.Name, text)
 	}
-	if bad && g.bad >= g.m.LimitOrDefault() {
+	if bad && g.bad >= an.Limit() {
 		return fmt.Errorf("metric %s: %s, %d evaluations in a row", g.m.Name, text, g.bad)
 	}
 	return nil
@@ -119,7 +129,7 @@ func (d *Deployer) evaluate(ctx context.Context, id string, a config.App, g *met
 
 // judge compares the samples of a query with the bounds of a metric. Every sample is judged, and the one furthest from the
 // bounds is the one reported.
-func judge(m config.Metric, values []float64) (string, bool) {
+func judge(m model.Metric, values []float64) (string, bool) {
 	hi, lo := values[0], values[0]
 	for _, v := range values[1:] {
 		hi, lo = math.Max(hi, v), math.Min(lo, v)
@@ -137,7 +147,7 @@ func judge(m config.Metric, values []float64) (string, bool) {
 	return fmt.Sprintf("%s, within %s", fmtValue(shown), bounds(m)), false
 }
 
-func bounds(m config.Metric) string {
+func bounds(m model.Metric) string {
 	switch {
 	case m.Min != nil && m.Max != nil:
 		return fmtValue(*m.Min) + " to " + fmtValue(*m.Max)
@@ -160,7 +170,7 @@ func summarizeGates(gates []*metricGate) string {
 
 // queryPrometheus asks the instant query API and returns the numbers of the answer: the samples of a vector, or a scalar.
 // A sample that is NaN (a rate of nothing divided by nothing) is no data.
-func (d *Deployer) queryPrometheus(ctx context.Context, base, query string) ([]float64, error) {
+func (e *Engine) queryPrometheus(ctx context.Context, base, query string) ([]float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, metricTimeout)
 	defer cancel()
 	form := url.Values{"query": {query}}
@@ -169,7 +179,7 @@ func (d *Deployer) queryPrometheus(ctx context.Context, base, query string) ([]f
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := d.prom.Do(req)
+	resp, err := e.prom.Do(req)
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
@@ -233,4 +243,12 @@ func (d *Deployer) queryPrometheus(ctx context.Context, base, query string) ([]f
 		}
 	}
 	return out, nil
+}
+
+// analysisOf is the analysis a container's run asks for, nil when it has none.
+func analysisOf(ct *model.Container) *model.Analysis {
+	if ct.Run == nil {
+		return nil
+	}
+	return ct.Run.Analysis
 }

@@ -1,6 +1,7 @@
 import {
   ActivityIcon,
   ArchiveIcon,
+  ArrowLeftRightIcon,
   BellIcon,
   BoxIcon,
   CalendarClockIcon,
@@ -16,6 +17,7 @@ import {
   LayersIcon,
   LayoutDashboardIcon,
   PencilIcon,
+  PlugIcon,
   PlusIcon,
   RocketIcon,
   ScrollTextIcon,
@@ -35,10 +37,15 @@ import {
  */
 export const ICONS = {
   home: LayoutDashboardIcon,
-  /** A project: the group of apps, jobs and databases. */
+  /** A project: the group of services in their environments. */
   project: LayersIcon,
   server: ServerIcon,
-  app: RocketIcon,
+  /** A service: one thing that runs, is built or is stored in an environment. */
+  service: RocketIcon,
+  /** An environment: one running copy of a project (production, staging, a preview), and the table of what runs where. */
+  environment: ArrowLeftRightIcon,
+  /** A connection: a bot, a webhook, a backup destination, GitHub, Cloudflare. */
+  connection: PlugIcon,
   container: BoxIcon,
   /** A scheduled job, its schedule and its runs. */
   job: CalendarClockIcon,
@@ -52,11 +59,11 @@ export const ICONS = {
   history: HistoryIcon,
   /** The audit log of a server. */
   audit: ScrollTextIcon,
-  /** The YAML-backed definition of an app, job or database ("Edit configuration"). */
+  /** The YAML-backed definition of a project or a server ("Edit configuration"). */
   configuration: SlidersHorizontalIcon,
   /** Keelson's own connection and account settings ("Settings"). */
   settings: SettingsIcon,
-  /** The stored, write-only variables of an app. */
+  /** The stored, write-only variables of a service. */
   variables: VariableIcon,
   /** A secret: token, key, password. */
   secret: KeyRoundIcon,

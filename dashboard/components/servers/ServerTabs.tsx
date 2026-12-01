@@ -4,17 +4,27 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { StatusDot } from "@/components/status";
-import { activeTab, type TabView } from "@/lib/nav-core";
+import { activeServerTab, type ServerTabId } from "@/lib/nav-core";
+import type { StatusView } from "@/lib/status-core";
 import { cn } from "@/lib/utils";
+
+/** A tab of the bar: where it goes, how many things it holds when that means something, and a dot when something in it needs a look. */
+export interface ServerTabView {
+  id: ServerTabId;
+  label: string;
+  href: string;
+  count?: number;
+  attention?: StatusView;
+}
 
 /**
  * The tabs of a server: each is a page of its own. The one you are on is marked, a dot says where something needs a look,
  * and on a narrow screen the bar scrolls sideways with the current tab brought into view and a fade on each side that
  * has more, so no label is cut off without a sign.
  */
-export function ServerTabs({ serverId, tabs }: { serverId: string; tabs: TabView[] }) {
+export function ServerTabs({ serverId, tabs }: { serverId: string; tabs: ServerTabView[] }) {
   const pathname = usePathname();
-  const active = activeTab(pathname, serverId);
+  const active = activeServerTab(pathname, serverId);
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
 

@@ -1,0 +1,383 @@
+package api
+
+import (
+	"net/http"
+	"sort"
+	"time"
+
+	"github.com/0x2u/keelson/agent/internal/apitypes"
+	"github.com/0x2u/keelson/agent/internal/databases"
+	"github.com/0x2u/keelson/agent/internal/jobs"
+	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/store"
+)
+
+func (s *Server) databaseRoutes(h map[string]http.HandlerFunc) {
+	h["GET /v2/services/{ref}/runs"] = s.listRuns
+	h["POST /v2/services/{ref}/runs"] = s.runJob
+	h["GET /v2/services/{ref}/backups"] = s.listBackups
+	h["GET /v2/services/{ref}/live"] = s.liveDatabase
+	h["POST /v2/services/{ref}/backups"] = s.backupDatabase
+	h["POST /v2/services/{ref}/restore"] = s.restoreDatabase
+	h["POST /v2/services/{ref}/restore-test"] = s.restoreTest
+	h["GET /v2/services/{ref}/restore-tests"] = s.listRestoreTests
+	h["POST /v2/services/{ref}/verify-key"] = s.verifyKey
+	h["POST /v2/services/{ref}/clone"] = s.cloneDatabase
+	h["POST /v2/services/{ref}/rotate-password"] = s.rotatePassword
+	h["GET /v2/server/postgres"] = s.postgresStatus
+	h["GET /v2/proofs"] = s.listProofs
+}
+
+func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
+	if s.d.Jobs == nil {
+		unavailable(w, "the scheduler")
+		return
+	}
+	cursor, limit, ok := pageArgs(w, r)
+	if !ok {
+		return
+	}
+	c, cancel := reqCtx(r)
+	defer cancel()
+	in, ok := s.serviceOf(w, r, c)
+	if !ok {
+		return
+	}
+	page, err := s.d.Jobs.Runs(c, in.Ref, cursor, limit)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, convPage(page, jobRunOf))
+}
+
+// run starts a job now, whatever its schedule, and answers its record.
+func (s *Server) run(w http.ResponseWriter, r *http.Request, note string) {
+	if s.d.Jobs == nil {
+		unavailable(w, "the scheduler")
+		return
+	}
+	ref, ok := refOf(w, r)
+	if !ok {
+		return
+	}
+	c, cancel := reqCtx(r)
+	defer cancel()
+	id, _, err := s.d.Jobs.Run(c, ref, jobs.TriggerManual)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	run, err := s.d.Store.GetJobRun(c, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	noteAudit(r, serviceNote(ref.String(), note))
+	writeJSON(w, r, http.StatusAccepted, jobRunOf(run))
+}
+
+// serviceNote is the detail of an entry about a service, with the note the caller gave.
+func serviceNote(ref, note string) string {
+	if note == "" {
+		return ref
+	}
+	return ref + ": " + note
+}
+
+func (s *Server) runJob(w http.ResponseWriter, r *http.Request) {
+	var q apitypes.RunRequest
+	if !decode(w, r, &q, false) {
+		return
+	}
+	s.run(w, r, q.Note)
+}
+
+func (s *Server) backupDatabase(w http.ResponseWriter, r *http.Request) {
+	var q apitypes.BackupRequest
+	if !decode(w, r, &q, false) {
+		return
+	}
+	s.run(w, r, q.Note)
+}
+
+func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
+	if s.d.Databases == nil {
+		unavailable(w, "the backup service")
+		return
+	}
+	cursor, limit, ok := pageArgs(w, r)
+	if !ok {
+		return
+	}
+	ref, ok := refOf(w, r)
+	if !ok {
+		return
+	}
+	c, cancel := reqCtx(r)
+	defer cancel()
+	list, err := s.d.Databases.Backups(c, ref)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	all := make([]apitypes.Backup, 0, len(list))
+	for _, b := range list {
+		all = append(all, backupOf(b))
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].CreatedAt.After(all[j].CreatedAt) })
+	page, err := pageNewest(all, func(b apitypes.Backup) (time.Time, string) { return b.CreatedAt, b.Key }, cursor, limit)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, page)
+}
+
+func (s *Server) liveDatabase(w http.ResponseWriter, r *http.Request) {
+	if s.d.Databases == nil {
+		unavailable(w, "the backup service")
+		return
+	}
+	ref, ok := refOf(w, r)
+	if !ok {
+		return
+	}
+	c, cancel := contextWithTimeout(r, probeTimeout)
+	defer cancel()
+	live, err := s.d.Databases.Live(c, ref)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, apitypes.Live{ServerVersion: live.ServerVersion, SizeBytes: live.SizeBytes, ClientImage: live.ClientImage})
+}
+
+// probeTimeout bounds a request that starts a throwaway container to ask a database.
+const probeTimeout = 60 * time.Second
+
+func (s *Server) restoreDatabase(w http.ResponseWriter, r *http.Request) {
+	if s.d.Databases == nil {
+		unavailable(w, "the backup service")
+		return
+	}
+	ref, ok := refOf(w, r)
+	if !ok {
+		return
+	}
+	var q apitypes.RestoreRequest
+	if !decode(w, r, &q, true) {
+		return
+	}
+	c, cancel := reqCtx(r)
+	defer cancel()
+	// The identity lives in this call: it is neither logged, audited nor echoed.
+	started, err := s.d.Databases.Restore(c, databases.RestoreRequest{Database: ref, Backup: q.Backup, Identity: q.Identity, Target: q.Target, Overwrite: q.Overwrite, Confirm: q.Confirm})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	noteAudit(r, serviceNote(ref.String(), "into "+started.Target))
+	writeJSON(w, r, http.StatusAccepted, apitypes.RestoreStarted{RunID: started.RunID, Target: started.Target})
+}
+
+func (s *Server) restoreTest(w http.ResponseWriter, r *http.Request) {
+	if s.d.Databases == nil {
+		unavailable(w, "the backup service")
+		return
+	}
+	ref, ok := refOf(w, r)
+	if !ok {
+		return
+	}
+	var q apitypes.RestoreTestRequest
+	if !decode(w, r, &q, true) {
+		return
+	}
+	c, cancel := reqCtx(r)
+	defer cancel()
+	t, err := s.d.Databases.StartRestoreTest(c, databases.RestoreTestRequest{Database: ref, Backup: q.Backup, Identity: q.Identity})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusAccepted, apitypes.RestoreTestStarted{TestID: t.ID, Backup: t.Backup})
+}
+
+func (s *Server) listRestoreTests(w http.ResponseWriter, r *http.Request) {
+	if s.d.Databases == nil {
+		unavailable(w, "the backup service")
+		return
+	}
+	cursor, limit, ok := pageArgs(w, r)
+	if !ok {
+		return
+	}
+	ref, ok := refOf(w, r)
+	if !ok {
+		return
+	}
+	c, cancel := reqCtx(r)
+	defer cancel()
+	// The store keeps only the newest few tests of a database: they are all read and paged here.
+	list, err := s.d.Databases.RestoreTests(c, ref, apitypes.MaxPageSize)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	page, err := pageNewest(list, func(t store.RestoreTest) (time.Time, string) { return t.StartedAt, t.ID }, cursor, limit)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, page)
+}
+
+func (s *Server) verifyKey(w http.ResponseWriter, r *http.Request) {
+	if s.d.Databases == nil {
+		unavailable(w, "the backup service")
+		return
+	}
+	ref, ok := refOf(w, r)
+	if !ok {
+		return
+	}
+	var q apitypes.VerifyKeyRequest
+	if !decode(w, r, &q, true) {
+		return
+	}
+	c, cancel := contextWithTimeout(r, probeTimeout)
+	defer cancel()
+	check, err := s.d.Databases.VerifyKey(c, ref, q.Identity, q.Backup)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	noteAudit(r, ref.String())
+	writeJSON(w, r, http.StatusOK, keyCheckOf(check))
+}
+
+func (s *Server) cloneDatabase(w http.ResponseWriter, r *http.Request) {
+	if s.d.Clone == nil {
+		unavailable(w, "cloning a database")
+		return
+	}
+	ref, ok := refOf(w, r)
+	if !ok {
+		return
+	}
+	var q apitypes.CloneRequest
+	if !decode(w, r, &q, true) {
+		return
+	}
+	if !q.From.Valid() {
+		writeError(w, apitypes.CodeInvalid, "from must name a database service")
+		return
+	}
+	if q.Confirm != ref.String() {
+		writeError(w, apitypes.CodeConflict, "confirm must be the reference of the database that is overwritten: "+ref.String())
+		return
+	}
+	c, cancel := contextWithTimeout(r, probeTimeout)
+	defer cancel()
+	id, err := s.d.Clone(c, ref, q)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	run, err := s.d.Store.GetJobRun(c, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	noteAudit(r, ref.String()+" from "+q.From.String())
+	writeJSON(w, r, http.StatusAccepted, jobRunOf(run))
+}
+
+func (s *Server) rotatePassword(w http.ResponseWriter, r *http.Request) {
+	if s.d.Postgres == nil {
+		unavailable(w, "the managed PostgreSQL")
+		return
+	}
+	ref, ok := refOf(w, r)
+	if !ok {
+		return
+	}
+	var q apitypes.RotatePasswordRequest
+	if !decode(w, r, &q, true) {
+		return
+	}
+	if q.Confirm != ref.String() {
+		writeError(w, apitypes.CodeConflict, "confirm must be the reference of the database: "+ref.String())
+		return
+	}
+	c, cancel := contextWithTimeout(r, probeTimeout)
+	defer cancel()
+	if err := s.d.Postgres.RotatePassword(c, ref); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	snap, err := s.snapshot(c, ref.Project)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := apitypes.RotatePasswordResult{Stale: []model.Ref{}}
+	for _, in := range snap.insts {
+		if in.Ref.Env == ref.Env && in.Ref != ref && usesDatabase(in, ref.Service) {
+			out.Stale = append(out.Stale, in.Ref)
+		}
+	}
+	writeJSON(w, r, http.StatusOK, out)
+}
+
+// usesDatabase says a service takes the URL of the database service db of its project: through its own `uses`, its
+// environment's or its project's.
+func usesDatabase(in model.Instance, db string) bool {
+	for _, list := range [][]model.Use{in.Service.Common().Uses, in.Env.Uses, in.Project.Uses} {
+		for _, u := range list {
+			if u.Database == db {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Server) postgresStatus(w http.ResponseWriter, r *http.Request) {
+	if s.d.Postgres == nil {
+		unavailable(w, "the managed PostgreSQL")
+		return
+	}
+	c, cancel := contextWithTimeout(r, probeTimeout)
+	defer cancel()
+	st, err := s.d.Postgres.Status(c)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, postgresOf(st))
+}
+
+func (s *Server) listProofs(w http.ResponseWriter, r *http.Request) {
+	cursor, limit, ok := pageArgs(w, r)
+	if !ok {
+		return
+	}
+	c, cancel := reqCtx(r)
+	defer cancel()
+	list, err := s.d.Store.Proofs(c)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sort.Slice(list, func(i, j int) bool { return proofKey(list[i]) < proofKey(list[j]) })
+	page, err := pageByKey(list, proofKey, cursor, limit)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, page)
+}
+
+func proofKey(p store.Proof) string { return p.Kind + "\x00" + p.Ref.String() }

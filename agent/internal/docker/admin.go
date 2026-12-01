@@ -56,11 +56,36 @@ type ContainerSpec struct {
 	LogMaxFile int
 	// Memory caps the container's memory in bytes, with no swap beyond it; 0 means no cap.
 	Memory int64
+	// NanoCPUs caps the container's CPU in billionths of a core (2 cores = 2e9); 0 means no cap.
+	NanoCPUs int64
+	// WorkingDir, when set, is the directory the container's process starts in (default: the image's).
+	WorkingDir string
 	// Healthcheck replaces the image's HEALTHCHECK; nil keeps it.
 	Healthcheck *Healthcheck
 	// ExtraNetworks are user-defined networks the container joins after it is created and before it starts, besides
 	// NetworkMode. Create removes the container again when one cannot be joined.
 	ExtraNetworks []string
+	// Entrypoint, when set, replaces the image's entrypoint.
+	Entrypoint []string
+	// The options the project file's `docker:` block passes through. The engine takes them as they are.
+	CapAdd     []string
+	CapDrop    []string
+	Devices    []Device
+	ExtraHosts []string // "name:ip"
+	DNS        []string
+	Sysctls    map[string]string
+	Init       bool
+	// ShmSize is the size of /dev/shm in bytes; 0 keeps the engine's default.
+	ShmSize int64
+	Ulimits []Ulimit
+	// Tmpfs maps a path to its mount options ("size=64m"), empty for none.
+	Tmpfs    map[string]string
+	ReadOnly bool
+	// Privileged, PidMode and IpcMode are the privileges a server grants only through platform.allow: the caller has
+	// checked it, the engine is told what it is told.
+	Privileged bool
+	PidMode    string
+	IpcMode    string
 }
 
 // Healthcheck is a container's own health command.
@@ -71,6 +96,20 @@ type Healthcheck struct {
 	Timeout     time.Duration
 	StartPeriod time.Duration
 	Retries     int
+}
+
+// Device exposes a host device to a container.
+type Device struct {
+	PathOnHost        string
+	PathInContainer   string
+	CgroupPermissions string // "rwm" when empty
+}
+
+// Ulimit is a resource limit of the container's processes.
+type Ulimit struct {
+	Name string
+	Soft int64
+	Hard int64
 }
 
 // Pull pulls repo:ref, where ref is a tag or a sha256 digest. auth is the
@@ -140,6 +179,9 @@ func (a *Admin) Create(ctx context.Context, s ContainerSpec) (string, error) {
 		host["Memory"] = s.Memory
 		host["MemorySwap"] = s.Memory // the same value: no swap beyond the cap
 	}
+	if s.NanoCPUs > 0 {
+		host["NanoCpus"] = s.NanoCPUs
+	}
 	if s.LogDriver != "" {
 		cfg := map[string]string{}
 		if s.LogMaxSize != "" {
@@ -150,6 +192,7 @@ func (a *Admin) Create(ctx context.Context, s ContainerSpec) (string, error) {
 		}
 		host["LogConfig"] = map[string]any{"Type": s.LogDriver, "Config": cfg}
 	}
+	hostOptions(host, s)
 	body := map[string]any{
 		"Image":        s.Image,
 		"Env":          s.Env,
@@ -161,6 +204,9 @@ func (a *Admin) Create(ctx context.Context, s ContainerSpec) (string, error) {
 	if s.User != "" {
 		body["User"] = s.User
 	}
+	if s.WorkingDir != "" {
+		body["WorkingDir"] = s.WorkingDir
+	}
 	if h := s.Healthcheck; h != nil {
 		body["Healthcheck"] = map[string]any{
 			"Test": h.Test, "Interval": h.Interval.Nanoseconds(), "Timeout": h.Timeout.Nanoseconds(),
@@ -169,6 +215,9 @@ func (a *Admin) Create(ctx context.Context, s ContainerSpec) (string, error) {
 	}
 	if len(s.Cmd) > 0 {
 		body["Cmd"] = s.Cmd
+	}
+	if len(s.Entrypoint) > 0 {
+		body["Entrypoint"] = s.Entrypoint
 	}
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -235,14 +284,14 @@ func (a *Admin) Rename(ctx context.Context, id, newName string) error {
 	return a.act(ctx, http.MethodPost, id, "/rename", url.Values{"name": {newName}})
 }
 
-// Remove force-removes a container. Volumes are kept: an app's data must survive its container.
+// Remove force-removes a container. Volumes are kept: a service's data must survive its container.
 func (a *Admin) Remove(ctx context.Context, id string) error {
 	return a.act(ctx, http.MethodDelete, id, "", url.Values{"force": {"1"}})
 }
 
 // RemoveThrowaway force-removes a container that was only ever meant to run once, together with its anonymous
 // volumes: an image such as postgres declares a VOLUME, so each run would leave one behind. Named volumes and bind
-// mounts are never removed. It must not be used for an app's container.
+// mounts are never removed. It must not be used for a service's container.
 func (a *Admin) RemoveThrowaway(ctx context.Context, id string) error {
 	return a.act(ctx, http.MethodDelete, id, "", url.Values{"force": {"1"}, "v": {"1"}})
 }

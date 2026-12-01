@@ -12,7 +12,6 @@ const ExitStopRestarting = 78
 
 type unitSpec struct {
 	Listen string
-	Nginx  bool
 	// Connected makes the agent dial out to the dashboard with /etc/keelson/relay.json: nothing listens, so there is no
 	// address, no certificate and no enrolment directory.
 	Connected bool
@@ -23,7 +22,7 @@ type unitSpec struct {
 // is treated as root-equivalent everywhere else). Paths it must write are listed explicitly; the rest of /etc and
 // /usr is read-only to it.
 func renderUnit(u unitSpec) string {
-	args := []string{"/usr/local/bin/keelson-agent serve"}
+	args := []string{"/usr/local/bin/keelson-agent run"}
 	if u.Connected {
 		// "--listen=" with nothing after it: an empty value that needs no quoting in a unit file.
 		args = append(args, "--relay-file /etc/keelson/relay.json", "--listen=")
@@ -33,7 +32,7 @@ func renderUnit(u unitSpec) string {
 	args = append(args,
 		"--token-file /etc/keelson/token",
 		"--deploy-secret-file /etc/keelson/deploy-secret",
-		"--apps /etc/keelson/config/apps.yaml",
+		"--config-dir /etc/keelson/config",
 		"--data-dir /var/lib/keelson",
 	)
 	if !u.Connected {
@@ -49,11 +48,6 @@ func renderUnit(u unitSpec) string {
 	// agent starting if the directory is ever missing (enrolment then simply finds no code).
 	writable := "/etc/keelson/config -/etc/keelson/enroll /var/lib/keelson"
 	hardening := "NoNewPrivileges=yes"
-	if u.Nginx {
-		// The nginx driver runs "sudo systemctl reload nginx": sudo needs privileges to be gained.
-		writable += " -/etc/nginx/keelson"
-		hardening = "# NoNewPrivileges is off: the nginx driver calls sudo for two commands (see /etc/sudoers.d/keelson)."
-	}
 	restart := "Restart=always"
 	if u.Connected {
 		restart += fmt.Sprintf("\nRestartPreventExitStatus=%d", ExitStopRestarting)

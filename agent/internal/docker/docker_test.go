@@ -331,3 +331,25 @@ func TestInspectKeepsTheEnvironmentOutOfTheJSON(t *testing.T) {
 		t.Errorf("the environment must never reach the API: %s", b)
 	}
 }
+
+func TestInspectReadsMountsRestartPolicyAndCommandForAdoption(t *testing.T) {
+	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"Id":"x","Name":"/blog","Config":{"Image":"ghost:5","Cmd":["node","index.js"],"Env":["A=1"]},"State":{},
+"HostConfig":{"RestartPolicy":{"Name":"always"}},
+"Mounts":[{"Type":"volume","Name":"blog-data","Destination":"/var/lib/ghost","RW":true},
+{"Type":"bind","Source":"/srv/themes","Destination":"/themes","RW":false}]}`))
+	}}
+	d, err := newClient(t, f).Inspect(context.Background(), "blog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.RestartPolicy != "always" || len(d.Cmd) != 2 || len(d.Mounts) != 2 {
+		t.Fatalf("unexpected detail: %+v", d)
+	}
+	if m := d.Mounts[1]; m.Type != "bind" || m.Source != "/srv/themes" || m.Destination != "/themes" || !m.ReadOnly {
+		t.Errorf("unexpected bind: %+v", m)
+	}
+	if m := d.Mounts[0]; m.Name != "blog-data" || m.ReadOnly || len(d.Volumes) != 1 {
+		t.Errorf("unexpected volume: %+v", m)
+	}
+}

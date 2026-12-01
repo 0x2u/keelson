@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
  * Output shaping: what a tool returns to the model.
  *
  * - Compact JSON, bounded: long arrays and strings are cut and every cut is listed in `truncated`.
- * - Untrusted text (logs, events, commit messages, audit details, anything a user or an attacker can write) is
+ * - Untrusted text (logs, events, commit messages, audit details, configuration files, anything a user or an attacker can write) is
  *   wrapped in a delimited block whose delimiter carries a random id, so it cannot close its own block.
  */
 
@@ -44,9 +44,12 @@ const FREE_TEXT_KEYS = new Set([
   "text",
   "path",
   "events_text",
+  "content",
+  "comment",
+  "state_reason",
 ]);
 /** Objects whose every value is free text. */
-const FREE_TEXT_OBJECTS = new Set(["labels"]);
+const FREE_TEXT_OBJECTS = new Set(["labels", "fields"]);
 /** For these, the end of the text matters more than the start. */
 const KEEP_TAIL_KEYS = new Set(["logs", "events_text"]);
 

@@ -1,6 +1,6 @@
 import { StatusDot } from "@/components/status";
 import type { StreamStatus } from "@/components/useEventStream";
-import type { StatusView } from "@/lib/status";
+import type { StatusView } from "@/lib/status-core";
 
 /** What the viewer of a stream should be told. A lost stream is never shown as live. */
 export function connectionView(status: StreamStatus, reconnecting: boolean, visible: boolean): StatusView {

@@ -1,0 +1,39 @@
+{
+  "enabled": true,
+  "env": "production",
+  "hosts": [
+    "blog.example.com"
+  ],
+  "kind": "container",
+  "last_deployment": {
+    "actor": "api",
+    "change_id": "<change-2>",
+    "created_at": "2026-01-01T00:00:00Z",
+    "env": "production",
+    "error": "docker: status 404: manifest for ghcr.io/example/blog:missing not found: manifest unknown: manifest unknown",
+    "finished_at": "2026-01-01T00:00:00Z",
+    "id": "<deployment-2>",
+    "kind": "container",
+    "project": "blog",
+    "service": "web",
+    "serving_version": "ghcr.io/example/blog:latest",
+    "started_at": "2026-01-01T00:00:00Z",
+    "status": "failed",
+    "trigger": "api",
+    "version": "ghcr.io/example/blog:missing"
+  },
+  "project": "blog",
+  "service": "web",
+  "stale": [],
+  "state": "live",
+  "triggers": {
+    "manual": true,
+    "pull_request": false,
+    "push": false,
+    "push_branches": [],
+    "push_paths": []
+  },
+  "updated_at": "2026-01-01T00:00:00Z",
+  "uses": [],
+  "version": "ghcr.io/example/blog:latest"
+}

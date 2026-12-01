@@ -2,6 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import tls from "node:tls";
 import { Agent, fetch as undiciFetch, type buildConnector } from "undici";
+import { endpoints } from "@/contract/endpoints";
+import type { EnrollRequest } from "@/contract/types";
 import { probeAgent } from "@/lib/agent";
 import { audit } from "@/lib/auth/store";
 import { parseEnrolment, parseGrant, validServerName, EnrolmentFormatError, type EnrolGrant, type Enrolment } from "@/lib/enroll-core";
@@ -66,10 +68,11 @@ export async function redeemEnrolment(e: Enrolment, timeoutMs: number = ENROL_TI
   const dispatcher = new Agent({ connect, pipelining: 0 });
 
   try {
-    const res = await undiciFetch(`${target.origin}/v1/enroll`, {
+    const body: EnrollRequest = { code: e.code };
+    const res = await undiciFetch(`${target.origin}${endpoints["POST /v2/enroll"].path}`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ code: e.code }),
+      body: JSON.stringify(body),
       redirect: "manual",
       dispatcher,
       signal: AbortSignal.timeout(timeoutMs),

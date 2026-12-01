@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ProxyView } from "@/lib/agent-types";
+import type { ProxyView } from "@/contract/types";
 import { checkDomain, type Probes } from "@/lib/domains";
 import type { CertProbe, CloudflareFacts, GetProbe, ResolveFacts } from "@/lib/domain-status-core";
 
@@ -9,15 +9,15 @@ const HOST = "app.example.com";
 
 const view = (over: Partial<ProxyView> = {}): ProxyView => ({
   type: "caddy",
-  where: "http://127.0.0.1:2019",
+  admin: "http://127.0.0.1:2019",
   generated: "{}",
   in_sync: true,
-  routes: [{ kind: "app", app: "shop", domains: [HOST], upstream: "127.0.0.1:41000", container: "c", ref: "r", updated_at: "2026-10-23T11:00:00Z", running: true }],
+  routes: [{ kind: "service", hosts: [HOST], service: { project: "shop", service: "shop", env: "production" }, target: "127.0.0.1:41000", version: "v1", running: true }],
   unrouted: [],
   ...over,
 });
-const agent = (v: ProxyView | null | Error = view()) => ({
-  proxy: async () => {
+const agent = (v: ProxyView | Error = view()) => ({
+  get: async () => {
     if (v instanceof Error) throw v;
     return v;
   },
@@ -84,7 +84,7 @@ describe("checkDomain", () => {
   });
 
   it("touches nothing for an IP literal, however it is written, even when the agent declares it", async () => {
-    const declared = view({ routes: [{ kind: "site", app: "", domains: ["127.0.0.1", "169.254.169.254", "[::1]", "10.0.0.1"], upstream: "", container: "", ref: "", updated_at: "", running: false }] });
+    const declared = view({ routes: [{ kind: "files", hosts: ["127.0.0.1", "169.254.169.254", "[::1]", "10.0.0.1"], target: "/srv", running: false }] });
     for (const host of ["127.0.0.1", "169.254.169.254", "[::1]", "::1", "10.0.0.1", "0x7f000001", "localhost"]) {
       const { p, calls } = probes();
       const status = await checkDomain(SERVER, agent(declared), host, p);
@@ -100,19 +100,11 @@ describe("checkDomain", () => {
     expect(status.proxy).toMatchObject({ state: "failed", detail: expect.stringContaining("agent unreachable") });
   });
 
-  it("touches nothing for an agent without a proxy", async () => {
+  it("touches nothing for a name only a service without a route yet might declare: the proxy cannot say, so the check waits", async () => {
     const { p, calls } = probes();
-    const status = await checkDomain(SERVER, agent(null), HOST, p);
+    const status = await checkDomain(SERVER, agent(view({ routes: [], unrouted: [{ project: "shop", service: "shop", env: "production", reason: "no deployment yet" }] })), HOST, p);
     expect(calls).toEqual([]);
-    expect(status.proxy.detail).toContain("no reverse proxy");
-  });
-
-  it("probes a name only an app still waiting for its route declares", async () => {
-    const { p, calls } = probes({ cert: { kind: "no_cert", message: "alert" }, get: { kind: "error", message: "x" } });
-    const status = await checkDomain(SERVER, agent(view({ routes: [], unrouted: [{ app: "shop", domains: [HOST], reason: "no deployment yet" }] })), HOST, p);
-    expect(calls).toContain(`cert 203.0.113.7 ${HOST}`);
     expect(status.proxy.state).toBe("pending");
-    expect(status.https.state).toBe("pending");
   });
 
   it("does not probe the certificate when the server's address cannot be known, and says how to fix it", async () => {

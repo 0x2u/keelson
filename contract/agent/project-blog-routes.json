@@ -1,0 +1,30 @@
+{
+  "items": [
+    {
+      "allow": [],
+      "env": "production",
+      "headers": {},
+      "hosts": [
+        "blog.example.com"
+      ],
+      "paths": [],
+      "to": [
+        "web"
+      ]
+    },
+    {
+      "allow": [],
+      "env": "production",
+      "headers": {},
+      "hosts": [
+        "www.blog.example.com"
+      ],
+      "paths": [],
+      "redirect": {
+        "code": 308,
+        "to": "https://blog.example.com{uri}"
+      },
+      "to": []
+    }
+  ]
+}

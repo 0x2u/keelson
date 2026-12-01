@@ -29,7 +29,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const keys = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
 
 beforeEach(() => {
-  for (const table of ["integrations", "app_repos", "audit_log"]) db().exec(`DELETE FROM ${table}`);
+  for (const table of ["connections", "audit_log"]) db().exec(`DELETE FROM ${table}`);
   github.invalidateInstalledRepos();
   process.env.KEELSON_PUBLIC_URL = "https://keelson.example.com";
   vi.unstubAllGlobals();

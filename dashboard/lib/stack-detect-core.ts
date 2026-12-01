@@ -1,0 +1,651 @@
+// What a repository is, told from its list of files and the text of a few of them: the first half of the new-project
+// wizard. The answer is a draft of the project's services (never a decision: the operator reads the proposed file and edits
+// it), so every guess here is shown with the reason it was made. Pure; the repository is read in lib/repo-read.ts.
+
+export type StackId = "nextjs" | "nextjs-export" | "vite-spa" | "ssg" | "node-api" | "discord-bot" | "telegram-bot" | "slack-bot" | "extension" | "static-site" | "dockerfile" | "go" | "python" | "compose-image" | "compose-build" | "database" | "image";
+
+/** The kinds of service the model has and the wizard writes. */
+export type ServiceKind = "container" | "static" | "files" | "database";
+
+export interface Step {
+  name: string;
+  image: string;
+  command: string[];
+  secrets?: string[];
+  retry?: { attempts: number; backoff: string };
+}
+
+export type Probe = { path: string } | { none: true; stable_after: string } | { tcp: { port: number } } | { docker: true };
+
+/** One service of the proposed file, with what the file needs to say about it and why it was proposed. */
+export interface ServiceDraft {
+  name: string;
+  kind: ServiceKind;
+  stack: StackId;
+  /** One sentence: what was found that made this service. */
+  why: string;
+  /** The directory of the repository it lives in; "" for the root. */
+  dir: string;
+  image?: string;
+  build?: { preset?: "nextjs" | "node" | "vite" | "static"; dockerfile?: string; context?: string; node?: string; start?: string };
+  run?: { port?: number; health?: Probe; strategy?: "replace"; order?: "stop_first"; restart?: string; volumes?: string[] };
+  /** static and files: the globs of what is served or published. */
+  from?: string[];
+  beforeBuild?: Step[];
+  steps?: Step[];
+  /** files: where the result is published. Only `local` is implemented, so it is the only one the wizard writes. */
+  publish?: { target: "local"; from: string[] }[];
+  serve?: { tryFiles: string[] };
+  keep?: number;
+  /** A tag glob instead of a push to the branch: what a release is. */
+  onTag?: string;
+  engine?: "postgres";
+  /** database: the platform's PostgreSQL rather than an external one. */
+  managed?: boolean;
+  backups?: { schedule: string; keep: number };
+  /** Names of the services this one reads a database from (`uses: [{database: db, env: DATABASE_URL}]`). */
+  usesDatabase?: string[];
+  /** Connection types the service reads (discord, telegram, slack): the operator picks the connection of each type. */
+  needs: string[];
+  /** Variables the repository's example file lists that look like secrets: declared by name, never given a value. */
+  secrets: string[];
+  /** Commands to run before a new version takes traffic (a migration). */
+  beforeActivate?: { name: string; command: string[] }[];
+  /** The service answers HTTP to the world: it gets a route when the operator types a host. */
+  routed: boolean;
+  /** Named volumes the service mounts, declared under resources. */
+  volumeNames?: string[];
+}
+
+export interface Detection {
+  services: ServiceDraft[];
+  /** What is worth saying and is not a service: a Dockerfile that is missing, a directory left out. */
+  notes: string[];
+}
+
+/** A repository as the detection sees it. */
+export interface RepoSnapshot {
+  /** Every path of the repository (files only, slash separated); a truncated listing is still usable. */
+  files: readonly string[];
+  /** The text of the files `wantedFiles` asked for, by path; a missing file is absent. */
+  texts: Readonly<Record<string, string>>;
+}
+
+// ---- Which files are worth reading ---------------------------------------------------------------------------------------
+
+const SKIPPED_DIRS = new Set(["node_modules", ".git", "vendor", "dist", "build", "out", ".next", "target", "__pycache__", "venv", ".venv", "docs", "test", "tests", "examples", "example", "fixtures", "e2e", "scripts"]);
+
+/** The most directories below the root that are read as a service of their own. */
+export const MAX_ROOTS = 6;
+/** The most files read for one repository. */
+export const MAX_READ = 40;
+
+const COMPOSE_NAMES = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
+const ENV_EXAMPLES = [".env.example", ".env.sample", ".env.template"];
+const NEXT_CONFIGS = ["next.config.js", "next.config.mjs", "next.config.ts", "next.config.cjs"];
+const PER_ROOT = ["package.json", "Dockerfile", "manifest.json", "go.mod", "requirements.txt", "pyproject.toml", "index.html"];
+
+const dirOf = (path: string): string => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+const join = (dir: string, name: string): string => (dir === "" ? name : `${dir}/${name}`);
+const depthOf = (dir: string): number => (dir === "" ? 0 : dir.split("/").length);
+
+/**
+ * The directories that are read as services: the root, then the directories up to two levels down that hold a manifest of
+ * their own (a monorepo's `apps/web`, `services/api`), the shallowest first and at most MAX_ROOTS in all.
+ */
+export function rootsOf(files: readonly string[]): { roots: string[]; omitted: number } {
+  const manifests = new Set(["package.json", "Dockerfile", "go.mod", "requirements.txt", "manifest.json"]);
+  const found = new Set<string>();
+  for (const f of files) {
+    const dir = dirOf(f);
+    const name = f.slice(dir === "" ? 0 : dir.length + 1);
+    if (dir === "" || depthOf(dir) > 2 || !manifests.has(name)) continue;
+    if (dir.split("/").some((part) => SKIPPED_DIRS.has(part) || part.startsWith("."))) continue;
+    found.add(dir);
+  }
+  const ordered = [...found].sort((a, b) => depthOf(a) - depthOf(b) || a.localeCompare(b));
+  return { roots: ["", ...ordered.slice(0, MAX_ROOTS - 1)], omitted: Math.max(0, ordered.length - (MAX_ROOTS - 1)) };
+}
+
+/** The paths to read, from the file list: only those that exist, and no more than MAX_READ. */
+export function wantedFiles(files: readonly string[]): string[] {
+  const present = new Set(files);
+  const wanted: string[] = [];
+  const add = (path: string) => {
+    if (present.has(path) && !wanted.includes(path)) wanted.push(path);
+  };
+  for (const root of rootsOf(files).roots) for (const name of PER_ROOT) if (name !== "index.html") add(join(root, name));
+  for (const name of [...COMPOSE_NAMES, ...ENV_EXAMPLES, ...NEXT_CONFIGS, "prisma/schema.prisma"]) add(name);
+  return wanted.slice(0, MAX_READ);
+}
+
+// ---- Reading the manifests --------------------------------------------------------------------------------------------------
+
+interface PackageJson {
+  name?: string;
+  main?: string;
+  scripts: Record<string, string>;
+  deps: Set<string>;
+}
+
+function readPackage(text: string | undefined): PackageJson | null {
+  if (text === undefined) return null;
+  try {
+    const raw: unknown = JSON.parse(text);
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+    const o = raw as Record<string, unknown>;
+    const names = (key: string): string[] => (typeof o[key] === "object" && o[key] !== null ? Object.keys(o[key] as object) : []);
+    const scripts: Record<string, string> = {};
+    if (typeof o.scripts === "object" && o.scripts !== null) for (const [k, v] of Object.entries(o.scripts)) if (typeof v === "string") scripts[k] = v;
+    return { ...(typeof o.name === "string" ? { name: o.name } : {}), ...(typeof o.main === "string" ? { main: o.main } : {}), scripts, deps: new Set([...names("dependencies"), ...names("devDependencies")]) };
+  } catch {
+    return null;
+  }
+}
+
+/** What the Dockerfile says about how to run the container. */
+export interface DockerfileFacts {
+  port: number | null;
+  healthcheck: boolean;
+}
+
+export function parseDockerfile(text: string): DockerfileFacts {
+  let port: number | null = null;
+  let healthcheck = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (/^HEALTHCHECK\s+(?!NONE\b)/i.test(line)) healthcheck = true;
+    if (port === null) {
+      const m = /^EXPOSE\s+(\d{1,5})(?:\/(?:tcp|udp))?\b/i.exec(line);
+      if (m) port = Number(m[1]);
+    }
+  }
+  return { port: port !== null && port >= 1 && port <= 65535 ? port : null, healthcheck };
+}
+
+type PackageManager = { name: "pnpm" | "yarn" | "npm"; install: string; build: string };
+
+function packageManagerOf(files: ReadonlySet<string>, dir: string): PackageManager {
+  if (files.has(join(dir, "pnpm-lock.yaml"))) return { name: "pnpm", install: "corepack enable && pnpm install --frozen-lockfile", build: "pnpm build" };
+  if (files.has(join(dir, "yarn.lock"))) return { name: "yarn", install: "corepack enable && yarn install --frozen-lockfile", build: "yarn build" };
+  if (files.has(join(dir, "package-lock.json"))) return { name: "npm", install: "npm ci", build: "npm run build" };
+  return { name: "npm", install: "npm install", build: "npm run build" };
+}
+
+const NODE_IMAGE = "node:22-bookworm-slim";
+
+const buildStep = (pm: PackageManager, dir: string): Step => ({ name: "build", image: NODE_IMAGE, command: ["sh", "-c", `${dir === "" ? "" : `cd ${dir} && `}${pm.install} && ${pm.build}`] });
+
+// ---- Frameworks ---------------------------------------------------------------------------------------------------------
+
+const BOTS: { stack: "discord-bot" | "telegram-bot" | "slack-bot"; type: string; node: string[]; python: string[] }[] = [
+  { stack: "discord-bot", type: "discord", node: ["discord.js", "eris", "@discordjs/voice", "discord-interactions"], python: ["discord.py", "py-cord", "disnake", "nextcord", "discord"] },
+  { stack: "telegram-bot", type: "telegram", node: ["telegraf", "grammy", "node-telegram-bot-api", "@grammyjs/runner"], python: ["python-telegram-bot", "aiogram", "pytelegrambotapi", "telebot"] },
+  { stack: "slack-bot", type: "slack", node: ["@slack/bolt", "@slack/web-api"], python: ["slack-bolt", "slack_bolt", "slack-sdk", "slack_sdk"] },
+];
+
+const SERVER_FRAMEWORKS = ["express", "fastify", "koa", "hono", "@nestjs/core", "@hapi/hapi", "restify", "@trpc/server", "polka"];
+
+/** Static site generators: the dependency that tells, and where it writes the site. */
+const GENERATORS: { dep: string; label: string; out: string }[] = [
+  { dep: "astro", label: "Astro", out: "dist" },
+  { dep: "@11ty/eleventy", label: "Eleventy", out: "_site" },
+  { dep: "gatsby", label: "Gatsby", out: "public" },
+  { dep: "@docusaurus/core", label: "Docusaurus", out: "build" },
+  { dep: "vitepress", label: "VitePress", out: ".vitepress/dist" },
+  { dep: "react-scripts", label: "Create React App", out: "build" },
+  { dep: "@sveltejs/adapter-static", label: "SvelteKit (static adapter)", out: "build" },
+];
+
+const SECRET_NAME = /(SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|_KEY$|^KEY$)/;
+/** Variables that are the platform's or a connection's to give: never declared as a secret to type. */
+const PROVIDED = /^(PORT|NODE_ENV|HOSTNAME|DATABASE_URL|DISCORD_.*|TELEGRAM_.*|SLACK_.*)$/;
+
+/** The variables an example file lists that look like secrets, sorted, without duplicates. */
+export function secretNamesOf(text: string | undefined): string[] {
+  if (text === undefined) return [];
+  const names = new Set<string>();
+  for (const line of text.split("\n")) {
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
+    if (m && SECRET_NAME.test(m[1]) && !PROVIDED.test(m[1]) && !m[1].startsWith("NEXT_PUBLIC_")) names.add(m[1]);
+  }
+  return [...names].sort();
+}
+
+/** `main` or the start script, as the command a bot runs when `npm start` is not there. */
+const startOf = (pkg: PackageJson): string | undefined => (pkg.scripts.start !== undefined ? undefined : pkg.main !== undefined ? `node ${pkg.main}` : undefined);
+
+const portFromScript = (script: string | undefined): number | null => {
+  const m = script === undefined ? null : /(?:--port|-p)[ =](\d{2,5})\b/.exec(script);
+  return m ? Number(m[1]) : null;
+};
+
+/** Whether next.config says `output: "export"`: a static site, not a server. */
+const exportsStatically = (text: string | undefined): boolean => text !== undefined && /output\s*:\s*['"]export['"]/.test(text);
+
+function nameFor(base: string, taken: Set<string>): string {
+  const clean = base.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "service";
+  let name = clean;
+  for (let i = 2; taken.has(name); i++) name = `${clean}-${i}`;
+  taken.add(name);
+  return name;
+}
+
+// ---- docker-compose -----------------------------------------------------------------------------------------------------------
+
+interface ComposeService {
+  name: string;
+  image?: string;
+  build?: { context?: string; dockerfile?: string };
+  ports: number[];
+  volumes: string[];
+}
+
+const indentOf = (line: string): number => line.length - line.trimStart().length;
+const unquote = (v: string): string => v.replace(/\s+#.*$/, "").trim().replace(/^(["'])(.*)\1$/, "$2");
+
+/**
+ * The services of a compose file, read by indentation: the keys under `services:` and, for each service, `image`, `build`
+ * (a path or a mapping with `context` and `dockerfile`), `ports` and `volumes`. Anything else in the file is left alone: the
+ * proposal is a draft, and an anchor or an extension field the reader does not follow only means a field the operator adds.
+ */
+export function readCompose(text: string): ComposeService[] {
+  const lines = text.split("\n").filter((l) => l.trim() !== "" && !l.trim().startsWith("#"));
+  const start = lines.findIndex((l) => /^services:\s*$/.test(l));
+  if (start < 0) return [];
+  const out: ComposeService[] = [];
+  let serviceIndent = -1;
+  let current: ComposeService | null = null;
+  let section: "build" | "ports" | "volumes" | null = null;
+  let sectionIndent = 0;
+  for (const line of lines.slice(start + 1)) {
+    const indent = indentOf(line);
+    const body = line.trim();
+    if (indent === 0) break;
+    if (serviceIndent < 0) serviceIndent = indent;
+    if (indent === serviceIndent) {
+      const m = /^([A-Za-z0-9_.-]+):\s*$/.exec(body);
+      current = m ? { name: m[1], ports: [], volumes: [] } : null;
+      if (current) out.push(current);
+      section = null;
+      continue;
+    }
+    if (!current) continue;
+    if (section !== null && indent > sectionIndent) {
+      if (section === "build") {
+        const m = /^(context|dockerfile):\s*(.+)$/.exec(body);
+        if (m) current.build = { ...current.build, [m[1]]: unquote(m[2]) };
+      } else if (body.startsWith("- ")) {
+        const item = unquote(body.slice(2));
+        if (section === "ports") {
+          // "8080:80", "127.0.0.1:8080:80", "80" and "80/tcp": the container's side is the last number.
+          const m = /(\d{1,5})(?:\/\w+)?$/.exec(item);
+          if (m) current.ports.push(Number(m[1]));
+        } else {
+          current.volumes.push(item);
+        }
+      }
+      continue;
+    }
+    section = null;
+    const kv = /^([a-z_]+):\s*(.*)$/.exec(body);
+    if (!kv) continue;
+    const [, key, value] = kv;
+    if (key === "image" && value !== "") current.image = unquote(value);
+    else if (key === "build") {
+      if (value === "") {
+        section = "build";
+        sectionIndent = indent;
+        current.build = {};
+      } else current.build = { context: unquote(value) };
+    } else if ((key === "ports" || key === "volumes") && value === "") {
+      section = key;
+      sectionIndent = indent;
+    }
+  }
+  return out;
+}
+
+const normalizeDir = (path: string): string => path.replace(/^\.\//, "").replace(/^\.$/, "").replace(/\/$/, "");
+
+const DATA_STORES: { match: RegExp; port: number; reserved?: boolean }[] = [
+  { match: /^(?:redis|valkey|keydb)\b/, port: 6379 },
+  { match: /^(?:mysql|mariadb)\b/, port: 3306 },
+  { match: /^(?:mongo)\b/, port: 27017 },
+  { match: /^(?:memcached)\b/, port: 11211 },
+  { match: /^(?:rabbitmq)\b/, port: 5672 },
+];
+
+const imageName = (image: string): string => image.replace(/^.*\//, "").replace(/[:@].*$/, "").toLowerCase();
+const isPostgres = (image: string): boolean => /^(?:postgres|postgis|timescaledb|pgvector)$/.test(imageName(image)) || /^(?:bitnami\/)?postgresql?[:@]?/.test(image) || imageName(image) === "postgresql";
+
+function composeDrafts(text: string, taken: Set<string>): ServiceDraft[] {
+  const services = readCompose(text);
+  const drafts: ServiceDraft[] = [];
+  const dbName = services.some((s) => s.image !== undefined && isPostgres(s.image)) ? "db" : null;
+  for (const s of services) {
+    const volumes = s.volumes.filter((v) => /^[A-Za-z0-9_.-]+:\//.test(v));
+    const volumeNames = volumes.map((v) => v.slice(0, v.indexOf(":")));
+    if (s.image !== undefined && isPostgres(s.image)) {
+      drafts.push({
+        name: nameFor(dbName ?? s.name, taken),
+        kind: "database",
+        stack: "database",
+        why: `docker-compose runs ${s.image} as ${s.name}: PostgreSQL is managed by the platform, with backups, instead of a container.`,
+        dir: "",
+        engine: "postgres",
+        managed: true,
+        backups: { schedule: "0 3 * * *", keep: 14 },
+        needs: [],
+        secrets: [],
+        routed: false,
+      });
+      continue;
+    }
+    const store = s.image === undefined ? undefined : DATA_STORES.find((d) => d.match.test(imageName(s.image!)));
+    const port = store?.port ?? s.ports[0];
+    const built = s.build !== undefined;
+    const context = built ? normalizeDir(s.build?.context ?? "") : "";
+    drafts.push({
+      name: nameFor(s.name, taken),
+      kind: "container",
+      stack: built ? "compose-build" : "compose-image",
+      why: built ? `docker-compose builds ${s.name} from ${context === "" ? "the repository root" : context}.` : `docker-compose runs the image ${s.image ?? "?"} as ${s.name}.`,
+      dir: context,
+      ...(built ? { build: { dockerfile: s.build?.dockerfile ?? "Dockerfile", ...(context === "" ? {} : { context }) } } : s.image !== undefined ? { image: s.image } : {}),
+      run: {
+        ...(store === undefined && port !== undefined ? { port, health: { path: "/" } } : {}),
+        ...(store !== undefined ? { strategy: "replace" as const, order: "stop_first" as const, health: { tcp: { port: store.port } } } : {}),
+        ...(volumes.length > 0 ? { volumes } : {}),
+      },
+      needs: [],
+      secrets: [],
+      // A data store or a worker with no published port is not reached from outside.
+      routed: store === undefined && s.ports.length > 0,
+      ...(dbName !== null && store === undefined ? { usesDatabase: [dbName] } : {}),
+      ...(volumeNames.length > 0 ? { volumeNames } : {}),
+    });
+  }
+  return drafts;
+}
+
+// ---- Detection ----------------------------------------------------------------------------------------------------------------
+
+const EXTENSION_KEYS = ["action", "browser_action", "page_action", "background", "content_scripts", "browser_specific_settings", "options_ui", "side_panel", "devtools_page"];
+
+function isExtension(text: string | undefined): { firefox: boolean } | null {
+  if (text === undefined) return null;
+  try {
+    const raw: unknown = JSON.parse(text);
+    if (typeof raw !== "object" || raw === null) return null;
+    const o = raw as Record<string, unknown>;
+    if (typeof o.manifest_version !== "number" || !EXTENSION_KEYS.some((k) => k in o)) return null;
+    return { firefox: "browser_specific_settings" in o || "applications" in o };
+  } catch {
+    return null;
+  }
+}
+
+/** The globs of a site made of plain files at the root of a directory: pages, assets and the folders that hold them. */
+function staticGlobs(files: readonly string[], dir: string): string[] {
+  const inside = files.filter((f) => (dir === "" ? true : f.startsWith(`${dir}/`))).map((f) => (dir === "" ? f : f.slice(dir.length + 1)));
+  const globs = new Set<string>();
+  for (const f of inside) {
+    const first = f.split("/")[0];
+    if (first.startsWith(".")) continue;
+    if (!f.includes("/")) {
+      const ext = /\.([A-Za-z0-9]+)$/.exec(f)?.[1]?.toLowerCase();
+      if (ext !== undefined && ["html", "css", "js", "ico", "png", "svg", "jpg", "jpeg", "webp", "txt", "xml", "webmanifest"].includes(ext)) globs.add(`*.${ext}`);
+    } else if (!SKIPPED_DIRS.has(first)) {
+      globs.add(`${first}/**`);
+    }
+  }
+  return [...globs].sort((a, b) => Number(a.includes("/")) - Number(b.includes("/")) || a.localeCompare(b));
+}
+
+interface RootFacts {
+  dir: string;
+  has: (name: string) => boolean;
+  text: (name: string) => string | undefined;
+}
+
+function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: string, taken: Set<string>, notes: string[], prismaMigrate: boolean): ServiceDraft[] {
+  const at = (name: string) => join(dir, name);
+  const root: RootFacts = { dir, has: (n) => fileSet.has(at(n)), text: (n) => snapshot.texts[at(n)] };
+  const where = dir === "" ? "the repository root" : dir;
+  const pkg = readPackage(root.text("package.json"));
+  const docker = root.has("Dockerfile") ? parseDockerfile(root.text("Dockerfile") ?? "") : null;
+  const context = dir === "" ? {} : { context: dir };
+  const dockerBuild = { dockerfile: "Dockerfile", ...context };
+  const ext = isExtension(root.text("manifest.json"));
+  const pm = packageManagerOf(fileSet, dir);
+  const baseName = dir === "" ? "" : dir.split("/").pop()!;
+  const named = (fallback: string) => nameFor(baseName === "" ? fallback : baseName, taken);
+
+  // A browser extension: signed or zipped files published at a stable address.
+  if (ext) {
+    const hasBuild = pkg?.scripts.build !== undefined;
+    const steps: Step[] = [];
+    if (hasBuild) steps.push(buildStep(pm, dir));
+    if (ext.firefox) steps.push({ name: "sign", image: NODE_IMAGE, command: ["sh", "-c", `${dir === "" ? "" : `cd ${dir} && `}${pm.name === "npm" ? "npx" : pm.name} web-ext sign --channel=unlisted`], secrets: ["WEB_EXT_API_KEY", "WEB_EXT_API_SECRET"], retry: { attempts: 3, backoff: "30s" } });
+    const artifacts = ext.firefox ? [join(dir, "web-ext-artifacts/*.xpi"), join(dir, "updates.json")] : [join(dir, "web-ext-artifacts/*.zip")];
+    return [
+      {
+        name: named("extension"),
+        kind: "files",
+        stack: "extension",
+        why: `manifest.json in ${where} is a browser extension${ext.firefox ? " for Firefox" : ""}: its packages are built on a release tag and published at a stable address.`,
+        dir,
+        steps,
+        publish: [{ target: "local", from: artifacts }],
+        keep: 20,
+        onTag: "v*",
+        needs: [],
+        secrets: ext.firefox ? ["WEB_EXT_API_KEY", "WEB_EXT_API_SECRET"] : [],
+        routed: true,
+      },
+    ];
+  }
+
+  // A bot: a gateway process with no route and no HTTP probe.
+  const bot = pkg ? BOTS.find((b) => b.node.some((d) => pkg.deps.has(d))) : undefined;
+  const pyDeps = (root.text("requirements.txt") ?? root.text("pyproject.toml") ?? "").toLowerCase();
+  const pyBot = bot === undefined ? BOTS.find((b) => b.python.some((d) => new RegExp(`(^|[\\s"'])${d.replace(/[.-]/g, "[.-]")}([\\s=<>~\\[;"']|$)`, "m").test(pyDeps))) : undefined;
+  const found = bot ?? pyBot;
+  if (found) {
+    const start = pkg ? startOf(pkg) : undefined;
+    const build = docker !== null ? dockerBuild : pkg ? { preset: "node" as const, ...context, ...(start === undefined ? {} : { start }) } : dockerBuild;
+    if (docker === null && !pkg) notes.push(`${where}: a ${found.type} bot written in Python needs a Dockerfile; add one before the first deploy.`);
+    return [
+      {
+        name: named("bot"),
+        kind: "container",
+        stack: found.stack,
+        why: `${pkg ? "package.json" : "the Python requirements"} in ${where} depend${pkg ? "s" : ""} on a ${found.type} library: a bot that connects out to ${found.type}, with no HTTP port.`,
+        dir,
+        build,
+        run: { strategy: "replace", order: "stop_first", health: { none: true, stable_after: "20s" }, restart: "unless-stopped" },
+        needs: [found.type],
+        secrets: [],
+        routed: false,
+      },
+    ];
+  }
+
+  if (pkg) {
+    // A static site: a generator or Vite builds files, nginx-free.
+    const nextExport = pkg.deps.has("next") && exportsStatically(snapshot.texts[NEXT_CONFIGS.find((c) => fileSet.has(c)) ?? ""]);
+    if (pkg.deps.has("next") && !nextExport) {
+      const port = docker?.port ?? portFromScript(pkg.scripts.start) ?? 3000;
+      return [
+        {
+          name: named("web"),
+          kind: "container",
+          stack: "nextjs",
+          why: `package.json in ${where} depends on next: a server-rendered application.`,
+          dir,
+          build: docker !== null ? dockerBuild : { preset: "nextjs", node: "22", ...context },
+          run: { port, health: { path: "/" } },
+          needs: [],
+          secrets: [],
+          routed: true,
+          ...(prismaMigrate ? { beforeActivate: [{ name: "migrate", command: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"] }] } : {}),
+        },
+      ];
+    }
+    const generator = nextExport ? { label: "Next.js (static export)", out: "out" } : GENERATORS.find((g) => pkg.deps.has(g.dep));
+    const vite = pkg.deps.has("vite") && !SERVER_FRAMEWORKS.some((d) => pkg.deps.has(d));
+    if (generator || vite) {
+      const out = generator?.out ?? "dist";
+      return [
+        {
+          name: named("web"),
+          kind: "static",
+          stack: generator ? "ssg" : "vite-spa",
+          why: generator ? `package.json in ${where} depends on ${generator.label}: a site built to files in ${out}/.` : `package.json in ${where} depends on vite: a single-page application built to files in dist/.`,
+          dir,
+          beforeBuild: [buildStep(pm, dir)],
+          from: [join(dir, `${out}/**`)],
+          serve: { tryFiles: generator ? ["{path}", "{path}.html", "{path}/index.html"] : ["{path}", "/index.html"] },
+          needs: [],
+          secrets: [],
+          routed: true,
+        },
+      ];
+    }
+    const api = SERVER_FRAMEWORKS.find((d) => pkg.deps.has(d));
+    if (api || docker !== null || pkg.scripts.start !== undefined) {
+      const start = startOf(pkg);
+      const port = docker?.port ?? portFromScript(pkg.scripts.start) ?? 3000;
+      return [
+        {
+          name: named("api"),
+          kind: "container",
+          stack: "node-api",
+          why: api ? `package.json in ${where} depends on ${api}: an HTTP server.` : docker !== null ? `${where} has a Dockerfile and a package.json.` : `package.json in ${where} has a start script.`,
+          dir,
+          build: docker !== null ? dockerBuild : { preset: "node", node: "22", ...context, ...(start === undefined ? {} : { start }) },
+          run: { port, health: docker?.healthcheck === true ? { docker: true } : { path: "/" } },
+          needs: [],
+          secrets: [],
+          routed: true,
+          ...(prismaMigrate ? { beforeActivate: [{ name: "migrate", command: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"] }] } : {}),
+        },
+      ];
+    }
+  }
+
+  // A Dockerfile alone, Go or Python: a container built from it.
+  const go = root.has("go.mod");
+  const python = root.has("requirements.txt") || root.has("pyproject.toml");
+  if (docker !== null || go || python) {
+    const stack: StackId = go ? "go" : python ? "python" : "dockerfile";
+    if (docker === null) notes.push(`${where}: a ${go ? "Go" : "Python"} project needs a Dockerfile; add one before the first deploy.`);
+    const port = docker?.port ?? 8080;
+    return [
+      {
+        name: named(go ? "api" : "app"),
+        kind: "container",
+        stack,
+        why: docker !== null ? `${where} has a Dockerfile${docker.port === null ? "" : ` that exposes ${docker.port}`}.` : `${where} has ${go ? "a go.mod" : "Python requirements"} and no Dockerfile.`,
+        dir,
+        build: dockerBuild,
+        run: { port, health: docker?.healthcheck === true ? { docker: true } : { path: "/" } },
+        needs: [],
+        secrets: [],
+        routed: true,
+      },
+    ];
+  }
+
+  // Plain files: an index.html with no tooling.
+  if (root.has("index.html")) {
+    return [
+      {
+        name: named("site"),
+        kind: "static",
+        stack: "static-site",
+        why: `index.html in ${where} and no build tooling: a static site served as it is.`,
+        dir,
+        from: staticGlobs(snapshot.files, dir).map((g) => join(dir, g)),
+        serve: { tryFiles: ["{path}", "{path}.html", "{path}/index.html"] },
+        needs: [],
+        secrets: [],
+        routed: true,
+      },
+    ];
+  }
+  return [];
+}
+
+/** Whether a file list names a path (a directory counts when a file is under it). */
+const hasPath = (files: readonly string[], path: string): boolean => files.some((f) => f === path || f.startsWith(`${path}/`));
+
+/** The Postgres a service can use: a `pg`-like dependency, or a Prisma schema that says postgresql. */
+function wantsPostgres(snapshot: RepoSnapshot, pkgs: PackageJson[]): boolean {
+  if (pkgs.some((p) => ["pg", "postgres", "@neondatabase/serverless", "pg-promise", "slonik"].some((d) => p.deps.has(d)))) return true;
+  return /provider\s*=\s*"postgresql"/.test(snapshot.texts["prisma/schema.prisma"] ?? "");
+}
+
+/** What the repository is: the services of a proposed project, and what could not be told. */
+export function detectStack(snapshot: RepoSnapshot): Detection {
+  const fileSet = new Set(snapshot.files);
+  const notes: string[] = [];
+  const taken = new Set<string>();
+  const compose = COMPOSE_NAMES.find((n) => fileSet.has(n));
+  const composeText = compose === undefined ? undefined : snapshot.texts[compose];
+
+  let services: ServiceDraft[];
+  if (composeText !== undefined && readCompose(composeText).length > 0) {
+    services = composeDrafts(composeText, taken);
+    notes.push(`${compose} lists ${services.length} ${services.length === 1 ? "service" : "services"}: each became one, with its volumes. Variables written in the compose file are not copied: set them as secrets or edit the file.`);
+  } else {
+    const { roots, omitted } = rootsOf(snapshot.files);
+    const prismaMigrate = hasPath(snapshot.files, "prisma/migrations");
+    services = roots.flatMap((dir) => detectRoot(snapshot, fileSet, dir, taken, notes, prismaMigrate && dir === ""));
+    if (omitted > 0) notes.push(`${omitted} more ${omitted === 1 ? "directory has" : "directories have"} a manifest and was not read: add its service in the file.`);
+  }
+
+  // A database: asked for by the code when no compose file already declares one.
+  const pkgs = [...new Set(snapshot.files.map(dirOf))].flatMap((d) => {
+    const p = readPackage(snapshot.texts[join(d, "package.json")]);
+    return p ? [p] : [];
+  });
+  if (!services.some((s) => s.kind === "database") && wantsPostgres(snapshot, pkgs)) {
+    const name = nameFor("db", taken);
+    services.push({ name, kind: "database", stack: "database", why: "The code depends on a PostgreSQL client: a managed PostgreSQL with daily backups, read by the services as DATABASE_URL.", dir: "", engine: "postgres", managed: true, backups: { schedule: "0 3 * * *", keep: 14 }, needs: [], secrets: [], routed: false });
+  }
+  const database = services.find((s) => s.kind === "database");
+  const secrets = ENV_EXAMPLES.flatMap((n) => secretNamesOf(snapshot.texts[n]));
+  for (const s of services) {
+    if (s.kind === "container" && s.stack !== "compose-image" && s.build !== undefined && s.needs.length === 0 && s.stack !== "discord-bot") {
+      s.secrets = [...new Set([...s.secrets, ...secrets])].sort();
+    }
+    if (database && s.kind === "container" && s.build !== undefined && s.usesDatabase === undefined && s.stack !== "compose-image") s.usesDatabase = [database.name];
+  }
+  if (services.length === 0) notes.push("Nothing here says what to run: no Dockerfile, package.json, manifest.json, index.html or compose file was found. Choose what it is below, or write the file by hand.");
+  return { services, notes };
+}
+
+/** What a repository that cannot be read is assumed to be: the operator names the stack. Each answer is a draft like a detected one. */
+export const MANUAL_STACKS: { id: "web-image" | "static" | "bot" | "worker"; label: string; hint: string }[] = [
+  { id: "web-image", label: "A web application with a Dockerfile", hint: "Built from the Dockerfile at the root and served on a port." },
+  { id: "static", label: "A static site built to files", hint: "A build command, then a folder of files served as they are." },
+  { id: "bot", label: "A bot", hint: "A process that connects out, with no route." },
+  { id: "worker", label: "A worker", hint: "A container with no port and no route." },
+];
+
+/** A draft for a stack the operator named when the checkout could not be read. */
+export function manualDraft(id: (typeof MANUAL_STACKS)[number]["id"], name: string): ServiceDraft {
+  const base = { name, dir: "", needs: [], secrets: [] };
+  switch (id) {
+    case "web-image":
+      return { ...base, kind: "container", stack: "dockerfile", why: "Chosen by hand: a container built from the Dockerfile at the root.", build: { dockerfile: "Dockerfile" }, run: { port: 8080, health: { path: "/" } }, routed: true };
+    case "static":
+      return { ...base, kind: "static", stack: "vite-spa", why: "Chosen by hand: a site built to dist/.", beforeBuild: [{ name: "build", image: NODE_IMAGE, command: ["sh", "-c", "npm ci && npm run build"] }], from: ["dist/**"], serve: { tryFiles: ["{path}", "/index.html"] }, routed: true };
+    case "bot":
+      return { ...base, kind: "container", stack: "discord-bot", why: "Chosen by hand: a bot that connects out.", build: { dockerfile: "Dockerfile" }, run: { strategy: "replace", order: "stop_first", health: { none: true, stable_after: "20s" }, restart: "unless-stopped" }, routed: false };
+    case "worker":
+      return { ...base, kind: "container", stack: "dockerfile", why: "Chosen by hand: a worker.", build: { dockerfile: "Dockerfile" }, run: { strategy: "replace", order: "stop_first", health: { none: true, stable_after: "20s" } }, routed: false };
+  }
+}

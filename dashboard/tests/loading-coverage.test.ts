@@ -16,15 +16,8 @@ function pageDirs(dir = ROOT): string[] {
 
 const PAGES = pageDirs();
 
-/** Pages that only call redirect(): nothing is ever shown, so there is nothing to load. */
-const REDIRECT_ONLY: Record<string, string> = {
-  "add-app": "redirects to New project",
-  "servers/[id]/add-app": "redirects to New project with the server given",
-  "servers/[id]/audit": "redirects to the server's Activity",
-  "projects/[project]/services": "redirects to the project's Apps tab, the old name of it",
-  "servers/[id]/jobs": "redirects to the jobs list narrowed to the server",
-  "servers/[id]/databases": "redirects to the databases list narrowed to the server",
-};
+/** Pages that only call redirect(): nothing is ever shown, so there is nothing to load. None today: every route renders. */
+const REDIRECT_ONLY: Record<string, string> = {};
 
 /** Pages whose own folder holds the generic (app)/loading.tsx, which is deliberately their loading state. */
 const GENERIC_LOADING: Record<string, string> = {
@@ -61,10 +54,9 @@ describe("loading states", () => {
   });
 
   it("gives the tab frames of projects and servers an error.tsx that keeps the layout", () => {
-    for (const dir of ["projects/[project]/(tabs)", "servers/[id]/(tabs)"]) {
-      expect(existsSync(join(ROOT, dir, "error.tsx")), `${dir}/error.tsx`).toBe(true);
-      expect(existsSync(join(ROOT, dir, "layout.tsx")), `${dir}/layout.tsx`).toBe(true);
-    }
+    for (const dir of ["projects/[project]/(tabs)", "servers/[id]/(tabs)"]) expect(existsSync(join(ROOT, dir, "error.tsx")), `${dir}/error.tsx`).toBe(true);
+    // The project's frame is drawn by each tab's page (components/projects/project-tab-page), the server's by its layout.
+    expect(existsSync(join(ROOT, "servers/[id]/(tabs)", "layout.tsx"))).toBe(true);
   });
 });
 

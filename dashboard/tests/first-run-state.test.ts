@@ -185,26 +185,4 @@ describe("the admin password", () => {
     expect(second.env.passwordFingerprint()).not.toBe(before);
     expect(createHash("sha256").update(second.env.adminPasswordHash()).digest("hex").slice(0, 16)).toBe(second.env.passwordFingerprint());
   });
-
-  it("is created by the migration, on a database that came before it: no password, so setup mode", async () => {
-    const { data, db } = await boot({});
-    const file = path.join(data, "before-setup.db");
-    const old = db.openDatabase(file);
-    old.exec("DROP TABLE pending_logins");
-    for (const table of ["admin_password", "setup_token", "setup_recovery"]) old.exec(`DROP TABLE ${table}`);
-    old.exec("ALTER TABLE relay_codes DROP COLUMN server_id");
-    old.exec("ALTER TABLE relay_codes DROP COLUMN kind");
-    old.exec(`PRAGMA user_version = ${db.SCHEMA_VERSION - 3}`);
-    old.close();
-
-    const upgraded = db.openDatabase(file);
-    try {
-      const tables = upgraded.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('admin_password', 'setup_token', 'setup_recovery') ORDER BY name").all() as { name: string }[];
-      expect(tables.map((t) => t.name)).toEqual(["admin_password", "setup_recovery", "setup_token"]);
-      expect(upgraded.prepare("SELECT COUNT(*) AS n FROM admin_password").get()).toEqual({ n: 0 });
-      expect(upgraded.prepare("PRAGMA user_version").get()).toEqual({ user_version: db.SCHEMA_VERSION });
-    } finally {
-      upgraded.close();
-    }
-  });
 });

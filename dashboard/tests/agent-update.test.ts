@@ -127,7 +127,7 @@ describe("the upgrade command", () => {
     for (const sudo of ["root", "passwordless", undefined] as const) {
       const cmd = upgradeCommand("/tmp/keelson-install.abc", sudo ?? "passwordless");
       expect(cmd).toContain("install --upgrade");
-      for (const flag of ["--host", "--listen", "--name", "--nginx", "--allow-from"]) expect(cmd).not.toContain(flag);
+      for (const flag of ["--host", "--listen", "--name", "--allow-from"]) expect(cmd).not.toContain(flag);
     }
   });
 

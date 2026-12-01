@@ -1,72 +1,43 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { audit } from "@/lib/auth/store";
-import { applyTemplate, type ApplyOutcome, type ApplyResult, type ApplyTarget } from "@/lib/notifications-apply-core";
-import { liveApplyDeps } from "@/lib/notifications-apply";
-import { parseTemplate, webhookUrlProblem, type NotificationsTemplate, type TemplateErrors } from "@/lib/notifications-core";
-import { getNotificationsDefault, setNotificationsDefault } from "@/lib/notifications-default";
-import { clientInfo, requireSession } from "@/lib/session";
+import { parseServer, parseSetChannels, parseSetThresholds } from "@/lib/notifications-input";
+import { runOp } from "@/lib/ops/action";
+import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
+import { setChannels, setThresholds, testNotifications, type NotificationsOutcome } from "@/lib/ops/notifications";
+import type { TestResult } from "@/contract/types";
+import { requireSession } from "@/lib/session";
+import { stepUpError } from "@/lib/step-up";
+import * as stepUp from "@/lib/step-up-core";
 
-// The two writes of the notifications page that are not one server's form. Saving the default only writes a row of non-secret
-// text in this dashboard. Applying it is a batch of ordinary saves, each through its agent's signed API (see lib/notifications-apply).
+// The writes of the Notifications page: thin wrappers over lib/ops/notifications, which the operator API and the MCP call too.
+// Choosing where alerts go decides where a server's events and their text are sent, so it needs the unlock (the policy is
+// lib/step-up-core.ts: the `channels` key is not one that only moves a time or a count). Which events and thresholds raise an
+// alert do not need it, and a test only writes on channels that are already configured.
 
-export type SaveDefaultResult = { ok: true; template: NotificationsTemplate; updatedAt: number } | { ok: false; errors: TemplateErrors };
+const PAGE = ["/settings/notifications"];
 
-/** Saves the default. Nothing is sent to any server. */
-export async function saveNotificationsDefaultAction(raw: unknown): Promise<SaveDefaultResult> {
+export async function setChannelsAction(raw: unknown): Promise<ActionOutcome<NotificationsOutcome>> {
   await requireSession();
-  const parsed = parseTemplate(raw);
-  if (!parsed.ok) return parsed;
-  const updatedAt = Date.now();
-  setNotificationsDefault(parsed.template, updatedAt);
-  audit("notifications_default_saved", undefined, (await clientInfo()).ip);
-  revalidatePath("/settings/notifications");
-  return { ok: true, template: parsed.template, updatedAt };
+  const input = parseSetChannels(raw);
+  if (!input.ok) return refusal(input.error, "invalid");
+  const { serverId, ...change } = input.value;
+  const locked = await stepUpError(stepUp.configEdit([{ op: "set", path: ["notifications", "channels"] }]), `set the channels of ${change.scope === "project" ? `project ${change.project}` : "the server"}`);
+  if (locked) return refusal(locked);
+  const refresh = change.scope === "project" ? [{ kind: "project" as const, project: change.project as string }] : [{ kind: "connections" as const }, { kind: "info" as const }];
+  return runOp(serverId, (ctx) => setChannels(ctx, change), { refresh, paths: PAGE });
 }
 
-/** The most servers one request applies to: far above any fleet, small enough to refuse a request that is not one. */
-const MAX_TARGETS = 500;
-
-function targetsOf(raw: unknown): ApplyTarget[] | null {
-  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_TARGETS) return null;
-  const targets: ApplyTarget[] = [];
-  for (const t of raw) {
-    if (typeof t !== "object" || t === null || typeof (t as ApplyTarget).id !== "string" || typeof (t as ApplyTarget).baseHash !== "string") return null;
-    targets.push({ id: (t as ApplyTarget).id, baseHash: (t as ApplyTarget).baseHash });
-  }
-  return new Set(targets.map((t) => t.id)).size === targets.length ? targets : null;
-}
-
-const COUNTED: ApplyOutcome["status"][] = ["applied", "unchanged", "conflict", "refused", "needs-url", "read-only", "unreachable"];
-
-/** A line of counts for the audit trail: how many of each, never which URL or what the agents said. */
-function summary(results: { outcome: ApplyOutcome }[]): string {
-  const parts = COUNTED.map((s) => [s, results.filter((r) => r.outcome.status === s).length] as const).filter(([, n]) => n > 0);
-  return `${parts.map(([s, n]) => `${n} ${s}`).join(", ")} of ${results.length}`;
-}
-
-/**
- * Applies the saved default to the chosen servers, one signed save each, and says what became of every one. `urls` has one entry
- * per webhook slot of the default ("" keeps what each server stores): they are held for this request, sent to the agents and
- * nowhere else, and are in no result, no audit entry and no error. The session must be unlocked once for the batch when it
- * changes where alerts go; nothing is written when it is not.
- */
-export async function applyNotificationsDefaultAction(rawTargets: unknown, rawUrls: unknown): Promise<ApplyResult> {
+export async function setThresholdsAction(raw: unknown): Promise<ActionOutcome<NotificationsOutcome>> {
   await requireSession();
-  const stored = getNotificationsDefault();
-  if (stored === null) return { ok: false, message: "There is no default to apply. Set one first." };
-  const targets = targetsOf(rawTargets);
-  if (targets === null) return { ok: false, message: "Choose the servers to apply the default to." };
-  const urls = Array.isArray(rawUrls) && rawUrls.every((u) => typeof u === "string") ? (rawUrls as string[]) : null;
-  if (urls === null || urls.length !== stored.template.webhooks.length) return { ok: false, message: "The default has changed: reload the page and apply again." };
-  const bad = urls.map((u) => webhookUrlProblem(u)).find((p) => p !== undefined);
-  if (bad !== undefined) return { ok: false, message: bad };
+  const input = parseSetThresholds(raw);
+  if (!input.ok) return refusal(input.error, "invalid");
+  const { serverId, ...rules } = input.value;
+  return runOp(serverId, (ctx) => setThresholds(ctx, rules), { refresh: [{ kind: "info" }], paths: PAGE });
+}
 
-  const result = await applyTemplate(targets, stored.template, urls, liveApplyDeps());
-  if (result.ok) {
-    audit("notifications_default_applied", summary(result.results), (await clientInfo()).ip);
-    revalidatePath("/settings/notifications");
-  }
-  return result;
+export async function testNotificationsAction(raw: unknown): Promise<ActionOutcome<TestResult>> {
+  await requireSession();
+  const input = parseServer(raw);
+  if (!input.ok) return refusal(input.error, "invalid");
+  return runOp(input.value.serverId, (ctx) => testNotifications(ctx), { refresh: [], paths: [] });
 }

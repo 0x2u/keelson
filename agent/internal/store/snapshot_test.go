@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -28,7 +29,7 @@ func TestSnapshotIsAConsistentPrivateCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.SetAppState(ctx, AppState{App: "web", Container: "web-0123456789abcdef", HostPort: 3000, Ref: "r"}, time.Now()); err != nil {
+	if err := s.SetServiceState(ctx, ServiceState{Ref: web, Kind: "container", Container: "shop-web-0123456789abcdef", HostPort: 3000, Version: "r"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	dest := filepath.Join(t.TempDir(), "copy.db")
@@ -37,7 +38,7 @@ func TestSnapshotIsAConsistentPrivateCopy(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n := countRows(t, dest, "SELECT count(*) FROM app_state WHERE container = 'web-0123456789abcdef'"); n != 1 {
+	if n := countRows(t, dest, "SELECT count(*) FROM service_state WHERE container = 'shop-web-0123456789abcdef'"); n != 1 {
 		t.Errorf("the copy must hold what was serving: %d rows", n)
 	}
 	if info, _ := os.Stat(dest); info.Mode().Perm() != 0o600 {
@@ -94,18 +95,22 @@ func TestSnapshotIntoKeepsDatedCopiesAndIsNotFooledByARestartLoop(t *testing.T) 
 // A schema upgrade is forward-only and an older agent refuses a newer schema: the database as it was is kept next to it.
 func TestAnUpgradeOfAnExistingDatabaseKeepsTheOldOneBesideIt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
-	old, err := sql.Open("sqlite", "file:"+path)
+	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.Exec(migrations[0]); err != nil {
-		t.Fatal(err)
-	}
-	old.Exec("PRAGMA user_version = 1")
-	old.Exec(`INSERT INTO deployments (id, app, ref, status, trigger, started_at) VALUES ('d','web','r','succeeded','api',1)`)
-	old.Close()
+	must(t, s.CreateDeployment(ctx, newDep("d", web, t0)))
+	s.Close()
 
-	s, err := Open(path)
+	// The next release adds a migration: the database written by this one is upgraded, and copied first.
+	released := migrations
+	migrations = append(slices.Clone(released), `CREATE TABLE next (id INTEGER PRIMARY KEY);`)
+	t.Cleanup(func() { migrations = released })
+	if SchemaVersion() != 2 {
+		t.Fatalf("schema version %d", SchemaVersion())
+	}
+
+	s, err = Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +121,12 @@ func TestAnUpgradeOfAnExistingDatabaseKeepsTheOldOneBesideIt(t *testing.T) {
 	}
 	if v := countRows(t, kept, "PRAGMA user_version"); v != 1 {
 		t.Errorf("the copy must keep the old schema, so that the previous agent can use it: version %d", v)
+	}
+	if n := countRows(t, path, "SELECT count(*) FROM next"); n != 0 {
+		t.Errorf("the upgrade ran: %d", n)
+	}
+	if v, err := ReadSchemaVersion(path); err != nil || v != 2 {
+		t.Errorf("version %d, %v", v, err)
 	}
 
 	// An up to date database, and a new one, are not copied.

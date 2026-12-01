@@ -32,6 +32,8 @@ RUN pnpm install --frozen-lockfile
 FROM base AS build
 COPY --from=deps /app/node_modules ./node_modules
 COPY dashboard/ ./
+# dashboard/contract is a symlink to ../contract: the generated types of the agent API, outside the dashboard's folder.
+COPY contract/ /contract/
 RUN pnpm run build
 
 FROM node:24-bookworm-slim AS run

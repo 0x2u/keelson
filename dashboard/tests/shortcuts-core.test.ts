@@ -15,11 +15,11 @@ function keys() {
 describe("go-to shortcuts", () => {
   it("goes to each page on g then its letter", () => {
     const k = keys();
-    for (const [letter, href] of [["h", "/"], ["p", "/projects"], ["s", "/servers"], ["d", "/databases"], ["j", "/jobs"], ["a", "/activity"]]) {
+    for (const [letter, href] of [["h", "/"], ["p", "/projects"], ["e", "/environments"], ["s", "/servers"], ["a", "/activity"], ["c", "/settings/connections"]]) {
       expect(k.press("g")).toEqual({ type: "pending" });
       expect(k.press(letter)).toEqual({ type: "go", href });
     }
-    expect(GO_SHORTCUTS.map((g) => g.key).join("")).toBe("hpsdja");
+    expect(GO_SHORTCUTS.map((g) => g.key).join("")).toBe("hpesac");
   });
   it("needs the letter to follow g quickly, and a letter alone does nothing", () => {
     const k = keys();
@@ -99,7 +99,7 @@ describe("documentation of the shortcuts", () => {
     const goTo = SHORTCUT_SHEET.find((s) => s.title === "Go to")?.items ?? [];
     expect(goTo.map((i) => i.keys.join(" "))).toEqual(GO_SHORTCUTS.map((g) => `g ${g.key}`));
     expect(SHORTCUT_SHEET.flatMap((s) => s.items).some((i) => i.keys[0] === "?")).toBe(true);
-    expect(PALETTE_FOOTER).toContain("g then h p s d j a");
+    expect(PALETTE_FOOTER).toContain("g then h p e s a c");
     expect(PALETTE_FOOTER).toContain("? shortcuts");
   });
 });

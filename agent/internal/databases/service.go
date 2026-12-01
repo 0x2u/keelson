@@ -1,7 +1,14 @@
-// Package databases backs up and restores the PostgreSQL servers an apps file declares. Every command runs in a
-// throwaway container from the official image of the server's major version; the agent only moves files: it
-// encrypts a dump to age public keys, keeps it in a local directory or an S3-compatible bucket, and decrypts it
-// again only when an operator hands it the secret key for one restore.
+// Package databases backs up and restores the `database` services of the projects a server runs. Every command runs in
+// a throwaway container from the official image of the server's major version; the agent only moves files: it
+// encrypts a dump to age public keys, keeps it in a local directory or an s3 connection, and decrypts it again only
+// when an operator hands it the secret key for one restore.
+//
+// A database is reached in one of two ways. A managed one lives on the platform's PostgreSQL: its host, role and password
+// come from the postgres package (the Managed interface). An external one names its host, database and user in the
+// service; its password is the secret `password` of the one `postgres/<name>` connection the service lists in `uses`,
+// read at every run through the Connections interface, so a rotated password is used by the next run. A service whose
+// engine is not postgres (sqlite) can be listed and its backups browsed, but dumping, restoring and probing it answer
+// ErrEngineNotImplemented.
 package databases
 
 import (
@@ -17,9 +24,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/postgres"
 	"github.com/0x2u/keelson/agent/internal/schedule"
+	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -33,9 +42,16 @@ const (
 	versionCacheTTL = 10 * time.Minute
 	liveCacheTTL    = time.Minute
 	liveTimeout     = time.Minute
-	restoreTimeout  = config.MaxBackupTimeout
-	keepRestoreRuns = 50
-	stagingDir      = "backup-staging"
+	// restoreTimeout bounds a restore and a restore test: as long as the longest backup a schedule may allow.
+	restoreTimeout = 6 * time.Hour
+	stagingDir     = "backup-staging"
+	// backupsDir is where the backups of a database without a destination go, under the data directory.
+	backupsDir = "backups"
+
+	enginePostgres = "postgres"
+	// TriggerRestore is the Trigger of the job runs a restore records under the database's reference, apart from the
+	// "schedule" and "manual" ones of its backups.
+	TriggerRestore = "restore"
 )
 
 // s3ResponseHeaderTimeout is how long an S3 store may take to answer once a request has been sent.
@@ -50,12 +66,14 @@ var (
 	// errBackupRunning is beginBackup saying another backup of the database is under way: the caller waits for it.
 	errBackupRunning = errors.New("another backup of this database is under way")
 	ErrShuttingDown  = errors.New("the agent is shutting down")
+	// ErrEngineNotImplemented answers an operation on a database whose engine has no backup support: only postgres has.
+	ErrEngineNotImplemented = errors.New("backups, restores and probes are not implemented for this database engine")
 )
 
 // Failures of what the agent reaches out to. Their text names paths, hosts and what the server printed, so the API
 // answers with the kind only and keeps the text in the agent's log.
 var (
-	ErrSecret      = errors.New("a secret file could not be read")
+	ErrSecret      = errors.New("a secret could not be read")
 	ErrDestination = errors.New("the backup destination could not be read")
 	ErrServer      = errors.New("the database server could not be queried")
 )
@@ -80,26 +98,41 @@ type Engine interface {
 	Pull(ctx context.Context, repo, ref, auth string, progress func(string)) error
 }
 
+// Connections gives the two halves of a connection named "<type>/<name>": the non-secret fields server.yaml holds and
+// the secret fields the secret store holds. ok is false when the connection does not exist. Fields are read at every
+// use, so a rotated secret is used by the next run.
+type Connections interface {
+	Fields(name string) (nonSecret map[string]string, secrets map[string]string, ok bool)
+}
+
+// Managed resolves how a database of the platform's PostgreSQL is reached: the postgres package implements it.
+type Managed interface {
+	Access(ref model.Ref) (postgres.Access, error)
+}
+
 // Options builds a Service.
 type Options struct {
-	Config  *config.Config
-	Store   *store.Store
-	Engine  Engine
-	DataDir string
-	Log     *slog.Logger
+	Store       *store.Store
+	Engine      Engine
+	Connections Connections
+	Managed     Managed
+	DataDir     string
+	Log         *slog.Logger
 }
 
 // Service runs backups and restores. It is safe for concurrent use.
 type Service struct {
-	eng   Engine
-	store *store.Store
-	dir   string
-	log   *slog.Logger
-	now   func() time.Time
-	// cfg is replaced when the configuration is reloaded: read it through config().
-	cfg atomic.Pointer[config.Config]
-	// newDest builds the destination of a backup section; tests replace it.
-	newDest func(config.BackupDestination) (Destination, error)
+	eng     Engine
+	store   *store.Store
+	conns   Connections
+	managed Managed
+	dir     string
+	log     *slog.Logger
+	now     func() time.Time
+	// state is replaced when the configuration is reloaded: read it through current().
+	state atomic.Pointer[state]
+	// newDest builds one destination of a backup section; tests replace it.
+	newDest func(model.Destination) (Destination, error)
 	// user is the "uid:gid" the throwaway containers run as, so they can write the staging directory.
 	user string
 	// sweepWait is the wait between attempts to drop the scratch databases of a crashed restore test; tests shorten it.
@@ -115,12 +148,19 @@ type Service struct {
 	majors    map[string]cached[int]
 	lives     map[string]cached[Live]
 	liveFlies map[string]*liveFlight
-	restoring map[string]bool
+	restoring map[model.Ref]bool
 	// testing holds the databases a restore test is running for. A test only reads the live database, so a backup may run
 	// beside it; a restore over it would change what it counts.
-	testing map[string]bool
-	backups map[string]int
+	testing map[model.Ref]bool
+	backups map[model.Ref]int
 	closed  bool
+}
+
+// state is what the last Reload gave: the database services of this server, in the order they were given.
+type state struct {
+	list   []model.Instance
+	byRef  map[model.Ref]model.Instance
+	server *model.Server
 }
 
 type cached[T any] struct {
@@ -128,8 +168,8 @@ type cached[T any] struct {
 	at    time.Time
 }
 
-// New returns a Service. It removes what a crashed agent left in the staging directory: the dump of a database,
-// in the clear, must not outlive its run.
+// New returns a Service with no database: Reload gives it the services. It removes what a crashed agent left in the
+// staging directory: the dump of a database, in the clear, must not outlive its run.
 func New(o Options) *Service {
 	if o.Log == nil {
 		o.Log = slog.Default()
@@ -142,24 +182,32 @@ func New(o Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		eng: o.Engine, store: o.Store, dir: dir, log: o.Log, now: time.Now, ctx: ctx, cancel: cancel,
+		eng: o.Engine, store: o.Store, conns: o.Connections, managed: o.Managed, dir: dir, log: o.Log, now: time.Now, ctx: ctx, cancel: cancel,
 		user: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), sweepWait: defaultSweepWait,
-		majors: map[string]cached[int]{}, lives: map[string]cached[Live]{}, liveFlies: map[string]*liveFlight{}, restoring: map[string]bool{}, testing: map[string]bool{}, backups: map[string]int{},
-		newDest: func(d config.BackupDestination) (Destination, error) { return newDestination(d, hc) },
+		majors: map[string]cached[int]{}, lives: map[string]cached[Live]{}, liveFlies: map[string]*liveFlight{},
+		restoring: map[model.Ref]bool{}, testing: map[model.Ref]bool{}, backups: map[model.Ref]int{},
 	}
-	s.cfg.Store(o.Config)
-	if err := os.RemoveAll(filepath.Join(o.DataDir, stagingDir)); err != nil {
+	s.newDest = func(d model.Destination) (Destination, error) { return s.newDestination(d, hc) }
+	s.state.Store(&state{byRef: map[model.Ref]model.Instance{}})
+	if err := os.RemoveAll(filepath.Join(s.dir, stagingDir)); err != nil {
 		s.log.Warn("could not clear the backup staging directory", "err", err)
 	}
 	return s
 }
 
-func (s *Service) config() *config.Config { return s.cfg.Load() }
+func (s *Service) current() *state { return s.state.Load() }
 
-// Prepare implements confmgr.Applier: databases can always follow a new configuration. A backup or a restore in
-// progress finishes with the definition it started with.
-func (s *Service) Prepare(_, next *config.Config) (func(), error) {
-	return func() { s.cfg.Store(next) }, nil
+// Reload gives the service the services of the server's projects; the ones that are not databases are ignored. A backup
+// or a restore in progress finishes with the definition it started with.
+func (s *Service) Reload(instances []model.Instance, server *model.Server) {
+	st := &state{byRef: map[model.Ref]model.Instance{}, server: server}
+	for _, in := range instances {
+		if _, ok := in.Service.Spec.(*model.Database); ok {
+			st.list = append(st.list, in)
+			st.byRef[in.Ref] = in
+		}
+	}
+	s.state.Store(st)
 }
 
 // Shutdown cancels the backups and restores that are running and waits for them to end, up to the timeout. Their
@@ -181,71 +229,144 @@ func (s *Service) Shutdown(timeout time.Duration) bool {
 
 // beginBackup registers a backup of a database. A restore of the same database running now makes it refuse: a
 // dump taken while the restore drops and recreates the tables would be half of each.
-func (s *Service) beginBackup(name string) error {
+func (s *Service) beginBackup(ref model.Ref) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
 	case s.closed:
 		return ErrShuttingDown
-	case s.restoring[name]:
-		return fmt.Errorf("backup of %s refused: %w", name, ErrRestoreBusy)
-	case s.backups[name] > 0:
+	case s.restoring[ref]:
+		return fmt.Errorf("backup of %s refused: %w", ref, ErrRestoreBusy)
+	case s.backups[ref] > 0:
 		return errBackupRunning
 	}
-	s.backups[name]++
+	s.backups[ref]++
 	s.wg.Add(1)
 	return nil
 }
 
-func (s *Service) endBackup(name string) {
+func (s *Service) endBackup(ref model.Ref) {
 	s.mu.Lock()
-	if s.backups[name]--; s.backups[name] <= 0 {
-		delete(s.backups, name)
+	if s.backups[ref]--; s.backups[ref] <= 0 {
+		delete(s.backups, ref)
 	}
 	s.mu.Unlock()
 	s.wg.Done()
 }
 
-func (s *Service) database(name string) (config.Database, error) {
-	db, ok := s.config().Database(name)
+// resolved is a database service as the runs see it. The service's own keys are filled by database; connect adds how
+// the server is reached.
+type resolved struct {
+	Ref model.Ref
+	// Name is what the backups are kept under: "<project>-<service>" in production, "<project>-<service>-<env>" elsewhere
+	// (Ref.Base). It is also what throwaway containers are named after.
+	Name    string
+	Engine  string
+	Backups *model.Backups
+	spec    *model.Database
+
+	// The rest is set by connect.
+	Host     string
+	Port     int
+	Database string
+	User     string
+	SSLMode  string
+	Version  int
+	Network  string
+	password secrets.Value
+}
+
+// database returns the database service of the reference. Nothing is read from the server's secrets yet.
+func (s *Service) database(ref model.Ref) (resolved, error) {
+	in, ok := s.current().byRef[ref]
 	if !ok {
-		return config.Database{}, ErrUnknownDatabase
+		return resolved{}, ErrUnknownDatabase
 	}
+	spec := in.Service.Spec.(*model.Database)
+	return resolved{Ref: ref, Name: ref.Base(), Engine: spec.Engine, Backups: spec.Backups, spec: spec}, nil
+}
+
+// connect resolves how the database server is reached, with its password: a managed database through the postgres
+// package, an external one from the service and its postgres connection. It reads the password now, so a rotated one is
+// used by the next run. An engine other than postgres answers ErrEngineNotImplemented.
+func (s *Service) connect(db resolved) (resolved, error) {
+	if db.Engine != enginePostgres {
+		return db, ErrEngineNotImplemented
+	}
+	spec := db.spec
+	if spec.Managed {
+		if s.managed == nil {
+			return db, classify(ErrSecret, fmt.Errorf("%s is managed, and the agent has no managed PostgreSQL", db.Ref))
+		}
+		a, err := s.managed.Access(db.Ref)
+		if err != nil {
+			return db, classify(ErrSecret, fmt.Errorf("reach the managed database %s: %w", db.Ref, err))
+		}
+		db.Host, db.Port, db.Network, db.Database, db.User, db.password = a.Host, a.Port, a.Network, a.Database, a.User, a.Password
+		db.Version = s.current().server.PostgresSettings().Version
+		return db, nil
+	}
+	db.Host, db.Port, db.Network = spec.Host, spec.PortNumber(), spec.NetworkMode()
+	db.Database, db.User, db.SSLMode, db.Version = spec.Database, spec.User, spec.SSLMode, spec.Version
+	name := passwordConnection(spec)
+	if name == "" {
+		return db, nil
+	}
+	_, secret, ok := s.fields(name)
+	if !ok || secret["password"] == "" {
+		return db, classify(ErrSecret, fmt.Errorf("read the password of %s: connection %s has no password", db.Ref, name))
+	}
+	db.password = secrets.NewValue(secret["password"], secrets.Scope{}, time.Time{})
 	return db, nil
+}
+
+// passwordConnection is the postgres connection the service lists in `uses`, "" when it lists none. The connection
+// supplies the password only: the host, database and user are the service's own keys.
+func passwordConnection(d *model.Database) string {
+	for _, u := range d.Uses {
+		if typ, _, err := model.SplitConnection(u.Connection); err == nil && typ == "postgres" {
+			return u.Connection
+		}
+	}
+	return ""
+}
+
+func (s *Service) fields(name string) (nonSecret, secret map[string]string, ok bool) {
+	if s.conns == nil {
+		return nil, nil, false
+	}
+	return s.conns.Fields(name)
 }
 
 // Busy reports whether a backup or a restore of the database is running now: dropping the database then would cut
 // it short.
-func (s *Service) Busy(name string) bool {
+func (s *Service) Busy(ref model.Ref) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.restoring[name] || s.testing[name] || s.backups[name] > 0
+	return s.restoring[ref] || s.testing[ref] || s.backups[ref] > 0
 }
 
 // --- what the API shows ------------------------------------------------------------------------------------
 
 // View describes a database for the API. It has no secret and no path to one.
 type View struct {
-	Name string `json:"name"`
-	// Project is the database's label: written in the entry, or the project of the file it is in. Empty when neither says.
-	Project     string      `json:"project,omitempty"`
-	Engine      string      `json:"engine"`
-	Host        string      `json:"host"`
-	Port        int         `json:"port"`
-	Database    string      `json:"database"`
-	User        string      `json:"user"`
-	Version     int         `json:"version"`
-	Network     string      `json:"network"`
-	HasPassword bool        `json:"has_password"`
-	Backup      *BackupView `json:"backup"`
-	// Managed, App and EnvKey describe a database the agent created (managed: true): the app it is for and the
-	// variable that holds its URL. App and EnvKey are empty otherwise.
-	Managed bool   `json:"managed"`
-	App     string `json:"app"`
-	EnvKey  string `json:"env_key"`
+	model.Ref
+	Engine   string `json:"engine"`
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Database string `json:"database"`
+	User     string `json:"user"`
+	Version  int    `json:"version"`
+	Network  string `json:"network"`
+	// HasPassword is true for a managed database and for an external one that lists a postgres connection.
+	HasPassword bool `json:"has_password"`
+	// Managed is true for a database of the platform's PostgreSQL, whose host, role and password the agent owns.
+	Managed bool        `json:"managed"`
+	Shared  bool        `json:"shared"`
+	Backup  *BackupView `json:"backup"`
 }
 
-// BackupView describes a database's backup section and its job.
+// BackupView describes a database's backup section and its latest run.
 type BackupView struct {
 	Schedule    string     `json:"schedule"`
 	Timezone    string     `json:"timezone"`
@@ -254,7 +375,6 @@ type BackupView struct {
 	Paused      bool       `json:"paused"`
 	Destination string     `json:"destination"`
 	Recipients  int        `json:"recipients"`
-	Job         string     `json:"job"`
 	NextRun     *time.Time `json:"next_run"`
 	LastRun     *LastRun   `json:"last_run"`
 }
@@ -268,31 +388,68 @@ type LastRun struct {
 	Detail     string     `json:"detail"`
 }
 
-// Databases lists every configured database.
+// runsOf returns the newest runs of a database that keep accepts, newest first, at most limit of them (0: all).
+// Backups and restores share the database's reference in the store: a restore is told by its Trigger.
+func (s *Service) runsOf(ctx context.Context, ref model.Ref, limit int, keep func(store.JobRun) bool) ([]store.JobRun, error) {
+	var out []store.JobRun
+	cursor := ""
+	for {
+		page, err := s.store.JobRuns(ctx, ref, cursor, 0)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range page.Items {
+			if !keep(r) {
+				continue
+			}
+			if out = append(out, r); limit > 0 && len(out) >= limit {
+				return out, nil
+			}
+		}
+		if page.Next == "" {
+			return out, nil
+		}
+		cursor = page.Next
+	}
+}
+
+func isBackupRun(r store.JobRun) bool  { return r.Trigger != TriggerRestore }
+func isRestoreRun(r store.JobRun) bool { return r.Trigger == TriggerRestore }
+
+// Databases lists every database service of the server.
 func (s *Service) Databases(ctx context.Context) ([]View, error) {
-	cfg := s.config()
-	out := make([]View, 0, len(cfg.Databases))
-	for _, d := range cfg.Databases {
+	st := s.current()
+	out := make([]View, 0, len(st.list))
+	for _, in := range st.list {
+		d := in.Service.Spec.(*model.Database)
 		v := View{
-			Name: d.Name, Project: d.Project, Engine: d.Engine, Host: d.Host, Port: d.Port, Database: d.Database, User: d.User,
-			Version: d.Version, Network: d.Network, HasPassword: d.PasswordFile != "",
-			Managed: d.Managed, App: d.App, EnvKey: d.EnvKey,
+			Ref: in.Ref, Engine: d.Engine, Host: d.Host, Port: d.Port, Database: d.Database, User: d.User, Version: d.Version,
+			Network: d.Network, Managed: d.Managed, Shared: d.Shared, HasPassword: d.Managed || passwordConnection(d) != "",
+		}
+		switch {
+		case d.Managed:
+			v.Host, v.Port, v.Network = postgres.Container, postgres.ContainerPort, postgres.Network
+			v.Version = st.server.PostgresSettings().Version
+			if id, err := postgres.Identifier(in.Ref); err == nil {
+				v.Database, v.User = id, id
+			}
+		case d.Engine == enginePostgres:
+			v.Port, v.Network = d.PortNumber(), d.NetworkMode()
 		}
 		if b := d.Backups; b != nil {
 			tz := b.Timezone
 			if tz == "" {
 				tz = "UTC"
 			}
-			job := config.BackupJobName(d.Name)
 			bv := &BackupView{
-				Schedule: b.Cron, Timezone: tz, Keep: b.KeepCount(), KeepDays: b.KeepDays, Paused: b.Paused,
-				Destination: b.DescribeDestinations(), Recipients: len(b.Recipients), Job: job,
+				Schedule: b.Cron(), Timezone: tz, Keep: b.KeepCount(), KeepDays: b.KeepDays, Paused: b.Paused,
+				Destination: s.describeDestinations(b), Recipients: len(b.Recipients),
 			}
-			if sched, err := schedule.Parse(b.Cron, b.Location()); err == nil && !b.Paused {
+			if sched, err := schedule.Parse(b.Cron(), b.Location()); err == nil && !b.Paused {
 				next := sched.Next(s.now()).UTC()
 				bv.NextRun = &next
 			}
-			runs, err := s.store.JobRuns(ctx, job, 1)
+			runs, err := s.runsOf(ctx, in.Ref, 1, isBackupRun)
 			if err != nil {
 				return nil, err
 			}
@@ -309,8 +466,8 @@ func (s *Service) Databases(ctx context.Context) ([]View, error) {
 
 // Backups lists the backups of a database, newest first, from the destination. A database without a backup
 // section has none.
-func (s *Service) Backups(ctx context.Context, name string) ([]Backup, error) {
-	db, err := s.database(name)
+func (s *Service) Backups(ctx context.Context, ref model.Ref) ([]Backup, error) {
+	db, err := s.database(ref)
 	if err != nil {
 		return nil, err
 	}
@@ -331,14 +488,12 @@ func (s *Service) Backups(ctx context.Context, name string) ([]Backup, error) {
 }
 
 // Restores returns the recent restore runs of a database, newest first.
-func (s *Service) Restores(ctx context.Context, name string, limit int) ([]store.JobRun, error) {
-	if _, err := s.database(name); err != nil {
+func (s *Service) Restores(ctx context.Context, ref model.Ref, limit int) ([]store.JobRun, error) {
+	if _, err := s.database(ref); err != nil {
 		return nil, err
 	}
-	return s.store.JobRuns(ctx, restoreJobName(name), limit)
+	return s.runsOf(ctx, ref, limit, isRestoreRun)
 }
-
-func restoreJobName(database string) string { return config.RestoreJobName(database) }
 
 // Live is what the server itself says.
 type Live struct {
@@ -358,9 +513,12 @@ type liveFlight struct {
 // probe at a time runs per server: concurrent callers (several dashboards loading the page) share it instead of
 // each starting a container. The probe runs under the agent's context, not under a caller's, so a caller that goes
 // away does not fail the others.
-func (s *Service) Live(ctx context.Context, name string) (Live, error) {
-	db, err := s.database(name)
+func (s *Service) Live(ctx context.Context, ref model.Ref) (Live, error) {
+	db, err := s.database(ref)
 	if err != nil {
+		return Live{}, err
+	}
+	if db, err = s.connect(db); err != nil {
 		return Live{}, err
 	}
 	key := connectionKey(db)
@@ -391,7 +549,7 @@ func (s *Service) Live(ctx context.Context, name string) (Live, error) {
 }
 
 // probeLive runs the probe of a flight, remembers a good answer and wakes the callers.
-func (s *Service) probeLive(db config.Database, key string, f *liveFlight) {
+func (s *Service) probeLive(db resolved, key string, f *liveFlight) {
 	defer s.wg.Done()
 	f.live, f.err = s.probe(db, key)
 	s.mu.Lock()
@@ -400,18 +558,14 @@ func (s *Service) probeLive(db config.Database, key string, f *liveFlight) {
 	close(f.done)
 }
 
-func (s *Service) probe(db config.Database, key string) (Live, error) {
+func (s *Service) probe(db resolved, key string) (Live, error) {
 	ctx, cancel := context.WithTimeout(s.ctx, liveTimeout)
 	defer cancel()
-	password, err := readPassword(db)
-	if err != nil {
-		return Live{}, err
-	}
 	image := probeImage
 	if db.Version != 0 {
 		image = versionImage(db.Version)
 	}
-	info, err := s.queryServer(ctx, db, password, image)
+	info, err := s.queryServer(ctx, db, image)
 	if err != nil {
 		return Live{}, classify(ErrServer, err)
 	}
@@ -433,24 +587,12 @@ func (s *Service) probe(db config.Database, key string) (Live, error) {
 func versionImage(major int) string { return fmt.Sprintf("postgres:%d-alpine", major) }
 
 // connectionKey names a connection without its secret: it keys what is remembered about a server.
-func connectionKey(db config.Database) string {
-	return strings.Join([]string{db.Name, db.Host, strconv.Itoa(db.Port), db.Database, db.User, db.Network, db.SSLMode}, "|")
-}
-
-// readPassword reads the password file now, so a rotated password is used by the next run.
-func readPassword(db config.Database) (string, error) {
-	if db.PasswordFile == "" {
-		return "", nil
-	}
-	p, err := readSecretFile(db.PasswordFile)
-	if err != nil {
-		return "", classify(ErrSecret, fmt.Errorf("read the password of %s: %w", db.Name, err))
-	}
-	return p, nil
+func connectionKey(db resolved) string {
+	return strings.Join([]string{db.Ref.String(), db.Host, strconv.Itoa(db.Port), db.Database, db.User, db.Network, db.SSLMode}, "|")
 }
 
 // conn is the connection arguments of psql, pg_dump and pg_restore.
-func conn(db config.Database, dbname string) []string {
+func conn(db resolved, dbname string) []string {
 	return []string{"-h", db.Host, "-p", strconv.Itoa(db.Port), "-U", db.User, "-d", dbname, "--no-password"}
 }
 
@@ -458,9 +600,9 @@ func conn(db config.Database, dbname string) []string {
 // printed. A non-zero exit is an error that ends with the last line of the output, which is where PostgreSQL
 // says why. binds mount the staging directory. The password is the container's PGPASSWORD for the seconds the
 // command runs: it is in no argument and in no file.
-func (s *Service) pg(ctx context.Context, db config.Database, password, image string, binds, cmd []string) ([]string, error) {
+func (s *Service) pg(ctx context.Context, db resolved, image string, binds, cmd []string) ([]string, error) {
 	env := []string{"PGCONNECT_TIMEOUT=15"}
-	if password != "" {
+	if password := db.password.Reveal(); password != "" {
 		env = append(env, "PGPASSWORD="+password)
 	}
 	if db.SSLMode != "" {
@@ -471,11 +613,13 @@ func (s *Service) pg(ctx context.Context, db config.Database, password, image st
 		lines []string
 		last  string
 	)
+	labels := db.Ref.Labels(model.RoleStep)
+	labels[jobLabel] = "true"
 	code, err := docker.RunThrowaway(ctx, s.eng, s.log, docker.ContainerSpec{
 		Name:          fmt.Sprintf("keelson-db-%s-%s", db.Name, store.NewID()),
 		Image:         image,
 		Env:           env,
-		Labels:        map[string]string{jobLabel: "true", "keelson.database": db.Name},
+		Labels:        labels,
 		Cmd:           cmd,
 		Binds:         binds,
 		NetworkMode:   db.Network,
@@ -532,12 +676,12 @@ type serverInfo struct {
 }
 
 // queryServer asks the server for its version and the size of the database with a client of the given image.
-func (s *Service) queryServer(ctx context.Context, db config.Database, password, image string) (serverInfo, error) {
+func (s *Service) queryServer(ctx context.Context, db resolved, image string) (serverInfo, error) {
 	if err := s.ensureImage(ctx, image, nil); err != nil {
 		return serverInfo{}, err
 	}
 	const query = `select current_setting('server_version_num') || '|' || current_setting('server_version') || '|' || pg_database_size(current_database())`
-	lines, err := s.pg(ctx, db, password, image, nil, append([]string{"psql"}, append(conn(db, db.Database), "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", query)...))
+	lines, err := s.pg(ctx, db, image, nil, append([]string{"psql"}, append(conn(db, db.Database), "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", query)...))
 	if err != nil {
 		return serverInfo{}, err
 	}
@@ -560,7 +704,7 @@ func (s *Service) queryServer(ctx context.Context, db config.Database, password,
 // clientImage is the image of the client tools for a database: its configured version, or the server's major
 // version, found with one query and remembered for ten minutes. A newer pg_dump reads an older server, never the
 // reverse, which is why the client follows the server.
-func (s *Service) clientImage(ctx context.Context, db config.Database, password string) (string, error) {
+func (s *Service) clientImage(ctx context.Context, db resolved) (string, error) {
 	if db.Version != 0 {
 		return versionImage(db.Version), nil
 	}
@@ -571,7 +715,7 @@ func (s *Service) clientImage(ctx context.Context, db config.Database, password 
 	if ok && s.now().Sub(c.at) < versionCacheTTL {
 		return versionImage(c.value), nil
 	}
-	info, err := s.queryServer(ctx, db, password, probeImage)
+	info, err := s.queryServer(ctx, db, probeImage)
 	if err != nil {
 		return "", fmt.Errorf("detect the server version: %w", err)
 	}
@@ -594,16 +738,42 @@ func (s *Service) stage() (string, func(), error) {
 	}, nil
 }
 
+// destinations are the places a backup section writes to: its own, or the agent's default directory when it lists none.
+func (s *Service) destinations(b *model.Backups) []model.Destination {
+	if len(b.Destinations) == 0 {
+		return []model.Destination{{Local: filepath.Join(s.dir, backupsDir)}}
+	}
+	return b.Destinations
+}
+
+// describe names a destination without anything secret: "local:/dir" or the connection's name.
+func describe(d model.Destination) string {
+	if d.Local != "" {
+		return "local:" + d.Local
+	}
+	return d.Connection
+}
+
+// describeDestinations names every destination, joined by ", ".
+func (s *Service) describeDestinations(b *model.Backups) string {
+	all := s.destinations(b)
+	names := make([]string, len(all))
+	for i, d := range all {
+		names[i] = describe(d)
+	}
+	return strings.Join(names, ", ")
+}
+
 // newDests builds every destination of a backup section, in the order they are listed.
-func (s *Service) newDests(b *config.Backups) ([]namedDest, error) {
-	all := b.AllDestinations()
+func (s *Service) newDests(b *model.Backups) ([]namedDest, error) {
+	all := s.destinations(b)
 	out := make([]namedDest, 0, len(all))
 	for _, d := range all {
 		dest, err := s.newDest(d)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, namedDest{dest: dest, name: d.Describe()})
+		out = append(out, namedDest{dest: dest, name: describe(d)})
 	}
 	return out, nil
 }

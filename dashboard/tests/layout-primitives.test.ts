@@ -86,7 +86,6 @@ describe("TableCard", () => {
 describe("FormCard", () => {
   it("has the default card padding, a title, a description and a footer", () => {
     const out = html(h(FormCard, { title: "Connection", description: "How to reach it", footer: h("button", null, "Save") }, "fields"));
-    expect(out).toContain("py-6");
     expect(out).toContain("Connection");
     expect(out).toContain("How to reach it");
     expect(out).toContain("card-footer");

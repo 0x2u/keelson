@@ -1,6 +1,6 @@
 import { ChevronRightIcon } from "lucide-react";
 import { duration } from "@/lib/format";
-import type { JobRun } from "@/lib/agent-types";
+import type { JobRun } from "@/contract/types";
 import { triggerLabel } from "@/lib/labels-core";
 import { runAnchor } from "@/lib/run-core";
 import { cn } from "@/lib/utils";
@@ -38,7 +38,7 @@ export function JobRunList({ runs, openFirst = false, highlight }: { runs: JobRu
               {r.output && (
                 <CollapsibleContent>
                   <div className="relative mx-4 mb-3">
-                    <pre className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-3 pr-10 font-mono text-xs leading-5 whitespace-pre-wrap break-all">
+                    <pre className="max-h-72 overflow-auto rounded-md border bg-muted/40 p-3 pr-10 font-mono text-xs leading-5 whitespace-pre-wrap break-all">
                       {r.output}
                     </pre>
                     <div className="absolute right-1 top-1">

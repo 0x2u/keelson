@@ -11,7 +11,7 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -34,7 +34,7 @@ const defaultSweepWait = 20 * time.Second
 // RestoreTestRequest asks for a backup to be restored into a scratch database and compared with the live one. Identity is the
 // age secret key that opens the backup: held in memory for the run, never logged, stored or passed to a container.
 type RestoreTestRequest struct {
-	Database string
+	Database model.Ref
 	// Backup is the key of the backup to test; empty means the newest scheduled one.
 	Backup   string
 	Identity string
@@ -45,14 +45,18 @@ func scratchName(database string) string { return identWithSuffix(database, "_rt
 
 // StartRestoreTest checks a request and runs the test in the background; the result is read with RestoreTests. It refuses
 // before anything exists when the database has no backup, the identity is not an age key, the backup is not one of this
-// database's, or a restore, a test or a backup of the database is running now.
+// database's, or a restore, a test or a backup of the database is running now. A passed test is recorded as the proof
+// store.ProofRestore of the database.
 func (s *Service) StartRestoreTest(ctx context.Context, req RestoreTestRequest) (store.RestoreTest, error) {
 	db, err := s.database(req.Database)
 	if err != nil {
 		return store.RestoreTest{}, err
 	}
+	if db, err = s.connect(db); err != nil {
+		return store.RestoreTest{}, err
+	}
 	if db.Backups == nil {
-		return store.RestoreTest{}, &RequestError{fmt.Sprintf("database %s has no backup section: there is nothing to test", db.Name)}
+		return store.RestoreTest{}, &RequestError{fmt.Sprintf("database %s has no backup section: there is nothing to test", db.Ref)}
 	}
 	id, err := age.ParseX25519Identity(strings.TrimSpace(req.Identity))
 	if err != nil {
@@ -69,54 +73,54 @@ func (s *Service) StartRestoreTest(ctx context.Context, req RestoreTestRequest) 
 	case s.closed:
 		s.mu.Unlock()
 		return store.RestoreTest{}, ErrShuttingDown
-	case s.restoring[db.Name]:
+	case s.restoring[db.Ref]:
 		s.mu.Unlock()
 		return store.RestoreTest{}, ErrRestoreBusy
-	case s.testing[db.Name]:
+	case s.testing[db.Ref]:
 		s.mu.Unlock()
 		return store.RestoreTest{}, ErrTestBusy
-	case s.backups[db.Name] > 0:
+	case s.backups[db.Ref] > 0:
 		s.mu.Unlock()
-		return store.RestoreTest{}, fmt.Errorf("restore test of %s refused: %w", db.Name, ErrBackupBusy)
+		return store.RestoreTest{}, fmt.Errorf("restore test of %s refused: %w", db.Ref, ErrBackupBusy)
 	}
-	s.testing[db.Name] = true
+	s.testing[db.Ref] = true
 	s.wg.Add(1)
 	s.mu.Unlock()
 
 	key, at, err := s.pickBackup(ctx, db, req.Backup)
 	if errors.Is(err, errNoBackup) {
-		err = &RequestError{fmt.Sprintf("database %s has no scheduled backup to test yet", db.Name)}
+		err = &RequestError{fmt.Sprintf("database %s has no scheduled backup to test yet", db.Ref)}
 	}
-	t := store.RestoreTest{ID: store.NewID(), Database: db.Name, Backup: key, BackupTime: at, Scratch: scratchName(db.Database), StartedAt: s.now()}
+	t := store.RestoreTest{ID: store.NewID(), Ref: db.Ref, Backup: key, BackupTime: at, Scratch: scratchName(db.Database), StartedAt: s.now()}
 	if err == nil {
 		err = s.store.CreateRestoreTest(ctx, t)
 	}
 	if err != nil {
-		s.endTest(db.Name)
+		s.endTest(db.Ref)
 		return store.RestoreTest{}, err
 	}
 	go s.runRestoreTest(db, t, id)
 	return t, nil
 }
 
-func (s *Service) endTest(name string) {
+func (s *Service) endTest(ref model.Ref) {
 	s.mu.Lock()
-	delete(s.testing, name)
+	delete(s.testing, ref)
 	s.mu.Unlock()
 	s.wg.Done()
 }
 
 // RestoreTests returns the recent restore tests of a database, newest first.
-func (s *Service) RestoreTests(ctx context.Context, name string, limit int) ([]store.RestoreTest, error) {
-	if _, err := s.database(name); err != nil {
+func (s *Service) RestoreTests(ctx context.Context, ref model.Ref, limit int) ([]store.RestoreTest, error) {
+	if _, err := s.database(ref); err != nil {
 		return nil, err
 	}
-	return s.store.RestoreTests(ctx, name, limit)
+	return s.store.RestoreTests(ctx, ref, limit)
 }
 
 // runRestoreTest runs a test to its end and records it. A passed test is also a proof that the database can be restored.
-func (s *Service) runRestoreTest(db config.Database, t store.RestoreTest, identity age.Identity) {
-	defer s.endTest(db.Name)
+func (s *Service) runRestoreTest(db resolved, t store.RestoreTest, identity age.Identity) {
+	defer s.endTest(db.Ref)
 	ctx, cancel := context.WithTimeout(s.ctx, restoreTimeout)
 	defer cancel()
 
@@ -136,22 +140,22 @@ func (s *Service) runRestoreTest(db config.Database, t store.RestoreTest, identi
 	bg := context.Background()
 	at := s.now()
 	if ferr := s.store.FinishRestoreTest(bg, t.ID, status, detail, tables, at); ferr != nil {
-		s.log.Error("record restore test", "database", db.Name, "test", t.ID, "err", ferr)
+		s.log.Error("record restore test", "database", db.Ref, "test", t.ID, "err", ferr)
 	} else if status == store.TestPassed {
-		if perr := s.store.RecordProof(bg, store.ProofRestore, db.Name, at); perr != nil {
-			s.log.Error("record the proof of a restore test", "database", db.Name, "test", t.ID, "err", perr)
+		if perr := s.store.RecordProof(bg, store.ProofRestore, db.Ref, at); perr != nil {
+			s.log.Error("record the proof of a restore test", "database", db.Ref, "test", t.ID, "err", perr)
 		}
 	}
-	if perr := s.store.PruneRestoreTests(bg, db.Name, keepRestoreTests); perr != nil {
-		s.log.Warn("prune restore tests", "database", db.Name, "err", perr)
+	if perr := s.store.PruneRestoreTests(bg, db.Ref, keepRestoreTests); perr != nil {
+		s.log.Warn("prune restore tests", "database", db.Ref, "err", perr)
 	}
-	s.log.Info("restore test finished", "database", db.Name, "test", t.ID, "backup", t.Backup, "status", status, "detail", detail)
+	s.log.Info("restore test finished", "database", db.Ref, "test", t.ID, "backup", t.Backup, "status", status, "detail", detail)
 }
 
 // restoreTest restores the backup into the scratch database of t, counts the rows of every table there and in the live
 // database, and drops the scratch database whatever happened. A scratch database that cannot be dropped fails the test:
 // it is a stray database on the server, and its name stays recorded for the next start.
-func (s *Service) restoreTest(ctx context.Context, db config.Database, t store.RestoreTest, identity age.Identity) (tables []store.TableCount, err error) {
+func (s *Service) restoreTest(ctx context.Context, db resolved, t store.RestoreTest, identity age.Identity) (tables []store.TableCount, err error) {
 	d, cleanup, err := s.stageDump(ctx, db, t.Backup, identity, func(string) {})
 	if err != nil {
 		s.clearScratch(t.ID) // nothing was created
@@ -163,7 +167,7 @@ func (s *Service) restoreTest(ctx context.Context, db config.Database, t store.R
 	defer func() {
 		dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dropTimeout)
 		defer cancel()
-		if derr := s.dropDatabase(dctx, db, d.password, d.image, t.Scratch); derr != nil {
+		if derr := s.dropDatabase(dctx, db, d.image, t.Scratch); derr != nil {
 			derr = fmt.Errorf("the scratch database %s could not be dropped, drop it by hand: %w", t.Scratch, derr)
 			if err == nil {
 				err = derr
@@ -205,13 +209,13 @@ type tableCount struct {
 
 // tableCounts counts the rows of every table of a database, at most maxTestTables of them, in the byte order of their
 // names. capped says there were more: only the first ones are returned.
-func (s *Service) tableCounts(ctx context.Context, db config.Database, d stagedDump, dbname string) (counts []tableCount, capped bool, err error) {
+func (s *Service) tableCounts(ctx context.Context, db resolved, d stagedDump, dbname string) (counts []tableCount, capped bool, err error) {
 	query := `select table_schema || '.' || table_name || '|' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text ` +
 		`from information_schema.tables where table_schema not in ('pg_catalog', 'information_schema', 'pg_toast') and table_type = 'BASE TABLE' ` +
 		`order by (table_schema || '.' || table_name) collate "C" limit ` + strconv.Itoa(maxTestTables+1)
 	cmd := append([]string{"psql"}, conn(db, dbname)...)
 	cmd = append(cmd, "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", query)
-	lines, err := s.pg(ctx, db, d.password, d.image, nil, cmd)
+	lines, err := s.pg(ctx, db, d.image, nil, cmd)
 	if err != nil {
 		return nil, false, err
 	}
@@ -328,35 +332,34 @@ func (s *Service) sweepScratches(stale []store.RestoreTest) {
 			}
 		}
 		if err != nil {
-			s.log.Warn("could not drop a scratch database left by a restore test: it is tried again at the next start", "database", t.Database, "scratch", t.Scratch, "err", err)
+			s.log.Warn("could not drop a scratch database left by a restore test: it is tried again at the next start", "database", t.Ref, "scratch", t.Scratch, "err", err)
 		}
 	}
 }
 
 // sweepScratch drops one scratch database. One that cannot be dropped because the database it belongs to is no longer
-// configured is forgotten: there is no server to reach.
+// declared is forgotten: there is no server to reach.
 func (s *Service) sweepScratch(t store.RestoreTest) error {
-	db, ok := s.config().Database(t.Database)
-	if !ok || !targetPattern.MatchString(t.Scratch) {
-		s.log.Warn("a scratch database left by a restore test cannot be dropped: its database is not configured", "database", t.Database, "scratch", t.Scratch)
+	db, err := s.database(t.Ref)
+	if err != nil || !targetPattern.MatchString(t.Scratch) {
+		s.log.Warn("a scratch database left by a restore test cannot be dropped: its database is not declared", "database", t.Ref, "scratch", t.Scratch)
 		return s.store.ClearScratch(s.ctx, t.ID)
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, dropTimeout)
 	defer cancel()
-	password, err := readPassword(db)
-	if err != nil {
+	if db, err = s.connect(db); err != nil {
 		return err
 	}
-	image, err := s.clientImage(ctx, db, password)
+	image, err := s.clientImage(ctx, db)
 	if err != nil {
 		return err
 	}
 	if err := s.ensureImage(ctx, image, nil); err != nil {
 		return err
 	}
-	if err := s.dropDatabase(ctx, db, password, image, t.Scratch); err != nil {
+	if err := s.dropDatabase(ctx, db, image, t.Scratch); err != nil {
 		return err
 	}
-	s.log.Info("dropped a scratch database left by a restore test", "database", t.Database, "scratch", t.Scratch)
+	s.log.Info("dropped a scratch database left by a restore test", "database", t.Ref, "scratch", t.Scratch)
 	return s.store.ClearScratch(s.ctx, t.ID)
 }

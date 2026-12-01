@@ -1,0 +1,11 @@
+# EXPECTED: refused at load: matrix and publish target github_release are planned.
+schema: 2
+project: mytool
+source: {repo: example/mytool}
+services:
+  binaries:
+    kind: files
+    matrix: {os: [linux, darwin], arch: [amd64, arm64]}
+    steps: [{name: build, run: {image: "golang:1.27", command: [go, build, ./cmd/mytool]}}]
+    publish: [{target: github_release}, {target: s3, connection: s3/downloads, prefix: mytool/}]
+    on: {tag: "v*"}

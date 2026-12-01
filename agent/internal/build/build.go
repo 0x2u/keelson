@@ -1,10 +1,11 @@
-// Package build builds an app's image on the agent's own host from a source archive, for the dashboard's GitHub App
-// integration: it downloads the archive from a short-lived URL with a short-lived token, turns it into a Docker build
-// context, has the engine build and tag it "<image>:<commit sha>", and reports the output, bounded, as it goes.
+// Package build builds a service's image on the agent's own host from its source: either an archive it downloads from a
+// short-lived URL with a short-lived token, or a workspace directory that steps already ran in. It turns the source into
+// a Docker build context, has the engine build and tag it "<image>:<commit sha>", and reports the output, bounded, as it
+// goes. Builds share a counted queue: the deployment engine and the build steps of a recipe take their turn in it.
 //
 // Nothing here pushes an image, runs git, or needs the Docker CLI: the engine's own builder is driven through its API.
-// Only the operator's apps file decides what may be built (the app's build block), and a source can only come from the
-// hosts that block lists.
+// Only the operator's project file decides what may be built (the service's build block), and a source can only come
+// from the hosts that block lists.
 package build
 
 import (
@@ -17,10 +18,9 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 
-	"github.com/0x2u/keelson/agent/internal/config"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // Output bounds: the build log keeps its first lines as they come, then only the last ones.
@@ -34,10 +34,13 @@ const (
 	unpackedFactor = 8
 )
 
+// UnpackedLimit is how many bytes the files of a source archive of at most maxSource bytes may add up to.
+func UnpackedLimit(maxSource int64) int64 { return maxSource * unpackedFactor }
+
 // Errors of a build request.
 var (
 	ErrBadSHA   = errors.New("sha must be 40 lowercase hexadecimal characters")
-	ErrNoConfig = errors.New("the app has no build block")
+	ErrNoConfig = errors.New("the service has no build block")
 )
 
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -56,23 +59,26 @@ type Request struct {
 	Image string
 	// SHA is the commit; the tag of the result.
 	SHA string
-	// Config is the app's build block (defaults applied).
-	Config *config.Build
-	// Source is where the archive comes from.
+	// Config is the service's build block.
+	Config *model.Build
+	// Source is where the archive comes from. Not used when Dir is set.
 	Source Source
+	// Dir, when set, is the directory the context is cut from: a workspace the steps ran in. Nothing is downloaded.
+	Dir string
 	// Args are build arguments set through the agent's API, merged under the build block's own (which win). They may
 	// hold values the operator would rather not see: they never reach emit, an error or a log (see scrubbed).
 	Args map[string]string
-	// Port and HealthPath are the app's port and health_path: the image a preset generates listens on the port and its
-	// HEALTHCHECK requests the path.
+	// Port and HealthPath are the service's port and health path: the image a preset generates listens on the port and
+	// its HEALTHCHECK requests the path.
 	Port       int
 	HealthPath string
-	// Network, when set, overrides the build block's `network`: deploy resolves it for the app (see config.App.BuildNetwork).
+	// Network, when set, overrides the build block's `network`: the engine resolves it for the service (the one that
+	// reaches its managed database, with `database: true`).
 	Network string
 }
 
-// BuildNetwork is the network the build's containers run on: the request's own (resolved for the app: the one that
-// reaches its managed database, with `database: true`), else the build block's, else the engine's default bridge.
+// BuildNetwork is the network the build's containers run on: the request's own, else the build block's, else the
+// engine's default bridge.
 func (r Request) BuildNetwork() string {
 	if r.Network != "" {
 		return r.Network
@@ -90,68 +96,53 @@ func BuildingLine(ref string) string { return "building " + ref }
 // Emit receives the progress of a build: a level ("info", "warn", "error") and a line.
 type Emit func(level, msg string)
 
-// Builder runs builds, one at a time.
+// Builder runs builds, as many at once as it has slots.
 type Builder struct {
 	eng Engine
-	// platformEng builds the apps that name a platform; nil: eng does.
+	// platformEng builds the services that name a platform; nil: eng does.
 	platformEng Engine
 	http        *http.Client
-	slot        chan struct{}
+	slots       *slots
 }
 
-// New returns a Builder that builds with eng.
-func New(eng Engine) *Builder {
-	return &Builder{eng: eng, http: defaultHTTPClient(), slot: make(chan struct{}, 1)}
+// NewBuilder returns a Builder that builds with eng: up to parallel builds at once, up to queue more waiting for a slot
+// (see Acquire).
+func NewBuilder(eng Engine, parallel, queue int) *Builder {
+	return &Builder{eng: eng, http: defaultHTTPClient(), slots: newSlots(parallel, queue)}
 }
 
-// UsePlatformEngine sets the engine that builds when the app asks for a platform (build.platform): the engine's own
-// classic builder cannot do that everywhere (see docker.CLI).
+// UsePlatformEngine sets the engine that builds when the service asks for a platform (build.platform): the engine's
+// own classic builder cannot do that everywhere (see docker.CLI).
 func (b *Builder) UsePlatformEngine(eng Engine) { b.platformEng = eng }
 
-// TryAcquire takes the agent's single build slot. It reports false, at once, when a build already holds it. The
-// returned function gives the slot back; it is safe to call twice.
-func (b *Builder) TryAcquire() (release func(), ok bool) {
-	select {
-	case b.slot <- struct{}{}:
-		var once sync.Once
-		return func() { once.Do(func() { <-b.slot }) }, true
-	default:
-		return nil, false
-	}
-}
-
 // Validate checks what can be checked before a build starts, so a bad request is refused instead of recorded as a
-// failed build: the commit, the app's build block, the source URL and token.
+// failed build: the commit, the service's build block, the source URL and token.
 func (b *Builder) Validate(req Request) error {
 	switch {
 	case !ValidSHA(req.SHA):
 		return ErrBadSHA
 	case req.Config == nil:
 		return ErrNoConfig
+	case req.Dir != "":
+		return nil
 	}
-	_, err := b.validateSource(req.Source, req.Config.SourceHosts)
+	_, err := b.validateSource(req.Source, req.Config.SourceHostList())
 	return err
 }
 
-// Build downloads the source, builds it and returns the reference it was tagged with. The caller holds the slot. It
-// reports progress to emit; the engine's output is bounded (the last lines are always kept). On any failure nothing
-// is tagged, so whatever serves is untouched. The token never reaches emit, a log or an error.
+// Build downloads the source (or reads the workspace directory), builds it and returns the reference it was tagged
+// with. The caller holds a slot (Acquire). It reports progress to emit; the engine's output is bounded (the last lines
+// are always kept). On any failure nothing is tagged, so whatever serves is untouched. The token never reaches emit, a
+// log or an error.
 func (b *Builder) Build(ctx context.Context, req Request, emit Emit) (ref string, err error) {
-	token := req.Source.Token
-	secrets := scrubbed(req.Args)
-	scrub := func(s string) string {
-		if token != "" {
-			s = strings.ReplaceAll(s, token, redacted)
-		}
-		for _, v := range secrets {
-			s = strings.ReplaceAll(s, v, redacted)
-		}
-		return s
+	values := scrubbed(req.Args)
+	if req.Source.Token != "" {
+		values = append(values, req.Source.Token)
 	}
-	say := func(level, msg string) { emit(level, scrub(msg)) }
+	say := func(level, msg string) { emit(level, scrub(msg, values)) }
 	defer func() {
 		if err != nil {
-			if msg := scrub(err.Error()); msg != err.Error() {
+			if msg := scrub(err.Error(), values); msg != err.Error() {
 				err = &scrubbedError{msg: msg, err: err}
 			}
 		}
@@ -175,22 +166,11 @@ func (b *Builder) Build(ctx context.Context, req Request, emit Emit) (ref string
 		return "", err
 	}
 
-	say("info", "downloading source from "+req.Source.Host())
-	body, err := b.fetch(ctx, req.Source, cfg.SourceHosts, cfg.MaxSourceBytes())
-	if err != nil {
-		return fail(err)
-	}
-	defer body.Close()
-
-	say("info", BuildingLine(ref))
-	log := newOutput(say)
-	defer log.finish()
-
-	// The arguments the build really gets: the stored build variables under the apps file's own. The generated Dockerfile
-	// of a preset must declare every one of them, or Docker would ignore the ones that come from the store.
+	// The arguments the build really gets: the stored build variables under the project file's own. The generated
+	// Dockerfile of a preset must declare every one of them, or Docker would ignore the ones that come from the store.
 	args := mergedArgs(req.Args, cfg.Args)
 	opts := archiveOptions{
-		Context: cfg.Context, Dockerfile: cfg.Dockerfile, MaxUnpacked: cfg.MaxSourceBytes() * unpackedFactor,
+		Context: cfg.ContextDir(), Dockerfile: cfg.DockerfilePath(), MaxUnpacked: UnpackedLimit(cfg.MaxSourceBytes()),
 	}
 	if cfg.Preset != "" {
 		names := argNames(args)
@@ -198,38 +178,43 @@ func (b *Builder) Build(ctx context.Context, req Request, emit Emit) (ref string
 			return presetFiles(presetInput{Build: cfg, Port: req.Port, HealthPath: req.HealthPath, Args: names, Root: root})
 		}
 	}
-	pr, pw := io.Pipe()
-	archiveDone := make(chan error, 1)
-	go func() {
-		err := buildContext(pw, body, opts)
-		pw.CloseWithError(err) // nil closes with EOF: the context is complete
-		archiveDone <- err
-	}()
+	var produce func(w io.Writer) error
+	if req.Dir != "" {
+		produce = func(w io.Writer) error { return dirContext(w, req.Dir, opts) }
+	} else {
+		say("info", "downloading source from "+req.Source.Host())
+		body, err := b.fetch(ctx, req.Source, cfg.SourceHostList(), cfg.MaxSourceBytes())
+		if err != nil {
+			return fail(err)
+		}
+		defer body.Close()
+		produce = func(w io.Writer) error { return buildContext(w, body, opts) }
+	}
+
+	say("info", BuildingLine(ref))
+	log := newOutput(say)
+	defer log.finish()
 	eng := b.eng
 	if cfg.Platform != "" && b.platformEng != nil {
 		eng = b.platformEng
 	}
-	buildErr := eng.Build(ctx, docker.BuildOptions{
+	if err := b.run(ctx, eng, docker.BuildOptions{
 		Tag: ref, Dockerfile: cfg.DockerfilePath(), Target: cfg.Target, Args: args,
 		Labels:      map[string]string{"org.opencontainers.image.revision": req.SHA},
 		MemoryBytes: cfg.MemoryBytes(), CPUs: cfg.CPUCount(), Network: req.BuildNetwork(), Platform: cfg.Platform,
-	}, pr, log.add)
-	pr.CloseWithError(io.ErrClosedPipe) // let the archive goroutine end if the engine stopped reading
-	aerr := <-archiveDone
-
-	// A refused archive is the real cause of whatever the engine then said about its truncated input.
-	if aerr != nil && !errors.Is(aerr, io.ErrClosedPipe) {
-		return fail(aerr)
-	}
-	if buildErr != nil {
-		var be *docker.BuildError
-		if errors.As(buildErr, &be) {
-			buildErr = fmt.Errorf("build failed: %s", be.Message)
-		}
-		return fail(buildErr)
+	}, produce, log); err != nil {
+		return fail(err)
 	}
 	say("info", "built "+ref)
 	return ref, nil
+}
+
+// scrub replaces every one of values in s.
+func scrub(s string, values []string) string {
+	for _, v := range values {
+		s = strings.ReplaceAll(s, v, redacted)
+	}
+	return s
 }
 
 // minScrubbed is the shortest argument value removed from the build output. A shorter one ("true", "3000") would

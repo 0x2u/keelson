@@ -1,0 +1,10 @@
+# EXPECTED: refused at load: publish target npm is planned, not implemented.
+schema: 2
+project: left-pad-2
+source: {repo: example/left-pad-2}
+services:
+  package:
+    kind: files
+    steps: [{name: build, run: {image: "node:22", command: [sh, -c, "pnpm install && pnpm build"]}}]
+    publish: [{target: npm, connection: token/npm, access: public}]
+    on: {tag: "v*"}

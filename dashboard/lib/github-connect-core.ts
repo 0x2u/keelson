@@ -18,8 +18,8 @@ export const INTEGRATIONS_PATH = "/settings/integrations";
 /** What a state lives: GitHub shows its own page in between, so ten minutes is generous. */
 export const STATE_TTL_MS = 10 * 60 * 1000;
 
-/** The events the App subscribes to: pushes and pull requests are what builds start from. */
-export const APP_EVENTS = ["push", "pull_request"] as const;
+/** The events the App subscribes to: what the triggers of a service are made of (a push, a finished CI workflow, a pull request). */
+export const APP_EVENTS = ["push", "workflow_run", "pull_request"] as const;
 
 const NAME_MAX = 34;
 const ORG = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;

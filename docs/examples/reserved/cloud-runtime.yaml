@@ -1,0 +1,7 @@
+# EXPECTED: refused at load: replicas, runtime kubernetes, kind process are planned.
+schema: 2
+project: big-thing
+environments: {production: {server: cluster-a}}
+services:
+  api: {kind: container, image: ghcr.io/example/api, replicas: 6, run: {port: 8080, health: {path: /readyz}}}
+  agentd: {kind: process, unit: agentd.service}

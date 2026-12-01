@@ -24,7 +24,6 @@ func installCmd(ctx context.Context, args []string) error {
 	listen := fs.String("listen", install.DefaultListen, "address the agent listens on")
 	hosts := fs.String("host", "", "comma-separated host names or addresses the dashboard reaches this server by (required, except with --connect)")
 	name := fs.String("name", "", "label of this server in the dashboard (default: the host name)")
-	nginx := fs.Bool("nginx", false, "prepare for switching traffic through nginx: a directory for the upstream file and the right to test and reload nginx")
 	allow := fs.String("allow-from", "", `open the agent's port in ufw for this address ("auto": the address of the SSH session running this command)`)
 	root := fs.String("root", "", "install under this directory instead of / (testing)")
 	upgrade := fs.Bool("upgrade", false, "replace the installed agent with this binary, keeping how it was set up (no other flag is needed)")
@@ -54,7 +53,7 @@ func installCmd(ctx context.Context, args []string) error {
 		var direct []string
 		fs.Visit(func(f *flag.Flag) {
 			switch f.Name {
-			case "listen", "host", "nginx", "allow-from", "no-enrolment-code":
+			case "listen", "host", "allow-from", "no-enrolment-code":
 				direct = append(direct, "--"+f.Name)
 			}
 		})
@@ -83,7 +82,7 @@ func installCmd(ctx context.Context, args []string) error {
 	}
 	bundle, err := install.Install(ctx, install.Options{
 		Root: *root, Listen: *listen, Hosts: strings.Split(*hosts, ","), Name: *name, Version: version,
-		WithNginx: *nginx, AllowFrom: from, Upgrade: *upgrade, NoEnrolmentCode: *noCode, Log: log,
+		AllowFrom: from, Upgrade: *upgrade, NoEnrolmentCode: *noCode, Log: log,
 	})
 	if err != nil {
 		return err
@@ -161,11 +160,11 @@ func enrollCodeCmd(_ context.Context, args []string) error {
 	return nil
 }
 
-// uninstallCmd removes the agent from this server and prints what it did (JSON) on stdout, progress on stderr. The apps'
-// containers are left running; see install.Uninstall for what is kept and why.
+// uninstallCmd removes the agent from this server and prints what it did (JSON) on stdout, progress on stderr. The
+// services' containers are left running; see install.Uninstall for what is kept and why.
 func uninstallCmd(_ context.Context, args []string) error {
 	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
-	purge := fs.Bool("purge", false, "also delete the apps file, secrets, certificates, data and the account")
+	purge := fs.Bool("purge", false, "also delete the configuration, secrets, certificates, data and the account")
 	purgeOperator := fs.Bool("purge-operator-files", false, "with --purge, also delete the files under /etc/keelson the installer did not write (database password files, tokens); without it they are kept and listed")
 	dryRun := fs.Bool("dry-run", false, "change nothing: print what would be removed and what would stay")
 	root := fs.String("root", "", "uninstall from under this directory instead of / (testing)")

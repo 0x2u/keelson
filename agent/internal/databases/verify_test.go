@@ -15,7 +15,7 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 func (h *harness) proofs() map[string]time.Time {
@@ -26,7 +26,7 @@ func (h *harness) proofs() map[string]time.Time {
 	}
 	out := map[string]time.Time{}
 	for _, p := range list {
-		out[p.Kind+"/"+p.Subject] = p.At
+		out[p.Kind+"/"+p.Ref.String()] = p.At
 	}
 	return out
 }
@@ -36,17 +36,17 @@ func TestAKeyThatOpensTheNewestScheduledBackupIsProvedAndRecorded(t *testing.T) 
 	old := h.seed(testNow.AddDate(0, 0, -3), h.id)
 	newest := h.seed(testNow.AddDate(0, 0, -1), h.id)
 	// A backup taken before a deployment is newer, and still not what the schedule produced.
-	h.dest.objects[BackupKeyOf("shop", KindPreDeploy, testNow.Add(-time.Hour))] = []byte("not even age")
+	h.dest.objects[BackupKeyOf(shopName, KindPreDeploy, testNow.Add(-time.Hour))] = []byte("not even age")
 	secret := h.id.String()
 
-	res, err := h.svc.VerifyKey(t.Context(), "shop", secret, "")
+	res, err := h.svc.VerifyKey(t.Context(), shopRef, secret, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !res.OK || res.Reason != "" || res.Backup != newest || !res.BackupTime.Equal(testNow.AddDate(0, 0, -1)) {
 		t.Fatalf("%+v (the old one is %s)", res, old)
 	}
-	if got := h.proofs(); len(got) != 1 || !got["key/shop"].Equal(testNow) {
+	if got := h.proofs(); len(got) != 1 || !got["key/"+shopRef.String()].Equal(testNow) {
 		t.Errorf("a proof is recorded for the database: %v", got)
 	}
 	if !h.rec.has("open "+newest) || h.rec.has("get ") {
@@ -60,7 +60,7 @@ func TestAKeyThatOpensTheNewestScheduledBackupIsProvedAndRecorded(t *testing.T) 
 	}
 
 	// A named backup, even one of another kind, is the one tried.
-	if res, err := h.svc.VerifyKey(t.Context(), "shop", secret, old); err != nil || !res.OK || res.Backup != old {
+	if res, err := h.svc.VerifyKey(t.Context(), shopRef, secret, old); err != nil || !res.OK || res.Backup != old {
 		t.Errorf("a named backup: %+v %v", res, err)
 	}
 	filepath.Walk(h.dataDir, func(path string, info os.FileInfo, err error) error {
@@ -81,7 +81,7 @@ func TestAKeyThatDoesNotOpenTheBackupIsNotProved(t *testing.T) {
 	h.seed(testNow.AddDate(0, 0, -1), h.id)
 	other, _ := age.GenerateX25519Identity()
 
-	res, err := h.svc.VerifyKey(t.Context(), "shop", other.String(), "")
+	res, err := h.svc.VerifyKey(t.Context(), shopRef, other.String(), "")
 	if err != nil || res.OK || res.Reason != ReasonWrongKey {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -101,9 +101,9 @@ func TestAnObjectThatIsNotAnAgeFileIsToldApart(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, "version: 16", "")
-			key := BackupKey("shop", testNow.AddDate(0, 0, -1))
+			key := BackupKey(shopName, testNow.AddDate(0, 0, -1))
 			h.dest.objects[key] = content
-			res, err := h.svc.VerifyKey(t.Context(), "shop", h.id.String(), "")
+			res, err := h.svc.VerifyKey(t.Context(), shopRef, h.id.String(), "")
 			if err != nil || res.OK || res.Reason != ReasonNotAge {
 				t.Fatalf("%+v %v", res, err)
 			}
@@ -117,16 +117,16 @@ func TestAnObjectThatIsNotAnAgeFileIsToldApart(t *testing.T) {
 func TestAKeyIsNotTriedWhenThereIsNoBackupToTryItOn(t *testing.T) {
 	h := newHarness(t, "version: 16", "")
 	secret := h.id.String()
-	res, err := h.svc.VerifyKey(t.Context(), "shop", secret, "")
+	res, err := h.svc.VerifyKey(t.Context(), shopRef, secret, "")
 	if err != nil || res.OK || res.Reason != ReasonNoBackup {
 		t.Fatalf("an empty destination: %+v %v", res, err)
 	}
-	h.dest.objects[BackupKeyOf("shop", KindPreDeploy, testNow)] = []byte("x")
-	if res, err = h.svc.VerifyKey(t.Context(), "shop", secret, ""); err != nil || res.Reason != ReasonNoBackup {
+	h.dest.objects[BackupKeyOf(shopName, KindPreDeploy, testNow)] = []byte("x")
+	if res, err = h.svc.VerifyKey(t.Context(), shopRef, secret, ""); err != nil || res.Reason != ReasonNoBackup {
 		t.Fatalf("only a backup taken before a deployment: %+v %v", res, err)
 	}
-	h.svc.config().Databases[0].Backups = nil
-	if res, err = h.svc.VerifyKey(t.Context(), "shop", secret, ""); err != nil || res.Reason != ReasonNoBackup {
+	h.spec.Backups = nil
+	if res, err = h.svc.VerifyKey(t.Context(), shopRef, secret, ""); err != nil || res.Reason != ReasonNoBackup {
 		t.Fatalf("no backup section: %+v %v", res, err)
 	}
 	if len(h.proofs()) != 0 {
@@ -138,7 +138,7 @@ func TestAnUnreachableDestinationIsFetchFailedAndTheLogKeepsTheCause(t *testing.
 	h := newHarness(t, "version: 16", "")
 	secret := h.id.String()
 	h.dest.listErr = errors.New("dial tcp 10.0.0.5:9000: connection refused")
-	res, err := h.svc.VerifyKey(t.Context(), "shop", secret, "")
+	res, err := h.svc.VerifyKey(t.Context(), shopRef, secret, "")
 	if err != nil || res.OK || res.Reason != ReasonFetchFailed {
 		t.Fatalf("listing fails: %+v %v", res, err)
 	}
@@ -146,8 +146,8 @@ func TestAnUnreachableDestinationIsFetchFailedAndTheLogKeepsTheCause(t *testing.
 		t.Errorf("the operator reads the cause in the log: %s", h.logs)
 	}
 	h.dest.listErr = nil
-	missing := BackupKey("shop", testNow.AddDate(0, 0, -5))
-	if res, err = h.svc.VerifyKey(t.Context(), "shop", secret, missing); err != nil || res.Reason != ReasonFetchFailed {
+	missing := BackupKey(shopName, testNow.AddDate(0, 0, -5))
+	if res, err = h.svc.VerifyKey(t.Context(), shopRef, secret, missing); err != nil || res.Reason != ReasonFetchFailed {
 		t.Fatalf("the named object is not there: %+v %v", res, err)
 	}
 	if strings.Contains(h.logs.String(), secret) {
@@ -159,10 +159,10 @@ func TestAnUnreachableDestinationIsFetchFailedAndTheLogKeepsTheCause(t *testing.
 func TestAConnectionThatBreaksIsNotTakenForAFileThatIsNotAge(t *testing.T) {
 	h := newHarness(t, "version: 16", "")
 	key := h.seed(testNow.AddDate(0, 0, -1), h.id)
-	h.svc.newDest = func(config.BackupDestination) (Destination, error) {
+	h.svc.newDest = func(model.Destination) (Destination, error) {
 		return &brokenDest{h.dest}, nil
 	}
-	res, err := h.svc.VerifyKey(t.Context(), "shop", h.id.String(), key)
+	res, err := h.svc.VerifyKey(t.Context(), shopRef, h.id.String(), key)
 	if err != nil || res.Reason != ReasonFetchFailed {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -193,12 +193,12 @@ func TestOnlyTheStartOfALargeBackupIsRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	enc, _ := os.ReadFile(filepath.Join(dir, "dump.age"))
-	key := BackupKey("shop", testNow.AddDate(0, 0, -1))
+	key := BackupKey(shopName, testNow.AddDate(0, 0, -1))
 	h.dest.objects[key] = enc
 
 	var read atomic.Int64
-	h.svc.newDest = func(config.BackupDestination) (Destination, error) { return &countingDest{h.dest, &read}, nil }
-	res, err := h.svc.VerifyKey(t.Context(), "shop", h.id.String(), "")
+	h.svc.newDest = func(model.Destination) (Destination, error) { return &countingDest{h.dest, &read}, nil }
+	res, err := h.svc.VerifyKey(t.Context(), shopRef, h.id.String(), "")
 	if err != nil || !res.OK {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -231,13 +231,13 @@ func TestAKeyCheckRefusesWhatCannotBeAnswered(t *testing.T) {
 	h := newHarness(t, "version: 16", "")
 	h.seed(testNow.AddDate(0, 0, -1), h.id)
 	var bad *RequestError
-	if _, err := h.svc.VerifyKey(t.Context(), "shop", "not a key", ""); !errors.As(err, &bad) {
+	if _, err := h.svc.VerifyKey(t.Context(), shopRef, "not a key", ""); !errors.As(err, &bad) {
 		t.Errorf("an identity that is not an age key: %v", err)
 	}
-	if _, err := h.svc.VerifyKey(t.Context(), "shop", h.id.String(), "shop/another.dump.age"); !errors.As(err, &bad) {
+	if _, err := h.svc.VerifyKey(t.Context(), shopRef, h.id.String(), "shop-db/another.dump.age"); !errors.As(err, &bad) {
 		t.Errorf("a key that is not a backup of this database: %v", err)
 	}
-	if _, err := h.svc.VerifyKey(t.Context(), "ghost", h.id.String(), ""); !errors.Is(err, ErrUnknownDatabase) {
+	if _, err := h.svc.VerifyKey(t.Context(), ghostRef, h.id.String(), ""); !errors.Is(err, ErrUnknownDatabase) {
 		t.Errorf("an unknown database: %v", err)
 	}
 	if len(h.proofs()) != 0 || h.rec.has("open") {

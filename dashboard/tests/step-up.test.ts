@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppConfig, DatabaseConfig, JobConfig } from "@/lib/agent-types";
 import * as policy from "@/lib/step-up-core";
 
 const dir = mkdtempSync(path.join(tmpdir(), "keelson-step-up-"));
@@ -30,7 +29,7 @@ const form = (fields: Record<string, string>) => {
   for (const [k, v] of Object.entries(fields)) f.append(k, v);
   return f;
 };
-const sensitive = policy.variables();
+const sensitive = policy.secrets();
 
 beforeEach(() => {
   for (const table of ["sessions", "audit_log", "login_failures", "recovery_codes"]) db().exec(`DELETE FROM ${table}`);
@@ -46,31 +45,42 @@ function enrolTotp(): string {
 }
 
 describe("the policy: what needs the session to be unlocked", () => {
-  const app: AppConfig = { name: "web", image: "ghcr.io/o/web", port: 3000, domains: ["a.example.com"], drain: "5s", health_timeout: "60s" };
+  const edit = (...path: (string | number)[]) => ({ op: "set", path });
 
-  it("lets day-to-day edits through: timings, the soak, labels, restart and log settings", () => {
-    const edited: AppConfig = { ...app, drain: "10s", health_timeout: "2m", soak: "1m", stop_timeout: "30s", stable_after: "20s", restart: "always", keep_images: 5, log: { max_size: "10m" }, project: "shop", environment: "production" };
-    expect(policy.appChange(app, edited)).toEqual({ required: false });
+  it("lets day-to-day edits through: timings, counts, retention and which events alert", () => {
+    for (const key of ["schedule", "timezone", "keep", "keep_days", "timeout", "alert_after", "paused", "events", "thresholds", "cooldown"]) {
+      expect(policy.configEdit([edit("services", "nightly", key)]), key).toEqual({ required: false });
+    }
+    expect(policy.configEdit([edit("services", "nightly", "schedule"), edit("services", "nightly", "timeout")])).toEqual({ required: false });
   });
 
-  it("asks for what changes where traffic goes or which source runs: variables, domains, port, health and verification, previews, the repository", () => {
-    for (const edit of [
-      { env: { DATABASE_URL: "https://evil.example.com" } },
-      { domains: ["a.example.com", "evil.example.com"] },
-      { domains: [] },
-      { port: { container: 8080 } },
-      { health_path: "/evil" },
-      { verify: [{ path: "/" }] },
-      { previews: { domain: "evil.example.com" } },
-      { source: { repo: "evil/web" } },
-    ] as unknown as Partial<AppConfig>[]) {
-      expect(policy.appChange(app, { ...app, ...edit }).required, JSON.stringify(edit)).toBe(true);
+  it("asks for what makes the server run something else or reach somewhere else", () => {
+    for (const path of [
+      ["services", "web", "image"],
+      ["services", "web", "command"],
+      ["services", "web", "volumes", 0],
+      ["services", "web", "routes", 0, "hosts"],
+      ["services", "web", "uses", 0, "connection"],
+      ["services", "web", "source", "repo"],
+      ["notify"],
+    ]) {
+      expect(policy.configEdit([edit(...path)]).required, path.join(".")).toBe(true);
     }
   });
 
-  it("does not count an empty list or map as a change from none", () => {
-    const bare: AppConfig = { name: "x", image: "i" };
-    expect(policy.appChange(bare, { ...bare, domains: [], env: {}, volumes: [], publish: [], verify: [] })).toEqual({ required: false });
+  it("asks as soon as one operation of several is sensitive, and for no operation at all", () => {
+    expect(policy.configEdit([edit("services", "web", "timeout"), edit("services", "web", "image")]).required).toBe(true);
+    expect(policy.configEdit([]).required).toBe(true);
+    expect(policy.configEdit([{ op: "remove", path: [] }]).required).toBe(true);
+  });
+
+  it("asks for a project created, a service or a project removed, and a project renamed, whatever it holds", () => {
+    expect(policy.projectCreation("shop", true).required).toBe(true);
+    expect(policy.serviceRemoval("shop", "web").required).toBe(true);
+    expect(policy.projectFileRemoval("shop").required).toBe(true);
+    const verdict = policy.projectRename("shop", "store");
+    expect(verdict.required).toBe(true);
+    expect(verdict.required && verdict.reason).toContain("shop");
   });
 
   it("asks for a record at Cloudflare unless it is new and for a host name the server declares", () => {
@@ -79,78 +89,27 @@ describe("the policy: what needs the session to be unlocked", () => {
     expect(policy.dnsRecord("a.example.com", { declared: false, replacing: false }).required).toBe(true);
   });
 
-  it("asks for what makes the server run something else or reach somewhere else", () => {
-    for (const edit of [
-      { image: "ghcr.io/evil/web" },
-      { command: ["sh", "-c", "id"] },
-      { volumes: ["/:/host"] },
-      { publish: ["22:22"] },
-      { network: "host" },
-      { env_file: "/etc/shadow" },
-      { release: { steps: [{ name: "x", host: ["sh"] }] } },
-      { build: { dockerfile: "Dockerfile.evil" } },
-    ] as Partial<AppConfig>[]) {
-      expect(policy.appChange(app, { ...app, ...edit }).required, JSON.stringify(edit)).toBe(true);
-    }
-    expect(policy.appChange(undefined, app).required).toBe(true);
-    expect(policy.appRemoval("web").required).toBe(true);
-  });
-
-  it("asks for a project to be renamed, whatever it holds", () => {
-    const verdict = policy.projectRename("shop", "store");
-    expect(verdict.required).toBe(true);
-    expect(verdict.required && verdict.reason).toContain("shop");
-  });
-
-  it("does not care how the keys were ordered", () => {
-    const a: AppConfig = { name: "x", image: "i", build: { dockerfile: "D", args: { A: "1", B: "2" } } };
-    const b: AppConfig = { build: { args: { B: "2", A: "1" }, dockerfile: "D" }, image: "i", name: "x" };
-    expect(policy.appChange(a, b)).toEqual({ required: false });
-  });
-
-  it("asks when a job's action changes, not when its schedule does", () => {
-    const job: JobConfig = { name: "j", schedule: "0 4 * * *", http: { url: "https://x.example.com/cron", method: "POST", bearer: { app: "web", env: "CRON_SECRET" } }, timeout: "1m" };
-    expect(policy.jobChange(job, { ...job, schedule: "0 5 * * *", timeout: "5m", alert_after: 3, paused: true })).toEqual({ required: false });
-    expect(policy.jobChange(job, { ...job, http: { ...job.http!, url: "https://evil.example.com/" } }).required).toBe(true);
-    expect(policy.jobChange(job, { ...job, http: { ...job.http!, bearer: { app: "web", env: "OTHER" } } }).required).toBe(true);
-    expect(policy.jobChange(job, { name: "j", schedule: "0 4 * * *", host: ["sh", "-c", "id"] }).required).toBe(true);
-    expect(policy.jobChange(undefined, job).required).toBe(true);
-  });
-
-  it("asks when a database's connection or backup destination changes, not its schedule or retention", () => {
-    const db1: DatabaseConfig = { name: "shop", host: "127.0.0.1", database: "shop", user: "shop", password_file: "/etc/keelson/db", backups: { schedule: "30 3 * * *", keep: 10, recipients: ["age1abc"], destinations: [{ local: { dir: "/var/backups" } }] } };
-    expect(policy.databaseChange(db1, { ...db1, backups: { ...db1.backups!, schedule: "0 2 * * *", keep: 30 } })).toEqual({ required: false });
-    expect(policy.databaseChange(db1, { ...db1, backups: { ...db1.backups!, recipients: ["age1evil"] } }).required).toBe(true);
-    expect(policy.databaseChange(db1, { ...db1, backups: { ...db1.backups!, destinations: [{ s3: { bucket: "x" } }] } as never }).required).toBe(true);
-    expect(policy.databaseChange(db1, { ...db1, host: "10.0.0.9" }).required).toBe(true);
-  });
-
-  it("asks when alerts would go somewhere else, not when the events or thresholds change", () => {
-    const n = { name: "vps", events: ["app.down"], telegram: { bot_token_file: "/t", chat_id: "1" }, webhooks: [{ url: "<hidden>" }] };
-    expect(policy.notificationsChange(n, { ...n, events: ["app.down", "disk.high"], disk_alert_percent: 90, alert_cooldown: "10m" })).toEqual({ required: false });
-    expect(policy.notificationsChange(n, { ...n, telegram: { bot_token_file: "/t", chat_id: "2" } }).required).toBe(true);
-    expect(policy.notificationsChange(n, { ...n, webhooks: [{ url: "<hidden>" }, { url: "https://evil.example.com" }] }).required).toBe(true);
-  });
-
-  it("always asks for the raw editor, a restored version, variables and servers", () => {
+  it("always asks for the raw editor, a restored version, secrets, connections and servers", () => {
     expect(policy.rawDocument("editor").required).toBe(true);
     expect(policy.rawDocument("restore").required).toBe(true);
-    expect(policy.variables().required).toBe(true);
+    expect(policy.secrets().required).toBe(true);
+    expect(policy.connectionChange("telegram", "ops", "write")).toMatchObject({ required: true, reason: expect.stringContaining("telegram/ops") });
+    expect(policy.connectionChange("telegram", "ops", "delete").required).toBe(true);
     for (const what of ["add", "update", "delete", "install", "uninstall"] as const) expect(policy.servers(what).required).toBe(true);
   });
 });
 
 describe("asking the session to be unlocked", () => {
   it("asks nothing, whatever the change, unless step-up is turned on: it is off by default", async () => {
-    const refusal = await stepUpError(policy.variables(), "x");
+    const refusal = await stepUpError(policy.secrets(), "x");
     expect(refusal).toMatch(/Unlock changes first/); // on in this file
     for (const off of [undefined, "", "off", "false", "0", "no"]) {
       if (off === undefined) delete process.env.KEELSON_STEP_UP;
       else process.env.KEELSON_STEP_UP = off;
-      expect(await stepUpError(policy.variables(), "x")).toBeNull();
+      expect(await stepUpError(policy.secrets(), "x")).toBeNull();
     }
     process.env.KEELSON_STEP_UP = "on";
-    expect(await stepUpError(policy.variables(), "x")).toMatch(/Unlock changes first/);
+    expect(await stepUpError(policy.secrets(), "x")).toMatch(/Unlock changes first/);
   });
 
   it("lets a change that needs nothing through without looking at the session", async () => {
@@ -159,10 +118,10 @@ describe("asking the session to be unlocked", () => {
   });
 
   it("refuses a sensitive change to a session that has not unlocked, says why, and audits the demand", async () => {
-    const message = await stepUpError(sensitive, "stored variables");
-    expect(message).toContain("Variables are the secrets an app runs with.");
+    const message = await stepUpError(sensitive, "stored secrets");
+    expect(message).toContain("Secrets are what a service runs with.");
     expect(message).toContain("Unlock changes");
-    expect(store.recentAudit(5).map((e) => [e.event, e.detail])).toEqual([["step_up_required", "stored variables"]]);
+    expect(store.recentAudit(5).map((e) => [e.event, e.detail])).toEqual([["step_up_required", "stored secrets"]]);
   });
 
   it("lets it through for ten minutes after the password and the code, and not a moment later", async () => {

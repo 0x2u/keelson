@@ -1,7 +1,7 @@
-// genschema writes the JSON Schemas of the apps file and of the project files, from the structs of internal/config and
+// genschema writes the JSON Schemas of the project files and of the server file, from the structs of internal/model and
 // the comments on them (they become the hover text of an editor).
 //
-//	cd agent && go run ./cmd/genschema                # write ../docs/json-schema/{apps,project}.schema.json
+//	cd agent && go run ./cmd/genschema                # write ../docs/json-schema/{project,server}.schema.json
 //	cd agent && go run ./cmd/genschema -check         # fail when the files on disk are not what it would write
 package main
 
@@ -16,10 +16,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
-const pkgDir = "internal/config"
+const pkgDir = "internal/model"
 
 func main() {
 	out := flag.String("out", "../docs/json-schema", "directory of the schema files")
@@ -37,8 +37,8 @@ func run(out string, check bool) error {
 		return err
 	}
 	stale := false
-	for _, file := range []string{config.SchemaApps, config.SchemaProject} {
-		b, err := config.Schema(file, docs)
+	for _, file := range []string{model.SchemaServer, model.SchemaProject} {
+		b, err := model.Schema(file, docs)
 		if err != nil {
 			return err
 		}
@@ -64,7 +64,7 @@ func run(out string, check bool) error {
 }
 
 // comments reads the doc comments of the struct types of the package and of their fields.
-func comments(dir string) (config.SchemaDocs, error) {
+func comments(dir string) (model.SchemaDocs, error) {
 	fset := token.NewFileSet()
 	pkgs, err := parser.ParseDir(fset, dir, func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, parser.ParseComments)
 	if err != nil {

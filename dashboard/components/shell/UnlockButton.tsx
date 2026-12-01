@@ -12,7 +12,7 @@ import { UNLOCK_EVENT } from "@/lib/gate-core";
 import type { UnlockResult } from "@/lib/step-up";
 
 /**
- * The padlock in the top bar. Sensitive changes (what an app runs, secrets, servers, a restore over live data) need the
+ * The padlock in the top bar. Sensitive changes (what a service runs, secrets, servers, a restore over live data) need the
  * password and the authenticator code again, once, and then stay possible for ten minutes. A session that was merely
  * stolen has neither.
  */
@@ -83,7 +83,7 @@ function UnlockForm({ authenticator, onDone }: { authenticator: boolean; onDone:
       <DialogHeader>
         <DialogTitle>Unlock sensitive changes</DialogTitle>
         <DialogDescription id={`${id}-description`}>
-          What an app runs, stored variables, servers and a restore over live data need your password{authenticator ? " and a code from your authenticator app" : ""} again. They stay possible for ten minutes.
+          What a service runs, stored variables, servers and a restore over live data need your password{authenticator ? " and a code from your authenticator app" : ""} again. They stay possible for ten minutes.
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">

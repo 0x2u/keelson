@@ -1,20 +1,20 @@
 import { entityMetadata } from "@/lib/metadata";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { agentFor } from "@/lib/agent";
 import { agentUpdate } from "@/lib/agent-binaries-core";
 import { bundledAgentVersion } from "@/lib/agent-binaries";
-import { load, loadServer } from "@/lib/data";
+import { loadServer } from "@/lib/data";
 import { PageHeader } from "@/components/page-header";
 import { RelayUpdate } from "@/components/servers/RelayCommands";
 import { SshInstallWizard } from "@/components/servers/SshInstallWizard";
 import { Notice } from "@/components/states";
-import { canRunApps } from "@/lib/machine-core";
+import { canRunServices } from "@/lib/machine-core";
 import { releaseCheck } from "@/lib/release-check";
 import { updateCommand } from "@/lib/release-check-core";
 import { InlineLink } from "@/components/layout";
 import { CodeBlock } from "@/components/servers/install-outcome";
 import { serverCrumbs } from "@/lib/nav-core";
+import { serverSnapshot } from "@/lib/server-data";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -26,10 +26,10 @@ export default async function UpdateAgentPage({ params }: { params: Promise<{ id
   const { id } = await params;
   const server = loadServer(id);
   // A server that does not serve traffic is updated on the machine itself: nothing to offer here.
-  if (!canRunApps(server)) redirect(`/servers/${id}/settings`);
+  if (!canRunServices(server)) redirect(`/servers/${id}/settings`);
   const relay = server.transport === "relay";
-  const info = await load(agentFor(server).info());
-  const running = info.error === undefined ? info.data.version : "";
+  const snapshot = await serverSnapshot(id);
+  const running = snapshot.info?.version ?? "";
   const carried = bundledAgentVersion();
   const state = agentUpdate(running, carried);
   // Only a dashboard that is behind needs the command: the check may call GitHub, so it is not made for the other states.
@@ -71,9 +71,9 @@ export default async function UpdateAgentPage({ params }: { params: Promise<{ id
           </Notice>
         ) : (
           <>
-            {!relay && info.error !== undefined && (
+            {!relay && snapshot.info === undefined && (
               <Notice tone="warning" title="The agent does not answer">
-                {info.error} Updating over SSH can still work, and replaces the agent with a fresh copy.
+                {snapshot.error ?? "No answer."} Updating over SSH can still work, and replaces the agent with a fresh copy.
               </Notice>
             )}
             {relay ? <RelayUpdate serverId={id} serverName={server.name} /> : <SshInstallWizard upgrade={{ serverId: id, host: new URL(server.url).hostname }} />}

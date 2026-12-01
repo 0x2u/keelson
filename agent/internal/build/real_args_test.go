@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/0x2u/keelson/agent/internal/config"
 )
 
 // A build argument stored through the API reaches the real engine's build, is overridden by the block's own, and the
@@ -29,7 +27,7 @@ func TestRealDockerBuildPassesAndScrubsStoredArgs(t *testing.T) {
 	cfg := testConfig()
 	cfg.Target = ""
 	cfg.Args = map[string]string{"FILE_ARG": "from-the-block"}
-	cfg.Timeout = config.D(time.Minute)
+	cfg.Timeout = dur(time.Minute)
 	req := Request{Image: repo, SHA: testSHA, Config: cfg, Source: Source{URL: "https://api.github.com/x", Token: testToken},
 		Args: map[string]string{"STORED_ARG": secret, "FILE_ARG": "from-the-store"}}
 

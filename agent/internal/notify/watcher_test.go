@@ -7,15 +7,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
+// svc is a service of the shop project in production.
+func svc(name string) model.Ref { return model.Of("shop", name, model.EnvProduction) }
+
 type fakeSource struct {
-	states []AppState
+	states []ServiceState
 	err    error
 }
 
-func (f *fakeSource) Observe(context.Context) ([]AppState, error) { return f.states, f.err }
+func (f *fakeSource) Observe(context.Context) ([]ServiceState, error) { return f.states, f.err }
 
 type recorder struct{ events []Event }
 
@@ -24,7 +27,7 @@ func (r *recorder) emit(e Event) { r.events = append(r.events, e) }
 func (r *recorder) types() string {
 	var out []string
 	for _, e := range r.events {
-		out = append(out, e.Type+":"+e.App)
+		out = append(out, e.Type+":"+e.Ref.Service)
 	}
 	return strings.Join(out, ",")
 }
@@ -38,12 +41,12 @@ func newWatcher(src Source, threshold int) (*Watcher, *recorder, *time.Time) {
 }
 
 var (
-	up        = AppState{Name: "web", Present: true, Running: true, Health: "healthy"}
-	exited    = AppState{Name: "web", Present: true, Running: false, ExitCode: 137}
-	unhealthy = AppState{Name: "web", Present: true, Running: true, Health: "unhealthy"}
+	up        = ServiceState{Ref: svc("web"), Present: true, Running: true, Health: "healthy"}
+	exited    = ServiceState{Ref: svc("web"), Present: true, Running: false, ExitCode: 137}
+	unhealthy = ServiceState{Ref: svc("web"), Present: true, Running: true, Health: "unhealthy"}
 )
 
-func check(t *testing.T, w *Watcher, src *fakeSource, s ...AppState) {
+func check(t *testing.T, w *Watcher, src *fakeSource, s ...ServiceState) {
 	t.Helper()
 	src.states = s
 	if err := w.Check(context.Background()); err != nil {
@@ -63,7 +66,7 @@ func TestAnAppIsDownOnlyAfterSeveralBadObservationsAndAnnouncedOnce(t *testing.T
 	check(t, w, src, exited)
 	check(t, w, src, exited)
 	check(t, w, src, exited)
-	if rec.types() != "app.down:web" {
+	if rec.types() != "service.down:web" {
 		t.Errorf("down must be announced once, got %s", rec.types())
 	}
 	e := rec.events[0]
@@ -79,7 +82,7 @@ func TestARecoveryIsAnnouncedWithTheOutageDuration(t *testing.T) {
 	check(t, w, src, unhealthy)
 	*clock = clock.Add(95 * time.Second)
 	check(t, w, src, up)
-	if rec.types() != "app.down:web,app.recovered:web" {
+	if rec.types() != "service.down:web,service.recovered:web" {
 		t.Fatalf("got %s", rec.types())
 	}
 	if !strings.Contains(rec.events[1].Message, "1m35s") {
@@ -127,7 +130,7 @@ func TestAContainerThatIsStillStartingGetsNoVerdict(t *testing.T) {
 	src := &fakeSource{}
 	w, rec, _ := newWatcher(src, 1)
 	check(t, w, src, up)
-	starting := AppState{Name: "web", Present: true, Running: true, Health: "starting"}
+	starting := ServiceState{Ref: svc("web"), Present: true, Running: true, Health: "starting"}
 	check(t, w, src, starting)
 	if len(rec.events) != 0 {
 		t.Errorf("a health check that has not answered yet is not a failure: %s", rec.types())
@@ -138,14 +141,14 @@ func TestAnAppThatWasNeverDeployedIsIgnoredButAVanishedOneIsNot(t *testing.T) {
 	src := &fakeSource{}
 	w, rec, _ := newWatcher(src, 1)
 	for range 3 {
-		check(t, w, src, AppState{Name: "web"}) // configured, never deployed
+		check(t, w, src, ServiceState{Ref: svc("web")}) // configured, never deployed
 	}
 	if len(rec.events) != 0 {
 		t.Fatalf("an app with no container yet is not down: %s", rec.types())
 	}
 	check(t, w, src, up)
-	check(t, w, src, AppState{Name: "web"}) // its container disappeared
-	if rec.types() != "app.down:web" || !strings.Contains(rec.events[0].Message, "gone") {
+	check(t, w, src, ServiceState{Ref: svc("web")}) // its container disappeared
+	if rec.types() != "service.down:web" || !strings.Contains(rec.events[0].Message, "gone") {
 		t.Errorf("got %s", rec.types())
 	}
 }
@@ -153,14 +156,14 @@ func TestAnAppThatWasNeverDeployedIsIgnoredButAVanishedOneIsNot(t *testing.T) {
 func TestRestartingContainersAndAppsAreTrackedIndependently(t *testing.T) {
 	src := &fakeSource{}
 	w, rec, _ := newWatcher(src, 1)
-	api := AppState{Name: "api", Present: true, Running: true}
+	api := ServiceState{Ref: svc("api"), Present: true, Running: true}
 	check(t, w, src, up, api)
-	check(t, w, src, AppState{Name: "web", Present: true, Running: true, Restarting: true}, api)
-	if rec.types() != "app.down:web" || !strings.Contains(rec.events[0].Message, "restarting") {
+	check(t, w, src, ServiceState{Ref: svc("web"), Present: true, Running: true, Restarting: true}, api)
+	if rec.types() != "service.down:web" || !strings.Contains(rec.events[0].Message, "restarting") {
 		t.Errorf("got %s", rec.types())
 	}
-	check(t, w, src, up, AppState{Name: "api", Present: true, Running: false})
-	if rec.types() != "app.down:web,app.recovered:web,app.down:api" {
+	check(t, w, src, up, ServiceState{Ref: svc("api"), Present: true, Running: false})
+	if rec.types() != "service.down:web,service.recovered:web,service.down:api" {
 		t.Errorf("got %s", rec.types())
 	}
 }
@@ -182,7 +185,10 @@ func TestEventTypesAreTheConfiguredNames(t *testing.T) {
 	check(t, w, src, up)
 	check(t, w, src, exited)
 	check(t, w, src, up)
-	if rec.events[0].Type != config.EventAppDown || rec.events[1].Type != config.EventAppRecovered {
+	if rec.events[0].Ref != svc("web") || rec.events[1].Ref != svc("web") {
+		t.Errorf("an event names the service it is about: %+v", rec.events)
+	}
+	if rec.events[0].Type != EventServiceDown || rec.events[1].Type != EventServiceRecovered {
 		t.Errorf("types must match the names users put in `events`: %s", rec.types())
 	}
 }

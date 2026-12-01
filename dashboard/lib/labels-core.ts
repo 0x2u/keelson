@@ -6,23 +6,21 @@ export function humanise(code: string): string {
 
 const TRIGGERS: Record<string, string> = {
   api: "Dashboard or API",
-  cli: "Command line",
-  build: "Deployed from source",
-  transfer: "Built on another server",
+  manual: "Run now",
+  push: "Push to the branch",
+  tag: "Tag",
+  workflow: "CI workflow",
   preview: "Pull request preview",
   promotion: "Promote",
   rollback: "Roll back",
-  webhook: "GitHub webhook",
+  retry: "Retry",
+  restore: "Restore",
   schedule: "Schedule",
-  manual: "Run now",
+  "catch-up": "Catch-up after a missed run",
 };
 
-/**
- * What started a deployment (or a job run), in words. A deployment whose image was built on another server says where
- * when the builder is known.
- */
-export function triggerLabel(trigger: string, builtOn?: string | null): string {
-  if (trigger === "transfer" && builtOn) return `Deployed from source (built on ${builtOn})`;
+/** What started a deployment (or a job run), in words. */
+export function triggerLabel(trigger: string): string {
   return TRIGGERS[trigger] ?? humanise(trigger);
 }
 

@@ -1,0 +1,36 @@
+{
+  "enabled": true,
+  "env": "production",
+  "hosts": [],
+  "job": {
+    "action": "run",
+    "last_run": {
+      "env": "production",
+      "finished_at": "2026-01-01T00:00:00Z",
+      "id": "<run-1>",
+      "output": "pulling ghcr.io/example/blog-tools\nStatus: Image is up to date\nrunning reindex",
+      "project": "blog",
+      "service": "reindex",
+      "started_at": "2026-01-01T00:00:00Z",
+      "status": "succeeded",
+      "trigger": "manual"
+    },
+    "next_run": "2026-01-01T00:00:00Z",
+    "paused": false,
+    "schedule": "@hourly"
+  },
+  "kind": "job",
+  "project": "blog",
+  "service": "reindex",
+  "stale": [],
+  "state": "unknown",
+  "state_reason": "never deployed",
+  "triggers": {
+    "manual": true,
+    "pull_request": false,
+    "push": false,
+    "push_branches": [],
+    "push_paths": []
+  },
+  "uses": []
+}

@@ -90,7 +90,7 @@ export interface EnrolGrant {
   deploySecret: string;
 }
 
-/** Validates the agent's answer to /v1/enroll before any of it is used. */
+/** Validates the agent's answer to /v2/enroll before any of it is used. */
 export function parseGrant(body: unknown): EnrolGrant | null {
   if (typeof body !== "object" || body === null) return null;
   const b = body as Record<string, unknown>;

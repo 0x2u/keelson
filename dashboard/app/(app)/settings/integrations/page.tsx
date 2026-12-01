@@ -3,13 +3,13 @@ import type { Metadata } from "next";
 import { ICONS } from "@/lib/icons";
 import { headers } from "next/headers";
 import { PageHeader } from "@/components/page-header";
-import { AdvancedSetup } from "@/components/repository/AdvancedSetup";
+import { AdvancedSetup } from "@/components/connections/AdvancedSetup";
 import { Button } from "@/components/ui/button";
-import { CloudflareCard, type CloudflareZones } from "@/components/domains/CloudflareCard";
-import { GithubAppCard } from "@/components/repository/GithubAppCard";
-import { GithubConnectionCard } from "@/components/repository/GithubConnectionCard";
-import { GithubIntegrationCard, type InstallationsView } from "@/components/repository/GithubIntegrationCard";
-import { GithubWebhookCard } from "@/components/repository/GithubWebhookCard";
+import { CloudflareCard, type CloudflareZones } from "@/components/connections/CloudflareCard";
+import { GithubAppCard } from "@/components/connections/GithubAppCard";
+import { GithubConnectionCard } from "@/components/connections/GithubConnectionCard";
+import { GithubIntegrationCard, type InstallationsView } from "@/components/connections/GithubIntegrationCard";
+import { GithubWebhookCard } from "@/components/connections/GithubWebhookCard";
 import { Notice } from "@/components/states";
 import { publicUrl, secureCookies, trustProxy } from "@/lib/env";
 import { GithubAppError, installationOverview, invalidateInstalledRepos } from "@/lib/github-app";
@@ -71,7 +71,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       <PageHeader
         breadcrumbs={[{ label: "Settings", href: "/settings" }, { label: "Integrations" }]}
         title="Integrations"
-        description="Outside services this dashboard reads from or hears from. Their credentials are stored encrypted and only used from the server."
+        description="The GitHub and Cloudflare credentials this dashboard uses itself: they are connections of the dashboard's scope, listed with the others in Connections, and never sent to a server. Stored encrypted and only used from this server."
         actions={
           githubAppSummary() !== null && (
             <Button asChild size="sm">
@@ -98,12 +98,12 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           error={error}
           defaultName={defaultAppName()}
           publicUrlProblem={base.ok ? null : base.error}
-          replacing={app !== null || secretSince !== null}
+          replacing={app !== null}
         />
         <CloudflareCard connection={cloudflare} zones={zones} error={zonesError} />
         <AdvancedSetup>
           <GithubAppCard app={app} webhookSecretSet={secretSince !== null} />
-          <GithubConnectionCard account={githubConnection()?.account ?? null} />
+          <GithubConnectionCard account={githubConnection()?.account || githubConnection()?.ref || null} />
           <GithubWebhookCard url={url} since={secretSince} />
         </AdvancedSetup>
       </div>

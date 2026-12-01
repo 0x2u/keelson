@@ -1,0 +1,430 @@
+package model
+
+import "gopkg.in/yaml.v3"
+
+// The structs of this package are the schema. The YAML library is told nothing about which keys are allowed: the loader
+// walks a document next to these types and reports every key they do not have, and every key tagged `reserved:"name"`
+// as planned (see capabilities.go). A field tagged `reserved` is never used by the agent: its type only keeps the name
+// and the shape free.
+//
+// Identifiers of the model: "project", "project/service", "project/service@environment". A name never changes (renaming
+// is creating).
+
+// SchemaVersion is the only schema this package reads. Every file starts with `schema: 2`.
+const SchemaVersion = 2
+
+// Document kinds.
+const (
+	DocServer  = "server"
+	DocProject = "project"
+)
+
+// Meta is what every object may carry: free labels and annotations, never interpreted.
+type Meta struct {
+	Labels      map[string]string `yaml:"labels"`
+	Annotations map[string]string `yaml:"annotations"`
+}
+
+// ---- server -------------------------------------------------------------------------------------------------------
+
+// Server is the file of a machine (server.yaml): its platform, its channels, the non-secret half of its connections.
+type Server struct {
+	Schema int    `yaml:"schema"`
+	Doc    string `yaml:"kind"`
+	// Name is how the server is called in project files and in messages. Default: the hostname.
+	Name string `yaml:"server"`
+	Meta `yaml:",inline"`
+
+	Platform *Platform `yaml:"platform"`
+	// Connections maps "<type>/<name>" to the non-secret half of a connection; the secret half is write-only on the server.
+	Connections map[string]*ConnectionDef `yaml:"connections"`
+	// Registries are the connections of type registry the agent pulls private images with.
+	Registries    []string             `yaml:"registries"`
+	Notifications *ServerNotifications `yaml:"notifications"`
+	// Observed are containers that are visible but not managed; `adopt` turns one into a container service.
+	Observed []ObservedRef `yaml:"observed"`
+
+	Targets *yaml.Node `yaml:"targets" reserved:"server.targets"`
+
+	node *yaml.Node
+}
+
+// Platform is what belongs to the machine and not to a project.
+type Platform struct {
+	Proxy       *ProxyPlatform    `yaml:"proxy"`
+	Postgres    *PostgresPlatform `yaml:"postgres"`
+	BuildLimits *BuildLimits      `yaml:"build_limits"`
+	Builds      *BuildsPlatform   `yaml:"builds"`
+	// Labels are what this server announces about itself (arch, os...).
+	Labels map[string]string `yaml:"labels"`
+	// Allow are the privileges this server grants to project files. Closed list: host_steps, docker_privileged,
+	// docker_socket, docker_host_namespaces.
+	Allow     []string   `yaml:"allow"`
+	Retention *Retention `yaml:"retention"`
+	// Runtime is the kind of target the server drives. Only docker.
+	Runtime string     `yaml:"runtime"`
+	Events  *yaml.Node `yaml:"events" reserved:"platform.events"`
+}
+
+// Privileges a server can grant (Platform.Allow).
+const (
+	AllowHostSteps       = "host_steps"
+	AllowDockerPrivilege = "docker_privileged"
+	AllowDockerSocket    = "docker_socket"
+	AllowDockerHostNS    = "docker_host_namespaces"
+)
+
+// ProxyPlatform configures the reverse proxy (Caddy).
+type ProxyPlatform struct {
+	Type           string        `yaml:"type"`
+	Admin          string        `yaml:"admin"`
+	ACMEEmail      string        `yaml:"acme_email"`
+	TLS            string        `yaml:"tls"`
+	AccessLog      string        `yaml:"access_log"`
+	TrustedProxies []string      `yaml:"trusted_proxies"`
+	ClientIPHeader string        `yaml:"client_ip_header"`
+	Certificates   []Certificate `yaml:"certificates"`
+}
+
+// Certificate is a certificate and key the proxy serves as they are.
+type Certificate struct {
+	Name     string `yaml:"name"`
+	CertFile string `yaml:"cert_file"`
+	KeyFile  string `yaml:"key_file"`
+}
+
+// PostgresPlatform tunes the shared PostgreSQL of the server.
+type PostgresPlatform struct {
+	Version *int  `yaml:"version"`
+	Port    *int  `yaml:"port"`
+	Memory  *Size `yaml:"memory"`
+}
+
+// BuildLimits are what the server accepts to build for other servers.
+type BuildLimits struct {
+	Memory      *Size     `yaml:"memory"`
+	CPUs        *float64  `yaml:"cpus"`
+	Timeout     *Duration `yaml:"timeout"`
+	MaxSource   *Size     `yaml:"max_source"`
+	SourceHosts []string  `yaml:"source_hosts"`
+	HostNetwork bool      `yaml:"host_network"`
+	KeepImages  *int      `yaml:"keep_images"`
+}
+
+// BuildsPlatform sizes the build queue of the server.
+type BuildsPlatform struct {
+	Parallel *int `yaml:"parallel"`
+	Queue    *int `yaml:"queue"`
+}
+
+// Retention bounds what the server keeps. Nothing is kept forever.
+type Retention struct {
+	Deployments *int      `yaml:"deployments"`
+	Logs        *Duration `yaml:"logs"`
+	Artifacts   *Duration `yaml:"artifacts"`
+	Stats       *Duration `yaml:"stats"`
+}
+
+// ConnectionDef is the non-secret half of a connection: its type and its fields. The fields a type declares secret never
+// appear in a file. The keys depend on the type, so the definition reads itself (connection.go).
+type ConnectionDef struct {
+	Type   string
+	Fields map[string]string
+	// Keys, for a connection of a free type (variables, token), are the names of the secret values; Values are the
+	// non-secret ones.
+	Keys   []string
+	Values map[string]string
+	Line   int
+}
+
+// ServerNotifications chooses where events go and when.
+type ServerNotifications struct {
+	Name       string      `yaml:"name"`
+	Events     []string    `yaml:"events"`
+	Channels   []string    `yaml:"channels"`
+	Thresholds *Thresholds `yaml:"thresholds"`
+	Cooldown   *Duration   `yaml:"cooldown"`
+}
+
+// Thresholds are the percentages and delays that raise a host alert.
+type Thresholds struct {
+	DiskPercent   *int `yaml:"disk_percent"`
+	MemoryPercent *int `yaml:"memory_percent"`
+	CertWarnDays  *int `yaml:"cert_warn_days"`
+}
+
+// ObservedRef is a container the agent shows but does not manage.
+type ObservedRef struct {
+	Container string `yaml:"container"`
+}
+
+// ---- project ------------------------------------------------------------------------------------------------------
+
+// Project is what you own: its services, routes, secrets and environments, in one file copied as is to every server that
+// hosts a part of it.
+type Project struct {
+	Schema  int    `yaml:"schema"`
+	Doc     string `yaml:"kind"`
+	Name    string `yaml:"project"`
+	Meta    `yaml:",inline"`
+	Enabled *bool `yaml:"enabled"`
+
+	Source       *Source                 `yaml:"source"`
+	Environments map[string]*Environment `yaml:"environments"`
+	Services     map[string]*Service     `yaml:"services"`
+	Resources    *Resources              `yaml:"resources"`
+	// Secrets are the names of the secrets the project uses. Values are write-only, set by scope through the API.
+	Secrets       []string              `yaml:"secrets"`
+	Uses          []Use                 `yaml:"uses"`
+	Routes        []Route               `yaml:"routes"`
+	Notifications *ProjectNotifications `yaml:"notifications"`
+
+	Owner *yaml.Node `yaml:"owner" reserved:"project.owner"`
+
+	// Line is where the document starts in its file.
+	Line int `yaml:"-"`
+
+	node *yaml.Node
+}
+
+// IsEnabled is false only for a project the file stops.
+func (p *Project) IsEnabled() bool { return p.Enabled == nil || *p.Enabled }
+
+// Source says where the code comes from.
+type Source struct {
+	Provider string `yaml:"provider"`
+	// Repo is "owner/name" on the provider.
+	Repo   string `yaml:"repo"`
+	Branch string `yaml:"branch"`
+	// Dir is a checkout kept on the server (absolute path).
+	Dir   string   `yaml:"dir"`
+	Hosts []string `yaml:"hosts"`
+}
+
+// Resources are the non-code things services use.
+type Resources struct {
+	Volumes map[string]*Volume `yaml:"volumes"`
+}
+
+// Volume is a named volume of the project.
+type Volume struct {
+	Meta `yaml:",inline"`
+}
+
+// ProjectNotifications overrides the channels and events of the server for this project.
+type ProjectNotifications struct {
+	Channels []string `yaml:"channels"`
+	Events   []string `yaml:"events"`
+}
+
+// Environment is a copy of the project: production, staging, one preview per pull request. It may patch services, replace
+// the routes and live on another server.
+type Environment struct {
+	Server  string `yaml:"server"`
+	Enabled *bool  `yaml:"enabled"`
+	// From copies another environment before this one's patches apply. With Per it is the template of a generated one.
+	From string `yaml:"from"`
+	// Per generates an environment per event: "pull_request".
+	Per string    `yaml:"per"`
+	TTL *Duration `yaml:"ttl"`
+	Max *int      `yaml:"max"`
+
+	On   *Triggers `yaml:"on"`
+	Gate string    `yaml:"gate"`
+	// Routes REPLACE the project's routes in this environment.
+	Routes []Route `yaml:"routes"`
+	// Services holds patches, merged deeply over the project's services. A patch is not a service: it only needs the
+	// keys it changes. The merged result is checked like any service.
+	Services map[string]any `yaml:"services"`
+	Uses     []Use          `yaml:"uses"`
+	Secrets  []string       `yaml:"secrets"`
+
+	// patches are the raw nodes of Services, kept by the loader: a patch is merged over a service as YAML and the result
+	// is read like a service.
+	patches map[string]*yaml.Node
+}
+
+// Environment names and generators.
+const (
+	EnvProduction  = "production"
+	PerPullRequest = "pull_request"
+)
+
+// Use gives a service something outside its own definition: a connection, a database of the project.
+type Use struct {
+	// Connection is a "<type>/<name>" connection: telegram/ops, s3/backups, or variables/stripe for a group of variables.
+	Connection string `yaml:"connection"`
+	// Database is a service of kind database in the same project.
+	Database string `yaml:"database"`
+	Env      UseEnv `yaml:"env"`
+	Line     int    `yaml:"-"`
+}
+
+// UseEnv is the `env:` of a use: a map from a field of the connection to a variable name, or, for a database, the name
+// of the variable that receives the URL.
+type UseEnv struct {
+	// Single is the variable of a database URL.
+	Single string
+	// Map is field -> variable.
+	Map map[string]string
+}
+
+// IsZero says nothing was written.
+func (e UseEnv) IsZero() bool { return e.Single == "" && len(e.Map) == 0 }
+
+// ---- triggers, steps, routes ---------------------------------------------------------------------------------------
+
+// Triggers say what starts a deployment of a service. A service without any is deployed on demand only.
+type Triggers struct {
+	Push        *PushTrigger `yaml:"push"`
+	Tag         string       `yaml:"tag"`
+	PullRequest bool         `yaml:"pull_request"`
+	// Workflow is the CI workflow whose success deploys (existing behaviour: deploy_on).
+	Workflow string `yaml:"workflow"`
+
+	Schedule *yaml.Node `yaml:"schedule" reserved:"trigger:schedule"`
+	Webhook  *yaml.Node `yaml:"webhook" reserved:"trigger:webhook"`
+	Poll     *yaml.Node `yaml:"poll" reserved:"trigger:poll"`
+}
+
+// PushTrigger filters pushes.
+type PushTrigger struct {
+	Branches []string `yaml:"branches"`
+	// Paths are globs of changed files: `*` within a directory, `**` across directories.
+	Paths []string `yaml:"paths"`
+}
+
+// Action is what a step or a job does: exactly one of Run, Host, HTTP, Backup.
+type Action struct {
+	Run *RunStep `yaml:"run"`
+	// Host is a command on the server. It needs platform.allow: [host_steps].
+	Host []string    `yaml:"host"`
+	HTTP *HTTPAction `yaml:"http"`
+	// Backup names a database service of the project.
+	Backup string `yaml:"backup"`
+}
+
+// RunStep is a command in a throwaway container. The workspace is mounted at /workspace.
+type RunStep struct {
+	// Image is a repository with a tag, or {build: Dockerfile}.
+	Image ImageRef `yaml:"image"`
+	// Use reuses the image an earlier step built.
+	Use     string            `yaml:"use"`
+	Command []string          `yaml:"command"`
+	Dir     string            `yaml:"dir"`
+	Env     map[string]string `yaml:"env"`
+}
+
+// ImageRef is an image name, or the Dockerfile to build one from.
+type ImageRef struct {
+	Name  string
+	Build string
+}
+
+// IsZero says nothing was written.
+func (i ImageRef) IsZero() bool { return i.Name == "" && i.Build == "" }
+
+// HTTPAction is an HTTP call.
+type HTTPAction struct {
+	URL     string            `yaml:"url"`
+	Method  string            `yaml:"method"`
+	Headers map[string]string `yaml:"headers"`
+	Body    string            `yaml:"body"`
+	// Bearer is the token sent as Authorization: a secret of the project, or a variable of a service of the project.
+	Bearer       *Bearer `yaml:"bearer"`
+	ExpectStatus []int   `yaml:"expect_status"`
+}
+
+// Bearer names where an Authorization token comes from.
+type Bearer struct {
+	Secret string `yaml:"secret"`
+	From   string `yaml:"from"`
+	Env    string `yaml:"env"`
+}
+
+// Step is one step of a recipe: a name, one action, and its limits.
+type Step struct {
+	Name   string `yaml:"name"`
+	Action `yaml:",inline"`
+
+	Timeout           *Duration `yaml:"timeout"`
+	Memory            *Size     `yaml:"memory"`
+	CPUs              *float64  `yaml:"cpus"`
+	ContinueOnFailure bool      `yaml:"continue_on_failure"`
+	// OnRollback replays the step when the deployment is rolled back.
+	OnRollback bool `yaml:"on_rollback"`
+	// Secrets are the only secrets this step receives.
+	Secrets []string `yaml:"secrets"`
+	Retry   *Retry   `yaml:"retry"`
+
+	RunsOn   *yaml.Node `yaml:"runs_on" reserved:"step.runs_on"`
+	If       *yaml.Node `yaml:"if" reserved:"step.if"`
+	Needs    *yaml.Node `yaml:"needs" reserved:"step.needs"`
+	Parallel *yaml.Node `yaml:"parallel" reserved:"step.parallel"`
+
+	Line int `yaml:"-"`
+}
+
+// Retry repeats a step that failed.
+type Retry struct {
+	Attempts int       `yaml:"attempts"`
+	Backoff  *Duration `yaml:"backoff"`
+}
+
+// Route sends a host to a service, a redirect or an address.
+type Route struct {
+	Host  string   `yaml:"host"`
+	Hosts []string `yaml:"hosts"`
+	// To is a service, or an ordered list of static and files services: the first that has the file answers.
+	To StringList `yaml:"to"`
+	// Paths are rules by prefix, first match wins.
+	Paths    []PathRule        `yaml:"paths"`
+	Headers  map[string]string `yaml:"headers"`
+	TLS      *RouteTLS         `yaml:"tls"`
+	Redirect *Redirect         `yaml:"redirect"`
+	// Upstream proxies to an address that is not a Keelson service.
+	Upstream string       `yaml:"upstream"`
+	Access   *RouteAccess `yaml:"access"`
+
+	DNS   *yaml.Node `yaml:"dns" reserved:"route.dns"`
+	TCP   *yaml.Node `yaml:"tcp" reserved:"route.tcp"`
+	Proxy *yaml.Node `yaml:"proxy" reserved:"route.proxy"`
+
+	Line int `yaml:"-"`
+}
+
+// AllHosts lists the hosts of the route.
+func (r Route) AllHosts() []string {
+	if r.Host != "" {
+		return append([]string{r.Host}, r.Hosts...)
+	}
+	return r.Hosts
+}
+
+// PathRule sends one path prefix to a service.
+type PathRule struct {
+	Path string     `yaml:"path"`
+	To   StringList `yaml:"to"`
+}
+
+// RouteTLS selects a certificate.
+type RouteTLS struct {
+	Certificate string `yaml:"certificate"`
+}
+
+// Redirect answers with a redirect.
+type Redirect struct {
+	To   string `yaml:"to"`
+	Code int    `yaml:"code"`
+}
+
+// RouteAccess restricts who may reach a route.
+type RouteAccess struct {
+	Allow []string `yaml:"allow"`
+
+	BasicAuth *yaml.Node `yaml:"basic_auth" reserved:"access.basic_auth"`
+	OIDC      *yaml.Node `yaml:"oidc" reserved:"access.oidc"`
+}
+
+// StringList is a string or a list of strings.
+type StringList []string

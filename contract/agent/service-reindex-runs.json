@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "env": "production",
+      "finished_at": "2026-01-01T00:00:00Z",
+      "id": "<run-1>",
+      "output": "pulling ghcr.io/example/blog-tools\nStatus: Image is up to date\nrunning reindex",
+      "project": "blog",
+      "service": "reindex",
+      "started_at": "2026-01-01T00:00:00Z",
+      "status": "succeeded",
+      "trigger": "manual"
+    }
+  ]
+}

@@ -5,7 +5,7 @@ import { RecoveryCodesSection } from "@/components/security/RecoveryCodesSection
 import { SessionsSection } from "@/components/security/SessionsSection";
 import { TotpSection } from "@/components/security/TotpSection";
 import { PageHeader } from "@/components/page-header";
-import { activityHref } from "@/lib/redirects-core";
+import { activityHref } from "@/lib/nav-core";
 import { listLiveSessions, listPasskeys, recoveryCodesLeft, secondFactorEnrolled, totpEnabled } from "@/lib/auth/store";
 import { passkeysAvailable } from "@/lib/auth/webauthn";
 import { Notice } from "@/components/states";

@@ -11,7 +11,7 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: "The agent on {{ $labels.instance }} does not answer its scrape"
-          description: "Nothing is known about this server's apps, jobs and backups until it answers again. An agent that connects out is scraped from the server itself."
+          description: "Nothing is known about this server's services, jobs and backups until it answers again. An agent that connects out is scraped from the server itself."
 
       - alert: KeelsonDockerEngineDown
         expr: keelson_engine_up == 0
@@ -36,35 +36,23 @@ groups:
           summary: "Less than 10% free on {{ $labels.path }} of {{ $labels.instance }}"
           description: "A full disk stops deployments and makes the agent refuse signed requests."
 
-  - name: keelson-apps
+  - name: keelson-services
     rules:
-      - alert: KeelsonAppDown
-        expr: keelson_app_up == 0
+      - alert: KeelsonServiceDown
+        expr: keelson_service_up == 0
         for: 5m
         labels: {severity: critical}
         annotations:
-          summary: "{{ $labels.app }} is not running on {{ $labels.instance }}"
+          summary: "{{ $labels.service }} of {{ $labels.project }} ({{ $labels.environment }}) is not running on {{ $labels.instance }}"
           description: "Its container is stopped, restarting in a loop or reported unhealthy."
 
-      - alert: KeelsonAppRestarting
-        expr: increase(keelson_app_container_restarts[15m]) >= 3
-        labels: {severity: warning}
-        annotations:
-          summary: "{{ $labels.app }} restarted {{ $value | printf \"%.0f\" }} times in 15 minutes"
-
-      - alert: KeelsonAppOOMKilled
-        expr: keelson_app_oom_killed == 1
-        labels: {severity: warning}
-        annotations:
-          summary: "The engine killed {{ $labels.app }} for running out of memory"
-
       - alert: KeelsonLastDeploymentFailed
-        expr: keelson_app_last_deployment_success == 0 and keelson_app_deploying == 0
+        expr: keelson_service_last_deployment_success == 0 and keelson_service_deploying == 0
         for: 1m
         labels: {severity: warning}
         annotations:
-          summary: "The last deployment of {{ $labels.app }} did not succeed"
-          description: "It failed or was rolled back: the previous version serves, if the app is up. The alert ends with the next successful deployment."
+          summary: "The last deployment of {{ $labels.service }} of {{ $labels.project }} ({{ $labels.environment }}) did not succeed"
+          description: "It failed or was rolled back: the previous version serves, if the service is up. The alert ends with the next successful deployment."
 
   - name: keelson-jobs
     rules:
@@ -73,7 +61,7 @@ groups:
         for: 5m
         labels: {severity: warning}
         annotations:
-          summary: "The job {{ $labels.job }} failed its last run on {{ $labels.instance }}"
+          summary: "The job {{ $labels.job }} of {{ $labels.project }} failed its last run on {{ $labels.instance }}"
 
       - alert: KeelsonJobOverdue
         # next_run is absent while a job is paused, so a paused job never fires this.
@@ -102,7 +90,7 @@ groups:
           summary: "No successful backup of {{ $labels.database }} for {{ $value | humanizeDuration }}"
 
       - alert: KeelsonBackupNeverSucceeded
-        expr: keelson_backup_scheduled == 1 unless on(instance, database) keelson_backup_last_success_timestamp_seconds
+        expr: keelson_backup_scheduled == 1 unless on(instance, project, environment, database) keelson_backup_last_success_timestamp_seconds
         for: 1h
         labels: {severity: critical}
         annotations:
@@ -112,8 +100,12 @@ groups:
         # A backup nobody restored is a hope. The proof is a restore into a scratch database, from the dashboard.
         expr: >
           keelson_backup_scheduled == 1
-          unless on(instance, database)
-          label_replace(keelson_proof_timestamp_seconds{kind="restore"}, "database", "$1", "subject", "(.+)")
+          unless on(instance, project, environment, database)
+          label_replace(label_replace(label_replace(
+            keelson_proof_timestamp_seconds{kind="restore"},
+            "project", "$1", "subject", "(.+)/.+@.+"),
+            "database", "$1", "subject", ".+/(.+)@.+"),
+            "environment", "$1", "subject", ".+/.+@(.+)")
         for: 1d
         labels: {severity: warning}
         annotations:

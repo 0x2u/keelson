@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { SETTINGS_TABS, activeSettingsTab } from "@/lib/settings-nav-core";
 
 describe("the settings sub-navigation", () => {
-  it("lists the index and the five pages, each at its own address", () => {
-    expect(SETTINGS_TABS.map((t) => t.href)).toEqual(["/settings", "/settings/security", "/settings/api-tokens", "/settings/integrations", "/settings/notifications", "/settings/backup"]);
+  it("lists the index and the seven pages, each at its own address", () => {
+    expect(SETTINGS_TABS.map((t) => t.href)).toEqual(["/settings", "/settings/security", "/settings/api-tokens", "/settings/connections", "/settings/notifications", "/settings/retention", "/settings/capabilities", "/settings/backup"]);
     expect(new Set(SETTINGS_TABS.map((t) => t.id)).size).toBe(SETTINGS_TABS.length);
   });
 

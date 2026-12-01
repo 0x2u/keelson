@@ -1,13 +1,14 @@
-import type { HostPoint } from "@/lib/agent-types";
+import type { HistoryRange, HostPoint } from "@/contract/types";
 
-export const RANGES = ["1h", "6h", "24h"] as const;
-export type Range = (typeof RANGES)[number];
+/** The windows the agent keeps history for; the same three serve the host, a service's stats and its availability. */
+export const RANGES: readonly HistoryRange[] = ["24h", "7d", "30d"];
+export type Range = HistoryRange;
 
 export function parseRange(v: string | string[] | undefined): Range {
-  return RANGES.find((r) => r === v) ?? "1h";
+  return RANGES.find((r) => r === v) ?? "24h";
 }
 
-const RANGE_SECONDS: Record<Range, number> = { "1h": 3600, "6h": 6 * 3600, "24h": 24 * 3600 };
+const RANGE_SECONDS: Record<Range, number> = { "24h": 24 * 3600, "7d": 7 * 24 * 3600, "30d": 30 * 24 * 3600 };
 export const rangeSeconds = (r: Range) => RANGE_SECONDS[r];
 
 /** The top of a chart's axis: the smallest "round" number (1, 2, 5 times a power of ten) above the value, never below `floor`. */

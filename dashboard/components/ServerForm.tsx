@@ -10,7 +10,7 @@ import { FOCUS_RING, FormCard } from "@/components/layout";
 import { Notice } from "@/components/states";
 import { StepUpAction } from "@/components/unlock";
 import { Button } from "@/components/ui/button";
-import { Card, CardFooter } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toastCopy } from "@/lib/toast-core";
 
@@ -147,10 +147,10 @@ export function ServerForm({ serverId, initial }: { serverId?: string; initial?:
           <CollapsibleTrigger asChild>
             <button
               type="button"
-              className={`group flex w-full items-center justify-between gap-4 rounded-xl px-6 py-6 text-left ${FOCUS_RING}`}
+              className={`group flex w-full items-center justify-between gap-4 rounded-lg px-5 py-4 text-left ${FOCUS_RING}`}
             >
               <span className="space-y-1.5">
-                <span className="block leading-none font-semibold">Mutual TLS</span>
+                <span className="block text-sm font-medium">Mutual TLS</span>
                 <span className="block text-sm text-muted-foreground">
                   Only for a private CA or an agent that requires client certificates.
                 </span>
@@ -159,7 +159,7 @@ export function ServerForm({ serverId, initial }: { serverId?: string; initial?:
             </button>
           </CollapsibleTrigger>
           <CollapsibleContent forceMount className="data-[state=closed]:hidden">
-            <div className="space-y-5 px-6 pb-6">
+            <div className="space-y-5 px-5 pb-5">
               <TextAreaField
                 id="caCert"
                 name="caCert"
@@ -194,16 +194,14 @@ export function ServerForm({ serverId, initial }: { serverId?: string; initial?:
         </Card>
       </Collapsible>
 
-      <Card>
-        <CardFooter className="justify-end gap-2">
-          <Button asChild variant="ghost">
-            <Link href={editing ? `/servers/${serverId}` : "/"}>Cancel</Link>
-          </Button>
-          <Button type="submit" loading={pending}>
-            {pending ? "Checking the agent…" : editing ? "Save changes" : "Add server"}
-          </Button>
-        </CardFooter>
-      </Card>
+      <div className="flex justify-end gap-2">
+        <Button asChild variant="ghost">
+          <Link href={editing ? `/servers/${serverId}` : "/"}>Cancel</Link>
+        </Button>
+        <Button type="submit" loading={pending}>
+          {pending ? "Checking the agent…" : editing ? "Save changes" : "Add server"}
+        </Button>
+      </div>
     </form>
   );
 }

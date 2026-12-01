@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowRightIcon, KeyboardIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon, ZapIcon } from "lucide-react";
+import { ArrowRightIcon, BellIcon, KeyboardIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon, ZapIcon } from "lucide-react";
 import { ICONS } from "@/lib/icons";
 import { useTheme } from "next-themes";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { logout } from "@/app/actions";
+import { useFleetStream } from "@/components/shell/fleet-stream";
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -23,6 +24,7 @@ import {
   type PaletteGroup,
   type PaletteIndex,
 } from "@/lib/palette-core";
+import { OPEN_NOTIFICATIONS_EVENT } from "@/lib/inbox-core";
 import { PALETTE_FOOTER, SHORTCUT_SHEET, createShortcuts } from "@/lib/shortcuts-core";
 
 interface PaletteContext {
@@ -44,12 +46,12 @@ const GROUP_ICONS: Record<PaletteGroup, Icon> = {
   Actions: ZapIcon,
   "Go to": ArrowRightIcon,
   Projects: ICONS.project,
+  Services: ICONS.service,
+  Environments: ICONS.environment,
   Servers: ICONS.server,
-  Apps: ICONS.deploy,
+  Connections: ICONS.connection,
   Domains: ICONS.domain,
-  Jobs: ICONS.job,
-  Databases: ICONS.database,
-  Containers: ICONS.container,
+  Deployments: ICONS.deploy,
   Preferences: SunIcon,
 };
 
@@ -59,9 +61,8 @@ const COMMAND_ICONS: Record<PaletteCommand, Icon> = {
   "theme-system": MonitorIcon,
   "sign-out": LogOutIcon,
   shortcuts: KeyboardIcon,
+  notifications: BellIcon,
 };
-
-const INDEX_TTL_MS = 30_000;
 
 function Keys({ keys, alone }: { keys: string[]; alone: boolean }) {
   return (
@@ -118,6 +119,7 @@ function ShortcutSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o
 export function CommandPaletteProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const search = useSearchParams();
   const { setTheme } = useTheme();
   const [isOpen, setOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -126,12 +128,16 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
   const openRef = useRef(false);
-  const fetched = useRef({ loadedAt: 0, loading: false });
+  // `fresh` is false until the index is read, and again whenever the fleet stream says something changed.
+  const fetched = useRef({ fresh: false, loading: false });
   const [shortcuts] = useState(() => createShortcuts());
+  useFleetStream(() => {
+    fetched.current.fresh = false;
+  });
 
-  // The index is fetched when the palette opens, and refreshed when it is older than the TTL.
+  // The index is read when the palette opens and something changed since it was last read: the server answers it from the fleet cache.
   const refresh = useCallback(() => {
-    if (fetched.current.loading || Date.now() - fetched.current.loadedAt < INDEX_TTL_MS) return;
+    if (fetched.current.loading || fetched.current.fresh) return;
     fetched.current.loading = true;
     setLoading(true);
     fetch("/api/fleet/search", { cache: "no-store" })
@@ -139,7 +145,7 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
       .then((value) => {
         if (value === null) return;
         setIndex(value);
-        fetched.current.loadedAt = Date.now();
+        fetched.current.fresh = true;
       })
       .catch(() => undefined)
       .finally(() => {
@@ -187,8 +193,8 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [setPalette, router, shortcuts]);
 
-  const context = useMemo(() => contextOf(pathname), [pathname]);
-  const registry = useMemo(() => buildRegistry(index, context), [index, context]);
+  const context = useMemo(() => contextOf(pathname, search), [pathname, search]);
+  const registry = useMemo(() => buildRegistry(index), [index]);
   const groups = useMemo(
     () => (query.trim() === "" ? initialGroups(registry, context, recent) : groupRanked(rank(registry, query, { context, recent }))),
     [registry, context, recent, query],
@@ -220,6 +226,9 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
         case "shortcuts":
           setSheetOpen(true);
           break;
+        case "notifications":
+          window.dispatchEvent(new Event(OPEN_NOTIFICATIONS_EVENT));
+          break;
       }
     },
     [recent, router, setPalette, setTheme],
@@ -232,10 +241,10 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
         open={isOpen}
         onOpenChange={setPalette}
         title="Search"
-        description="Jump to a project, app, job, database, domain, server or container, or start an action."
+        description="Jump to a project, service, environment, server, connection or domain, or start an action."
         commandProps={{ shouldFilter: false, loop: true }}
       >
-        <CommandInput value={query} onValueChange={setQuery} placeholder="Search, or type an action: deploy, roll back, run job, restart…" />
+        <CommandInput value={query} onValueChange={setQuery} placeholder="Search, or type an action: deploy, roll back, promote…" />
         <CommandList>
           <CommandEmpty>{loading ? "Searching…" : "Nothing matches."}</CommandEmpty>
           {groups.map(({ group, entries }) => (

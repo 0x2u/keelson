@@ -1,0 +1,14 @@
+{
+  "hash": "<hash>",
+  "issues": [
+    {
+      "code": "unknown_key",
+      "file": "server.yaml",
+      "line": 20,
+      "message": "unknown key \"colour\" in the document",
+      "path": "node-a.colour",
+      "severity": "error"
+    }
+  ],
+  "ok": false
+}

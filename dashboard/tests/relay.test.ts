@@ -11,7 +11,8 @@ process.env.KEELSON_DASHBOARD_DATA_DIR = dir;
 process.env.KEELSON_AGENT_BIN_DIR = path.join(dir, "bin");
 
 // Imported after the data dir is set: the database opens lazily on first use.
-const { AgentError, agentFor } = await import("@/lib/agent");
+const { agentFor } = await import("@/lib/agent");
+const { AgentError } = await import("@/lib/agent-core");
 const { db } = await import("@/lib/db");
 const relay = await import("@/lib/relay");
 const { RELAY_MAX_IN_FLIGHT, parseConnection, sha256Hex } = await import("@/lib/relay-core");
@@ -486,7 +487,7 @@ describe("enrolment", () => {
     expect(server.serves).toBe(false);
   });
 
-  it("registers a server that runs apps when the agent says it serves, and records it as a server, not a build machine", async () => {
+  it("registers a server that runs services when the agent says it serves, and records it as a server, not a build machine", async () => {
     const { code } = relay.createRelayCode(ORIGIN);
     const res = await enrol(enrolBody(code, { name: "vps-1", os: "linux", arch: "amd64", serves: true }));
     expect(res.status).toBe(200);
@@ -724,37 +725,37 @@ describe("AgentClient on a relay server", () => {
   it("travels the relay with the agent's own bearer token, and answers like a direct one", async () => {
     const { machine: m, client } = await enrolled();
     const agent = await FakeAgent.connect(m);
-    const containers = client.containers(false);
+    const projects = client.get("GET /v2/projects", {});
     const req = await agent.request();
-    expect(req).toMatchObject({ method: "GET", path: "/v1/containers?all=false", headers: { Authorization: `Bearer ${"a".repeat(40)}` } });
-    await agent.answer(req.id!, { json: [{ name: "web" }] });
-    expect(await containers).toEqual([{ name: "web" }]);
+    expect(req).toMatchObject({ method: "GET", path: "/v2/projects", headers: { Authorization: `Bearer ${"a".repeat(40)}` } });
+    await agent.answer(req.id!, { json: { items: [{ name: "shop" }] } });
+    expect(await projects).toEqual({ items: [{ name: "shop" }] });
   });
 
   it("signs a deployment with the deploy secret the machine chose", async () => {
     const { machine: m, client } = await enrolled();
     const agent = await FakeAgent.connect(m);
-    const deployment = client.deploy("web", { tag: "v1" });
+    const deployment = client.send("POST /v2/services/{ref}/deployments", { params: { ref: "shop/web@production" }, body: { tag: "v1" } });
     const req = await agent.request();
     expect(req.headers).toMatchObject({ "X-Keelson-Signature": expect.stringMatching(/^[0-9a-f]+$/) });
     expect(req.headers!.Authorization).toBeUndefined();
     expect(Buffer.from(req.body!, "base64").toString()).toBe('{"tag":"v1"}');
-    await agent.answer(req.id!, { status: 202, json: { deployment_id: "d1" } });
-    expect(await deployment).toBe("d1");
+    await agent.answer(req.id!, { json: { id: "d1" } });
+    expect(await deployment).toEqual({ id: "d1" });
   });
 
   it("turns the machine's error answers into AgentError like a direct agent's", async () => {
     const { machine: m, client } = await enrolled();
     const agent = await FakeAgent.connect(m);
-    const call = client.container("nope").catch((e: unknown) => e);
-    await agent.answer((await agent.request()).id!, { status: 404, json: { error: "no such container" } });
-    expect(await call).toMatchObject({ name: "AgentError", status: 404, message: "no such container" });
+    const call = client.get("GET /v2/services/{ref}", { params: { ref: "shop/nope@production" } }).catch((e: unknown) => e);
+    await agent.answer((await agent.request()).id!, { status: 404, json: { error: "not found", code: "not_found" } });
+    expect(await call).toMatchObject({ name: "AgentError", status: 404, message: "not found", code: "not_found" });
   });
 
   it("streams a long answer (an image export) without waiting for its end", async () => {
     const { machine: m, client } = await enrolled();
     const agent = await FakeAgent.connect(m);
-    const exported = client.exportImageByRef({ image: "keelson-local/web", tag: "v1" });
+    const exported = client.exportArtifact({ project: "shop", service: "web", env: "production", version: "v1", kind: "image" });
     const { id } = await agent.request();
     await agent.respond(id!, 0, { headers: { "Content-Type": "application/x-tar" }, body: "first" });
     const res = await exported;
@@ -767,19 +768,19 @@ describe("AgentClient on a relay server", () => {
 
   it("fails with a clear AgentError (status 0) when the machine is not connected", async () => {
     const { client } = await enrolled();
-    const error = await client.containers(false).catch((e: unknown) => e);
+    const error = await client.get("GET /v2/projects", {}).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AgentError);
     expect(error).toMatchObject({ status: 0, message: "cannot reach the agent: the agent on this server is not connected to the dashboard" });
   });
 
-  it("is healthy only while connected and the agent answers /v1/health", async () => {
+  it("is healthy only while connected and the agent answers /v2/health", async () => {
     const { machine: m, client } = await enrolled();
     expect(await client.healthy()).toBe(false);
     const agent = await FakeAgent.connect(m);
     const healthy = client.healthy();
     const req = await agent.request();
-    expect(req).toMatchObject({ method: "GET", path: "/v1/health" });
-    await agent.answer(req.id!, { json: { status: "ok" } });
+    expect(req).toMatchObject({ method: "GET", path: "/v2/health" });
+    await agent.answer(req.id!, { json: { ok: true } });
     expect(await healthy).toBe(true);
 
     const unhealthy = client.healthy();
@@ -790,13 +791,13 @@ describe("AgentClient on a relay server", () => {
   it("refuses a request body over 1 MiB before anything is sent", async () => {
     const { machine: m, client } = await enrolled();
     const agent = await FakeAgent.connect(m);
-    await expect(client.raw("/v1/x", { method: "POST", body: "x".repeat(1024 * 1024 + 1) })).rejects.toMatchObject({ status: 413 });
+    await expect(client.send("PUT /v2/secrets", { body: { scope: "shop", set: { KEY: "x".repeat(1024 * 1024 + 1) } } })).rejects.toMatchObject({ status: 413 });
 
     // Nothing reached the machine: the next request it sees is this one.
-    const call = client.containers(false);
+    const call = client.get("GET /v2/projects", {});
     const req = await agent.request();
-    expect(req.path).toBe("/v1/containers?all=false");
-    await agent.answer(req.id!, { json: [] });
+    expect(req.path).toBe("/v2/projects");
+    await agent.answer(req.id!, { json: { items: [] } });
     await call;
   });
 
@@ -805,28 +806,28 @@ describe("AgentClient on a relay server", () => {
     const agent = await FakeAgent.connect(m);
     const archive = randomBytes(3 * 1024 * 1024 + 17);
     const sha256 = createHash("sha256").update(archive).digest("hex");
-    const imported = client.importImage("web", "v1", { stream: Readable.from(pieces(archive, 64 * 1024)), sha256 });
+    const imported = client.importArtifact({ project: "shop", service: "web", env: "production", version: "v1", kind: "image", sha256 }, Readable.from(pieces(archive, 64 * 1024)));
 
     const req = await agent.request();
-    expect(req).toMatchObject({ method: "PUT", path: `/v1/apps/web/image/v1?sha256=${sha256}`, stream: true, headers: { "Content-Type": "application/x-tar", "X-Keelson-Signature": expect.stringMatching(/^[0-9a-f]+$/) } });
+    expect(req).toMatchObject({ method: "PUT", path: `/v2/artifacts/import?env=production&kind=image&project=shop&service=web&sha256=${sha256}&version=v1`, stream: true, headers: { "Content-Type": "application/x-tar", "X-Keelson-Signature": expect.stringMatching(/^[0-9a-f]+$/) } });
     expect(req.body).toBeUndefined();
     const received = Buffer.from(await (await agent.body(req.id!)).arrayBuffer());
     expect(createHash("sha256").update(received).digest("hex")).toBe(sha256);
-    await agent.respond(req.id!, 0, { status: 204, end: true });
-    await imported;
+    await agent.respond(req.id!, 0, { status: 200, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project: "shop", service: "web", env: "production", version: "v1", kind: "image", sha256, bytes: archive.length, existed: false }), end: true });
+    expect(await imported).toMatchObject({ bytes: archive.length, existed: false });
   });
 
   it("tells the operator to update an agent that cannot receive an image over the relay, before anything is sent", async () => {
     const { machine: m, client } = await enrolled();
     const agent = await FakeAgent.connect(m, null); // an agent from before streamed bodies: it announces no feature
     const archive = Readable.from(pieces(randomBytes(1024), 512));
-    const error = await client.importImage("web", "v1", { stream: archive, sha256: "0".repeat(64) }).catch((e: unknown) => e);
+    const error = await client.importArtifact({ project: "shop", service: "web", env: "production", version: "v1", kind: "image", sha256: "0".repeat(64) }, archive).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AgentError);
     expect(error).toMatchObject({ status: 400, message: "update the agent on this server: it cannot receive an image over the relay yet" });
     expect(archive.destroyed).toBe(true);
 
-    const call = client.containers(false);
-    expect((await agent.request()).path).toBe("/v1/containers?all=false");
+    const call = client.get("GET /v2/projects", {});
+    expect((await agent.request()).path).toBe("/v2/projects");
     void call.catch(() => {});
   });
 
@@ -834,7 +835,7 @@ describe("AgentClient on a relay server", () => {
     const { machine: m, client } = await enrolled();
     const agent = await FakeAgent.connect(m);
     const abort = new AbortController();
-    const call = client.raw("/v1/slow", { signal: abort.signal }).catch((e: unknown) => e);
+    const call = client.get("GET /v2/info", { signal: abort.signal }).catch((e: unknown) => e);
     const { id } = await agent.request();
     abort.abort(new DOMException("timed out", "TimeoutError"));
     expect(await call).toMatchObject({ name: "AgentError", status: 0, message: "cannot reach the agent: timed out" });
@@ -877,7 +878,7 @@ async function settle(): Promise<void> {
 }
 
 const putImage = (m: Machine, stream: ReadableStream<Uint8Array> | NodeJS.ReadableStream, extra: { signal?: AbortSignal } = {}) =>
-  relay.relayFetch(m.id, { method: "PUT", path: "/v1/apps/web/image/v1?sha256=0", headers: { "Content-Type": "application/x-tar" }, stream, ...extra });
+  relay.relayFetch(m.id, { method: "PUT", path: "/v2/artifacts/import?sha256=0", headers: { "Content-Type": "application/x-tar" }, stream, ...extra });
 
 describe("a request body streamed to a machine", () => {
   it("goes as `stream: true` without a body in the line, and the machine fetches it once, whole and in order", async () => {
@@ -886,7 +887,7 @@ describe("a request body streamed to a machine", () => {
     const archive = randomBytes(6 * 1024 * 1024 + 5);
     const result = putImage(m, Readable.from(pieces(archive, 100_000)));
     const req = await agent.request();
-    expect(req).toMatchObject({ type: "request", method: "PUT", path: "/v1/apps/web/image/v1?sha256=0", stream: true });
+    expect(req).toMatchObject({ type: "request", method: "PUT", path: "/v2/artifacts/import?sha256=0", stream: true });
     expect(req.body).toBeUndefined();
 
     const res = await agent.body(req.id!);

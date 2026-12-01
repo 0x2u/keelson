@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,8 +18,10 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/0x2u/keelson/agent/internal/config"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -420,24 +421,53 @@ func (d *fakeDest) keys() []string {
 	return out
 }
 
+// fakeConns holds connections by name; a test removes one to see what a missing secret does.
+type fakeConns struct {
+	mu    sync.Mutex
+	conns map[string]fakeConn
+}
+
+type fakeConn struct{ plain, secret map[string]string }
+
+func (f *fakeConns) Fields(name string) (map[string]string, map[string]string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.conns[name]
+	return c.plain, c.secret, ok
+}
+
+func (f *fakeConns) remove(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.conns, name)
+}
+
 type harness struct {
-	t        *testing.T
-	svc      *Service
-	eng      *fakeEngine
-	dest     *fakeDest
-	rec      *recorder
-	st       *store.Store
-	id       *age.X25519Identity
-	dataDir  string
-	passFile string
-	logs     *bytes.Buffer
-	now      time.Time
+	t       *testing.T
+	svc     *Service
+	eng     *fakeEngine
+	dest    *fakeDest
+	rec     *recorder
+	st      *store.Store
+	id      *age.X25519Identity
+	dataDir string
+	conns   *fakeConns
+	// spec is the database service the service was given: a test changes it and the service sees it.
+	spec      *model.Database
+	instances []model.Instance
+	logs      *bytes.Buffer
+	now       time.Time
 }
 
 var testNow = time.Date(2026, 10, 21, 3, 0, 0, 0, time.UTC)
 
-// newHarness builds a service for one database, "shop", with a backup section. extra is added to the database
-// definition (a version, say) and backup to the backup section.
+// shopRef is the database service of the harness, and shopName what its backups are kept under (Ref.Base).
+var shopRef = model.Of("shop", "db", "production")
+
+const shopName = "shop-db"
+
+// newHarness builds a service for one database service, shop/db, an external postgres with a backup section and a
+// postgres connection for its password. extra is added to the service's keys (a version, say) and backup to the backups.
 func newHarness(t *testing.T, extra, backup string) *harness {
 	t.Helper()
 	id, err := age.GenerateX25519Identity()
@@ -445,28 +475,32 @@ func newHarness(t *testing.T, extra, backup string) *harness {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	pass := filepath.Join(dir, "pw")
-	if err := os.WriteFile(pass, []byte("pa55word\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	doc := fmt.Sprintf(`
-databases:
-  - name: shop
+	doc := fmt.Sprintf(`schema: 2
+project: shop
+services:
+  db:
+    kind: database
+    engine: postgres
     host: 127.0.0.1
     database: shop
     user: shop
-    password_file: %s
+    uses: [{connection: postgres/main}]
     %s
-    backup:
+    backups:
       schedule: "0 3 * * *"
       recipients: ["%s"]
       keep: 3
-      destination: {local: {dir: /var/backups/keelson}}
+      destinations: [{local: /var/backups/keelson}]
       %s
-`, pass, extra, id.Recipient(), backup)
-	cfg, issues := config.Parse([]byte(doc))
-	if cfg == nil {
-		t.Fatalf("config: %+v", issues)
+`, extra, id.Recipient(), backup)
+	projects, issues := model.ParseProjects([]byte(doc), "shop.yaml")
+	if projects == nil {
+		t.Fatalf("project: %+v", issues)
+	}
+	cfg := &model.Config{Projects: projects}
+	instances := cfg.Instances()
+	if len(instances) != 1 || instances[0].Ref != shopRef {
+		t.Fatalf("instances: %v", instances)
 	}
 	st, err := store.Open(filepath.Join(dir, "a.db"))
 	if err != nil {
@@ -475,17 +509,30 @@ databases:
 	t.Cleanup(func() { st.Close() })
 
 	rec := &recorder{}
-	h := &harness{t: t, eng: newFakeEngine(rec), dest: &fakeDest{rec: rec, objects: map[string][]byte{}}, rec: rec, st: st, id: id, dataDir: filepath.Join(dir, "data"), passFile: pass, logs: &bytes.Buffer{}, now: testNow}
-	h.svc = New(Options{Config: cfg, Store: st, Engine: h.eng, DataDir: h.dataDir, Log: slog.New(slog.NewTextHandler(h.logs, nil))})
-	h.svc.now = func() time.Time { return h.now }
-	h.svc.newDest = func(config.BackupDestination) (Destination, error) { return h.dest, nil }
+	h := &harness{
+		t: t, eng: newFakeEngine(rec), dest: &fakeDest{rec: rec, objects: map[string][]byte{}}, rec: rec, st: st, id: id,
+		dataDir: filepath.Join(dir, "data"), logs: &bytes.Buffer{}, now: testNow, instances: instances,
+		spec:  instances[0].Service.Spec.(*model.Database),
+		conns: &fakeConns{conns: map[string]fakeConn{"postgres/main": {secret: map[string]string{"password": "pa55word"}}}},
+	}
+	h.svc = h.newService()
 	return h
+}
+
+// newService is a service as the agent builds it at start, with the harness's database loaded: a second one is the same
+// agent after a restart.
+func (h *harness) newService() *Service {
+	svc := New(Options{Store: h.st, Engine: h.eng, Connections: h.conns, DataDir: h.dataDir, Log: slog.New(slog.NewTextHandler(h.logs, nil))})
+	svc.now = func() time.Time { return h.now }
+	svc.newDest = func(model.Destination) (Destination, error) { return h.dest, nil }
+	svc.Reload(h.instances, nil)
+	return svc
 }
 
 func (h *harness) backup() (string, error) {
 	h.t.Helper()
 	var lines []string
-	err := h.svc.Backup(h.t.Context(), "shop", func(l string) { lines = append(lines, l) })
+	err := h.svc.Backup(h.t.Context(), shopRef, func(l string) { lines = append(lines, l) })
 	return strings.Join(lines, "\n"), err
 }
 
@@ -498,7 +545,7 @@ func (h *harness) seed(at time.Time, identity *age.X25519Identity) string {
 		h.t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "dump.age"))
-	key := BackupKey("shop", at)
+	key := BackupKey(shopName, at)
 	h.dest.objects[key] = b
 	return key
 }
@@ -521,7 +568,7 @@ func TestBackupRunsInOrderAndStoresOnlyTheEncryptedDump(t *testing.T) {
 		t.Fatalf("%v\n%s", err, output)
 	}
 
-	want := []string{"list", "run psql version", "run pg_dump", "run pg_restore --list", "run pg_restore read", "put shop/shop-20261021T030000Z.dump.age", "list"}
+	want := []string{"list", "run psql version", "run pg_dump", "run pg_restore --list", "run pg_restore read", "put shop-db/shop-db-20261021T030000Z.dump.age", "list"}
 	if got := h.rec.list(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("order of steps:\n got  %v\n want %v", got, want)
 	}
@@ -555,7 +602,7 @@ func TestBackupRunsInOrderAndStoresOnlyTheEncryptedDump(t *testing.T) {
 		}
 	}
 
-	stored := h.dest.objects["shop/shop-20261021T030000Z.dump.age"]
+	stored := h.dest.objects["shop-db/shop-db-20261021T030000Z.dump.age"]
 	if len(stored) == 0 || bytes.Contains(stored, []byte("PGDMP")) {
 		t.Fatalf("what is uploaded must be encrypted: %q", stored)
 	}
@@ -568,7 +615,7 @@ func TestBackupRunsInOrderAndStoresOnlyTheEncryptedDump(t *testing.T) {
 	}
 
 	lines := strings.Split(output, "\n")
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "backup shop/shop-20261021T030000Z.dump.age: 2 objects in the dump") || !strings.Contains(last, "upload verified") {
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "backup shop-db/shop-db-20261021T030000Z.dump.age: 2 objects in the dump") || !strings.Contains(last, "upload verified") {
 		t.Errorf("the summary is the last line: %q", last)
 	}
 	if strings.Contains(output, "pa55word") {
@@ -593,7 +640,7 @@ func TestBackupThatCannotBeVerifiedUploadsNothingAndLeavesNoStaging(t *testing.T
 		{"dump is empty", func(h *harness) { h.eng.dumpEmpty = true }, "empty file", true},
 		{"pg_restore cannot read it", func(h *harness) { h.eng.tocCode = 1 }, "verify the dump", true},
 		{"nothing in it", func(h *harness) { h.eng.toc = []string{"; Archive created at", ";     dbname: shop"} }, "lists no object", true},
-		{"password file is gone", func(h *harness) { os.Remove(h.passFile) }, "read the password", false},
+		{"password is gone", func(h *harness) { h.conns.remove("postgres/main") }, "read the password", false},
 		{"server version cannot be found", func(h *harness) {
 			h.eng.probeCode = 2
 			h.eng.probe = []string{`psql: error: connection to server at "127.0.0.1", port 5432 failed: Connection refused`}
@@ -625,11 +672,11 @@ func TestBackupWhoseUploadFailsRemovesItsStaging(t *testing.T) {
 	h := newHarness(t, "", "")
 	h.dest.putErr = errors.New("s3 PUT: 403 Forbidden AccessDenied: Access Denied")
 	_, err := h.backup()
-	if err == nil || !strings.Contains(err.Error(), "upload shop/shop-20261021T030000Z.dump.age") || !strings.Contains(err.Error(), "AccessDenied") {
+	if err == nil || !strings.Contains(err.Error(), "upload shop-db/shop-db-20261021T030000Z.dump.age") || !strings.Contains(err.Error(), "AccessDenied") {
 		t.Errorf("%v", err)
 	}
 	// The only listing is the one before the dump (the last backup's size, for the free-space check): none after the failure.
-	if got := h.rec.list(); h.rec.has("delete") || got[len(got)-1] != "put shop/shop-20261021T030000Z.dump.age" {
+	if got := h.rec.list(); h.rec.has("delete") || got[len(got)-1] != "put shop-db/shop-db-20261021T030000Z.dump.age" {
 		t.Errorf("retention must not run after a failed upload: %v", got)
 	}
 	if left := h.stagingLeft(); len(left) != 0 {
@@ -647,7 +694,7 @@ func TestBackupAppliesRetentionAndItsFailureDoesNotFailTheBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := h.dest.keys()
-	if len(keys) != 3 || h.dest.objects["shop/shop-20261021T030000Z.dump.age"] == nil || h.dest.objects[BackupKey("shop", testNow.AddDate(0, 0, -1))] == nil || h.dest.objects[BackupKey("shop", testNow.AddDate(0, 0, -2))] == nil {
+	if len(keys) != 3 || h.dest.objects["shop-db/shop-db-20261021T030000Z.dump.age"] == nil || h.dest.objects[BackupKey(shopName, testNow.AddDate(0, 0, -1))] == nil || h.dest.objects[BackupKey(shopName, testNow.AddDate(0, 0, -2))] == nil {
 		t.Errorf("keep: 3 leaves the new backup and the two before it: %v", keys)
 	}
 	if !strings.HasSuffix(output, "retention kept 3, deleted 3") {
@@ -679,7 +726,7 @@ func TestRetentionNeverDeletesTheBackupJustStoredEvenWhenTheClockWentBack(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	fresh := BackupKey("shop", testNow)
+	fresh := BackupKey(shopName, testNow)
 	if _, ok := h.dest.objects[fresh]; !ok {
 		t.Fatalf("the backup just stored was deleted by retention: %v\n%s", h.dest.keys(), output)
 	}
@@ -692,7 +739,7 @@ func TestRetentionNeverDeletesTheBackupJustStoredEvenWhenTheClockWentBack(t *tes
 
 func TestBackupNeverReplacesAnObjectAndTakesTheNextFreeKey(t *testing.T) {
 	h := newHarness(t, "", "")
-	taken := BackupKey("shop", testNow)
+	taken := BackupKey(shopName, testNow)
 	h.dest.objects[taken] = []byte("an earlier backup")
 
 	output, err := h.backup()
@@ -702,14 +749,14 @@ func TestBackupNeverReplacesAnObjectAndTakesTheNextFreeKey(t *testing.T) {
 	if string(h.dest.objects[taken]) != "an earlier backup" {
 		t.Error("the existing backup was replaced")
 	}
-	next := BackupKey("shop", testNow.Add(time.Second))
+	next := BackupKey(shopName, testNow.Add(time.Second))
 	if _, ok := h.dest.objects[next]; !ok {
 		t.Fatalf("the new backup must take the next free key %s: %v", next, h.dest.keys())
 	}
 	if !strings.Contains(output, "already exists") || !strings.Contains(output, "backup "+next) {
 		t.Errorf("the output says which key was taken and which was used: %q", output)
 	}
-	if _, ok := ParseKey("shop", next); !ok {
+	if _, ok := ParseKey(shopName, next); !ok {
 		t.Error("the new key must stay in the naming scheme")
 	}
 }
@@ -717,7 +764,7 @@ func TestBackupNeverReplacesAnObjectAndTakesTheNextFreeKey(t *testing.T) {
 func TestBackupFailsWhenEveryKeyItTriesIsTaken(t *testing.T) {
 	h := newHarness(t, "", "")
 	for i := range maxKeyAttempts {
-		h.dest.objects[BackupKey("shop", testNow.Add(time.Duration(i)*time.Second))] = []byte("old")
+		h.dest.objects[BackupKey(shopName, testNow.Add(time.Duration(i)*time.Second))] = []byte("old")
 	}
 	_, err := h.backup()
 	if !errors.Is(err, ErrExists) {
@@ -753,8 +800,7 @@ func TestStartingTheServiceClearsStagingLeftByACrash(t *testing.T) {
 	left := filepath.Join(h.dataDir, stagingDir, "deadbeef")
 	os.MkdirAll(left, 0o700)
 	os.WriteFile(filepath.Join(left, "dump"), []byte(plainDump), 0o600)
-	cfg := h.svc.config()
-	New(Options{Config: cfg, Store: h.st, Engine: h.eng, DataDir: h.dataDir})
+	h.newService()
 	if _, err := os.Stat(left); !os.IsNotExist(err) {
 		t.Errorf("a dump left by a crashed agent must be removed at the next start: %v", err)
 	}
@@ -765,9 +811,7 @@ func TestStartingTheServiceClearsStagingLeftByACrash(t *testing.T) {
 func TestStagingMountIsAbsoluteWhateverTheDataDir(t *testing.T) {
 	h := newHarness(t, "", "")
 	t.Chdir(filepath.Dir(h.dataDir))
-	h.svc = New(Options{Config: h.svc.config(), Store: h.st, Engine: h.eng, DataDir: "data"})
-	h.svc.now = func() time.Time { return h.now }
-	h.svc.newDest = func(config.BackupDestination) (Destination, error) { return h.dest, nil }
+	h.svc = h.newService()
 	if _, err := h.backup(); err != nil {
 		t.Fatal(err)
 	}
@@ -779,7 +823,7 @@ func TestStagingMountIsAbsoluteWhateverTheDataDir(t *testing.T) {
 // --- restore -----------------------------------------------------------------------------------------------
 
 func (h *harness) restoreRuns() []store.JobRun {
-	runs, err := h.svc.Restores(h.t.Context(), "shop", 10)
+	runs, err := h.svc.Restores(h.t.Context(), shopRef, 10)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -789,13 +833,13 @@ func (h *harness) restoreRuns() []store.JobRun {
 // restore starts a restore and waits for it to end.
 func (h *harness) restore(req RestoreRequest) (RestoreStarted, store.JobRun, error) {
 	h.t.Helper()
-	req.Database = "shop"
+	req.Database = shopRef
 	started, err := h.svc.Restore(h.t.Context(), req)
 	if err != nil {
 		return started, store.JobRun{}, err
 	}
 	h.svc.wg.Wait()
-	run, err := h.st.JobRun(h.t.Context(), started.RunID)
+	run, err := h.st.GetJobRun(h.t.Context(), started.RunID)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -822,14 +866,14 @@ func TestRestoreRulesAreCheckedBeforeAnyRunExists(t *testing.T) {
 		{"target starting with a digit", RestoreRequest{Backup: key, Identity: secret, Target: "1copy"}, "target must match"},
 		{"target too long", RestoreRequest{Backup: key, Identity: secret, Target: strings.Repeat("a", 64)}, "target must match"},
 		{"another database's backup", RestoreRequest{Backup: other, Identity: secret}, "not the key of a backup of this database"},
-		{"a path", RestoreRequest{Backup: "shop/../../etc/passwd", Identity: secret}, "not the key of a backup of this database"},
+		{"a path", RestoreRequest{Backup: "shop-db/../../etc/passwd", Identity: secret}, "not the key of a backup of this database"},
 		{"no backup", RestoreRequest{Identity: secret}, "not the key of a backup of this database"},
 		{"not a key", RestoreRequest{Backup: key, Identity: "hunter2"}, "identity must be an age secret key"},
 		{"a public key", RestoreRequest{Backup: key, Identity: h.id.Recipient().String()}, "identity must be an age secret key"},
 		{"no key", RestoreRequest{Backup: key}, "identity must be an age secret key"},
 	}
 	for _, c := range cases {
-		c.req.Database = "shop"
+		c.req.Database = shopRef
 		_, err := h.svc.Restore(t.Context(), c.req)
 		var bad *RequestError
 		if !errors.As(err, &bad) || !strings.Contains(err.Error(), c.want) {
@@ -844,7 +888,7 @@ func TestRestoreRulesAreCheckedBeforeAnyRunExists(t *testing.T) {
 		t.Errorf("a refused request starts nothing: %+v %v", runs, h.rec.list())
 	}
 
-	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: "ghost", Backup: key, Identity: secret}); !errors.Is(err, ErrUnknownDatabase) {
+	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: ghostRef, Backup: key, Identity: secret}); !errors.Is(err, ErrUnknownDatabase) {
 		t.Errorf("unknown database: %v", err)
 	}
 }
@@ -861,7 +905,7 @@ func TestRestoreIntoANewDatabaseCreatesItRestoresAndCountsRows(t *testing.T) {
 	if started.Target != "shop_restore_20261021" || started.RunID == "" {
 		t.Errorf("default target: %+v", started)
 	}
-	if run.Job != "restore-shop" || run.Status != store.JobSucceeded || run.Trigger != "manual" || run.FinishedAt == nil {
+	if run.Ref != shopRef || run.Status != store.JobSucceeded || run.Trigger != TriggerRestore || run.FinishedAt == nil {
 		t.Fatalf("run: %+v", run)
 	}
 	want := []string{"get " + key, "run pg_restore --list", "run pg_restore read", "run psql create", "run pg_restore", "run psql counts"}
@@ -972,7 +1016,7 @@ func TestRestoreFailuresAreExplainedAndTouchNothingBeforeTheyHappen(t *testing.T
 	})
 	t.Run("backup is gone", func(t *testing.T) {
 		h := newHarness(t, "version: 16", "")
-		_, run, _ := h.restore(RestoreRequest{Backup: BackupKey("shop", testNow), Identity: h.id.String()})
+		_, run, _ := h.restore(RestoreRequest{Backup: BackupKey(shopName, testNow), Identity: h.id.String()})
 		if run.Status != store.JobFailed || !strings.Contains(run.Detail, "fetch") {
 			t.Errorf("%+v", run)
 		}
@@ -1005,7 +1049,7 @@ func TestShuttingDownCancelsARunningRestoreAndRemovesItsContainer(t *testing.T) 
 	h := newHarness(t, "version: 16", "")
 	key := h.seed(testNow.AddDate(0, 0, -1), h.id)
 	h.eng.hold, h.eng.reached = make(chan struct{}), make(chan struct{})
-	started, err := h.svc.Restore(t.Context(), RestoreRequest{Database: "shop", Backup: key, Identity: h.id.String()})
+	started, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1013,7 +1057,7 @@ func TestShuttingDownCancelsARunningRestoreAndRemovesItsContainer(t *testing.T) 
 	if !h.svc.Shutdown(5 * time.Second) {
 		t.Fatal("Shutdown must return once the restore is cancelled")
 	}
-	run, err := h.st.JobRun(t.Context(), started.RunID)
+	run, err := h.st.GetJobRun(t.Context(), started.RunID)
 	if err != nil || run.Status != store.JobFailed || !strings.Contains(run.Detail, "cancelled") || run.FinishedAt == nil {
 		t.Fatalf("a cancelled restore is recorded as failed: %v %+v", err, run)
 	}
@@ -1023,7 +1067,7 @@ func TestShuttingDownCancelsARunningRestoreAndRemovesItsContainer(t *testing.T) 
 	if created != removed {
 		t.Errorf("%d containers created, %d removed", created, removed)
 	}
-	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: "shop", Backup: key, Identity: h.id.String()}); !errors.Is(err, ErrShuttingDown) {
+	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String()}); !errors.Is(err, ErrShuttingDown) {
 		t.Errorf("a stopped service accepts no restore: %v", err)
 	}
 }
@@ -1050,7 +1094,7 @@ func TestABackupAndARestoreOfTheSameDatabaseExcludeEachOther(t *testing.T) {
 		h := newHarness(t, "version: 16", "")
 		key := h.seed(testNow.AddDate(0, 0, -1), h.id)
 		h.eng.hold, h.eng.reached = make(chan struct{}), make(chan struct{})
-		if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: "shop", Backup: key, Identity: h.id.String()}); err != nil {
+		if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String()}); err != nil {
 			t.Fatal(err)
 		}
 		<-h.eng.reached
@@ -1071,7 +1115,7 @@ func TestABackupAndARestoreOfTheSameDatabaseExcludeEachOther(t *testing.T) {
 		errc := make(chan error, 1)
 		go func() { _, err := h.backup(); errc <- err }()
 		<-h.eng.reached
-		if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: "shop", Backup: key, Identity: h.id.String()}); !errors.Is(err, ErrBackupBusy) {
+		if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String()}); !errors.Is(err, ErrBackupBusy) {
 			t.Errorf("want ErrBackupBusy, got %v", err)
 		}
 		if len(h.restoreRuns()) != 0 {
@@ -1093,15 +1137,15 @@ func TestOnlyOneRestorePerDatabaseAtATime(t *testing.T) {
 	key := h.seed(testNow.AddDate(0, 0, -1), h.id)
 	h.eng.hold, h.eng.reached = make(chan struct{}), make(chan struct{})
 
-	first, err := h.svc.Restore(t.Context(), RestoreRequest{Database: "shop", Backup: key, Identity: h.id.String()})
+	first, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-h.eng.reached
-	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: "shop", Backup: key, Identity: h.id.String(), Target: "shop_other"}); !errors.Is(err, ErrRestoreBusy) {
+	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String(), Target: "shop_other"}); !errors.Is(err, ErrRestoreBusy) {
 		t.Errorf("want ErrRestoreBusy, got %v", err)
 	}
-	if run, _ := h.st.JobRun(t.Context(), first.RunID); run.Status != store.JobRunning {
+	if run, _ := h.st.GetJobRun(t.Context(), first.RunID); run.Status != store.JobRunning {
 		t.Errorf("the first restore is still running: %+v", run)
 	}
 	if len(h.restoreRuns()) != 1 {
@@ -1111,7 +1155,7 @@ func TestOnlyOneRestorePerDatabaseAtATime(t *testing.T) {
 	close(h.eng.hold)
 	h.svc.wg.Wait()
 	h.eng.hold, h.eng.reached = nil, nil
-	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: "shop", Backup: key, Identity: h.id.String(), Target: "shop_other"}); err != nil {
+	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String(), Target: "shop_other"}); err != nil {
 		t.Errorf("once the first has ended another can start: %v", err)
 	}
 	h.svc.wg.Wait()
@@ -1121,12 +1165,12 @@ func TestAnInterruptedRestoreIsAJobRunSoRecoverFailsIt(t *testing.T) {
 	h := newHarness(t, "version: 16", "")
 	key := h.seed(testNow.AddDate(0, 0, -1), h.id)
 	h.eng.hold, h.eng.reached = make(chan struct{}), make(chan struct{})
-	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: "shop", Backup: key, Identity: h.id.String()}); err != nil {
+	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String()}); err != nil {
 		t.Fatal(err)
 	}
 	<-h.eng.reached
 	running, err := h.st.RunningJobRuns(t.Context())
-	if err != nil || len(running) != 1 || running[0].Job != "restore-shop" {
+	if err != nil || len(running) != 1 || running[0].Ref != shopRef || running[0].Trigger != TriggerRestore {
 		t.Errorf("Scheduler.Recover finds interrupted restores through RunningJobRuns: %+v %v", running, err)
 	}
 	close(h.eng.hold)
@@ -1155,14 +1199,14 @@ func TestDefaultTargetIsAPlainIdentifierOfAtMost63Characters(t *testing.T) {
 
 func TestLiveProbesTheServerAndRemembersTheAnswerForAMinute(t *testing.T) {
 	h := newHarness(t, "", "")
-	live, err := h.svc.Live(t.Context(), "shop")
+	live, err := h.svc.Live(t.Context(), shopRef)
 	if err != nil || live != (Live{ServerVersion: "16.4", SizeBytes: 8421376, ClientImage: "postgres:16-alpine"}) {
 		t.Fatalf("%+v %v", live, err)
 	}
 	if n := len(h.eng.specsOf("psql version")); n != 1 {
 		t.Fatalf("%d probes", n)
 	}
-	if _, err := h.svc.Live(t.Context(), "shop"); err != nil || len(h.eng.specsOf("psql version")) != 1 {
+	if _, err := h.svc.Live(t.Context(), shopRef); err != nil || len(h.eng.specsOf("psql version")) != 1 {
 		t.Error("a second call within the minute must not run a container")
 	}
 	// The probe also taught the backup which client to use.
@@ -1170,7 +1214,7 @@ func TestLiveProbesTheServerAndRemembersTheAnswerForAMinute(t *testing.T) {
 		t.Errorf("a backup right after a probe must reuse its result: %v", err)
 	}
 	h.now = h.now.Add(61 * time.Second)
-	if _, err := h.svc.Live(t.Context(), "shop"); err != nil || len(h.eng.specsOf("psql version")) != 2 {
+	if _, err := h.svc.Live(t.Context(), shopRef); err != nil || len(h.eng.specsOf("psql version")) != 2 {
 		t.Error("after a minute the server is asked again")
 	}
 	h.now = h.now.Add(11 * time.Minute)
@@ -1190,13 +1234,13 @@ func TestConcurrentLiveCallsShareOneProbe(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			lives[i], errs[i] = h.svc.Live(t.Context(), "shop")
+			lives[i], errs[i] = h.svc.Live(t.Context(), shopRef)
 		}()
 	}
 	// A caller that gives up leaves at once and does not fail the probe the others wait for.
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := h.svc.Live(gone, "shop"); !errors.Is(err, context.Canceled) {
+	if _, err := h.svc.Live(gone, shopRef); !errors.Is(err, context.Canceled) {
 		t.Errorf("a canceled caller must stop waiting: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond) // every caller is waiting for the one probe
@@ -1211,7 +1255,7 @@ func TestConcurrentLiveCallsShareOneProbe(t *testing.T) {
 			t.Errorf("caller %d: %+v %v", i, lives[i], errs[i])
 		}
 	}
-	if _, err := h.svc.Live(t.Context(), "shop"); err != nil || len(h.eng.specsOf("psql version")) != 1 {
+	if _, err := h.svc.Live(t.Context(), shopRef); err != nil || len(h.eng.specsOf("psql version")) != 1 {
 		t.Errorf("the answer is cached once the probe ends: %v", err)
 	}
 }
@@ -1220,25 +1264,25 @@ func TestLiveFailureIsSharedAndNotCached(t *testing.T) {
 	h := newHarness(t, "", "")
 	h.eng.probeCode = 2
 	h.eng.probe = []string{"psql: error: connection refused"}
-	if _, err := h.svc.Live(t.Context(), "shop"); !errors.Is(err, ErrServer) {
+	if _, err := h.svc.Live(t.Context(), shopRef); !errors.Is(err, ErrServer) {
 		t.Fatalf("a failed probe is an ErrServer: %v", err)
 	}
 	h.eng.probeCode = 0
 	h.eng.probe = []string{"160004|16.4|1"}
-	if _, err := h.svc.Live(t.Context(), "shop"); err != nil {
+	if _, err := h.svc.Live(t.Context(), shopRef); err != nil {
 		t.Errorf("a failure must not be remembered or stay in flight: %v", err)
 	}
 }
 
 func TestRemoteFailuresAreClassifiedAndKeepTheirText(t *testing.T) {
 	h := newHarness(t, "", "")
-	os.Remove(h.passFile)
-	_, err := h.svc.Live(t.Context(), "shop")
-	if !errors.Is(err, ErrSecret) || !strings.Contains(err.Error(), h.passFile) {
-		t.Errorf("an unreadable password file is an ErrSecret with its detail kept for the log: %v", err)
+	h.conns.remove("postgres/main")
+	_, err := h.svc.Live(t.Context(), shopRef)
+	if !errors.Is(err, ErrSecret) || !strings.Contains(err.Error(), "postgres/main") {
+		t.Errorf("a missing password is an ErrSecret with its detail kept for the log: %v", err)
 	}
 	h.dest.listErr = errors.New("s3 GET: 403 AccessDenied")
-	if _, err := h.svc.Backups(t.Context(), "shop"); !errors.Is(err, ErrDestination) || !strings.Contains(err.Error(), "AccessDenied") {
+	if _, err := h.svc.Backups(t.Context(), shopRef); !errors.Is(err, ErrDestination) || !strings.Contains(err.Error(), "AccessDenied") {
 		t.Errorf("an unreadable destination is an ErrDestination: %v", err)
 	}
 }
@@ -1247,14 +1291,14 @@ func TestLiveFailureSaysWhatPostgresSaid(t *testing.T) {
 	h := newHarness(t, "", "")
 	h.eng.probeCode = 2
 	h.eng.probe = []string{"psql: error: connection to server at \"127.0.0.1\", port 5432 failed: FATAL:  password authentication failed for user \"shop\""}
-	_, err := h.svc.Live(t.Context(), "shop")
+	_, err := h.svc.Live(t.Context(), shopRef)
 	if err == nil || !strings.Contains(err.Error(), `port 5432 failed: FATAL:  password authentication failed for user "shop"`) {
 		t.Errorf("%v", err)
 	}
 	if strings.Contains(err.Error(), "pa55word") {
 		t.Error("the password must not be in the error")
 	}
-	if _, err := h.svc.Live(t.Context(), "ghost"); !errors.Is(err, ErrUnknownDatabase) {
+	if _, err := h.svc.Live(t.Context(), ghostRef); !errors.Is(err, ErrUnknownDatabase) {
 		t.Errorf("%v", err)
 	}
 }
@@ -1263,26 +1307,23 @@ func TestBackupsListsTheDestinationNewestFirstAndIgnoresStrayFiles(t *testing.T)
 	h := newHarness(t, "", "")
 	h.seed(testNow.AddDate(0, 0, -3), h.id)
 	h.seed(testNow.AddDate(0, 0, -1), h.id)
-	h.dest.objects["shop/README"] = []byte("x")
+	h.dest.objects["shop-db/README"] = []byte("x")
 
-	got, err := h.svc.Backups(t.Context(), "shop")
+	got, err := h.svc.Backups(t.Context(), shopRef)
 	if err != nil || len(got) != 2 || got[0].CreatedAt != testNow.AddDate(0, 0, -1) || got[1].CreatedAt != testNow.AddDate(0, 0, -3) || got[0].SizeBytes == 0 {
 		t.Fatalf("%+v %v", got, err)
 	}
 	h.dest.listErr = errors.New("s3 list: 403 AccessDenied")
-	if _, err := h.svc.Backups(t.Context(), "shop"); err == nil || !strings.Contains(err.Error(), "AccessDenied") {
+	if _, err := h.svc.Backups(t.Context(), shopRef); err == nil || !strings.Contains(err.Error(), "AccessDenied") {
 		t.Errorf("an unreachable destination is an error: %v", err)
 	}
-	if _, err := h.svc.Backups(t.Context(), "ghost"); !errors.Is(err, ErrUnknownDatabase) {
+	if _, err := h.svc.Backups(t.Context(), ghostRef); !errors.Is(err, ErrUnknownDatabase) {
 		t.Errorf("%v", err)
 	}
 
-	plain, issues := config.Parse([]byte("databases:\n  - {name: scratch, host: h, database: d, user: u}\n"))
-	if plain == nil {
-		t.Fatal(issues)
-	}
-	none := New(Options{Config: plain, Store: h.st, Engine: h.eng, DataDir: t.TempDir()})
-	list, err := none.Backups(t.Context(), "scratch")
+	none := New(Options{Store: h.st, Engine: h.eng, DataDir: t.TempDir()})
+	none.Reload([]model.Instance{databaseInstance(ghostRef, &model.Database{Engine: "postgres", Host: "h", Database: "d", User: "u"})}, nil)
+	list, err := none.Backups(t.Context(), ghostRef)
 	if err != nil || list == nil || len(list) != 0 {
 		t.Errorf("a database without backup has none, as [] and not null: %v %v", list, err)
 	}
@@ -1295,11 +1336,11 @@ func TestDatabasesViewHasNoSecretAndReportsTheBackupJob(t *testing.T) {
 		t.Fatalf("%+v %v", views, err)
 	}
 	v := views[0]
-	if v.Name != "shop" || v.Engine != "postgres" || v.Port != 5432 || !v.HasPassword || v.Network != "host" || v.Version != 0 {
+	if v.Ref != shopRef || v.Engine != "postgres" || v.Port != 5432 || !v.HasPassword || v.Network != "host" || v.Version != 0 || v.Managed {
 		t.Errorf("%+v", v)
 	}
 	b := v.Backup
-	if b == nil || b.Job != "backup-shop" || b.Destination != "local:/var/backups/keelson" || b.Recipients != 1 || b.Keep != 3 || b.KeepDays != 30 || b.Timezone != "Europe/Paris" || b.LastRun != nil {
+	if b == nil || b.Destination != "local:/var/backups/keelson" || b.Recipients != 1 || b.Keep != 3 || b.KeepDays != 30 || b.Timezone != "Europe/Paris" || b.LastRun != nil {
 		t.Fatalf("%+v", b)
 	}
 	// 03:00 Paris is 01:00 or 02:00 UTC: the next one after 03:00 UTC on 21 October is the next morning.
@@ -1308,8 +1349,10 @@ func TestDatabasesViewHasNoSecretAndReportsTheBackupJob(t *testing.T) {
 	}
 
 	ctx := t.Context()
-	h.st.CreateJobRun(ctx, store.JobRun{ID: "r1", Job: "backup-shop", Trigger: "schedule", Status: store.JobRunning, StartedAt: testNow})
+	h.st.CreateJobRun(ctx, store.JobRun{ID: "r1", Ref: shopRef, Trigger: "schedule", Status: store.JobRunning, StartedAt: testNow})
 	h.st.FinishJobRun(ctx, "r1", store.JobFailed, "dump: boom", "out", testNow.Add(time.Minute))
+	// A restore of the database is recorded under the same reference: it is not the last backup.
+	h.st.CreateJobRun(ctx, store.JobRun{ID: "r2", Ref: shopRef, Trigger: TriggerRestore, Status: store.JobSucceeded, StartedAt: testNow.Add(time.Hour)})
 	views, _ = h.svc.Databases(ctx)
 	if lr := views[0].Backup.LastRun; lr == nil || lr.ID != "r1" || lr.Status != store.JobFailed || lr.Detail != "dump: boom" || lr.FinishedAt == nil {
 		t.Errorf("last run %+v", lr)
@@ -1324,37 +1367,138 @@ func TestDatabasesViewHasNoSecretAndReportsTheBackupJob(t *testing.T) {
 
 func TestAReloadSwapsTheDatabases(t *testing.T) {
 	h := newHarness(t, "", "")
-	next, issues := config.Parse([]byte("databases:\n  - {name: other, host: h, database: d, user: u}\n"))
-	if next == nil {
-		t.Fatal(issues)
-	}
-	apply, err := h.svc.Prepare(h.svc.config(), next)
-	if err != nil {
-		t.Fatal(err)
-	}
-	apply()
+	h.svc.Reload([]model.Instance{databaseInstance(ghostRef, &model.Database{Engine: "postgres", Host: "h", Database: "d", User: "u"})}, nil)
 	views, _ := h.svc.Databases(t.Context())
-	if len(views) != 1 || views[0].Name != "other" {
+	if len(views) != 1 || views[0].Ref != ghostRef {
 		t.Errorf("%+v", views)
 	}
-	if _, err := h.svc.Live(t.Context(), "shop"); !errors.Is(err, ErrUnknownDatabase) {
+	if _, err := h.svc.Live(t.Context(), shopRef); !errors.Is(err, ErrUnknownDatabase) {
 		t.Errorf("a removed database is unknown: %v", err)
 	}
 }
 
-func TestDatabasesViewCarriesTheProjectLabel(t *testing.T) {
-	cfg, issues := config.Parse([]byte("databases:\n  - {name: labelled, project: shop, host: h, database: d, user: u}\n  - {name: plain, host: h, database: d2, user: u}\n"))
-	if cfg == nil {
-		t.Fatal(issues)
+func databaseInstance(ref model.Ref, spec *model.Database) model.Instance {
+	return model.Instance{Ref: ref, Service: &model.Service{Name: ref.Service, Kind: "database", Spec: spec}}
+}
+
+var ghostRef = model.Of("shop", "ghost", "production")
+
+// fakeManaged plays the postgres package: it knows how to reach the managed databases it was given.
+type fakeManaged map[model.Ref]postgres.Access
+
+func (f fakeManaged) Access(ref model.Ref) (postgres.Access, error) {
+	a, ok := f[ref]
+	if !ok {
+		return postgres.Access{}, errors.New("no such managed database")
 	}
+	return a, nil
+}
+
+func TestAManagedDatabaseIsReachedThroughThePostgresPackageOnTheServersMajorVersion(t *testing.T) {
 	h := newHarness(t, "", "")
-	svc := New(Options{Config: cfg, Store: h.st, Engine: h.eng, DataDir: t.TempDir()})
-	views, err := svc.Databases(t.Context())
-	if err != nil || len(views) != 2 || views[0].Project != "shop" || views[1].Project != "" {
+	managed := model.Of("shop", "main", "production")
+	h.svc = New(Options{Store: h.st, Engine: h.eng, DataDir: h.dataDir, Log: slog.New(slog.NewTextHandler(h.logs, nil)),
+		Managed: fakeManaged{managed: {Host: "keelson-postgres", Port: 5432, Network: "keelson", Database: "shop-main", User: "shop-main", Password: secrets.NewValue("managed-pw", secrets.Scope{}, time.Time{})}}})
+	h.svc.now = func() time.Time { return h.now }
+	h.svc.newDest = func(model.Destination) (Destination, error) { return h.dest, nil }
+	h.svc.Reload([]model.Instance{databaseInstance(managed, &model.Database{Engine: "postgres", Managed: true, Backups: h.spec.Backups})}, nil)
+
+	if err := h.svc.Backup(t.Context(), managed, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	dump := h.eng.specsOf("pg_dump")
+	if len(dump) != 1 {
+		t.Fatalf("%d dumps", len(dump))
+	}
+	cmd := strings.Join(dump[0].Cmd, " ")
+	if dump[0].Image != "postgres:16-alpine" || dump[0].NetworkMode != "keelson" || !strings.Contains(cmd, "-h keelson-postgres -p 5432 -U shop-main -d shop-main") || !slices.Contains(dump[0].Env, "PGPASSWORD=managed-pw") {
+		t.Errorf("%s %s %s %v", dump[0].Image, dump[0].NetworkMode, cmd, dump[0].Env)
+	}
+	if len(h.eng.specsOf("psql version")) != 0 {
+		t.Error("a managed database follows the server's PostgreSQL version: no probe")
+	}
+	if !h.rec.has("put shop-main/shop-main-") {
+		t.Errorf("the backups of a managed database are kept under its Base: %v", h.rec.list())
+	}
+	h.svc.managed = fakeManaged{}
+	if err := h.svc.Backup(t.Context(), managed, func(string) {}); !errors.Is(err, ErrSecret) {
+		t.Errorf("an access that cannot be resolved is an ErrSecret: %v", err)
+	}
+}
+
+func TestAnEngineWithoutBackupSupportIsListedButNeverDumpedRestoredOrProbed(t *testing.T) {
+	h := newHarness(t, "", "")
+	lite := model.Of("shop", "lite", "production")
+	h.svc.Reload([]model.Instance{databaseInstance(lite, &model.Database{Engine: "sqlite", Volume: "data", Path: "/app.db", Backups: &model.Backups{Schedule: "@daily"}})}, nil)
+	views, err := h.svc.Databases(t.Context())
+	if err != nil || len(views) != 1 || views[0].Engine != "sqlite" || views[0].Backup == nil {
 		t.Fatalf("%+v %v", views, err)
 	}
-	raw, _ := json.Marshal(views)
-	if strings.Count(string(raw), `"project"`) != 1 {
-		t.Errorf("an unlabelled database has no project key: %s", raw)
+	if err := h.svc.Backup(t.Context(), lite, func(string) {}); !errors.Is(err, ErrEngineNotImplemented) {
+		t.Errorf("backup: %v", err)
+	}
+	if _, err := h.svc.Live(t.Context(), lite); !errors.Is(err, ErrEngineNotImplemented) {
+		t.Errorf("live: %v", err)
+	}
+	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: lite, Backup: BackupKey("shop-lite", testNow), Identity: h.id.String()}); !errors.Is(err, ErrEngineNotImplemented) {
+		t.Errorf("restore: %v", err)
+	}
+	if _, err := h.svc.StartRestoreTest(t.Context(), RestoreTestRequest{Database: lite, Identity: h.id.String()}); !errors.Is(err, ErrEngineNotImplemented) {
+		t.Errorf("restore test: %v", err)
+	}
+	if got, err := h.svc.Backups(t.Context(), lite); err != nil || len(got) != 0 {
+		t.Errorf("its backups can be listed: %v %v", got, err)
+	}
+	if len(h.eng.specs) != 0 {
+		t.Error("no container may run for it")
+	}
+}
+
+func TestAnS3DestinationIsBuiltFromItsConnectionBothHalves(t *testing.T) {
+	h := newHarness(t, "", "")
+	h.conns.conns["s3/offsite"] = fakeConn{
+		plain:  map[string]string{"endpoint": "https://s3.example.com", "region": "eu-west-1", "bucket": "my-backups", "prefix": "keelson", "access_key_id": "AKIA"},
+		secret: map[string]string{"secret_access_key": "shh"},
+	}
+	svc := New(Options{Store: h.st, Engine: h.eng, Connections: h.conns, DataDir: h.dataDir})
+	d, err := svc.newDestination(model.Destination{Connection: "s3/offsite"}, newHTTPClient(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := d.(*s3Client)
+	if !ok || c.bucket != "my-backups" || c.prefix != "keelson" || c.signer.accessKey != "AKIA" || c.signer.secretKey != "shh" || c.signer.region != "eu-west-1" || c.endpoint.Host != "s3.example.com" {
+		t.Errorf("%+v", d)
+	}
+	// No endpoint: Amazon's, from the region.
+	h.conns.conns["s3/aws"] = fakeConn{plain: map[string]string{"region": "eu-west-3", "bucket": "b-aws", "access_key_id": "A"}, secret: map[string]string{"secret_access_key": "s"}}
+	if d, err = svc.newDestination(model.Destination{Connection: "s3/aws"}, newHTTPClient(time.Minute)); err != nil || d.(*s3Client).endpoint.Host != "s3.eu-west-3.amazonaws.com" {
+		t.Errorf("%+v %v", d, err)
+	}
+	for name, c := range map[string]struct {
+		dest model.Destination
+		want error
+	}{
+		"unknown connection": {model.Destination{Connection: "s3/ghost"}, ErrSecret},
+		"not an s3":          {model.Destination{Connection: "postgres/main"}, ErrDestination},
+	} {
+		if _, err := svc.newDestination(c.dest, newHTTPClient(time.Minute)); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	h.conns.conns["s3/nokey"] = fakeConn{plain: map[string]string{"region": "r", "bucket": "bucket", "access_key_id": "A"}}
+	if _, err := svc.newDestination(model.Destination{Connection: "s3/nokey"}, newHTTPClient(time.Minute)); !errors.Is(err, ErrSecret) {
+		t.Errorf("no secret key: %v", err)
+	}
+	h.conns.conns["s3/plain"] = fakeConn{plain: map[string]string{"endpoint": "http://s3.example.com", "region": "r", "bucket": "bucket", "access_key_id": "A"}, secret: map[string]string{"secret_access_key": "s"}}
+	if _, err := svc.newDestination(model.Destination{Connection: "s3/plain"}, newHTTPClient(time.Minute)); !errors.Is(err, ErrDestination) {
+		t.Errorf("plain http off loopback must be refused: %v", err)
+	}
+}
+
+func TestABackupSectionWithoutDestinationGoesToTheAgentsDefaultDirectory(t *testing.T) {
+	h := newHarness(t, "", "")
+	h.spec.Backups.Destinations = nil
+	if got := h.svc.describeDestinations(h.spec.Backups); got != "local:"+filepath.Join(h.dataDir, "backups") {
+		t.Errorf("%q", got)
 	}
 }

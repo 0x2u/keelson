@@ -1,0 +1,18 @@
+# The dashboard managing itself (self-update), and a service stopped on purpose with its data kept.
+schema: 2
+project: keelson
+services:
+  dashboard:
+    kind: container
+    image: ghcr.io/example/keelson-dashboard
+    self: true                       # replaces itself only once the new version is healthy; never stops first
+    run: {port: 3100, health: {path: /healthz}}
+routes: [{host: keelson.example.com, to: dashboard}]
+---
+schema: 2
+project: keelson-demo
+enabled: false                       # stopped, not removed; its routes answer 503; no outage alert
+services:
+  web: {kind: container, image: ghcr.io/example/keelson-demo, run: {port: 3000}}
+  db:  {kind: database, engine: postgres, managed: true}
+routes: [{host: demo.example.com, to: web}]

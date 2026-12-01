@@ -1,325 +1,200 @@
-/**
- * The pure rules of the "New project" wizard: its steps, what a fresh form holds (nothing chosen), what a click on a
- * framework card sets, which problems keep the operator on a step, what the review says and how the variables of the
- * form are kept. No React, no network, no database.
- *
- * Variables: the values exist here only inside `ProjectVar`s the wizard holds in memory. Nothing in this module
- * returns a value as text for the page: the review lists names, counts and flags.
- */
-
-import type { ServerStats } from "@/lib/server-stats-core";
-import type { DockerfileCandidate } from "@/lib/github-detect";
-import { parseDotenv } from "@/lib/dotenv-core";
-import { keyIssue, suggestsBuild, valueIssue, type EnvRules } from "@/lib/env-core";
-import { planWizard, type DnsSetup } from "@/lib/dns-record-core";
+import type { Capabilities, Capability, CapabilityFamily } from "@/contract/types";
 import { isHostname } from "@/lib/address-core";
-import type { ProjectVar } from "@/lib/new-project-core";
-import type { ProjectSuggestion } from "@/lib/project-suggest-core";
-import { getPreset, isPresetId, visibleFields, type PresetField, type PresetId, type PresetOptions } from "@/lib/presets-core";
-import {
-  DEFAULT_BUILD_CPUS,
-  DEFAULT_BUILD_MEMORY,
-  DEFAULT_BUILD_TIMEOUT,
-  validateReview,
-  type ReviewContext,
-  type ReviewErrorKey,
-  type ReviewErrors,
-  type ReviewInput,
-} from "@/lib/repo-detect-core";
+import { splitRef } from "@/lib/image-ref-core";
+import type { PickerData } from "@/lib/connections-core";
+import { projectNameOf, routesOf } from "@/lib/project-file-core";
+import type { ServiceDraft } from "@/lib/stack-detect-core";
 
-export const WIZARD_STEPS = [
-  { id: "repository", label: "Repository" },
-  { id: "framework", label: "Framework" },
-  { id: "configure", label: "Configure" },
-  { id: "variables", label: "Variables" },
-  { id: "review", label: "Review" },
-] as const;
-export type StepId = (typeof WIZARD_STEPS)[number]["id"];
+// The new-project wizard's own rules, apart from the stack detection and the writing of the file: the three doors, the names
+// and hosts that are typed, the image door's single service, which connections the proposal still lacks, and what the
+// capability registry says about the options the forms offer. Pure.
 
-export const stepIndex = (id: StepId): number => WIZARD_STEPS.findIndex((s) => s.id === id);
+export type DoorId = "repository" | "image" | "import";
 
-/** A fresh form: nothing is chosen, and above all no framework. */
-export function initialInput(o: { name: string; branch: string; hostPort: number; domains: boolean }): ReviewInput {
-  return {
-    name: o.name,
-    branch: o.branch,
-    preset: "",
-    options: {},
-    release: "",
-    dockerfile: "Dockerfile",
-    context: ".",
-    port: "",
-    exposure: o.domains ? "domain" : "local",
-    domain: "",
-    hostPort: String(o.hostPort),
-    healthPath: "",
-    memory: DEFAULT_BUILD_MEMORY,
-    cpus: String(DEFAULT_BUILD_CPUS),
-    timeout: DEFAULT_BUILD_TIMEOUT,
-    buildHostNetwork: false,
-    // when a database is created with the project, its build gets it too (the form says so, and it can be unticked)
-    buildDatabase: true,
-    envFile: "",
-    buildOnPush: true,
-    previews: false,
-  };
+const DOORS: readonly DoorId[] = ["repository", "image", "import"];
+
+/** The door an address asks for: one of the three, `repository` when a repository is named, none otherwise (the page shows the doors). */
+export function doorOf(query: { door?: string; repo?: string }): DoorId | null {
+  if (DOORS.includes(query.door as DoorId)) return query.door as DoorId;
+  return query.repo !== undefined && query.repo !== "" ? "repository" : null;
 }
 
-/** What a click on a framework card sets: the preset, its default port and health path, no options (they show as placeholders). */
-export function chooseFramework(input: ReviewInput, id: PresetId, candidate?: DockerfileCandidate): ReviewInput {
-  const preset = getPreset(id);
-  if (id === "dockerfile") {
-    return {
-      ...input,
-      preset: id,
-      options: {},
-      port: candidate?.port != null ? String(candidate.port) : "",
-      healthPath: "",
-      ...(candidate ? { dockerfile: candidate.path, context: candidate.context } : {}),
-    };
+/** The address of the wizard, with the door and what it was opened for. */
+export function wizardHref(query: { door?: DoorId; server?: string; repo?: string } = {}): string {
+  const params = new URLSearchParams();
+  for (const key of ["door", "server", "repo"] as const) {
+    const value = query[key];
+    if (value !== undefined && value !== "") params.set(key, value);
   }
-  return { ...input, preset: id, options: {}, port: String(preset.defaultPort ?? ""), healthPath: preset.defaultHealthPath };
+  const text = params.toString();
+  return text === "" ? "/projects/new" : `/projects/new?${text}`;
 }
 
-/** What a Dockerfile candidate sets once picked (its path, its context, the port it exposes). */
-export function chooseCandidate(input: ReviewInput, c: DockerfileCandidate): ReviewInput {
-  return { ...input, dockerfile: c.path, context: c.context, port: c.port === null ? "" : String(c.port) };
+/** A repository the wizard offers: the ones the GitHub connection can read, with their default branch when it is known. */
+export interface PickableRepo {
+  fullName: string;
+  defaultBranch: string;
+  private: boolean;
 }
 
-/** What a suggestion put into the form, kept so that it can be taken out again when another repository is chosen. */
-export interface AppliedSuggestion {
-  preset: string;
-  release: string;
-}
-
-/**
- * Puts what a repository suggests into a form on which nothing was chosen yet: the framework card (with the first
- * Dockerfile found for the Dockerfile card) and the release command. A choice the operator already made is never
- * overwritten, so a suggestion that arrives late changes nothing they did.
- */
-export function applySuggestion(input: ReviewInput, s: ProjectSuggestion, first?: DockerfileCandidate): { input: ReviewInput; applied: AppliedSuggestion | null } {
-  if (input.preset !== "" || s.framework === null) return { input, applied: null };
-  let next = chooseFramework(input, s.framework.id, s.framework.id === "dockerfile" ? first : undefined);
-  const release = s.release !== null && next.release === "" ? s.release.command : "";
-  if (release !== "") next = { ...next, release };
-  return { input: next, applied: { preset: next.preset, release } };
-}
-
-/** Takes a suggestion out of the form again, only where the operator left it as it was put: what they changed stays. */
-export function clearSuggestion(input: ReviewInput, applied: AppliedSuggestion): ReviewInput {
-  return {
-    ...input,
-    ...(input.preset === applied.preset ? { preset: "", options: {}, port: "", healthPath: "" } : {}),
-    ...(applied.release !== "" && input.release === applied.release ? { release: "" } : {}),
-  };
-}
-
-/** One option set, dropping it when blank: a blank option means the preset's default. */
-export function setOption(options: PresetOptions, field: PresetField, value: string | boolean): PresetOptions {
-  const next: Record<string, string | boolean> = { ...options };
-  if (value === "") delete next[field];
-  else next[field] = value;
-  return next as PresetOptions;
-}
-
-/**
- * The form as it is validated and sent: the health path only for a domain (the agent ignores it on a local port), previews
- * only where the agent has a template, and the Dockerfile fields and the options of the card that is not chosen left out.
- */
-export function effectiveInput(input: ReviewInput, context: ReviewContext): ReviewInput {
-  const previewsOffered = context.previewApps.includes(input.name.trim());
-  const generated = isPresetId(input.preset) && input.preset !== "dockerfile" ? getPreset(input.preset) : null;
-  return {
-    ...input,
-    // `ports` cannot go with `port`: on a local port a generated image listens on its default.
-    port: generated !== null && input.exposure === "local" && generated.defaultPort !== null ? String(generated.defaultPort) : input.port,
-    healthPath: input.exposure === "domain" ? input.healthPath : "",
-    previews: input.previews && previewsOffered,
-    options: input.preset === "dockerfile" ? {} : input.options,
-  };
-}
-
-/** The problems of the form, by field, with the framework and Dockerfile problems told apart from the rest. */
-export function formErrors(input: ReviewInput, context: ReviewContext): ReviewErrors {
-  const checked = validateReview(effectiveInput(input, context), context);
-  return checked.ok ? {} : checked.errors;
-}
-
-const FRAMEWORK_KEYS: readonly ReviewErrorKey[] = ["preset", "dockerfile", "context"];
-
-/** The problems that keep the operator on a step. The review step has none of its own: it shows everything left. */
-export function stepErrors(step: StepId, errors: ReviewErrors, preset: string): ReviewErrors {
-  const frameworkKeys = preset === "dockerfile" ? FRAMEWORK_KEYS : (["preset"] as readonly ReviewErrorKey[]);
-  const out: ReviewErrors = {};
-  for (const [key, message] of Object.entries(errors) as [ReviewErrorKey, string][]) {
-    const inFramework = frameworkKeys.includes(key);
-    if (step === "framework" && inFramework) out[key] = message;
-    else if (step === "configure" && !inFramework) out[key] = message;
-    else if (step === "review") out[key] = message;
-  }
-  return out;
-}
-
-/** Whether a field of the configure step is inside the Advanced section (so it is opened when it has a problem). */
-export function isAdvancedField(key: ReviewErrorKey): boolean {
-  return key.startsWith("options.") || key === "memory" || key === "cpus" || key === "timeout" || key === "envFile";
-}
-
-// ---- the variables ----
-
-export interface VariablesPaste {
-  vars: ProjectVar[];
-  /** Lines that could not be read, by number: never their content. */
-  unreadable: { line: number; key?: string; reason: string }[];
-  /** Names refused with the reason, and names that were already in the list and now have the pasted value. */
-  refused: { key: string; reason: string }[];
-  replaced: string[];
-  repeated: string[];
-  added: number;
-}
-
-/** Puts one variable in the list: a name that is there gets the new value (and keeps its build flag unless one is given). */
-export function putVar(vars: readonly ProjectVar[], next: { key: string; value: string; build?: boolean }): ProjectVar[] {
-  const found = vars.findIndex((v) => v.key === next.key);
-  const var_: ProjectVar = { key: next.key, value: next.value, build: next.build ?? (found >= 0 ? vars[found].build : suggestsBuild(next.key)) };
-  return found >= 0 ? vars.map((v, i) => (i === found ? var_ : v)) : [...vars, var_];
-}
-
-/** Adds what a pasted `.env` holds. Names the agent would refuse are reported and left out; build starts on for the names frameworks expose to the browser. */
-export function pasteVars(vars: readonly ProjectVar[], text: string, rules: EnvRules = {}): VariablesPaste {
-  const parsed = parseDotenv(text);
-  let next = [...vars];
-  const refused: VariablesPaste["refused"] = [];
-  const replaced: string[] = [];
-  let added = 0;
-  for (const e of parsed.entries) {
-    const issue = keyIssue(e.key, rules) ?? valueIssue(e.value);
-    if (issue !== null) {
-      refused.push({ key: e.key, reason: issue });
-      continue;
-    }
-    if (next.some((v) => v.key === e.key)) replaced.push(e.key);
-    else added++;
-    next = putVar(next, { key: e.key, value: e.value });
-  }
-  return { vars: next, unreadable: parsed.invalid, refused, replaced, repeated: parsed.duplicates.map((d) => d.key), added };
-}
-
-/**
- * The variable typed in the "Add one variable" form but never added, as the list it would give; null when there is
- * nothing to keep (no name, no value, or one the agent would refuse: the form shows why). A value must be there:
- * a name alone is a half-typed field, not a variable with an empty value.
- */
-export function pendingVariable(vars: readonly ProjectVar[], key: string, value: string, rules: EnvRules = {}): ProjectVar[] | null {
-  const name = key.trim();
-  if (name === "" || value === "") return null;
-  if (keyIssue(name, rules) !== null || valueIssue(value) !== null) return null;
-  return putVar(vars, { key: name, value });
-}
-
-export function removeVar(vars: readonly ProjectVar[], key: string): ProjectVar[] {
-  return vars.filter((v) => v.key !== key);
-}
-
-export function setVarBuild(vars: readonly ProjectVar[], key: string, build: boolean): ProjectVar[] {
-  return vars.map((v) => (v.key === key ? { ...v, build } : v));
-}
-
-// ---- the review ----
-
-export interface ReviewLine {
-  label: string;
-  value: string;
-}
-
-/** What the review says about the DNS record: the plan as it stands, in words. */
-export function dnsSummary(input: Pick<ReviewInput, "exposure" | "domain">, setup: DnsSetup, create: boolean, proxied: boolean): string | null {
-  if (input.exposure !== "domain") return null;
-  const domain = input.domain.trim().toLowerCase();
-  if (!isHostname(domain)) return null;
-  const plan = planWizard(domain, setup);
-  if (plan.kind === "cloudflare" && create) return `Keelson creates ${plan.type} ${domain} → ${plan.ip} at Cloudflare (zone ${plan.zone}), ${proxied ? "proxied" : "DNS only"}.`;
-  if (plan.kind === "cloudflare") return `You create ${plan.type} ${domain} → ${plan.ip} yourself: Keelson does not touch Cloudflare.`;
-  return plan.record === null ? plan.message : `You create ${plan.record.type} ${plan.record.name} → ${plan.record.content} at your DNS provider. ${plan.message}`;
-}
-
-/** The options that differ from a blank one, as `label: value`, in the registry's order. */
-export function optionLines(preset: PresetId, options: PresetOptions): ReviewLine[] {
-  if (preset === "dockerfile") return [];
-  const labels: Record<PresetField, string> = {
-    context: "Directory",
-    install: "Install command",
-    build_command: "Build command",
-    start: "Start command",
-    output_dir: "Output directory",
-    node: "Node.js version",
-    spa: "Single-page fallback",
-    standalone: "Standalone output",
-    dockerfile: "Dockerfile",
-    target: "Stage",
-  };
-  const out: ReviewLine[] = [];
-  const shown = visibleFields(preset, options);
-  for (const field of shown) {
-    const v = (options as Record<string, unknown>)[field];
-    if (typeof v === "string" && v.trim() !== "") out.push({ label: labels[field], value: v.trim() });
-    else if (typeof v === "boolean" && v !== (getPreset(preset).defaults[field as "spa" | "standalone"] ?? false)) out.push({ label: labels[field], value: v ? "on" : "off" });
-  }
-  return out;
-}
-
-/** The names of the variables with their build flag, and nothing else. */
-export function variableLines(vars: readonly ProjectVar[]): ReviewLine[] {
-  return vars.map((v) => ({ label: v.key, value: v.build ? "available at build time" : "runtime only" }));
-}
-
-// ---- what the page knows about each server ----
-
-/** What the wizard needs from one server, read when the page is rendered: nothing secret. */
-export interface ProjectServer {
+/** A server a project can go to, or one that cannot and why. */
+export interface WizardServer {
   id: string;
   name: string;
-  /** Names, domains and ports the agent's configuration holds, its proxy kind and its previews templates. */
-  context: ReviewContext;
-  /** The first free local port. */
-  hostPort: number;
-  /** The server's address and the Cloudflare connection, for the DNS plan. */
-  dns: DnsSetup;
-  /** The agent has the variables API. */
-  envSupported: boolean;
-  /** The agent has the managed PostgreSQL API (an older one answers its router's plain 404). */
-  databaseSupported: boolean;
-  /** The domain new projects get a host name under (`<project>.<appsDomain>`), when the operator set one for this server. */
-  appsDomain: string | null;
-  /** Its CPU, memory and disk now, to tell servers apart when choosing one. */
-  stats: ServerStats;
+  /** Projects the server already holds: a new one must not take their name. */
+  projects: string[];
+  /** Why the project cannot go here; absent when it can. */
+  unusable?: string;
 }
 
-/**
- * The address a new project gets under the server's apps domain: `<name>.<domain>`. Empty without a domain, or when the
- * name makes no host name (an app name may hold underscores, a host name may not: they become dashes).
- */
-export function defaultDomain(name: string, appsDomain: string | null): string {
-  const label = name.trim().toLowerCase().replace(/_/g, "-");
-  if (appsDomain === null || label === "") return "";
-  const host = `${label}.${appsDomain}`;
-  return isHostname(host) ? host : "";
+/** The server to start on: the one the address asked for when it can take the project, else the only one that can. */
+export function initialServer(servers: readonly WizardServer[], asked: string | undefined): string | null {
+  const usable = servers.filter((s) => s.unusable === undefined);
+  const wanted = usable.find((s) => s.id === asked);
+  if (wanted) return wanted.id;
+  return usable.length === 1 ? usable[0].id : null;
 }
 
-/**
- * The form with its domain filled in from the server's apps domain: `<name>.<apps domain>`, for a server that serves
- * domains. Left as it is once the operator typed a domain (`edited`), on a server with no apps domain, or on one that
- * cannot serve domains.
- */
-export function withDefaultDomain(input: ReviewInput, server: Pick<ProjectServer, "appsDomain" | "context">, edited: boolean): ReviewInput {
-  if (edited || server.appsDomain === null || server.context.proxy !== "caddy") return input;
-  return { ...input, domain: defaultDomain(input.name, server.appsDomain) };
+// ---- Names ------------------------------------------------------------------------------------------------------------------------
+
+/** The name a project can have: it ends up in a URL, in container names and as a key of the file. */
+export const PROJECT_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+/** A project's name made from a repository ("Acme/Shop-Front.js" → "shop-front-js") or an image ("ghcr.io/me/blog:1" → "blog"). */
+export function slugName(source: string): string {
+  const last = source.split("/").pop() ?? "";
+  const base = last.replace(/[:@].*$/, "").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|[-_]+$/g, "");
+  return base.slice(0, 63) || "project";
 }
 
-/**
- * The context to check the form against once the app is written. The agent's configuration then holds the app, so its
- * name, domain and port would be reported as taken by itself: nothing is unique to check any more.
- */
-export function writtenContext(context: ReviewContext): ReviewContext {
-  return { ...context, existingNames: [], usedDomains: [], usedHostPorts: [] };
+/** What is wrong with the project's name, or null. `existing` are the projects of the chosen server: one with that name would be overwritten. */
+export function nameIssue(name: string, existing: readonly string[]): string | null {
+  if (name === "") return "Give the project a name.";
+  if (!PROJECT_NAME.test(name)) return "Use lowercase letters, digits, - and _, starting with a letter or digit (at most 63 characters).";
+  if (existing.includes(name)) return `The server already has a project called ${name}: its file would be replaced. Choose another name, or edit that project's file.`;
+  return null;
 }
+
+/** What is wrong with a host typed for a route, or null. An empty host is fine: the service gets no route. */
+export function hostIssue(host: string): string | null {
+  const h = host.trim();
+  if (h === "") return null;
+  if (!isHostname(h.toLowerCase())) return "That is not a host name: write something like app.example.com.";
+  return null;
+}
+
+// ---- The image door -----------------------------------------------------------------------------------------------------------------
+
+/** The characters an image reference is made of; the agent checks the rest by pulling it. */
+const IMAGE_REF = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$/;
+
+export function imageIssue(ref: string): string | null {
+  const r = ref.trim();
+  if (r === "") return "Name an image, such as traefik/whoami:v1.10.3.";
+  if (!IMAGE_REF.test(r) || /\s/.test(r)) return "That is not an image reference: write repository[:tag], such as ghcr.io/me/web:1.4.";
+  return null;
+}
+
+export function portIssue(text: string): string | null {
+  if (!/^\d{1,5}$/.test(text.trim())) return "A port is a number between 1 and 65535.";
+  const n = Number(text);
+  return n >= 1 && n <= 65535 ? null : "A port is a number between 1 and 65535.";
+}
+
+export interface ImageInput {
+  image: string;
+  port: string;
+  /** The path of the HTTP probe; empty means the port is only checked to accept a connection. */
+  healthPath: string;
+}
+
+/** The one service an image door runs: a container of that image behind a port. */
+export function imageService(input: ImageInput, name: string): ServiceDraft {
+  const port = Number(input.port);
+  const path = input.healthPath.trim();
+  return {
+    name,
+    kind: "container",
+    stack: "image",
+    why: `The image ${input.image.trim()} runs as it is, on port ${port}.`,
+    dir: "",
+    image: input.image.trim(),
+    run: { port, health: path === "" ? { tcp: { port } } : { path: path.startsWith("/") ? path : `/${path}` } },
+    needs: [],
+    secrets: [],
+    routed: true,
+  };
+}
+
+/** The name an image suggests for the project and its service: the last part of the repository. */
+export const imageName = (ref: string): string => slugName(splitRef(ref.trim()).repository);
+
+// ---- What the proposal still lacks -----------------------------------------------------------------------------------------
+
+export interface ConnectionNeed {
+  /** The connection type ("discord"). */
+  type: string;
+  /** The services that read it. */
+  services: string[];
+}
+
+/** The connection types the services read, with who reads each, in the order they appear. */
+export function connectionNeeds(services: readonly ServiceDraft[]): ConnectionNeed[] {
+  const out = new Map<string, string[]>();
+  for (const s of services) for (const type of s.needs) out.set(type, [...(out.get(type) ?? []), s.name]);
+  return [...out].map(([type, names]) => ({ type, services: names }));
+}
+
+/** A picker's data narrowed to one connection type: the options and the types that Add may create. */
+export function pickerOfType(data: PickerData, type: string): PickerData {
+  return { ...data, types: data.types.filter((t) => t.name === type), options: data.options.filter((o) => o.type === type) };
+}
+
+export interface Blocker {
+  field: "name" | "server" | "host" | "file";
+  message: string;
+}
+
+/** What stops the project from being created now, in the order the operator meets it. The agent's verdict on the file comes on top of these. */
+export function blockers(input: { name: string; server: WizardServer | null; hosts: Readonly<Record<string, string>>; content: string }): Blocker[] {
+  const out: Blocker[] = [];
+  const name = nameIssue(input.name, input.server?.projects ?? []);
+  if (name !== null) out.push({ field: "name", message: name });
+  if (input.server === null) out.push({ field: "server", message: "Choose the server it runs on." });
+  else if (input.server.unusable !== undefined) out.push({ field: "server", message: `${input.server.name} cannot take it: ${input.server.unusable}.` });
+  for (const [service, host] of Object.entries(input.hosts)) {
+    const issue = hostIssue(host);
+    if (issue !== null) out.push({ field: "host", message: `${service}: ${issue}` });
+  }
+  if (input.content.trim() === "") out.push({ field: "file", message: "The file is empty." });
+  else if (projectNameOf(input.content) !== input.name) out.push({ field: "file", message: `The file's project: line must say ${input.name}.` });
+  return out;
+}
+
+/** The services of a proposal that answer HTTP and have no host yet: said before creating, because they would be unreachable. */
+export function unroutedServices(services: readonly ServiceDraft[], hosts: Readonly<Record<string, string>>): string[] {
+  const routed = new Set(routesOf(services, hosts).flatMap((r) => r.to));
+  return services.filter((s) => s.routed && !routed.has(s.name)).map((s) => s.name);
+}
+
+// ---- The registry's options -----------------------------------------------------------------------------------------------
+
+export interface Option {
+  name: string;
+  summary: string;
+  /** The wizard can write it. A capability that is implemented but is not offered here is set in the file. */
+  offered: boolean;
+  /** Reserved in the registry: shown, never chosen. */
+  planned: boolean;
+}
+
+/** The entries of one family of the registry as a form lists them. `offered` names the ones the wizard itself writes. */
+export function optionsOf(caps: Capabilities | undefined, family: CapabilityFamily, offered: readonly string[]): Option[] {
+  const entries: readonly Capability[] = caps?.capabilities.filter((c) => c.family === family) ?? [];
+  return entries.map((c) => ({ name: c.name, summary: c.summary, planned: c.state === "R", offered: c.state === "I" && offered.includes(c.name) }));
+}
+
+/** What a push or a tag starts: the triggers the wizard writes. The others of the registry are listed, not offered. */
+export const WRITTEN_TRIGGERS = ["push", "tag"] as const;
+/** The source providers the wizard can read a repository from. */
+export const WRITTEN_PROVIDERS = ["github"] as const;

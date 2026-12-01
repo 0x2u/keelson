@@ -58,8 +58,11 @@ func buildContext(w io.Writer, r io.Reader, o archiveOptions) error {
 		return archiveErr("not a gzip archive")
 	}
 	defer gz.Close()
+	return contextFromTar(w, tar.NewReader(gz), o)
+}
 
-	tr := tar.NewReader(gz)
+// contextFromTar is buildContext for a tar that is already decompressed.
+func contextFromTar(w io.Writer, tr *tar.Reader, o archiveOptions) error {
 	tw := tar.NewWriter(w)
 	ctx := o.Context
 	if ctx == "." {

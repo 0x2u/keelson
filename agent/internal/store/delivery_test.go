@@ -3,50 +3,44 @@ package store
 import (
 	"testing"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
-// deployed records one finished deployment of app: started `ago` before now, lasting `took`, ending with status, and
+// deployed records one finished deployment of ref: started `ago` before now, lasting `took`, ending with status, and
 // carrying the time of its commit when committed is not zero.
-func deployed(t *testing.T, s *Store, app string, now time.Time, ago, took time.Duration, status string, committed time.Duration) string {
+func deployed(t *testing.T, s *Store, ref model.Ref, now time.Time, ago, took time.Duration, status string, committed time.Duration) string {
 	t.Helper()
 	id := NewID()
-	d := Deployment{ID: id, App: app, Ref: "o/" + app + ":v", Trigger: "api", StartedAt: now.Add(-ago)}
+	d := newDep(id, ref, now.Add(-ago))
 	if committed != 0 {
-		at := now.Add(-committed)
-		d.CommittedAt = &at
+		d.CommittedAt = new(now.Add(-committed))
 	}
-	if err := s.CreateDeployment(ctx, d); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Finish(ctx, id, status, "", "o/"+app+":v", now.Add(-ago+took)); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.CreateDeployment(ctx, d))
+	must(t, s.StartDeployment(ctx, id, now.Add(-ago)))
+	must(t, s.Finish(ctx, id, status, "", "r", now.Add(-ago+took)))
 	return id
 }
 
-func down(t *testing.T, s *Store, app string, at time.Time, isDown bool) {
+func down(t *testing.T, s *Store, ref model.Ref, at time.Time, isDown bool) {
 	t.Helper()
-	if err := s.RecordAppState(ctx, app, isDown, at); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.RecordTransition(ctx, ref, isDown, at))
 }
 
 func TestDeliveryCountsTheOutcomesAndTheFrequency(t *testing.T) {
 	s := open(t)
 	now := t0
 	for range 6 {
-		deployed(t, s, "web", now, 24*time.Hour, time.Minute, StatusSucceeded, 0)
+		deployed(t, s, web, now, 24*time.Hour, time.Minute, StatusSucceeded, 0)
 	}
-	deployed(t, s, "web", now, 20*time.Hour, time.Minute, StatusFailed, 0)
-	deployed(t, s, "web", now, 10*time.Hour, time.Minute, StatusRolledBack, 0)
-	deployed(t, s, "api", now, 5*time.Hour, time.Minute, StatusRollbackFailed, 0)
+	deployed(t, s, web, now, 20*time.Hour, time.Minute, StatusFailed, 0)
+	deployed(t, s, web, now, 10*time.Hour, time.Minute, StatusRolledBack, 0)
+	deployed(t, s, api, now, 5*time.Hour, time.Minute, StatusRollbackFailed, 0)
 	// Older than the window, and still running: neither counts.
-	deployed(t, s, "web", now, 40*24*time.Hour, time.Minute, StatusSucceeded, 0)
-	if err := s.CreateDeployment(ctx, Deployment{ID: NewID(), App: "web", Ref: "o/web:v", Trigger: "api", StartedAt: now}); err != nil {
-		t.Fatal(err)
-	}
+	deployed(t, s, web, now, 40*24*time.Hour, time.Minute, StatusSucceeded, 0)
+	ran(t, s, newDep(NewID(), web, now), StatusRunning)
 
-	d, err := s.Delivery(ctx, "", now.Add(-3*24*time.Hour), now)
+	d, err := s.Delivery(ctx, Scope{}, now.Add(-3*24*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,18 +55,18 @@ func TestDeliveryCountsTheOutcomesAndTheFrequency(t *testing.T) {
 		t.Errorf("three of nine failed: %v", d.ChangeFailureRatio)
 	}
 
-	one, err := s.Delivery(ctx, "api", now.Add(-3*24*time.Hour), now)
+	one, err := s.Delivery(ctx, Scope{Project: "shop", Service: "api"}, now.Add(-3*24*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if one.Deployments.Total != 1 || one.Deployments.RollbackFailed != 1 || *one.ChangeFailureRatio != 1 {
-		t.Errorf("one app's own numbers: %+v", one.Deployments)
+		t.Errorf("one service's own numbers: %+v", one.Deployments)
 	}
 }
 
 func TestDeliveryHasNoRatioWithoutAFinishedDeployment(t *testing.T) {
 	s := open(t)
-	d, err := s.Delivery(ctx, "", t0.Add(-24*time.Hour), t0)
+	d, err := s.Delivery(ctx, Scope{}, t0.Add(-24*time.Hour), t0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,15 +81,15 @@ func TestDeliveryHasNoRatioWithoutAFinishedDeployment(t *testing.T) {
 func TestDeliveryMeasuresTheOutagesOfEveryWatchedApp(t *testing.T) {
 	s := open(t)
 	now := t0
-	down(t, s, "web", now.Add(-10*time.Hour), false)
-	down(t, s, "web", now.Add(-8*time.Hour), true)
-	down(t, s, "web", now.Add(-7*time.Hour), false) // one hour
-	down(t, s, "api", now.Add(-6*time.Hour), false)
-	down(t, s, "api", now.Add(-5*time.Hour), true)
-	down(t, s, "api", now.Add(-4*time.Hour), false) // one hour
-	down(t, s, "api", now.Add(-2*time.Hour), true)  // still down
+	down(t, s, web, now.Add(-10*time.Hour), false)
+	down(t, s, web, now.Add(-8*time.Hour), true)
+	down(t, s, web, now.Add(-7*time.Hour), false) // one hour
+	down(t, s, api, now.Add(-6*time.Hour), false)
+	down(t, s, api, now.Add(-5*time.Hour), true)
+	down(t, s, api, now.Add(-4*time.Hour), false) // one hour
+	down(t, s, api, now.Add(-2*time.Hour), true)  // still down
 
-	d, err := s.Delivery(ctx, "", now.Add(-24*time.Hour), now)
+	d, err := s.Delivery(ctx, Scope{}, now.Add(-24*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,12 +99,12 @@ func TestDeliveryMeasuresTheOutagesOfEveryWatchedApp(t *testing.T) {
 	if *d.Restore.MedianSeconds != 3600 || *d.Restore.LongestSeconds != 7200 {
 		t.Errorf("median an hour, longest the two hours of the open one: %+v", d.Restore)
 	}
-	one, err := s.Delivery(ctx, "web", now.Add(-24*time.Hour), now)
+	one, err := s.Delivery(ctx, Scope{Project: "shop", Service: "web"}, now.Add(-24*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if one.Restore.Incidents != 1 || one.Restore.Ongoing != 0 {
-		t.Errorf("only that app's outages: %+v", one.Restore)
+		t.Errorf("only that service's outages: %+v", one.Restore)
 	}
 }
 
@@ -118,14 +112,14 @@ func TestDeliveryMeasuresTheLeadTimeOverTheDeploymentsThatKnowTheirCommit(t *tes
 	s := open(t)
 	now := t0
 	// Three successes: committed 2 h, 4 h and 10 h before they finished; one success with no commit time.
-	deployed(t, s, "web", now, 10*time.Hour, time.Minute, StatusSucceeded, 12*time.Hour)
-	deployed(t, s, "web", now, 8*time.Hour, time.Minute, StatusSucceeded, 12*time.Hour)
-	deployed(t, s, "web", now, 6*time.Hour, time.Minute, StatusSucceeded, 16*time.Hour)
-	deployed(t, s, "web", now, 4*time.Hour, time.Minute, StatusSucceeded, 0)
+	deployed(t, s, web, now, 10*time.Hour, time.Minute, StatusSucceeded, 12*time.Hour)
+	deployed(t, s, web, now, 8*time.Hour, time.Minute, StatusSucceeded, 12*time.Hour)
+	deployed(t, s, web, now, 6*time.Hour, time.Minute, StatusSucceeded, 16*time.Hour)
+	deployed(t, s, web, now, 4*time.Hour, time.Minute, StatusSucceeded, 0)
 	// A failure with a commit time is not a lead time: it never reached production.
-	deployed(t, s, "web", now, 3*time.Hour, time.Minute, StatusFailed, 20*time.Hour)
+	deployed(t, s, web, now, 3*time.Hour, time.Minute, StatusFailed, 20*time.Hour)
 
-	d, err := s.Delivery(ctx, "", now.Add(-24*time.Hour), now)
+	d, err := s.Delivery(ctx, Scope{}, now.Add(-24*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,8 +142,8 @@ func TestACommitTimeAfterTheDeploymentIsIgnored(t *testing.T) {
 	s := open(t)
 	now := t0
 	// A clock that is wrong on one side would otherwise show a negative lead time.
-	deployed(t, s, "web", now, 2*time.Hour, time.Minute, StatusSucceeded, -time.Hour)
-	d, err := s.Delivery(ctx, "", now.Add(-24*time.Hour), now)
+	deployed(t, s, web, now, 2*time.Hour, time.Minute, StatusSucceeded, -time.Hour)
+	d, err := s.Delivery(ctx, Scope{}, now.Add(-24*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,19 +152,63 @@ func TestACommitTimeAfterTheDeploymentIsIgnored(t *testing.T) {
 	}
 }
 
-func TestACommitTimeSurvivesTheDeploymentRecord(t *testing.T) {
+func TestDeliveryCountsOnlyWhatChangedWhatServes(t *testing.T) {
 	s := open(t)
-	id := deployed(t, s, "web", t0, time.Hour, time.Minute, StatusSucceeded, 3*time.Hour)
-	got, err := s.Deployment(ctx, id)
+	now := t0
+	deployed(t, s, web, now, 5*time.Hour, time.Minute, StatusSucceeded, 0)
+	deployed(t, s, web, now, 4*time.Hour, time.Minute, StatusFailed, 0)
+	// A run of a job is not a delivery, nor is a deployment that was cancelled or blocked: nothing changed.
+	job := newDep(NewID(), backup, now.Add(-3*time.Hour))
+	job.Kind = "job"
+	ran(t, s, job, StatusFailed)
+	for _, status := range []string{StatusCancelled, StatusBlocked} {
+		d := newDep(NewID(), web, now.Add(-2*time.Hour))
+		must(t, s.CreateDeployment(ctx, d))
+		must(t, s.Finish(ctx, d.ID, status, "", "", now.Add(-time.Hour)))
+	}
+	d, err := s.Delivery(ctx, Scope{}, now.Add(-24*time.Hour), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.CommittedAt == nil || !got.CommittedAt.Equal(t0.Add(-3*time.Hour)) {
-		t.Errorf("the deployment keeps the time of its commit: %+v", got.CommittedAt)
+	if want := (DeploymentCounts{Total: 2, Succeeded: 1, Failed: 1}); d.Deployments != want || *d.ChangeFailureRatio != 0.5 {
+		t.Errorf("got %+v", d.Deployments)
 	}
-	plain := deployed(t, s, "web", t0, time.Hour, time.Minute, StatusSucceeded, 0)
-	if got, _ := s.Deployment(ctx, plain); got.CommittedAt != nil {
-		t.Errorf("a deployment nobody dated has none: %+v", got.CommittedAt)
+}
+
+func TestDeliveryScopesNarrowToAProjectAServiceOrAnEnvironment(t *testing.T) {
+	s := open(t)
+	now := t0
+	blog := model.Ref{Project: "blog", Service: "site", Env: "production"}
+	deployed(t, s, web, now, 5*time.Hour, time.Minute, StatusSucceeded, 0)
+	deployed(t, s, webS, now, 4*time.Hour, time.Minute, StatusFailed, 0)
+	deployed(t, s, api, now, 3*time.Hour, time.Minute, StatusSucceeded, 0)
+	deployed(t, s, blog, now, 2*time.Hour, time.Minute, StatusSucceeded, 0)
+	down(t, s, web, now.Add(-10*time.Hour), false)
+	down(t, s, web, now.Add(-9*time.Hour), true)
+	down(t, s, web, now.Add(-8*time.Hour), false)
+	down(t, s, blog, now.Add(-7*time.Hour), false)
+	down(t, s, blog, now.Add(-6*time.Hour), true)
+
+	for _, tc := range []struct {
+		name      string
+		scope     Scope
+		total     int
+		incidents int
+	}{
+		{"the server", Scope{}, 4, 2},
+		{"a project", Scope{Project: "shop"}, 3, 1},
+		{"a service, in every environment", Scope{Project: "shop", Service: "web"}, 2, 1},
+		{"a reference", Scope{Project: "shop", Service: "web", Env: "staging"}, 1, 0},
+		{"an environment of every project", Scope{Env: "production"}, 3, 2},
+		{"nothing", Scope{Project: "nope"}, 0, 0},
+	} {
+		d, err := s.Delivery(ctx, tc.scope, now.Add(-24*time.Hour), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Deployments.Total != tc.total || d.Restore.Incidents != tc.incidents || d.Scope != tc.scope {
+			t.Errorf("%s: %d deployments, %d incidents, scope %+v", tc.name, d.Deployments.Total, d.Restore.Incidents, d.Scope)
+		}
 	}
 }
 

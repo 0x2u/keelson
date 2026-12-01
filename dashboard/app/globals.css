@@ -4,109 +4,112 @@
 
 /*
  * Design tokens (see docs/design.md). Semantic names, one light and one dark value each.
- * Status colours come in a text shade that passes WCAG AA on its theme's background.
+ *
+ * Warm neutrals, no tint of blue: the page is paper and ink, and separation comes from hairlines rather than from
+ * filled surfaces. One restrained accent (petrol) marks focus, links and the current place; it is never a state.
+ * Colour is otherwise reserved for state (success, warning, destructive). Each state colour has a -text shade that
+ * passes WCAG AA on its theme's background.
  */
 :root {
-  --radius: 0.625rem;
+  --radius: 0.5rem;
 
-  /*
-   * The brand: the cyan of the keel in the mark, and the ink of its frames. --brand is a fill (the mark, a progress bar,
-   * the primary button of the dark theme); --brand-text is the shade that passes AA as text or as a focus ring on the
-   * theme's background. Neutrals lean towards the ink, so no surface is a plain grey.
-   */
-  --brand: #4dd2fd;
-  --brand-foreground: #04202e;
-  --brand-text: #0b7fa3;
+  /* The accent: focus ring, current place, links. --brand is a fill, --brand-text the shade that passes AA as text. */
+  --brand: #2f6f6b;
+  --brand-foreground: #f6f9f8;
+  --brand-text: #285f5b;
 
-  --background: #ffffff;
-  --foreground: #0b1b2b;
-  --card: #ffffff;
-  --card-foreground: #0b1b2b;
+  --background: #fbfbf9;
+  --foreground: #1b1b19;
+  --card: #fbfbf9;
+  --card-foreground: #1b1b19;
   --popover: #ffffff;
-  --popover-foreground: #0b1b2b;
-  --primary: #0b1b2b;
-  --primary-foreground: #f7f9fb;
-  --secondary: #f1f4f7;
-  --secondary-foreground: #14273a;
-  --muted: #f1f4f7;
-  --muted-foreground: #55677a;
-  --accent: #e9eef3;
-  --accent-foreground: #0b1b2b;
-  --border: #dfe5eb;
-  --input: #c9d2dc;
-  --ring: #0b7fa3;
+  --popover-foreground: #1b1b19;
+  --primary: #1b1b19;
+  --primary-foreground: #fbfbf9;
+  --secondary: #f2f2ee;
+  --secondary-foreground: #2a2a27;
+  --muted: #f3f3ef;
+  --muted-foreground: #65655f;
+  --accent: #ecece7;
+  --accent-foreground: #1b1b19;
+  --border: #e4e4de;
+  --input: #d3d3cb;
+  --ring: #2f6f6b;
 
-  --success: #15803d;
-  --warning: #b45309;
-  --destructive: #c81e1e;
-  --info: #1d4ed8;
+  --success: #2f7d4f;
+  --warning: #a8620a;
+  --destructive: #b3382c;
+  /* Information is not a state worth a colour: it is slate, so the interface has no blue. */
+  --info: #5b6670;
 
-  /* Text on the tinted background of a badge: the tint costs contrast, so the light theme needs a deeper shade (>= 5:1 on white and on --muted). */
-  --success-text: #136c34;
-  --warning-text: #9a4507;
-  --destructive-text: #b01a1a;
-  --info-text: #1c45c0;
+  --success-text: #266a42;
+  --warning-text: #8c5208;
+  --destructive-text: #9e2f24;
+  --info-text: #4a545e;
 
-  --sidebar: #f7f9fb;
-  --sidebar-foreground: #3a4a5b;
-  --sidebar-primary: #0b1b2b;
-  --sidebar-primary-foreground: #f7f9fb;
-  --sidebar-accent: #e7edf2;
-  --sidebar-accent-foreground: #0b1b2b;
-  --sidebar-border: #dfe5eb;
-  --sidebar-ring: #0b7fa3;
+  --sidebar: #f6f6f2;
+  --sidebar-foreground: #3a3a36;
+  --sidebar-primary: #1b1b19;
+  --sidebar-primary-foreground: #fbfbf9;
+  --sidebar-accent: #ebebe5;
+  --sidebar-accent-foreground: #1b1b19;
+  --sidebar-border: #e4e4de;
+  --sidebar-ring: #2f6f6b;
 }
 
 .dark {
-  --background: #070f18;
-  --foreground: #e8eef4;
-  --card: #0c1722;
-  --card-foreground: #e8eef4;
-  --popover: #0f1c29;
-  --popover-foreground: #e8eef4;
-  --primary: #4dd2fd;
-  --primary-foreground: #04202e;
-  --secondary: #132130;
-  --secondary-foreground: #e8eef4;
-  --muted: #0f1b28;
-  --muted-foreground: #93a5b7;
-  --accent: #162637;
-  --accent-foreground: #e8eef4;
-  --border: #1d2d3e;
-  --input: #2a3d51;
-  --ring: #4dd2fd;
+  --background: #121211;
+  --foreground: #ebeae5;
+  --card: #121211;
+  --card-foreground: #ebeae5;
+  --popover: #1a1a18;
+  --popover-foreground: #ebeae5;
+  --primary: #ebeae5;
+  --primary-foreground: #121211;
+  --secondary: #1c1c1a;
+  --secondary-foreground: #ebeae5;
+  --muted: #1a1a18;
+  --muted-foreground: #9a9a92;
+  --accent: #232321;
+  --accent-foreground: #ebeae5;
+  --border: #272725;
+  --input: #353532;
+  --ring: #6fb0aa;
 
-  --brand-text: #4dd2fd;
+  --brand: #5fa39d;
+  --brand-foreground: #0d1716;
+  --brand-text: #7dbcb6;
 
-  --success: #4ade80;
-  --warning: #fbbf24;
-  --destructive: #f87171;
-  --info: #7aa2ff;
+  --success: #5fb985;
+  --warning: #d9a441;
+  --destructive: #e5766b;
+  --info: #9aa4ae;
 
   --success-text: var(--success);
   --warning-text: var(--warning);
   --destructive-text: var(--destructive);
   --info-text: var(--info);
 
-  --sidebar: #050c14;
-  --sidebar-foreground: #b9c7d5;
-  --sidebar-primary: #4dd2fd;
-  --sidebar-primary-foreground: #04202e;
-  --sidebar-accent: #12202e;
-  --sidebar-accent-foreground: #e8eef4;
-  --sidebar-border: #172636;
-  --sidebar-ring: #4dd2fd;
+  --sidebar: #0e0e0d;
+  --sidebar-foreground: #b4b4ac;
+  --sidebar-primary: #ebeae5;
+  --sidebar-primary-foreground: #121211;
+  --sidebar-accent: #1c1c1a;
+  --sidebar-accent-foreground: #ebeae5;
+  --sidebar-border: #232321;
+  --sidebar-ring: #6fb0aa;
 }
 
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --font-display: var(--font-sora), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 
+  /* One corner radius for everything that is a surface (card, table, panel): the scale does not climb with size. */
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);

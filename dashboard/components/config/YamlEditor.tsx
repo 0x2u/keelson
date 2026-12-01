@@ -20,7 +20,7 @@ import {
 import { yaml } from "@codemirror/lang-yaml";
 import { tags } from "@lezer/highlight";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
-import type { ConfigIssue } from "@/lib/agent-types";
+import type { Issue } from "@/contract/types";
 import { cn } from "@/lib/utils";
 
 export interface YamlEditorHandle {
@@ -104,7 +104,7 @@ const readOnlyState = new Compartment();
 const fromProps = Annotation.define<boolean>();
 
 /** One marker per issue that names a line, spanning the line's text. */
-function diagnosticsFor(state: EditorState, issues: ConfigIssue[]): Diagnostic[] {
+function diagnosticsFor(state: EditorState, issues: Issue[]): Diagnostic[] {
   const found: Diagnostic[] = [];
   for (const issue of issues) {
     if (issue.line === undefined || issue.line < 1) continue;
@@ -113,7 +113,7 @@ function diagnosticsFor(state: EditorState, issues: ConfigIssue[]): Diagnostic[]
     found.push({
       from,
       to: line.to,
-      severity: issue.severity,
+      severity: issue.severity === "error" ? "error" : "warning",
       message: issue.path === "yaml" ? issue.message : `${issue.path}: ${issue.message}`,
     });
   }
@@ -136,7 +136,7 @@ export function YamlEditor({
   value: string;
   onChange: (value: string) => void;
   /** Issues with a line get an inline marker and a gutter icon. */
-  issues?: ConfigIssue[];
+  issues?: Issue[];
   readOnly?: boolean;
   /** Accessible name of the text area. */
   label: string;

@@ -1,35 +1,55 @@
-// Package jobs runs the scheduled jobs of an apps file: HTTP calls to an app,
-// commands on the host, commands in a one-off container. It replaces the cron
-// workflows that call an app's endpoints from outside and the crontab of the
-// server, and it keeps the history of every run.
+// Package jobs runs the scheduled jobs of the services of this server: the `job` services (an HTTP call, a command on the
+// host, a command in a throwaway container, the backup of a database) and the backups a `database` service schedules.
+// It replaces the cron workflows that call a service's endpoints from outside and the crontab of the server, and it keeps
+// the history of every run in the store, under the reference of the service.
+//
+// The scheduler does not execute an action itself: it builds the request of a step and hands it to a steps.Runner, the
+// one engine that runs steps for deployments too. What it owns is the time (when a job fires, what was missed), the
+// concurrency (a job never overlaps itself), the record of each run and the alerts that follow from it.
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"net/http"
 	"net/url"
-	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
-	"github.com/0x2u/keelson/agent/internal/hostexec"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
+	"github.com/0x2u/keelson/agent/internal/schedule"
+	"github.com/0x2u/keelson/agent/internal/steps"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
 const (
 	keepRuns         = 200
-	maxBody          = 2048
 	maxOutputKept    = 4096
 	maxTick          = time.Minute // re-read the clock at least this often: it can jump
 	failureLookback  = 50
 	shutdownGraceMax = 30 * time.Second
+)
+
+// Triggers of a run recorded by the scheduler. The databases record their restores under the same reference with the
+// trigger TriggerRestore: those are not runs of the job and the scheduler leaves them out of its judgements.
+const (
+	TriggerSchedule = "schedule"
+	TriggerManual   = "manual"
+	TriggerCatchUp  = "catch-up"
+	TriggerRestore  = "restore"
+)
+
+// Kinds of action a job reports in its Status.
+const (
+	KindRun    = "run"
+	KindHost   = "host"
+	KindHTTP   = "http"
+	KindBackup = "backup"
 )
 
 // ErrUnknownJob is returned for a job that is not configured.
@@ -38,35 +58,66 @@ var ErrUnknownJob = errors.New("unknown job")
 // ErrBusy is returned when a job is already running.
 var ErrBusy = errors.New("the job is already running")
 
-// Apps is what container and bearer-from-app jobs need from the deployer.
-type Apps interface {
-	RunOneOff(ctx context.Context, app string, command []string, out func(line string)) error
-	EnvVar(app, name string) (string, error)
+// Env resolves what a job's action sees. The scheduler never reads a secret itself.
+type Env interface {
+	// For returns the variables of the service ref as a step of it sees them: its plain variables, the variables its
+	// `uses` hand over, and the secrets it declares, resolved for its environment.
+	For(ctx context.Context, ref model.Ref) (map[string]string, error)
+	// Secret returns the value of one secret of the project as the service ref would receive it, whether or not the
+	// service lists it in `secrets:`: the token of an HTTP action's `bearer.secret`.
+	Secret(ctx context.Context, ref model.Ref, name string) (string, error)
 }
 
-// Backups runs the backup of a database: the job of kind "backup".
+// Backups runs the backup of a database service: what a database's `backups.schedule` fires.
 type Backups interface {
-	Backup(ctx context.Context, database string, out func(line string)) error
+	Backup(ctx context.Context, ref model.Ref, out func(line string)) error
+}
+
+// entry is one thing the scheduler fires: a job service, or the backups of a database service.
+type entry struct {
+	ref     model.Ref
+	kind    string
+	action  model.Action
+	retry   *model.Retry
+	secrets []string
+	// schedulesBackups marks the backups section of a database service: the databases run it, not the step runner.
+	schedulesBackups bool
+
+	cron     string
+	timezone string
+	sched    schedule.Schedule
+	hasSched bool
+	paused   bool
+	catchUp  bool
+
+	timeout    time.Duration
+	alertAfter int
+	realert    time.Duration
 }
 
 // Scheduler fires jobs at their times.
 type Scheduler struct {
-	cfg     *config.Config
 	store   *store.Store
-	apps    Apps
+	runner  steps.Runner
+	env     Env
 	backups Backups
 	emit    notify.Emitter
 	log     *slog.Logger
 	now     func() time.Time
-	http    *http.Client
 
-	mu    sync.Mutex
-	state map[string]*jobState
-	wake  chan struct{}
-	wg    sync.WaitGroup
+	mu      sync.Mutex
+	entries map[model.Ref]*entry
+	state   map[model.Ref]*jobState
+	wake    chan struct{}
+	wg      sync.WaitGroup
 
 	// alerts is the job.failed state of each failure streak when no ledger keeps it (tests, an emitter without one).
-	alerts map[string]notify.JobAlert
+	alerts map[model.Ref]notify.JobAlert
+}
+
+type jobState struct {
+	next    time.Time
+	running bool
 }
 
 // retryUndelivered is how long after a job.failed that did not get through the next failed run may try again.
@@ -80,67 +131,151 @@ func (s *Scheduler) ledger() *notify.Ledger {
 	return nil
 }
 
-func (s *Scheduler) alertOf(job string) (notify.JobAlert, bool) {
+func (s *Scheduler) alertOf(ref model.Ref) (notify.JobAlert, bool) {
 	if l := s.ledger(); l != nil {
-		return l.JobAlert(job)
+		return l.JobAlert(ref)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	a, ok := s.alerts[job]
+	a, ok := s.alerts[ref]
 	return a, ok
 }
 
-func (s *Scheduler) setAlert(job string, a notify.JobAlert) {
+func (s *Scheduler) setAlert(ref model.Ref, a notify.JobAlert) {
 	if l := s.ledger(); l != nil {
-		l.SetJobAlert(job, a)
+		l.SetJobAlert(ref, a)
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.alerts == nil {
-		s.alerts = map[string]notify.JobAlert{}
+		s.alerts = map[model.Ref]notify.JobAlert{}
 	}
-	s.alerts[job] = a
+	s.alerts[ref] = a
 }
 
-func (s *Scheduler) clearAlert(job string) {
+func (s *Scheduler) clearAlert(ref model.Ref) {
 	if l := s.ledger(); l != nil {
-		l.ClearJobAlert(job)
+		l.ClearJobAlert(ref)
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.alerts, job)
+	delete(s.alerts, ref)
 }
 
-type jobState struct {
-	next    time.Time
-	running bool
-}
-
-// New returns a Scheduler. emit may be nil.
-func New(cfg *config.Config, st *store.Store, apps Apps, backups Backups, emit notify.Emitter, log *slog.Logger) *Scheduler {
+// New returns a Scheduler with nothing to fire until Reload gives it the instances of the server. emit may be nil.
+func New(st *store.Store, runner steps.Runner, env Env, backups Backups, emit notify.Emitter, log *slog.Logger) *Scheduler {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Scheduler{
-		cfg: cfg, store: st, apps: apps, backups: backups, emit: emit, log: log, now: time.Now,
-		state: map[string]*jobState{},
-		wake:  make(chan struct{}, 1),
-		http: &http.Client{
-			// A redirect from a cron endpoint means the URL is wrong (http to
-			// https, a login page): count it as a failure, do not follow it.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
+	return &Scheduler{
+		store: st, runner: runner, env: env, backups: backups, emit: emit, log: log, now: time.Now,
+		entries: map[model.Ref]*entry{},
+		state:   map[model.Ref]*jobState{},
+		wake:    make(chan struct{}, 1),
 	}
-	for _, j := range cfg.Jobs {
-		s.state[j.Name] = &jobState{}
-	}
-	return s
 }
 
-// Recover marks runs that were still running when the agent stopped as failed.
-// Call it once before Run.
+// entriesOf lists what the instances ask the scheduler to fire: the `job` services, and the `database` services that
+// have a `backups` section. A stopped instance (its project, environment or service disabled) fires nothing, not even on
+// demand.
+func (s *Scheduler) entriesOf(instances []model.Instance) map[model.Ref]*entry {
+	out := map[model.Ref]*entry{}
+	for _, inst := range instances {
+		if !inst.Enabled() {
+			continue
+		}
+		var e *entry
+		switch spec := inst.Service.Spec.(type) {
+		case *model.Job:
+			e = &entry{
+				ref: inst.Ref, kind: kindOf(spec.Action), action: spec.Action, retry: spec.Retry, secrets: spec.Secrets,
+				cron: spec.Cron(), timezone: spec.Timezone, paused: spec.Paused, catchUp: spec.CatchUp,
+				timeout: spec.RunTimeout(), alertAfter: spec.AlertThreshold(), realert: spec.Realert(),
+			}
+			e.sched, e.hasSched = s.parse(e, spec.Location())
+		case *model.Database:
+			b := spec.Backups
+			if b == nil {
+				continue
+			}
+			e = &entry{
+				ref: inst.Ref, kind: KindBackup, action: model.Action{Backup: inst.Ref.Service}, schedulesBackups: true,
+				cron: b.Cron(), timezone: b.Timezone, paused: b.Paused, catchUp: b.CatchUp,
+				timeout: b.RunTimeout(), alertAfter: b.AlertThreshold(), realert: b.Realert(),
+			}
+			e.sched, e.hasSched = s.parse(e, b.Location())
+		default:
+			continue
+		}
+		out[inst.Ref] = e
+	}
+	return out
+}
+
+// parse reads the schedule of an entry. A job without one runs on demand only; one that does not parse (the loader
+// refuses it, so this is a file that skipped validation) never fires.
+func (s *Scheduler) parse(e *entry, loc *time.Location) (schedule.Schedule, bool) {
+	if e.cron == "" {
+		return schedule.Schedule{}, false
+	}
+	sc, err := schedule.Parse(e.cron, loc)
+	if err != nil {
+		s.log.Error("job schedule does not parse: it will not fire", "job", e.ref.String(), "err", err)
+		return schedule.Schedule{}, false
+	}
+	return sc, true
+}
+
+func kindOf(a model.Action) string {
+	switch {
+	case a.Backup != "":
+		return KindBackup
+	case a.HTTP != nil:
+		return KindHTTP
+	case len(a.Host) > 0:
+		return KindHost
+	}
+	return KindRun
+}
+
+// Reload replaces the jobs with those of the instances. A job whose schedule did not change keeps its next time; a new,
+// resumed or rescheduled one gets a fresh one; a paused or on-demand one has none. A job that is running keeps its
+// running flag, and one that was removed while it ran stays known until it has finished, so that its run is recorded.
+func (s *Scheduler) Reload(instances []model.Instance) {
+	now := s.now()
+	next := s.entriesOf(instances)
+	s.mu.Lock()
+	state := map[model.Ref]*jobState{}
+	for ref, e := range next {
+		st := s.state[ref]
+		if st == nil {
+			st = &jobState{}
+		}
+		old, existed := s.entries[ref]
+		switch {
+		case e.paused || !e.hasSched:
+			st.next = time.Time{}
+		case !existed || old.paused || old.cron != e.cron || old.timezone != e.timezone || st.next.IsZero():
+			st.next = e.sched.Next(now)
+		}
+		state[ref] = st
+	}
+	for ref, st := range s.state {
+		if _, ok := state[ref]; !ok && st.running {
+			state[ref] = st
+		}
+	}
+	s.entries, s.state = next, state
+	s.mu.Unlock()
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Recover marks runs that were still running when the agent stopped as failed. Call it once before Serve.
 func (s *Scheduler) Recover(ctx context.Context) error {
 	runs, err := s.store.RunningJobRuns(ctx)
 	if err != nil {
@@ -154,15 +289,14 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	return nil
 }
 
-// Run fires jobs until ctx ends. Runs already started are not interrupted:
-// call Shutdown to wait for them.
-func (s *Scheduler) Run(ctx context.Context) {
+// Serve fires jobs until ctx ends. Runs already started are not interrupted: call Shutdown to wait for them.
+func (s *Scheduler) Serve(ctx context.Context) {
 	now := s.now()
 	s.noteMissed(now)
 	s.mu.Lock()
-	for _, j := range s.cfg.Jobs {
-		if !j.Paused {
-			s.state[j.Name].next = j.ParsedSchedule().Next(now)
+	for ref, e := range s.entries {
+		if !e.paused && e.hasSched {
+			s.state[ref].next = e.sched.Next(now)
 		}
 	}
 	s.mu.Unlock()
@@ -193,12 +327,9 @@ func (s *Scheduler) earliest() (time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var best time.Time
-	for _, j := range s.cfg.Jobs {
-		st := s.state[j.Name]
-		if st == nil {
-			continue
-		}
-		if j.Paused || st.next.IsZero() {
+	for ref, e := range s.entries {
+		st := s.state[ref]
+		if st == nil || e.paused || st.next.IsZero() {
 			continue
 		}
 		if best.IsZero() || st.next.Before(best) {
@@ -210,51 +341,52 @@ func (s *Scheduler) earliest() (time.Time, bool) {
 
 // fireDue starts every job whose time has come and schedules its next run.
 func (s *Scheduler) fireDue(now time.Time) {
-	for _, j := range s.jobList() {
+	for _, e := range s.entryList() {
 		s.mu.Lock()
-		st := s.state[j.Name]
-		due := st != nil && !j.Paused && !st.next.IsZero() && !st.next.After(now)
+		st := s.state[e.ref]
+		due := st != nil && !e.paused && e.hasSched && !st.next.IsZero() && !st.next.After(now)
 		if due {
-			st.next = j.ParsedSchedule().Next(now)
+			st.next = e.sched.Next(now)
 		}
 		s.mu.Unlock()
 		if !due {
 			continue
 		}
-		if _, _, err := s.start(j, "schedule"); errors.Is(err, ErrBusy) {
-			s.skip(j)
+		if _, _, err := s.start(context.Background(), e, TriggerSchedule); errors.Is(err, ErrBusy) {
+			s.skip(e)
 		} else if err != nil {
-			s.log.Error("could not start a scheduled job", "job", j.Name, "err", err)
+			s.log.Error("could not start a scheduled job", "job", e.ref.String(), "err", err)
 		}
 	}
 }
 
 // skip records that a firing was dropped because the previous run is still going.
-func (s *Scheduler) skip(j config.Job) {
+func (s *Scheduler) skip(e *entry) {
 	ctx := context.Background()
 	id := store.NewID()
 	at := s.now()
-	if err := s.store.CreateJobRun(ctx, store.JobRun{ID: id, Job: j.Name, Trigger: "schedule", Status: store.JobRunning, StartedAt: at}); err != nil {
-		s.log.Error("record skipped job run", "job", j.Name, "err", err)
+	if err := s.store.CreateJobRun(ctx, store.JobRun{ID: id, Ref: e.ref, Trigger: TriggerSchedule, Status: store.JobRunning, StartedAt: at}); err != nil {
+		s.log.Error("record skipped job run", "job", e.ref.String(), "err", err)
 		return
 	}
 	_ = s.store.FinishJobRun(ctx, id, store.JobSkipped, "the previous run is still going", "", at)
-	s.log.Warn("scheduled job skipped: the previous run is still going", "job", j.Name)
+	s.log.Warn("scheduled job skipped: the previous run is still going", "job", e.ref.String())
 }
 
-// Trigger runs a job now, whatever its schedule (and even if paused). It
-// returns the run ID at once; done closes when the run has ended.
-func (s *Scheduler) Trigger(name string) (string, <-chan struct{}, error) {
-	j, ok := s.job(name)
+// Run runs a job now with the given trigger ("manual" for a request), whatever its schedule and even if paused. It
+// returns the run ID at once; done closes when the run has ended. ctx bounds only the recording of the start: the run
+// goes on after the request that asked for it is gone, within the job's own timeout.
+func (s *Scheduler) Run(ctx context.Context, ref model.Ref, trigger string) (string, <-chan struct{}, error) {
+	e, ok := s.entry(ref)
 	if !ok {
 		return "", nil, ErrUnknownJob
 	}
-	return s.start(j, "manual")
+	return s.start(ctx, e, trigger)
 }
 
-func (s *Scheduler) start(j config.Job, trigger string) (string, <-chan struct{}, error) {
+func (s *Scheduler) start(ctx context.Context, e *entry, trigger string) (string, <-chan struct{}, error) {
 	s.mu.Lock()
-	st := s.state[j.Name]
+	st := s.state[e.ref]
 	if st == nil {
 		s.mu.Unlock()
 		return "", nil, ErrUnknownJob
@@ -268,8 +400,8 @@ func (s *Scheduler) start(j config.Job, trigger string) (string, <-chan struct{}
 
 	id := store.NewID()
 	startedAt := s.now()
-	if err := s.store.CreateJobRun(context.Background(), store.JobRun{ID: id, Job: j.Name, Trigger: trigger, Status: store.JobRunning, StartedAt: startedAt}); err != nil {
-		s.release(j.Name)
+	if err := s.store.CreateJobRun(ctx, store.JobRun{ID: id, Ref: e.ref, Trigger: trigger, Status: store.JobRunning, StartedAt: startedAt}); err != nil {
+		s.release(e.ref)
 		return "", nil, err
 	}
 
@@ -278,19 +410,19 @@ func (s *Scheduler) start(j config.Job, trigger string) (string, <-chan struct{}
 	go func() {
 		defer s.wg.Done()
 		defer close(done)
-		defer s.release(j.Name)
-		s.execute(j, id)
+		defer s.release(e.ref)
+		s.execute(e, id)
 	}()
 	return id, done, nil
 }
 
-func (s *Scheduler) release(name string) {
+func (s *Scheduler) release(ref model.Ref) {
 	s.mu.Lock()
-	if st := s.state[name]; st != nil {
+	if st := s.state[ref]; st != nil {
 		st.running = false
 		// A job removed from the configuration while it ran is forgotten once it has finished.
-		if !s.configured(name) {
-			delete(s.state, name)
+		if _, ok := s.entries[ref]; !ok {
+			delete(s.state, ref)
 		}
 	}
 	s.mu.Unlock()
@@ -308,10 +440,12 @@ func (s *Scheduler) Shutdown(timeout time.Duration) bool {
 	}
 }
 
-// tail keeps the last max bytes of the lines it is given.
+// tail keeps the last maxOutputKept bytes of the lines it is given.
 type tail struct {
+	mu    sync.Mutex
 	lines []string
 	size  int
+	part  []byte
 }
 
 func (t *tail) write(line string) {
@@ -323,69 +457,169 @@ func (t *tail) write(line string) {
 	}
 }
 
-func (t *tail) String() string { return strings.Join(t.lines, "\n") }
+// Write implements io.Writer: the runner writes what the action printed, and tail keeps its last lines.
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.part = append(t.part, p...)
+	for {
+		i := strings.IndexByte(string(t.part), '\n')
+		if i < 0 {
+			break
+		}
+		t.write(strings.TrimSuffix(string(t.part[:i]), "\r"))
+		t.part = t.part[i+1:]
+	}
+	return len(p), nil
+}
+
+// String is the kept output; a last line without a newline counts.
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	lines := t.lines
+	if len(t.part) > 0 {
+		lines = append(append([]string(nil), lines...), string(t.part))
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
 
 // execute runs one job and records and reports the outcome.
-func (s *Scheduler) execute(j config.Job, runID string) {
-	ctx, cancel := context.WithTimeout(context.Background(), j.RunTimeout())
+func (s *Scheduler) execute(e *entry, runID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), e.timeout)
 	defer cancel()
 
 	var out tail
-	var err error
-	switch j.Kind() {
-	case "http":
-		err = s.runHTTP(ctx, j, &out)
-	case "host":
-		err = hostexec.Run(ctx, j.Host, j.Dir, []string{"KEELSON_JOB=" + j.Name}, out.write)
-	case "backup":
-		err = s.backups.Backup(ctx, j.Database, out.write)
-	default:
-		err = s.apps.RunOneOff(ctx, j.Container.App, j.Container.Command, out.write)
-	}
+	err := s.perform(ctx, e, runID, &out)
 
 	status, detail := store.JobSucceeded, ""
 	if err != nil {
-		status, detail = store.JobFailed, err.Error()
+		status, detail = store.JobFailed, redact(err.Error(), e.action.HTTP)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			detail = fmt.Sprintf("timed out after %s", j.RunTimeout())
+			detail = fmt.Sprintf("timed out after %s", e.timeout)
 		}
 	}
+	output := out.String()
 	bg := context.Background()
-	if ferr := s.store.FinishJobRun(bg, runID, status, detail, out.String(), s.now()); ferr != nil {
-		s.log.Error("record job run", "job", j.Name, "run", runID, "err", ferr)
+	if ferr := s.store.FinishJobRun(bg, runID, status, detail, output, s.now()); ferr != nil {
+		s.log.Error("record job run", "job", e.ref.String(), "run", runID, "err", ferr)
 	}
-	if perr := s.store.PruneJobRuns(bg, j.Name, keepRuns); perr != nil {
-		s.log.Warn("prune job runs", "job", j.Name, "err", perr)
+	if perr := s.store.PruneJobRuns(bg, e.ref, keepRuns); perr != nil {
+		s.log.Warn("prune job runs", "job", e.ref.String(), "err", perr)
 	}
-	s.log.Info("job run finished", "job", j.Name, "run", runID, "status", status, "detail", detail)
-	s.report(j, status, detail, out.String())
+	s.log.Info("job run finished", "job", e.ref.String(), "run", runID, "status", status, "detail", detail)
+	s.report(e, status, detail, output)
 }
 
-// report raises job.failed once a failure streak reaches alert_after, and
-// job.recovered when a job that had alerted succeeds again.
-func (s *Scheduler) report(j config.Job, status, detail, output string) {
+// perform runs the action of the entry: through the step runner for a job, through the databases for the backups a
+// database schedules.
+func (s *Scheduler) perform(ctx context.Context, e *entry, runID string, out *tail) error {
+	if e.schedulesBackups {
+		return s.backups.Backup(ctx, e.ref, func(line string) { _, _ = out.Write([]byte(line + "\n")) })
+	}
+	env, err := s.env.For(ctx, e.ref)
+	if err != nil {
+		return fmt.Errorf("resolve the environment: %w", err)
+	}
+	env = withJobName(env, e.ref)
+	if h := e.action.HTTP; h != nil && h.Bearer != nil {
+		name, value, err := s.bearer(ctx, e.ref, h.Bearer)
+		if err != nil {
+			return err
+		}
+		env[name] = value
+	}
+	req := steps.Request{
+		Ref:        e.ref,
+		Deployment: runID,
+		Step:       model.Step{Name: e.ref.Service, Action: e.action, Timeout: model.D(e.timeout), Secrets: e.secrets, Retry: e.retry},
+		Env:        env,
+	}
+	return s.runner.Run(ctx, req, out)
+}
+
+// withJobName copies env (the resolver's map is not ours to change) and adds the variable that tells a command which job
+// runs it.
+func withJobName(env map[string]string, ref model.Ref) map[string]string {
+	out := make(map[string]string, len(env)+1)
+	for k, v := range env {
+		out[k] = v
+	}
+	out["KEELSON_JOB"] = ref.String()
+	return out
+}
+
+// bearer resolves the token of an HTTP action and the name it travels under in the request's environment: the name of
+// the project secret, or of the variable of the service it is read from.
+func (s *Scheduler) bearer(ctx context.Context, ref model.Ref, b *model.Bearer) (name, value string, err error) {
+	if b.Secret != "" {
+		value, err = s.env.Secret(ctx, ref, b.Secret)
+		if err != nil {
+			return "", "", fmt.Errorf("bearer secret %s: %w", b.Secret, err)
+		}
+		if value == "" {
+			return "", "", fmt.Errorf("bearer secret %s has no value", b.Secret)
+		}
+		return b.Secret, value, nil
+	}
+	from := model.Of(ref.Project, b.From, ref.Env)
+	vars, err := s.env.For(ctx, from)
+	if err != nil {
+		return "", "", fmt.Errorf("bearer from %s: %w", b.From, err)
+	}
+	value = vars[b.Env]
+	if value == "" {
+		return "", "", fmt.Errorf("%s of %s is not set", b.Env, b.From)
+	}
+	return b.Env, value, nil
+}
+
+// redact removes from an error message the address of an HTTP action: a URL may carry a token in its query, and some
+// HTTP clients put the whole URL in their errors.
+func redact(msg string, h *model.HTTPAction) string {
+	if h == nil || h.URL == "" {
+		return msg
+	}
+	msg = strings.ReplaceAll(msg, h.URL, redactedURL(h.URL))
+	if u, err := url.Parse(h.URL); err == nil && u.RawQuery != "" {
+		msg = strings.ReplaceAll(msg, u.RawQuery, "[redacted]")
+	}
+	return msg
+}
+
+func redactedURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "[redacted]"
+	}
+	return u.Scheme + "://" + u.Host + u.Path
+}
+
+// report raises job.failed once a failure streak reaches alert_after, and job.recovered when a job that had alerted
+// succeeds again.
+func (s *Scheduler) report(e *entry, status, detail, output string) {
 	if s.emit == nil {
 		return
 	}
-	runs, err := s.store.JobRuns(context.Background(), j.Name, failureLookback)
+	runs, err := s.runsOf(context.Background(), e.ref, failureLookback)
 	if err != nil {
-		s.log.Error("read job history", "job", j.Name, "err", err)
+		s.log.Error("read job history", "job", e.ref.String(), "err", err)
 		return
 	}
 	// runs[0] is the run that just ended.
 	if status == store.JobFailed {
-		if streak := failureStreak(runs); streak >= j.AlertThreshold() {
-			s.alertFailure(j, streak, detail, output)
+		if streak := failureStreak(runs); streak >= e.alertAfter {
+			s.alertFailure(e, streak, detail, output)
 		}
 		return
 	}
 	// A streak that alerted ends here (the ledger knows it; an agent upgraded in the middle of one is told by the history).
-	_, alerted := s.alertOf(j.Name)
-	s.clearAlert(j.Name)
-	if alerted || (len(runs) > 1 && failureStreak(runs[1:]) >= j.AlertThreshold()) {
+	_, alerted := s.alertOf(e.ref)
+	s.clearAlert(e.ref)
+	if alerted || (len(runs) > 1 && failureStreak(runs[1:]) >= e.alertAfter) {
 		s.emit.Emit(notify.Event{
-			Type: config.EventJobRecovered, Severity: notify.SeverityInfo, Job: j.Name,
-			Title: fmt.Sprintf("job %s is working again", j.Name),
+			Type: "job.recovered", Severity: notify.SeverityInfo, Ref: e.ref,
+			Title: fmt.Sprintf("job %s is working again", e.ref),
 		})
 	}
 }
@@ -393,13 +627,13 @@ func (s *Scheduler) report(j config.Job, status, detail, output string) {
 // alertFailure raises job.failed for a failure streak that reached alert_after. It is raised when none was for this
 // streak, again when the last one did not get through (Telegram unreachable at that moment: silence would follow until a
 // success), and again each realert_after while the streak goes on. What was sent, and whether it arrived, is remembered.
-func (s *Scheduler) alertFailure(j config.Job, streak int, detail, output string) {
+func (s *Scheduler) alertFailure(e *entry, streak int, detail, output string) {
 	now := s.now()
-	last, had := s.alertOf(j.Name)
+	last, had := s.alertOf(e.ref)
 	switch {
 	case !had:
 	case !last.Delivered && now.Sub(last.At) >= retryUndelivered:
-	case last.Delivered && j.Realert() > 0 && now.Sub(last.At) >= j.Realert():
+	case last.Delivered && e.realert > 0 && now.Sub(last.At) >= e.realert:
 	default:
 		return
 	}
@@ -409,18 +643,36 @@ func (s *Scheduler) alertFailure(j config.Job, streak int, detail, output string
 	}
 	// What an HTTP endpoint answered stays in the run's output, not in the message: an error page is not for a chat. A
 	// command's last line is, as it usually says what went wrong.
-	if j.Kind() != "http" {
+	if e.kind != KindHTTP {
 		if line := lastLine(output); line != "" {
 			msg += "\n" + line
 		}
 	}
 	// Pending until the notifier says: a second failed run in the next seconds must not send it twice.
-	s.setAlert(j.Name, notify.JobAlert{At: now, Delivered: false})
+	s.setAlert(e.ref, notify.JobAlert{At: now, Delivered: false})
 	s.emit.Emit(notify.Event{
-		Type: config.EventJobFailed, Severity: notify.SeverityWarning, Job: j.Name,
-		Title: fmt.Sprintf("job %s failed", j.Name), Message: msg,
-		Done: func(delivered bool) { s.setAlert(j.Name, notify.JobAlert{At: now, Delivered: delivered}) },
+		Type: "job.failed", Severity: notify.SeverityWarning, Ref: e.ref,
+		Title: fmt.Sprintf("job %s failed", e.ref), Message: msg,
+		Done: func(delivered bool) { s.setAlert(e.ref, notify.JobAlert{At: now, Delivered: delivered}) },
 	})
+}
+
+// runsOf returns the newest runs of a job, leaving out the restores a database recorded under the same reference.
+func (s *Scheduler) runsOf(ctx context.Context, ref model.Ref, limit int) ([]store.JobRun, error) {
+	page, err := s.store.JobRuns(ctx, ref, "", keepRuns)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.JobRun, 0, limit)
+	for _, r := range page.Items {
+		if r.Trigger == TriggerRestore {
+			continue
+		}
+		if out = append(out, r); len(out) == limit {
+			break
+		}
+	}
+	return out, nil
 }
 
 // noteMissed finds the scheduled runs that did not happen because the agent was not running (a restart, a reboot of the
@@ -429,17 +681,17 @@ func (s *Scheduler) alertFailure(j config.Job, streak int, detail, output string
 // a week are not counted.
 func (s *Scheduler) noteMissed(now time.Time) {
 	ctx := context.Background()
-	for _, j := range s.jobList() {
-		if j.Paused {
+	for _, e := range s.entryList() {
+		if e.paused || !e.hasSched {
 			continue
 		}
-		runs, err := s.store.JobRuns(ctx, j.Name, keepRuns)
+		runs, err := s.runsOf(ctx, e.ref, keepRuns)
 		if err != nil {
 			continue
 		}
 		var last time.Time
 		for _, r := range runs { // newest first
-			if r.Trigger == "schedule" || r.Trigger == "catch-up" {
+			if r.Trigger == TriggerSchedule || r.Trigger == TriggerCatchUp {
 				last = r.StartedAt
 				break
 			}
@@ -449,8 +701,7 @@ func (s *Scheduler) noteMissed(now time.Time) {
 		}
 		var first, latest time.Time
 		count := 0
-		sched := j.ParsedSchedule()
-		for t := sched.Next(last); !t.IsZero() && t.Before(now.Add(-time.Minute)) && count < 10000; t = sched.Next(t) {
+		for t := e.sched.Next(last); !t.IsZero() && t.Before(now.Add(-time.Minute)) && count < 10000; t = e.sched.Next(t) {
 			if now.Sub(t) > 7*24*time.Hour {
 				continue
 			}
@@ -465,26 +716,25 @@ func (s *Scheduler) noteMissed(now time.Time) {
 		}
 		detail := fmt.Sprintf("%d scheduled run(s) did not happen between %s and %s: the agent was not running", count, first.UTC().Format("2006-01-02 15:04"), latest.UTC().Format("2006-01-02 15:04"))
 		id := store.NewID()
-		if err := s.store.CreateJobRun(ctx, store.JobRun{ID: id, Job: j.Name, Trigger: "schedule", Status: store.JobRunning, StartedAt: latest}); err == nil {
+		if err := s.store.CreateJobRun(ctx, store.JobRun{ID: id, Ref: e.ref, Trigger: TriggerSchedule, Status: store.JobRunning, StartedAt: latest}); err == nil {
 			_ = s.store.FinishJobRun(ctx, id, store.JobMissed, detail, "", latest)
 		}
-		s.log.Warn("scheduled runs were missed", "job", j.Name, "count", count, "first", first, "last", latest)
+		s.log.Warn("scheduled runs were missed", "job", e.ref.String(), "count", count, "first", first, "last", latest)
 		if s.emit != nil {
 			s.emit.Emit(notify.Event{
-				Type: config.EventJobMissed, Severity: notify.SeverityWarning, Job: j.Name,
-				Title: fmt.Sprintf("job %s missed %d run(s)", j.Name, count), Message: detail + ".",
+				Type: "job.missed", Severity: notify.SeverityWarning, Ref: e.ref,
+				Title: fmt.Sprintf("job %s missed %d run(s)", e.ref, count), Message: detail + ".",
 			})
 		}
-		if j.CatchUp {
-			if _, _, err := s.start(j, "catch-up"); err != nil {
-				s.log.Error("could not run a missed job late", "job", j.Name, "err", err)
+		if e.catchUp {
+			if _, _, err := s.start(ctx, e, TriggerCatchUp); err != nil {
+				s.log.Error("could not run a missed job late", "job", e.ref.String(), "err", err)
 			}
 		}
 	}
 }
 
-// failureStreak counts the failures at the head of runs (newest first),
-// ignoring skipped runs and runs still going.
+// failureStreak counts the failures at the head of runs (newest first), ignoring skipped runs and runs still going.
 func failureStreak(runs []store.JobRun) int {
 	n := 0
 	for _, r := range runs {
@@ -511,83 +761,9 @@ func lastLine(s string) string {
 	return s
 }
 
-func (s *Scheduler) runHTTP(ctx context.Context, j config.Job, out *tail) error {
-	h := j.HTTP
-	var body io.Reader
-	if h.Body != "" {
-		body = strings.NewReader(h.Body)
-	}
-	req, err := http.NewRequestWithContext(ctx, h.Method, h.URL, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("User-Agent", "keelson-agent")
-	if h.Body != "" {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	for k, v := range h.Headers {
-		req.Header.Set(k, v)
-	}
-	if b := h.Bearer; b != nil {
-		secret, err := s.bearer(b)
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Authorization", "Bearer "+secret)
-	}
-
-	resp, err := s.http.Do(req)
-	if err != nil {
-		// Go puts the URL in this error and the URL may carry a token.
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			return fmt.Errorf("request failed: %w", ue.Err)
-		}
-		return err
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, maxBody))
-	out.write(strings.TrimSpace(string(b)))
-
-	if !statusOK(resp.StatusCode, h.ExpectStatus) {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	return nil
-}
-
-func statusOK(code int, expected []int) bool {
-	if len(expected) == 0 {
-		return code/100 == 2
-	}
-	for _, e := range expected {
-		if e == code {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Scheduler) bearer(b *config.JobBearer) (string, error) {
-	if b.File != "" {
-		raw, err := os.ReadFile(b.File)
-		if err != nil {
-			return "", fmt.Errorf("read bearer secret: %w", err)
-		}
-		secret := strings.TrimSpace(string(raw))
-		if secret == "" {
-			return "", errors.New("the bearer secret file is empty")
-		}
-		return secret, nil
-	}
-	return s.apps.EnvVar(b.App, b.Env)
-}
-
 // Status describes a configured job for the API.
 type Status struct {
-	Name string `json:"name"`
-	// Project is the job's label: written in the job, or the project of the file it is in. Empty when neither says (the
-	// dashboard then derives it from the app the job calls).
-	Project  string        `json:"project,omitempty"`
+	model.Ref
 	Schedule string        `json:"schedule"`
 	Timezone string        `json:"timezone"`
 	Kind     string        `json:"kind"`
@@ -598,45 +774,53 @@ type Status struct {
 	LastRun  *store.JobRun `json:"last_run,omitempty"`
 }
 
-// target describes what a job does without secrets: a URL may carry a token
-// in its query, and command arguments may carry anything.
-func target(j config.Job) string {
-	switch j.Kind() {
-	case "http":
-		u, err := url.Parse(j.HTTP.URL)
-		if err != nil {
-			return j.HTTP.Method
+// target describes what a job does without secrets: a URL may carry a token in its query, and command arguments may
+// carry anything.
+func target(e *entry) string {
+	a := e.action
+	switch e.kind {
+	case KindHTTP:
+		method := a.HTTP.Method
+		if method == "" {
+			method = "GET"
 		}
-		return fmt.Sprintf("%s %s://%s%s", j.HTTP.Method, u.Scheme, u.Host, u.Path)
-	case "host":
-		return j.Host[0]
-	case "backup":
-		return "backup of database " + j.Database
+		u, err := url.Parse(a.HTTP.URL)
+		if err != nil {
+			return method
+		}
+		return fmt.Sprintf("%s %s://%s%s", method, u.Scheme, u.Host, u.Path)
+	case KindHost:
+		return a.Host[0]
+	case KindBackup:
+		return "backup of database " + a.Backup
 	}
-	return "container of " + j.Container.App
+	if a.Run != nil && a.Run.Image.Name != "" {
+		return "container of image " + a.Run.Image.Name
+	}
+	return "container"
 }
 
-// Jobs lists every job with its next and last run.
+// Jobs lists every job with its next and last run, ordered by reference.
 func (s *Scheduler) Jobs(ctx context.Context) ([]Status, error) {
-	list := s.jobList()
+	list := s.entryList()
 	out := make([]Status, 0, len(list))
-	for _, j := range list {
-		tz := j.Timezone
+	for _, e := range list {
+		tz := e.timezone
 		if tz == "" {
 			tz = "UTC"
 		}
-		st := Status{Name: j.Name, Project: j.Project, Schedule: j.Cron, Timezone: tz, Kind: j.Kind(), Target: target(j), Paused: j.Paused}
+		st := Status{Ref: e.ref, Schedule: e.cron, Timezone: tz, Kind: e.kind, Target: target(e), Paused: e.paused}
 		s.mu.Lock()
-		if js := s.state[j.Name]; js != nil {
+		if js := s.state[e.ref]; js != nil {
 			st.Running = js.running
-			if !j.Paused && !js.next.IsZero() {
+			if !e.paused && !js.next.IsZero() {
 				next := js.next.UTC()
 				st.NextRun = &next
 			}
 		}
 		s.mu.Unlock()
 
-		runs, err := s.store.JobRuns(ctx, j.Name, 1)
+		runs, err := s.runsOf(ctx, e.ref, 1)
 		if err != nil {
 			return nil, err
 		}
@@ -648,73 +832,36 @@ func (s *Scheduler) Jobs(ctx context.Context) ([]Status, error) {
 	return out, nil
 }
 
-// Runs returns a job's recent runs, newest first.
-func (s *Scheduler) Runs(ctx context.Context, name string, limit int) ([]store.JobRun, error) {
-	if _, ok := s.job(name); !ok {
-		return nil, ErrUnknownJob
+// Runs returns one page of a job's runs, newest first (the page size and the cursor are the store's). The restores a
+// database recorded under its reference are included: they are told apart by their trigger.
+func (s *Scheduler) Runs(ctx context.Context, ref model.Ref, cursor string, limit int) (store.Page[store.JobRun], error) {
+	if _, ok := s.entry(ref); !ok {
+		return store.Page[store.JobRun]{}, ErrUnknownJob
 	}
-	return s.store.JobRuns(ctx, name, limit)
+	return s.store.JobRuns(ctx, ref, cursor, limit)
 }
 
-// jobList is the jobs in force. The slice is never modified, only replaced by a reload.
-func (s *Scheduler) jobList() []config.Job {
+// entryList is the jobs in force, ordered by reference. The entries are never modified, only replaced by a reload.
+func (s *Scheduler) entryList() []*entry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.cfg.Jobs
+	out := make([]*entry, 0, len(s.entries))
+	for _, e := range s.entries {
+		out = append(out, e)
+	}
+	sortEntries(out)
+	return out
 }
 
-func (s *Scheduler) job(name string) (config.Job, bool) {
+func (s *Scheduler) entry(ref model.Ref) (*entry, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.cfg.Job(name)
+	e, ok := s.entries[ref]
+	return e, ok
 }
 
-// configured reports whether a job is in the configuration in force. The caller holds s.mu.
-func (s *Scheduler) configured(name string) bool {
-	_, ok := s.cfg.Job(name)
-	return ok
-}
-
-// Prepare implements confmgr.Applier. Jobs can always follow a new configuration: runs in progress finish with
-// the definition they started with.
-func (s *Scheduler) Prepare(_, next *config.Config) (func(), error) {
-	return func() { s.reload(next) }, nil
-}
-
-// reload swaps the job definitions. A job whose schedule did not change keeps its next time; a new, resumed or
-// rescheduled one gets a fresh one; a paused one has none. A job that is running keeps its running flag.
-func (s *Scheduler) reload(next *config.Config) {
-	now := s.now()
-	s.mu.Lock()
-	previous := map[string]config.Job{}
-	for _, j := range s.cfg.Jobs {
-		previous[j.Name] = j
-	}
-	state := map[string]*jobState{}
-	for _, j := range next.Jobs {
-		st := s.state[j.Name]
-		if st == nil {
-			st = &jobState{}
-		}
-		old, existed := previous[j.Name]
-		switch {
-		case j.Paused:
-			st.next = time.Time{}
-		case !existed || old.Paused || old.Cron != j.Cron || old.Timezone != j.Timezone || st.next.IsZero():
-			st.next = j.ParsedSchedule().Next(now)
-		}
-		state[j.Name] = st
-	}
-	// A removed job that is still running stays known until it finishes, so its run can be recorded.
-	for name, st := range s.state {
-		if _, ok := state[name]; !ok && st.running {
-			state[name] = st
-		}
-	}
-	s.cfg, s.state = next, state
-	s.mu.Unlock()
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
+func sortEntries(list []*entry) {
+	slices.SortFunc(list, func(a, b *entry) int {
+		return cmp.Or(strings.Compare(a.ref.Project, b.ref.Project), strings.Compare(a.ref.Env, b.ref.Env), strings.Compare(a.ref.Service, b.ref.Service))
+	})
 }

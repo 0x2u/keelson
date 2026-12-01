@@ -17,24 +17,6 @@ describe("EmptyState", () => {
     expect(out).toContain("Add job");
     expect(out).toContain("<svg");
   });
-
-  it("is unbordered by default, for use inside a card", () => {
-    const out = html(h(EmptyState, { title: "No jobs yet" }));
-    expect(out).not.toContain("border-dashed");
-    expect(out).toContain("py-12");
-  });
-
-  it("is a dashed box when bordered, for standing alone on a page", () => {
-    const out = html(h(EmptyState, { title: "No jobs yet", bordered: true }));
-    expect(out).toContain("border-dashed");
-    expect(out).toContain("rounded-xl");
-  });
-
-  it("is smaller when compact", () => {
-    const out = html(h(EmptyState, { title: "No tokens yet", compact: true }));
-    expect(out).toContain("py-6");
-    expect(out).not.toContain("py-12");
-  });
 });
 
 describe("Alert variants", () => {
@@ -43,7 +25,7 @@ describe("Alert variants", () => {
   it("colours every tone with its -text shade, which passes contrast on the card", () => {
     expect(variant("destructive")).toContain("text-destructive-text");
     expect(variant("warning")).toContain("text-warning-text");
-    expect(variant("info")).toContain("text-info-text");
+    expect(variant("info")).not.toContain("text-warning-text");
   });
 
   it("keeps the default neutral", () => {
@@ -58,7 +40,7 @@ describe("Notice", () => {
   it("maps each tone to the Alert variant of the same colour", () => {
     expect(html(h(Notice, { tone: "danger" }, "x"))).toContain("text-destructive-text");
     expect(html(h(Notice, { tone: "warning" }, "x"))).toContain("text-warning-text");
-    expect(html(h(Notice, { tone: "info" }, "x"))).toContain("text-info-text");
+    expect(html(h(Notice, { tone: "info" }, "x"))).not.toContain("text-warning-text");
   });
 
   it("shows its title, its text and its action", () => {

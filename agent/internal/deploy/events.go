@@ -1,0 +1,142 @@
+package deploy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/notify"
+	"github.com/0x2u/keelson/agent/internal/store"
+)
+
+// DeploymentEvent is the data of the events of the server's stream that tell a deployment moved: type
+// "deployment.<status>", "deployment.pending_approval" for one that waits for an approval.
+type DeploymentEvent struct {
+	Status     string `json:"status"`
+	WaitingFor string `json:"waiting_for,omitempty"`
+	Version    string `json:"version"`
+	Trigger    string `json:"trigger"`
+	Error      string `json:"error,omitempty"`
+}
+
+// publish appends the state of a deployment to the server's event stream, for the clients that follow it.
+func (e *Engine) publish(dep store.Deployment) {
+	typ := "deployment." + dep.Status
+	if dep.Status == store.StatusPending && dep.WaitingFor == store.WaitApproval {
+		typ = "deployment.pending_approval"
+	}
+	data, err := json.Marshal(DeploymentEvent{Status: dep.Status, WaitingFor: dep.WaitingFor, Version: dep.Version, Trigger: dep.Trigger, Error: dep.Error})
+	if err == nil {
+		_, err = e.st.AddServerEvent(context.Background(), store.ServerEvent{Time: e.now(), Type: typ, Ref: dep.Ref, DeploymentID: dep.ID, Data: data})
+	}
+	if err != nil {
+		e.log.Error("record a server event", "type", typ, "id", dep.ID, "err", err)
+	}
+}
+
+// emit sends one event, if there is anywhere to send it.
+func (e *Engine) emit(ev notify.Event) {
+	if e.o.Emitter == nil {
+		return
+	}
+	if ev.Server == "" {
+		ev.Server = e.serverName()
+	}
+	if ev.Time.IsZero() {
+		ev.Time = e.now()
+	}
+	e.o.Emitter.Emit(ev)
+}
+
+// label is how a notification names a service: project/service, with the environment unless it is production.
+func label(ref model.Ref) string {
+	if ref.Env == model.EnvProduction {
+		return ref.Project + "/" + ref.Service
+	}
+	return ref.String()
+}
+
+// emitPendingApproval tells the channels a deployment waits for somebody to approve it.
+func (e *Engine) emitPendingApproval(in Instance, dep store.Deployment) {
+	by := ""
+	if dep.Actor != "" {
+		by = " asked by " + dep.Actor
+	}
+	e.emit(notify.Event{
+		Type: "deployment.pending_approval", Severity: notify.SeverityInfo, Ref: dep.Ref, DeploymentID: dep.ID, Version: dep.Version,
+		Title:   label(dep.Ref) + ": " + versionOf(dep.Version) + " waits for an approval",
+		Message: "A deployment" + by + " waits for somebody to approve or reject it.",
+	})
+}
+
+// emitFinished reports how a deployment ended. It works from the record, so the event carries exactly what the history
+// shows. The words are the verbs of the product: Deploy and Roll back; a deployment is never a noun in a title.
+func (e *Engine) emitFinished(dep store.Deployment) {
+	if e.o.Emitter == nil || dep.Trigger == TriggerPreview {
+		return // a preview comes and goes with its pull request: the pull request's status says how it went
+	}
+	rollback := dep.Trigger == TriggerRollback
+	name := label(dep.Ref)
+	ev := notify.Event{Type: "deployment." + dep.Status, Ref: dep.Ref, DeploymentID: dep.ID, Version: dep.Version, Message: dep.Error}
+	switch dep.Status {
+	case store.StatusSucceeded:
+		ev.Severity = notify.SeverityInfo
+		ev.Title = name + " deployed " + versionOf(dep.Version)
+		if rollback {
+			ev.Title = name + " rolled back to " + versionOf(dep.Version)
+		}
+		ev.Message = ""
+		if dep.FinishedAt != nil && dep.StartedAt != nil {
+			ev.Message = fmt.Sprintf("Took %s.", dep.FinishedAt.Sub(*dep.StartedAt).Round(time.Second))
+		}
+	case store.StatusFailed:
+		ev.Severity = notify.SeverityWarning
+		ev.Title = name + ": deploy failed"
+		if rollback {
+			ev.Title = name + ": rollback failed"
+		}
+		if dep.ServingVersion != "" {
+			ev.Message = versionOf(dep.ServingVersion) + " is still serving. " + dep.Error
+		}
+	case store.StatusRolledBack:
+		ev.Severity = notify.SeverityWarning
+		ev.Title = name + ": deploy rolled back"
+		if rollback {
+			ev.Title = name + ": rollback failed"
+		}
+		ev.Message = versionOf(dep.ServingVersion) + " is serving again. " + dep.Error
+	case store.StatusRollbackFailed:
+		ev.Severity = notify.SeverityCritical
+		ev.Title = name + ": deploy failed and the previous version could not be restored"
+		if rollback {
+			ev.Title = name + ": rollback failed"
+		}
+		ev.Message = "The service may be down. " + dep.Error
+	default:
+		return // cancelled, blocked: what the record says is enough
+	}
+	e.emit(ev)
+}
+
+// shaTag matches a tag that is a full commit hash, which is what a build tags its image with.
+var shaTag = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// versionOf is how a notification names a version: for an image reference its tag (a commit hash cut to seven
+// characters) or the start of its digest; any other version as it is.
+func versionOf(version string) string {
+	if _, digest, ok := strings.Cut(version, "@sha256:"); ok {
+		return "sha256:" + digest[:min(12, len(digest))]
+	}
+	repo, tag := splitImage(version)
+	switch {
+	case tag == "" || repo == version:
+		return version
+	case shaTag.MatchString(tag):
+		return tag[:7]
+	}
+	return tag
+}

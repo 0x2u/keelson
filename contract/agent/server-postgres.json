@@ -1,0 +1,16 @@
+{
+  "container": "keelson-postgres",
+  "databases": [],
+  "exists": false,
+  "host": "keelson-postgres",
+  "image": "postgres:16-alpine",
+  "major": 16,
+  "memory_bytes": 536870912,
+  "network": "keelson",
+  "port": 0,
+  "running": false,
+  "settings_current": true,
+  "size_bytes": 0,
+  "state": "missing",
+  "volume": "keelson-postgres-data"
+}

@@ -25,7 +25,7 @@ export function ConnectMachine() {
             <CardTitle role="status">{progress.name} connected</CardTitle>
           </div>
           <CardDescription>
-            The machine is online. Choose it under <em>Build on</em> in an app&apos;s Source page; it builds images and the dashboard sends them to the server that runs the app.
+            The machine is online. Choose it under <em>Build on</em> in a service&apos;s Source page; it builds images and the dashboard sends them to the server that runs the service.
           </CardDescription>
         </CardHeader>
         <CardFooter>

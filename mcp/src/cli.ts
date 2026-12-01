@@ -10,7 +10,7 @@ export interface Io {
   stderr: (line: string) => void;
 }
 
-const USAGE = `keelson-mcp ${VERSION}: MCP server (stdio) for Keelson, a client of the dashboard API v1.
+const USAGE = `keelson-mcp ${VERSION}: MCP server (stdio) for Keelson, a client of the dashboard's operator API (/api/v1).
 
 Usage: keelson-mcp [--check | --help | --version]
 

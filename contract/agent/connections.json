@@ -1,0 +1,33 @@
+{
+  "items": [
+    {
+      "defined": true,
+      "fields": {
+        "access_key_id": "AKIAEXAMPLE",
+        "bucket": "backups",
+        "endpoint": "https://s3.example.com",
+        "region": "eu"
+      },
+      "missing": [
+        "secret_access_key"
+      ],
+      "name": "s3/backups",
+      "secrets_set": [],
+      "type": "s3",
+      "used_by": []
+    },
+    {
+      "defined": true,
+      "fields": {
+        "chat_id": "-1001234567890"
+      },
+      "missing": [
+        "token"
+      ],
+      "name": "telegram/ops",
+      "secrets_set": [],
+      "type": "telegram",
+      "used_by": []
+    }
+  ]
+}

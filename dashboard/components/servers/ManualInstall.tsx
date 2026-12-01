@@ -3,7 +3,7 @@
 import { DownloadIcon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { importBundleAction, type InstallResult } from "@/app/server-install-actions";
-import { CheckboxField, FieldShell, SegmentedControl, TextField, describeField } from "@/components/forms/fields";
+import { FieldShell, SegmentedControl, TextField, describeField } from "@/components/forms/fields";
 import { CodeBlock, InstallFailure, InstallSuccess } from "@/components/servers/install-outcome";
 import { WhatThisDoes } from "@/components/servers/WhatThisDoes";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,6 @@ const PORT = "7443";
 export function ManualInstall() {
   const [arch, setArch] = useState("amd64");
   const [host, setHost] = useState("");
-  const [nginx, setNginx] = useState(false);
   const [bundle, setBundle] = useState("");
   const [name, setName] = useState("");
   const [result, setResult] = useState<InstallResult | null>(null);
@@ -25,7 +24,7 @@ export function ManualInstall() {
   const file = `keelson-agent-linux-${arch}`;
   const target = host.trim() || "SERVER_ADDRESS";
   const copyCommand = `scp ${file} USER@${target}:`;
-  const installCommand = `chmod +x ${file} && sudo ./${file} install --host ${target}${nginx ? " --nginx" : ""} > bundle.json`;
+  const installCommand = `chmod +x ${file} && sudo ./${file} install --host ${target} --no-enrolment-code > bundle.json`;
 
   function add() {
     setResult(null);
@@ -73,7 +72,6 @@ export function ManualInstall() {
         <section className="space-y-3">
           <h3 className="text-sm font-medium">2. Copy it to the server and install it</h3>
           <TextField id="manual-host" label="Server address" value={host} onChange={setHost} placeholder="203.0.113.10 or server.example.com" help="The address this dashboard will use to reach the agent. It fills the commands below." className="max-w-md" mono />
-          <CheckboxField id="manual-nginx" label="Prepare for nginx on this server" checked={nginx} onChange={setNginx} help="Adds a directory for the upstream file and the right to test and reload nginx, nothing else." />
           <CodeBlock value={copyCommand} label="Copy the scp command" />
           <CodeBlock value={installCommand} label="Copy the install command" />
           <p className="text-xs text-muted-foreground">

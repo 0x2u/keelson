@@ -1,4 +1,4 @@
-import type { ServerDelivery } from "@/lib/agent-types";
+import type { Delivery } from "@/contract/types";
 
 // The four numbers a delivery team is judged by (DORA), for the whole fleet. Each agent computes its own over the same
 // window and sends the durations it measured, not only its medians: a median of medians is not a median, so the pooling
@@ -6,19 +6,47 @@ import type { ServerDelivery } from "@/lib/agent-types";
 //
 // Nothing here is desired state and nothing is stored: it is what the servers answered, added up.
 
-/** The windows the page offers; the agent keeps outages for 30 days, which is the longest. */
-export const RANGES = ["24h", "7d", "30d"] as const;
-export type Range = (typeof RANGES)[number];
+/** The windows the page offers, in the days the agent is asked for; it keeps outages for 30 days, which is the longest. */
+export const RANGE_DAYS = { "1d": 1, "7d": 7, "30d": 30 } as const;
+export type Range = keyof typeof RANGE_DAYS;
+export const RANGES = Object.keys(RANGE_DAYS) as Range[];
 
 export function isRange(value: string | undefined): value is Range {
   return RANGES.includes(value as Range);
 }
 
+/** What the numbers are about: the whole fleet, one project, or one service of a project (a service needs its project). */
+export interface Scope {
+  project?: string;
+  service?: string;
+}
+
+/** The scope a URL asks for: a service without a project means nothing, so it is dropped. */
+export function parseScope(params: { project?: string | string[]; service?: string | string[] }): Scope {
+  const text = (p: string | string[] | undefined) => {
+    const v = Array.isArray(p) ? p[0] : p;
+    return v === undefined || v === "" ? undefined : v.slice(0, 100);
+  };
+  const project = text(params.project);
+  const service = text(params.service);
+  return project === undefined ? {} : { project, ...(service === undefined ? {} : { service }) };
+}
+
+/** The address of the page for a range and a scope; the defaults (30 days, the whole fleet) are left out. */
+export function deliveryHref(range: Range, scope: Scope = {}): string {
+  const q = new URLSearchParams();
+  if (range !== "30d") q.set("range", range);
+  if (scope.project) q.set("project", scope.project);
+  if (scope.project && scope.service) q.set("service", scope.service);
+  const text = q.toString();
+  return text === "" ? "/delivery" : `/delivery?${text}`;
+}
+
 /** One server's answer, or why it is missing. */
 export interface ServerReport {
   server: { id: string; name: string };
-  delivery: ServerDelivery | null;
-  /** Set when the server could not be read, or is too old for the route. */
+  delivery: Delivery | null;
+  /** Set when the server could not be read. */
   problem?: string;
 }
 

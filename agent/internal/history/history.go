@@ -1,5 +1,6 @@
 // Package history keeps a short record of what the containers use: every interval it takes one sample of each running
-// container and stores it, and what is older than the retention is deleted. It is what the dashboard charts.
+// container and stores it. What is older than platform.retention is deleted by store.Prune, not here. It is what the
+// dashboard charts.
 package history
 
 import (
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
 )
@@ -16,18 +18,9 @@ import (
 const (
 	// Interval is the time between two cycles: 2,880 samples a day for a container.
 	Interval = 30 * time.Second
-	// Retention is how long samples are kept.
-	Retention = 24 * time.Hour
 
 	sampleTimeout = 5 * time.Second
 	parallel      = 8
-)
-
-// Labels that make a container short-lived or a helper of a deployment: they are not part of an app's history.
-const (
-	appLabel     = "keelson.app"
-	jobLabel     = "keelson.job"
-	releaseLabel = "keelson.release"
 )
 
 // Engine is what the recorder needs from Docker.
@@ -39,13 +32,11 @@ type Engine interface {
 // Sink stores what was sampled.
 type Sink interface {
 	AddStats(ctx context.Context, samples []store.StatSample) error
-	PruneStats(ctx context.Context, before time.Time) error
 }
 
 // HostSink stores what was sampled of the host.
 type HostSink interface {
 	AddHostSample(ctx context.Context, x store.HostSample) error
-	PruneHostStats(ctx context.Context, before time.Time) error
 }
 
 // Recorder samples the running containers, and the host when it is given a way to.
@@ -88,17 +79,25 @@ func (r *Recorder) Run(ctx context.Context) {
 	}
 }
 
-// seriesOf is the app a container serves, or its own name. The history of an app follows it across deployments, each of
-// which runs a new container; a job or a release step is a one-off and gets its own name.
-func seriesOf(c docker.Container) string {
-	if app := c.Labels[appLabel]; app != "" && c.Labels[jobLabel] == "" && c.Labels[releaseLabel] == "" {
-		return app
+// serviceOf is the service a container serves, read from its labels (a name is never parsed), and the zero reference
+// for every other container. The history of a service follows it across deployments, each of which runs a new
+// container; a step or a job container is a one-off and, like a container the agent does not manage, is recorded under
+// its own name.
+func serviceOf(c docker.Container) model.Ref {
+	if c.Labels[model.LabelManaged] != "true" {
+		return model.Ref{}
 	}
-	return c.Name
+	if role := c.Labels[model.LabelRole]; role != model.RoleService && role != model.RolePrevious {
+		return model.Ref{}
+	}
+	ref := model.Ref{Project: c.Labels[model.LabelProject], Service: c.Labels[model.LabelService], Env: c.Labels[model.LabelEnv]}
+	if !ref.Valid() {
+		return model.Ref{}
+	}
+	return ref
 }
 
-// Sample takes one cycle: every running container once, all stamped with the same instant, then deletes what is past the
-// retention. A container that cannot be sampled (it stopped meanwhile) is skipped: the others still count.
+// Sample takes one cycle: every running container once, all stamped with the same instant. A container that cannot be sampled (it stopped meanwhile) is skipped: the others still count.
 func (r *Recorder) Sample(ctx context.Context) error {
 	at := r.now()
 	// The host does not depend on the engine: its load is worth recording while the engine is down, which is when it is
@@ -126,7 +125,7 @@ func (r *Recorder) Sample(ctx context.Context) error {
 				return
 			}
 			mu.Lock()
-			samples = append(samples, store.StatSample{Time: at, Series: seriesOf(c), Container: c.Name, CPUPercent: st.CPUPercent, MemUsage: st.MemUsage, MemLimit: st.MemLimit})
+			samples = append(samples, store.StatSample{Time: at, Ref: serviceOf(c), Container: c.Name, CPUPercent: st.CPUPercent, MemUsage: st.MemUsage, MemLimit: st.MemLimit})
 			mu.Unlock()
 		}()
 	}
@@ -135,13 +134,10 @@ func (r *Recorder) Sample(ctx context.Context) error {
 	if err := r.out.AddStats(ctx, samples); err != nil {
 		return err
 	}
-	if err := r.out.PruneStats(ctx, at.Add(-Retention)); err != nil {
-		return err
-	}
 	return hostErr
 }
 
-// sampleHost records one cycle of the host, then deletes what is past the retention.
+// sampleHost records one cycle of the host.
 func (r *Recorder) sampleHost(ctx context.Context, at time.Time) error {
 	if r.host == nil {
 		return nil
@@ -157,10 +153,7 @@ func (r *Recorder) sampleHost(ctx context.Context, at time.Time) error {
 	if h.Disk != nil {
 		x.DiskTotal, x.DiskFree = h.Disk.Total, h.Disk.Free
 	}
-	if err := r.hout.AddHostSample(ctx, x); err != nil {
-		return err
-	}
-	return r.hout.PruneHostStats(ctx, at.Add(-Retention))
+	return r.hout.AddHostSample(ctx, x)
 }
 
 // one returns the second sample of a container's stream: the first has no CPU baseline.

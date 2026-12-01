@@ -287,8 +287,8 @@ jobs:
       - name: Run the demo
         run: scripts/demo-rollback.sh
 
-  # The JSON Schemas are made from the agent's structs: they must be what is committed, every example of the documentation
-  # must pass `config validate --strict` and the schema, and an invalid file must fail both.
+  # The JSON Schemas and the TypeScript types are made from the agent's structs: they must be what is committed, every example
+  # of the documentation must pass `config validate --strict` and the schemas, and an invalid file must fail both.
   config-schema:
     name: Configuration schema
     runs-on: ubuntu-latest
@@ -304,19 +304,33 @@ jobs:
           cache-dependency-path: agent/go.sum
       - name: The schema files are what the code makes
         run: go run ./cmd/genschema -check
+      - name: The generated types are what the code makes
+        run: go run ./cmd/gentypes -check
       - name: Every example passes config validate
         run: |
           go build -o "$RUNNER_TEMP/keelson-agent" ./cmd/keelson-agent
-          for f in ../docs/examples/*.apps.yaml; do "$RUNNER_TEMP/keelson-agent" config validate --strict --apps "$f"; done
-      - name: Every example passes the schema
+          mkdir -p "$RUNNER_TEMP/examples/projects.d"
+          cp ../docs/examples/server.yaml "$RUNNER_TEMP/examples/server.yaml"
+          cp ../docs/examples/projects/*.yaml "$RUNNER_TEMP/examples/projects.d/"
+          "$RUNNER_TEMP/keelson-agent" config validate --strict --config-dir "$RUNNER_TEMP/examples"
+      - name: Every example passes the schemas
         run: |
           pip install --quiet check-jsonschema==0.39.0
-          check-jsonschema --schemafile ../docs/json-schema/apps.schema.json ../docs/examples/*.apps.yaml
+          check-jsonschema --schemafile ../docs/json-schema/server.schema.json ../docs/examples/server.yaml
+          # A file may hold several projects, separated by `---`: the validator reads one document per file.
+          mkdir -p "$RUNNER_TEMP/documents"
+          for f in ../docs/examples/projects/*.yaml; do
+            awk -v out="$RUNNER_TEMP/documents/$(basename "$f" .yaml)" 'BEGIN { n = 0 } /^---[ ]*$/ { n++; next } { print > (out "-" n ".yaml") }' "$f"
+          done
+          for f in "$RUNNER_TEMP"/documents/*.yaml; do grep -q '^schema:' "$f" || rm "$f"; done
+          check-jsonschema --schemafile ../docs/json-schema/project.schema.json "$RUNNER_TEMP"/documents/*.yaml
       - name: A wrong file fails both
         run: |
-          printf 'apps:\n  - {name: web, image: x, helth_path: /h, stop_timeout: 30}\n' > "$RUNNER_TEMP/bad.yaml"
-          if "$RUNNER_TEMP/keelson-agent" config validate --apps "$RUNNER_TEMP/bad.yaml"; then echo "config validate accepted a wrong file"; exit 1; fi
-          if check-jsonschema --schemafile ../docs/json-schema/apps.schema.json "$RUNNER_TEMP/bad.yaml"; then echo "the schema accepted a wrong file"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/bad/projects.d"
+          cp ../docs/examples/server.yaml "$RUNNER_TEMP/bad/server.yaml"
+          printf 'schema: 2\nproject: shop\nservices:\n  web: {kind: container, image: x, run: {helth_path: /h}}\n' > "$RUNNER_TEMP/bad/projects.d/shop.yaml"
+          if "$RUNNER_TEMP/keelson-agent" config validate --config-dir "$RUNNER_TEMP/bad"; then echo "config validate accepted a wrong file"; exit 1; fi
+          if check-jsonschema --schemafile ../docs/json-schema/project.schema.json "$RUNNER_TEMP/bad/projects.d/shop.yaml"; then echo "the schema accepted a wrong file"; exit 1; fi
 
   # The metrics are what Prometheus will read: a real agent's answer must pass promtool's lint, and the example alert rules
   # must be valid and fire (and stay quiet) as their tests say.
@@ -345,8 +359,11 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/keelson-agent" ./cmd/keelson-agent
           token=$(openssl rand -hex 32)
-          KEELSON_TOKEN=$token "$RUNNER_TEMP/keelson-agent" serve --listen 127.0.0.1:7070 --data-dir "$RUNNER_TEMP" >"$RUNNER_TEMP/agent.log" 2>&1 &
-          for _ in $(seq 30); do curl -fs -H "Authorization: Bearer $token" http://127.0.0.1:7070/metrics >"$RUNNER_TEMP/metrics.txt" && break; sleep 1; done
+          mkdir -p "$RUNNER_TEMP/agent-config/projects.d"
+          printf 'schema: 2\nkind: server\nserver: ci\n' > "$RUNNER_TEMP/agent-config/server.yaml"
+          KEELSON_TOKEN=$token KEELSON_DEPLOY_SECRET=$(openssl rand -hex 32) "$RUNNER_TEMP/keelson-agent" run --listen 127.0.0.1:7070 \
+            --config-dir "$RUNNER_TEMP/agent-config" --data-dir "$RUNNER_TEMP/agent-data" >"$RUNNER_TEMP/agent.log" 2>&1 &
+          for _ in $(seq 30); do curl -fs -H "Authorization: Bearer $token" http://127.0.0.1:7070/v2/metrics >"$RUNNER_TEMP/metrics.txt" && break; sleep 1; done
           grep -q '^keelson_engine_up 1$' "$RUNNER_TEMP/metrics.txt"
           docker run --rm -i --entrypoint promtool "$PROMTOOL_IMAGE" check metrics <"$RUNNER_TEMP/metrics.txt"
       - name: Agent log on failure

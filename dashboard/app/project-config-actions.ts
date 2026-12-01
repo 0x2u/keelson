@@ -1,75 +1,72 @@
 "use server";
 
-import type { ConfigIssue, ProjectSaveOptions, SplitPlan } from "@/lib/agent-types";
-import { agentOf, change, failure, refreshConfigPages, type ConfigActionResult } from "@/lib/config-change";
+import type { ConfigOutcome, Op, ProjectDeleted, ValidateResult, VolumePolicy } from "@/contract/types";
+import { agentFor } from "@/lib/agent";
+import { AgentError } from "@/lib/agent-core";
+import { projectHref } from "@/lib/nav-core";
+import { runOp } from "@/lib/ops/action";
+import { deleteProject, patchConfig, putConfig, restoreConfig, validateConfig } from "@/lib/ops/config";
+import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
+import { getCredentials } from "@/lib/servers";
+import { requireSession } from "@/lib/session";
+import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
-import type { ValidateResult } from "@/app/config-actions";
 
-// The actions of a project's own configuration file (projects.d/<project>.yaml) on one server. They follow
-// app/config-actions.ts: a session first, the step-up for what decides what the server runs, the agent's refusals
-// (invalid, changed, needs_acknowledgement, busy) handed back as results. `base_hash` is the FILE's hash here.
+// A project's file: the editor's check and save, the history, the declaration of a secret, the deletion of the project.
 
-/** Checks the file's text in the context of the whole configuration, without writing: every issue, with file and line. */
-export async function validateProjectConfigAction(serverId: string, project: string, content: string): Promise<ValidateResult> {
-  const agent = await agentOf(serverId);
-  if (!agent) return { ok: false, issues: [], message: "Unknown server." };
+const refreshing = (project: string) => ({ refresh: [{ kind: "project" as const, project }], paths: [projectHref(project)] });
+
+/** A dry run: the agent's verdict on the text, nothing is written. */
+export async function validateProjectConfigAction(serverId: string, project: string, content: string): Promise<ActionOutcome<ValidateResult>> {
+  await requireSession();
+  return runOp(serverId, (ctx) => validateConfig(ctx, { project, content }), { refresh: [] });
+}
+
+/** Saves the whole text of the file. `baseHash` is the hash the editor read: a file changed since is refused, not overwritten. */
+export async function saveProjectConfigAction(serverId: string, project: string, content: string, baseHash: string, comment?: string, force?: boolean): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  const locked = await stepUpError(stepUp.rawDocument("editor"), `edit the file of ${project}`);
+  if (locked) return refusal(locked);
+  return runOp(serverId, (ctx) => putConfig(ctx, { project, content, baseHash, comment, force }), refreshing(project));
+}
+
+/** Puts an older version of the file back. */
+export async function restoreProjectConfigAction(serverId: string, project: string, version: number, baseHash: string, force?: boolean): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  const locked = await stepUpError(stepUp.rawDocument("restore"), `restore version ${version} of ${project}`);
+  if (locked) return refusal(locked);
+  return runOp(serverId, (ctx) => restoreConfig(ctx, { project, version, baseHash, force }), refreshing(project));
+}
+
+/** Adds a name to the project's `secrets:`, so a value can be set for it. */
+export async function declareSecretAction(serverId: string, project: string, baseHash: string, declared: string[], name: string): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  const ops: Op[] = [{ op: "set", path: ["secrets"], value: [...declared.filter((d) => d !== name), name] }];
+  const locked = await stepUpError(stepUp.configEdit(ops), `declare the secret ${name} in ${project}`);
+  if (locked) return refusal(locked);
+  return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash, comment: `declare secret ${name}` }), refreshing(project));
+}
+
+/** Stops the project's services, removes them and deletes its file. The volumes are kept or deleted as asked: never by default. */
+export async function deleteProjectAction(serverId: string, project: string, volumes: VolumePolicy): Promise<ActionOutcome<ProjectDeleted>> {
+  await requireSession();
+  const locked = await stepUpError(stepUp.projectFileRemoval(project), `delete the project ${project}`);
+  if (locked) return refusal(locked);
+  return runOp(serverId, (ctx) => deleteProject(ctx, { project, volumes }), { refresh: [{ kind: "project", project }], paths: ["/projects"] });
+}
+
+export type VersionText = { ok: true; content: string } | { ok: false; error: string };
+
+/** Reads the text of one stored version, for the diff a restore would make. */
+export async function projectConfigVersionAction(serverId: string, project: string, version: number): Promise<VersionText> {
+  await requireSession();
+  const server = getCredentials(serverId);
+  if (!server) return { ok: false, error: "Unknown server." };
   try {
-    return await agent.validateProjectConfig(project, content);
+    const v = await agentFor(server).get("GET /v2/projects/{project}/config/versions/{id}", { params: { project, id: String(version) } });
+    return { ok: true, content: v.content ?? "" };
   } catch (err) {
-    return { ok: false, issues: [], message: failure(err).message };
-  }
-}
-
-export async function saveProjectConfigAction(serverId: string, project: string, content: string, opts: ProjectSaveOptions): Promise<ConfigActionResult> {
-  return change(serverId, (a) => a.saveProjectConfig(project, content, opts), {
-    what: `configuration of project ${project}`,
-    check: () => stepUp.rawDocument("editor"),
-  });
-}
-
-/** Removes the project's file: its apps and jobs leave the configuration, which the agent asks to be acknowledged (`force`). */
-export async function deleteProjectConfigAction(serverId: string, project: string, opts: ProjectSaveOptions): Promise<ConfigActionResult> {
-  return change(serverId, (a) => a.deleteProjectConfig(project, opts), {
-    what: `removing the configuration file of project ${project}`,
-    check: () => stepUp.projectFileRemoval(project),
-  });
-}
-
-/** What giving the project its own file would do (nothing is written), or why it cannot. `hash` is what the apply must be based on. */
-export type SplitPlanResult = { ok: true; hash: string; plan: SplitPlan; issues: ConfigIssue[] } | { ok: false; message: string };
-
-const SPLIT_REFUSED: Record<"invalid" | "changed" | "needs_acknowledgement" | "busy", string> = {
-  invalid: "The agent cannot give this project its own file.",
-  changed: "The configuration changed while the plan was made. Reload and try again.",
-  needs_acknowledgement: "The agent asks for a confirmation that the plan does not expect. Reload and try again.",
-  busy: "The agent cannot apply a configuration change right now. Try again in a moment.",
-};
-
-export async function planSplitAction(serverId: string, project: string): Promise<SplitPlanResult> {
-  const agent = await agentOf(serverId);
-  if (!agent) return { ok: false, message: "Unknown server." };
-  try {
-    const result = await agent.splitProject(project, { dry_run: true });
-    if (result.ok) return { ok: true, hash: result.hash, plan: result.plan, issues: result.issues };
-    return { ok: false, message: result.message ?? SPLIT_REFUSED[result.kind] };
-  } catch (err) {
-    return { ok: false, message: failure(err).message };
-  }
-}
-
-/**
- * Moves the project's entities into its own file. `base_hash` is the hash the plan was made on: when the configuration
- * changed since, the agent answers "changed" and nothing moves, so what is written is what the plan showed.
- */
-export async function splitProjectAction(serverId: string, project: string, opts: ProjectSaveOptions): Promise<ConfigActionResult> {
-  const agent = await agentOf(serverId);
-  if (!agent) return { ok: false, kind: "error", message: "Unknown server.", issues: [] };
-  try {
-    const result = await agent.splitProject(project, opts);
-    if (!result.ok) return result;
-    refreshConfigPages(serverId);
-    return { ok: true, hash: result.fileHash ?? result.hash, config_hash: result.hash, version: result.version, issues: result.issues };
-  } catch (err) {
-    return failure(err);
+    if (err instanceof AgentError) return { ok: false, error: err.message };
+    throw err;
   }
 }

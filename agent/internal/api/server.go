@@ -1,379 +1,252 @@
-// Package api is the agent's HTTP API. It is read-only: only GET routes
-// exist, and every route except /v1/health requires the bearer token. The one exception is POST /v1/enroll, which
-// redeems a one-time enrolment code and is reachable only while enrolment is enabled (see enroll.go).
+// Package api is the agent's HTTP API, version 2. It registers exactly the routes of apitypes.Endpoints: reads need the
+// bearer token (and the client certificate when mutual TLS is on), writes the HMAC signature of the request with the deploy
+// secret, and the liveness probe and the redemption of an enrolment code need neither. The types of every answer are the
+// ones of package apitypes.
 package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
+	"net/http/httptest"
+	"slices"
 	"sync"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
 )
 
-// MinTokenLength is the minimum accepted length of the API token.
-const MinTokenLength = 32
-
 const (
 	requestTimeout   = 10 * time.Second
-	keepAliveEvery   = 15 * time.Second
 	defaultMaxStream = 32
-	defaultLogTail   = "100"
 )
 
-// Docker is the subset of the engine client the API needs.
-type Docker interface {
-	Ping(ctx context.Context) error
-	ListContainers(ctx context.Context, all bool) ([]docker.Container, error)
-	Inspect(ctx context.Context, id string) (*docker.Detail, error)
-	Logs(ctx context.Context, id string, opt docker.LogOptions, fn func(docker.LogLine) error) error
-	Stats(ctx context.Context, id string, fn func(docker.Stats) error) error
-	Info(ctx context.Context) (*docker.EngineInfo, error)
-	DiskUsage(ctx context.Context) (*docker.DiskUsage, error)
-}
-
-// Options configures the API.
-type Options struct {
-	Token   string
-	Version string
-	Logger  *slog.Logger
-	// MaxStreams caps concurrent log/stats streams; defaults to 32.
-	MaxStreams int
-	// Deploy enables the deployment routes. Nil keeps the API read-only.
-	Deploy *DeployOptions
-	// Host reads the machine's load, memory and disk; nil reads /proc and statfs. Tests replace it.
-	Host func(diskPaths ...string) sysinfo.Host
-	// RequireClientCert says the listener is configured for mutual TLS: every request but a redemption of an
-	// enrolment code must then carry a client certificate the TLS layer verified. Set it whenever clients are
-	// verified against a CA.
-	RequireClientCert bool
-	// Enroller enables POST /v1/enroll, the one route that needs neither the certificate nor the token. Nil answers
-	// it 404.
-	Enroller Enroller
-}
-
-type server struct {
-	d       Docker
-	version string
+// Server is the agent's API. It is an http.Handler.
+type Server struct {
+	d       Deps
 	log     *slog.Logger
-	streams chan struct{}
-	deploy  *DeployOptions
 	now     func() time.Time
+	started time.Time
+	streams chan struct{}
 	host    func(diskPaths ...string) sysinfo.Host
-
-	requireClientCert bool
-	enroller          Enroller
+	handler http.Handler
+	idem    keyedLock
 
 	// The engine's disk accounting is slow and serialised on its side: one answer is shared for diskUsageTTL.
 	dfMu   sync.Mutex
 	dfAt   time.Time
-	dfData *docker.DiskUsage
+	dfData *apitypes.DiskUsage
 }
 
-// New builds the API handler.
-func New(d Docker, o Options) (http.Handler, error) {
-	if len(o.Token) < MinTokenLength {
-		return nil, fmt.Errorf("api token must be at least %d characters", MinTokenLength)
+// CheckCredentials refuses a bearer token or a deploy secret that is too short, and two that are the same. The agent asks
+// before it starts anything: a refusal after the engine is running would have deployed and reconfigured the proxy first.
+func CheckCredentials(token, deploySecret string) error {
+	if len(token) < MinTokenLength {
+		return fmt.Errorf("api token must be at least %d characters", MinTokenLength)
 	}
-	if o.Deploy != nil {
-		if len(o.Deploy.Secret) < MinTokenLength {
-			return nil, fmt.Errorf("deploy secret must be at least %d characters", MinTokenLength)
-		}
-		if o.Deploy.Secret == o.Token {
-			return nil, errors.New("deploy secret must differ from the API token")
-		}
+	if len(deploySecret) < MinTokenLength {
+		return fmt.Errorf("deploy secret must be at least %d characters", MinTokenLength)
 	}
-	if o.Enroller != nil && !o.RequireClientCert {
+	if deploySecret == token {
+		return errors.New("deploy secret must differ from the API token")
+	}
+	return nil
+}
+
+// New builds the API. It fails when a credential is too short, when the two credentials are the same, when enrolment is
+// asked without mutual TLS, and when the table of endpoints and the handlers do not match.
+func New(d Deps) (*Server, error) {
+	if err := CheckCredentials(d.Token, d.DeploySecret); err != nil {
+		return nil, err
+	}
+	if d.Enroller != nil && !d.RequireClientCert {
 		// Without the gate, accepting certificate-less handshakes for enrolment would leave only the bearer token.
 		return nil, errors.New("enrolment requires mutual TLS (RequireClientCert)")
 	}
-	if o.Logger == nil {
-		o.Logger = slog.Default()
+	if d.Store == nil || d.Config == nil || d.Secrets == nil {
+		return nil, errors.New("the API needs a store, a configuration manager and a secrets store")
 	}
-	if o.MaxStreams <= 0 {
-		o.MaxStreams = defaultMaxStream
+	s := &Server{d: d, log: d.Logger, now: d.Now, started: d.StartedAt, host: d.Host}
+	if s.log == nil {
+		s.log = slog.Default()
 	}
-	if o.Host == nil {
-		o.Host = func(diskPaths ...string) sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), diskPaths...) }
+	if s.now == nil {
+		s.now = time.Now
 	}
-	s := &server{d: d, version: o.Version, log: o.Logger, streams: make(chan struct{}, o.MaxStreams), deploy: o.Deploy, now: time.Now, host: o.Host,
-		requireClientCert: o.RequireClientCert, enroller: o.Enroller}
+	if s.started.IsZero() {
+		s.started = s.now()
+	}
+	if s.host == nil {
+		s.host = func(diskPaths ...string) sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), diskPaths...) }
+	}
+	max := d.MaxStreams
+	if max <= 0 {
+		max = defaultMaxStream
+	}
+	s.streams = make(chan struct{}, max)
 
+	mux, err := s.routes()
+	if err != nil {
+		return nil, err
+	}
+	s.handler = s.logRequests(s.frontGate(s.authenticate(jsonErrors(mux))))
+	return s, nil
+}
+
+// Handler is the http.Handler to serve.
+func (s *Server) Handler() http.Handler { return s.handler }
+
+// ServeHTTP implements http.Handler.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
+
+// handlers maps "METHOD /path" of apitypes.Endpoints to what serves it.
+func (s *Server) handlers() map[string]http.HandlerFunc {
+	h := map[string]http.HandlerFunc{}
+	s.serverRoutes(h)
+	s.projectRoutes(h)
+	s.serviceRoutes(h)
+	s.deploymentRoutes(h)
+	s.environmentRoutes(h)
+	s.databaseRoutes(h)
+	s.secretRoutes(h)
+	s.proxyRoutes(h)
+	s.activityRoutes(h)
+	s.artifactRoutes(h)
+	return h
+}
+
+// routes registers one handler per endpoint of the table, and nothing else.
+func (s *Server) routes() (*http.ServeMux, error) {
+	h := s.handlers()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/health", s.health)
-	mux.HandleFunc("GET /v1/info", s.info)
-	mux.HandleFunc("GET /v1/containers", s.listContainers)
-	mux.HandleFunc("GET /v1/containers/{id}", s.getContainer)
-	mux.HandleFunc("GET /v1/containers/{id}/logs", s.logs)
-	mux.HandleFunc("GET /v1/containers/{id}/stats", s.stats)
-	mux.HandleFunc("GET /v1/system", s.system)
-	mux.HandleFunc("GET /v1/system/disk", s.systemDisk)
-	mux.HandleFunc("GET /metrics", s.metrics)
-	if o.Deploy != nil {
-		s.deployRoutes(mux)
+	for _, e := range apitypes.Endpoints {
+		fn, ok := h[e.Key()]
+		if !ok {
+			return nil, fmt.Errorf("no handler for %s", e.Key())
+		}
+		delete(h, e.Key())
+		mux.HandleFunc(e.Key(), fn)
 	}
-
-	return s.logRequests(s.frontGate(s.requireToken(o.Token, mux))), nil
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
-}
-
-// fail maps an engine error to an HTTP answer without leaking engine details.
-func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
-	switch {
-	case errors.Is(err, docker.ErrInvalidID):
-		writeError(w, http.StatusBadRequest, "invalid container id or name")
-	case docker.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "container not found")
-	default:
-		s.log.Error("docker request failed", "path", r.URL.Path, "err", err)
-		writeError(w, http.StatusBadGateway, "docker engine error")
+	if len(h) > 0 {
+		var extra []string
+		for k := range h {
+			extra = append(extra, k)
+		}
+		slices.Sort(extra)
+		return nil, fmt.Errorf("handlers for routes that are not in the table: %v", extra)
 	}
+	return mux, nil
 }
 
-func (s *server) health(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	defer cancel()
-	if err := s.d.Ping(ctx); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "degraded"})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-}
-
-func (s *server) info(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"version": s.version, "read_only": s.deploy == nil})
-}
-
-func (s *server) listContainers(w http.ResponseWriter, r *http.Request) {
-	all := false
-	if v := r.URL.Query().Get("all"); v != "" {
-		var err error
-		if all, err = strconv.ParseBool(v); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid all parameter")
+// jsonErrors answers what the mux itself refuses (no such route, wrong method) in the error format of the API instead
+// of its plain text.
+func jsonErrors(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := mux.Handler(r); pattern != "" {
+			mux.ServeHTTP(w, r)
 			return
 		}
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
-	defer cancel()
-	list, err := s.d.ListContainers(ctx, all)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, list)
-}
-
-func (s *server) getContainer(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
-	defer cancel()
-	d, err := s.d.Inspect(ctx, r.PathValue("id"))
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
-}
-
-// exists answers 4xx/5xx itself and returns false when the container cannot
-// be inspected, so streaming handlers can still send a proper status.
-func (s *server) exists(w http.ResponseWriter, r *http.Request, id string) bool {
-	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
-	defer cancel()
-	if _, err := s.d.Inspect(ctx, id); err != nil {
-		s.fail(w, r, err)
-		return false
-	}
-	return true
-}
-
-// acquire reserves a stream slot, answering 429 when none is free.
-func (s *server) acquire(w http.ResponseWriter) (release func(), ok bool) {
-	select {
-	case s.streams <- struct{}{}:
-		return func() { <-s.streams }, true
-	default:
-		writeError(w, http.StatusTooManyRequests, "too many concurrent streams")
-		return nil, false
-	}
-}
-
-func parseBool(q string, def bool) (bool, error) {
-	if q == "" {
-		return def, nil
-	}
-	return strconv.ParseBool(q)
-}
-
-func isDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return false
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, r)
+		if allow := rec.Header().Get("Allow"); allow != "" {
+			w.Header().Set("Allow", allow)
 		}
-	}
-	return true
-}
-
-// parseSince accepts a unix timestamp, an RFC 3339 time, or a duration such
-// as "10m" meaning "the last 10 minutes", and returns a unix timestamp.
-func parseSince(v string, now time.Time) (string, error) {
-	switch {
-	case v == "":
-		return "", nil
-	case isDigits(v):
-		return v, nil
-	}
-	if t, err := time.Parse(time.RFC3339, v); err == nil {
-		return strconv.FormatInt(t.Unix(), 10), nil
-	}
-	if d, err := time.ParseDuration(v); err == nil && d > 0 {
-		return strconv.FormatInt(now.Add(-d).Unix(), 10), nil
-	}
-	return "", errors.New("invalid since parameter")
-}
-
-func (s *server) logs(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	q := r.URL.Query()
-
-	follow, err := parseBool(q.Get("follow"), false)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid follow parameter")
-		return
-	}
-	tail := q.Get("tail")
-	if tail == "" {
-		tail = defaultLogTail
-	}
-	if tail != "all" && (!isDigits(tail) || len(tail) > 9) {
-		writeError(w, http.StatusBadRequest, "invalid tail parameter")
-		return
-	}
-	since, err := parseSince(q.Get("since"), time.Now())
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	if !s.exists(w, r, id) {
-		return
-	}
-	release, ok := s.acquire(w)
-	if !ok {
-		return
-	}
-	defer release()
-
-	sse := newSSE(w)
-	defer sse.keepAlive(r.Context(), keepAliveEvery)()
-
-	err = s.d.Logs(r.Context(), id, docker.LogOptions{Follow: follow, Tail: tail, Since: since},
-		func(l docker.LogLine) error { return sse.send("log", l) })
-	s.endStream(sse, r, err)
-}
-
-func (s *server) stats(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	stream, err := parseBool(r.URL.Query().Get("stream"), true)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid stream parameter")
-		return
-	}
-	if !s.exists(w, r, id) {
-		return
-	}
-	release, ok := s.acquire(w)
-	if !ok {
-		return
-	}
-	defer release()
-
-	if !stream {
-		// The first sample of a stream has no CPU baseline: take the second.
-		ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
-		defer cancel()
-		var last docker.Stats
-		n := 0
-		err := s.d.Stats(ctx, id, func(st docker.Stats) error {
-			last = st
-			if n++; n >= 2 {
-				return docker.ErrStop
-			}
-			return nil
-		})
-		if n == 0 {
-			if err == nil {
-				writeError(w, http.StatusConflict, "no stats available")
-			} else {
-				s.fail(w, r, err)
-			}
+		code := apitypes.CodeNotFound
+		if rec.Code == http.StatusMethodNotAllowed {
+			writeErrorStatus(w, rec.Code, apitypes.CodeInvalid, "method not allowed")
 			return
 		}
-		writeJSON(w, http.StatusOK, last)
-		return
-	}
-
-	sse := newSSE(w)
-	defer sse.keepAlive(r.Context(), keepAliveEvery)()
-	err = s.d.Stats(r.Context(), id, func(st docker.Stats) error { return sse.send("stats", st) })
-	s.endStream(sse, r, err)
+		writeError(w, code, "no such route")
+	})
 }
 
-// endStream closes an SSE stream: "end" on a clean finish, "error" when the
-// engine stream broke. Nothing is sent when the client itself went away.
-func (s *server) endStream(sse *sseWriter, r *http.Request, err error) {
-	if r.Context().Err() != nil {
-		return
-	}
-	if err != nil {
-		s.log.Error("stream failed", "path", r.URL.Path, "err", err)
-		_ = sse.send("error", map[string]string{"error": "stream interrupted"})
-		return
-	}
-	_ = sse.send("end", struct{}{})
-}
-
-// statusRecorder captures the status code for the request log. Unwrap keeps
-// http.ResponseController (flushing) working through the wrapper.
+// statusRecorder captures the status code for the request log and the audit. Unwrap keeps http.ResponseController
+// (flushing) working through the wrapper.
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
 }
 
 func (s *statusRecorder) WriteHeader(code int) {
-	s.status = code
+	if s.status == 0 {
+		s.status = code
+	}
 	s.ResponseWriter.WriteHeader(code)
 }
 
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
-func (s *server) logRequests(next http.Handler) http.Handler {
+func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		rec := &statusRecorder{ResponseWriter: w}
 		next.ServeHTTP(rec, r)
+		status := rec.status
+		if status == 0 {
+			status = http.StatusOK
+		}
 		s.log.Info("request",
-			"method", r.Method, "path", r.URL.Path, "status", rec.status,
+			"method", r.Method, "path", r.URL.Path, "status", status,
 			"duration", time.Since(start).Round(time.Millisecond).String(),
 			"remote", r.RemoteAddr)
 	})
+}
+
+// acquire reserves a stream slot, answering 429 when none is free.
+func (s *Server) acquire(w http.ResponseWriter) (release func(), ok bool) {
+	select {
+	case s.streams <- struct{}{}:
+		return func() { <-s.streams }, true
+	default:
+		writeErrorStatus(w, http.StatusTooManyRequests, apitypes.CodeBusy, "too many concurrent streams")
+		return nil, false
+	}
+}
+
+// reqCtx bounds an ordinary request.
+func reqCtx(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.Context(), requestTimeout)
+}
+
+// keyedLock serialises the requests that carry the same idempotency key, so that a retry that arrives while the first
+// attempt still runs waits for its answer instead of doing the work twice.
+type keyedLock struct {
+	mu sync.Mutex
+	m  map[string]*keyedEntry
+}
+
+type keyedEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func (k *keyedLock) lock(key string) (unlock func()) {
+	k.mu.Lock()
+	if k.m == nil {
+		k.m = map[string]*keyedEntry{}
+	}
+	e := k.m[key]
+	if e == nil {
+		e = &keyedEntry{}
+		k.m[key] = e
+	}
+	e.refs++
+	k.mu.Unlock()
+	e.mu.Lock()
+	return func() {
+		e.mu.Unlock()
+		k.mu.Lock()
+		if e.refs--; e.refs == 0 {
+			delete(k.m, key)
+		}
+		k.mu.Unlock()
+	}
+}
+
+// contextWithTimeout bounds a request that is allowed more than the ordinary time.
+func contextWithTimeout(r *http.Request, d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.Context(), d)
 }

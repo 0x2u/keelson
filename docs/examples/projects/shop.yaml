@@ -1,0 +1,65 @@
+# A repository, PostgreSQL, a migration, staging on another server, previews, jobs.
+schema: 2
+project: shop
+source: {repo: example/shop, branch: main}
+
+environments:
+  production: {server: node-a}
+  staging:
+    server: node-b                               # a different server, same file
+    on: {push: {branches: [develop]}}
+    routes: [{host: staging.shop.example.com, to: web}]
+    services:
+      web: {env: {FEATURE_FLAGS: all}}           # a patch merged over the base service
+  previews:                                      # one generated environment per pull request
+    from: staging
+    per: pull_request
+    ttl: 72h
+    max: 5
+    routes: [{host: "pr-{pr}.shop.example.com", to: web}]
+
+services:
+  web:
+    kind: container
+    build: {preset: nextjs, node: "22"}          # or {dockerfile: Dockerfile, context: .}; built on the server unless build.on says otherwise
+    run:
+      health: {path: /api/health, timeout: 90s}
+      port: 3000
+      soak: 30s
+      canary: {steps: [10, 50], hold: 5m}
+      verify: [{path: /, status: 200}]
+    on: {push: {branches: [main]}}
+    uses:
+      - {database: db, env: DATABASE_URL}        # shared database and secret, referenced by name
+      - {connection: telegram/shop-bot, env: {token: TELEGRAM_BOT_TOKEN, chat_id: TELEGRAM_CHAT_ID}}
+    secrets: [SESSION_SECRET, CRON_SECRET]
+    before_activate:
+      - {name: backup, backup: db}
+      - name: migrate
+        run: {command: [node, node_modules/prisma/build/index.js, migrate, deploy]}
+  db:
+    kind: database
+    engine: postgres
+    managed: true                                # on the platform PostgreSQL; `host:` instead for an existing server
+    backups:
+      schedule: "40 3 * * *"
+      keep: 60
+      keep_pre_deploy: 5
+      destinations: [{connection: s3/backups}, {local: /var/backups/shop}]
+  purge-analytics:
+    kind: job
+    schedule: "0 4 * * *"
+    http: {url: "https://shop.example.com/api/cron/purge", bearer: {secret: CRON_SECRET}}
+    alert_after: 2
+  fix-orders:                                    # no schedule = manual only
+    kind: job
+    run: {image: ghcr.io/example/shop-tools, command: [node, fix-orders.js]}
+    uses: [{database: db, env: DATABASE_URL}]
+
+secrets: [SESSION_SECRET, CRON_SECRET]
+routes:
+  - {host: shop.example.com, to: web}
+  - {host: www.shop.example.com, redirect: {to: "https://shop.example.com{uri}", code: 308}}
+
+notifications:                                   # the project overrides the server's channels
+  channels: [telegram/shop-alerts]

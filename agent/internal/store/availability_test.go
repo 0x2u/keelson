@@ -3,14 +3,16 @@ package store
 import (
 	"testing"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
-func tr(down bool, at time.Duration) appTransition { return appTransition{down: down, at: t0.Add(at)} }
+func tr(down bool, at time.Duration) flip { return flip{down: down, at: t0.Add(at)} }
 
 func TestAvailabilityCountsOnlyTheRecordedPartOfTheRange(t *testing.T) {
 	// Judged healthy 2 h ago, down for 30 min starting 1 h ago: over a 24 h range only the last 2 h are known.
 	to := t0.Add(2 * time.Hour)
-	a := computeAvailability([]appTransition{tr(false, 0), tr(true, time.Hour), tr(false, 90*time.Minute)}, to.Add(-24*time.Hour), to)
+	a := computeAvailability([]flip{tr(false, 0), tr(true, time.Hour), tr(false, 90*time.Minute)}, to.Add(-24*time.Hour), to)
 	if a.Since == nil || !a.Since.Equal(t0) {
 		t.Fatalf("the record starts at the first judgement, not at the start of the range: %+v", a.Since)
 	}
@@ -24,7 +26,7 @@ func TestAvailabilityCountsOnlyTheRecordedPartOfTheRange(t *testing.T) {
 
 func TestAvailabilityOfAnOngoingIncidentRunsToTheEndOfTheRange(t *testing.T) {
 	to := t0.Add(10 * time.Hour)
-	a := computeAvailability([]appTransition{tr(false, 0), tr(true, 8*time.Hour)}, to.Add(-24*time.Hour), to)
+	a := computeAvailability([]flip{tr(false, 0), tr(true, 8*time.Hour)}, to.Add(-24*time.Hour), to)
 	if len(a.Incidents) != 1 || a.Incidents[0].End != nil || a.Incidents[0].DurationSeconds != 7200 {
 		t.Errorf("an incident that lasts has no end: %+v", a.Incidents)
 	}
@@ -36,7 +38,7 @@ func TestAvailabilityOfAnOngoingIncidentRunsToTheEndOfTheRange(t *testing.T) {
 func TestAvailabilityClipsAnIncidentThatBeganBeforeTheRangeButListsItWhole(t *testing.T) {
 	// A 10 h outage from t0+1h to t0+11h; the range is the 5 h before t0+12h.
 	to := t0.Add(12 * time.Hour)
-	ts := []appTransition{tr(false, 0), tr(true, time.Hour), tr(false, 11*time.Hour)}
+	ts := []flip{tr(false, 0), tr(true, time.Hour), tr(false, 11*time.Hour)}
 	a := computeAvailability(ts, to.Add(-5*time.Hour), to)
 	if a.DownSeconds != 4*3600 || a.CoveredSeconds != 5*3600 || *a.UptimePercent != 20 {
 		t.Errorf("only the 4 h inside the range count against it: %+v", a)
@@ -57,19 +59,19 @@ func TestAvailabilityNeverClaimsWhatWasNotWatched(t *testing.T) {
 		t.Errorf("no record: no uptime, an empty list: %+v", a)
 	}
 	// First judged after the end of the range.
-	a = computeAvailability([]appTransition{tr(false, 2*time.Hour)}, t0, t0.Add(time.Hour))
+	a = computeAvailability([]flip{tr(false, 2*time.Hour)}, t0, t0.Add(time.Hour))
 	if a.Since != nil || a.UptimePercent != nil {
 		t.Errorf("judged only later: %+v", a)
 	}
 	// Judged at the very end: known, but no time covered yet.
-	a = computeAvailability([]appTransition{tr(false, time.Hour)}, t0, t0.Add(time.Hour))
+	a = computeAvailability([]flip{tr(false, time.Hour)}, t0, t0.Add(time.Hour))
 	if a.Since == nil || a.UptimePercent != nil || a.CoveredSeconds != 0 {
 		t.Errorf("nothing covered yet: %+v", a)
 	}
 }
 
 func TestAvailabilityListsNewestIncidentsFirstAndAtMostFifty(t *testing.T) {
-	var ts []appTransition
+	var ts []flip
 	ts = append(ts, tr(false, 0))
 	for i := 0; i < 60; i++ {
 		ts = append(ts, tr(true, time.Duration(2*i+1)*time.Minute), tr(false, time.Duration(2*i+2)*time.Minute))
@@ -86,28 +88,27 @@ func TestAvailabilityListsNewestIncidentsFirstAndAtMostFifty(t *testing.T) {
 	}
 }
 
-func TestAppTransitionsAreStoredPrunedAfterThirtyDaysAndKeepTheStateAtTheCutoff(t *testing.T) {
+func TestTransitionsAreStoredPrunedAfterThirtyDaysAndKeepTheStateAtTheCutoff(t *testing.T) {
 	st := open(t)
 	day := 24 * time.Hour
-	rec := func(app string, down bool, at time.Duration) {
+	rec := func(ref model.Ref, down bool, at time.Duration) {
 		t.Helper()
-		if err := st.RecordAppState(ctx, app, down, t0.Add(at)); err != nil {
-			t.Fatal(err)
-		}
+		must(t, st.RecordTransition(ctx, ref, down, t0.Add(at)))
 	}
-	rec("web", false, 0)
-	rec("web", true, 10*day)
-	rec("web", false, 11*day)
-	rec("db", false, 5*day)
-	// 45 days in: the cutoff is day 15. web's newest row before it (up, day 11) is kept as its state then; db's (up, day 5)
+	rec(web, false, 0)
+	rec(web, true, 10*day)
+	rec(web, false, 11*day)
+	rec(api, false, 5*day)
+	rec(webS, true, 6*day) // the same service in another environment is another record
+	// 45 days in: the cutoff is day 15. web's newest row before it (up, day 11) is kept as its state then; api's (up, day 5)
 	// too; web's older rows go.
-	rec("web", true, 45*day)
+	rec(web, true, 45*day)
 
-	states, err := st.AppDownStates(ctx)
-	if err != nil || len(states) != 2 || !states["web"] || states["db"] {
-		t.Fatalf("last state per app: %v, %v", states, err)
+	states, err := st.DownStates(ctx)
+	if err != nil || len(states) != 3 || !states[web] || states[api] || !states[webS] {
+		t.Fatalf("last state per reference: %v, %v", states, err)
 	}
-	a, err := st.AppAvailability(ctx, "web", t0.Add(15*day), t0.Add(46*day))
+	a, err := st.ServiceAvailability(ctx, web, t0.Add(15*day), t0.Add(46*day))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +119,10 @@ func TestAppTransitionsAreStoredPrunedAfterThirtyDaysAndKeepTheStateAtTheCutoff(
 		t.Errorf("only the ongoing incident remains: %+v", a)
 	}
 	var n int
-	if err := st.db.QueryRow(`SELECT COUNT(*) FROM app_transitions WHERE app = 'web'`).Scan(&n); err != nil || n != 2 {
+	if err := st.db.QueryRow(`SELECT COUNT(*) FROM transitions WHERE project = 'shop' AND service = 'web' AND env = 'production'`).Scan(&n); err != nil || n != 2 {
 		t.Errorf("web keeps its baseline and the new row: %d, %v", n, err)
+	}
+	if other, _ := st.ServiceAvailability(ctx, webS, t0, t0.Add(10*day)); len(other.Incidents) != 1 || other.Incidents[0].Start != t0.Add(6*day) {
+		t.Errorf("an environment's record is its own: %+v", other.Incidents)
 	}
 }

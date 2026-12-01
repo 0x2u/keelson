@@ -1,0 +1,955 @@
+{
+  "capabilities": [
+    {
+      "family": "engine",
+      "name": "clickhouse",
+      "state": "R",
+      "summary": "ClickHouse"
+    },
+    {
+      "family": "engine",
+      "name": "mariadb",
+      "state": "R",
+      "summary": "MariaDB"
+    },
+    {
+      "family": "engine",
+      "name": "mongodb",
+      "state": "R",
+      "summary": "MongoDB"
+    },
+    {
+      "family": "engine",
+      "name": "mysql",
+      "state": "R",
+      "summary": "MySQL"
+    },
+    {
+      "family": "engine",
+      "name": "postgres",
+      "state": "I",
+      "summary": "PostgreSQL, managed on the platform or external"
+    },
+    {
+      "family": "engine",
+      "name": "redis",
+      "state": "R",
+      "summary": "Redis"
+    },
+    {
+      "family": "engine",
+      "name": "sqlite",
+      "state": "I",
+      "summary": "a SQLite file on a volume, backed up consistently"
+    },
+    {
+      "family": "field",
+      "name": "access.basic_auth",
+      "state": "R",
+      "summary": "HTTP basic authentication on a route"
+    },
+    {
+      "family": "field",
+      "name": "access.oidc",
+      "state": "R",
+      "summary": "OpenID Connect in front of a route"
+    },
+    {
+      "family": "field",
+      "name": "pipeline.artifacts",
+      "state": "R",
+      "summary": "keep and expose build artifacts"
+    },
+    {
+      "family": "field",
+      "name": "pipeline.cache",
+      "state": "R",
+      "summary": "cache directories between runs"
+    },
+    {
+      "family": "field",
+      "name": "pipeline.matrix",
+      "state": "R",
+      "summary": "run a pipeline over a matrix of values"
+    },
+    {
+      "family": "field",
+      "name": "pipeline.report",
+      "state": "R",
+      "summary": "report status back to the forge"
+    },
+    {
+      "family": "field",
+      "name": "pipeline.tests",
+      "state": "R",
+      "summary": "read test reports"
+    },
+    {
+      "family": "field",
+      "name": "pipeline.window",
+      "state": "R",
+      "summary": "deploy windows and freezes"
+    },
+    {
+      "family": "field",
+      "name": "platform.events",
+      "state": "R",
+      "summary": "an outgoing event stream to other tools"
+    },
+    {
+      "family": "field",
+      "name": "project.owner",
+      "state": "R",
+      "summary": "the owner of a project, for access control"
+    },
+    {
+      "family": "field",
+      "name": "resources.gpu",
+      "state": "R",
+      "summary": "a GPU for a container or a job"
+    },
+    {
+      "family": "field",
+      "name": "route.dns",
+      "state": "R",
+      "summary": "manage the DNS record of a route"
+    },
+    {
+      "family": "field",
+      "name": "route.proxy",
+      "state": "R",
+      "summary": "proxy tuning: timeouts, flush interval"
+    },
+    {
+      "family": "field",
+      "name": "route.tcp",
+      "state": "R",
+      "summary": "layer 4 routing for raw TCP"
+    },
+    {
+      "family": "field",
+      "name": "server.targets",
+      "state": "R",
+      "summary": "targets other than this Docker host"
+    },
+    {
+      "family": "field",
+      "name": "service.extends",
+      "state": "R",
+      "summary": "a template a service inherits from"
+    },
+    {
+      "family": "field",
+      "name": "service.needs",
+      "state": "R",
+      "summary": "order between services of one change"
+    },
+    {
+      "family": "field",
+      "name": "service.replicas",
+      "state": "R",
+      "summary": "several instances of one service"
+    },
+    {
+      "family": "field",
+      "name": "step.if",
+      "state": "R",
+      "summary": "run a step conditionally"
+    },
+    {
+      "family": "field",
+      "name": "step.needs",
+      "state": "R",
+      "summary": "dependencies between steps"
+    },
+    {
+      "family": "field",
+      "name": "step.parallel",
+      "state": "R",
+      "summary": "run steps in parallel"
+    },
+    {
+      "family": "field",
+      "name": "step.runs_on",
+      "state": "R",
+      "summary": "choose the machine a step runs on by label"
+    },
+    {
+      "family": "kind",
+      "name": "container",
+      "state": "I",
+      "summary": "a Docker container kept running: an API, a web app, a bot, a worker"
+    },
+    {
+      "family": "kind",
+      "name": "database",
+      "state": "I",
+      "summary": "a data store with backups: PostgreSQL, SQLite"
+    },
+    {
+      "family": "kind",
+      "name": "files",
+      "state": "I",
+      "summary": "versioned files built and published: an extension, a release, a package"
+    },
+    {
+      "family": "kind",
+      "name": "job",
+      "state": "I",
+      "summary": "a scheduled or on-demand run: an HTTP call, a container, a host command, a backup"
+    },
+    {
+      "family": "kind",
+      "name": "process",
+      "state": "R",
+      "summary": "a systemd unit or a process started by hand"
+    },
+    {
+      "family": "kind",
+      "name": "static",
+      "state": "I",
+      "summary": "a folder of files served by the proxy, versioned behind a current link"
+    },
+    {
+      "family": "probe",
+      "name": "docker",
+      "state": "I",
+      "summary": "the image's HEALTHCHECK"
+    },
+    {
+      "family": "probe",
+      "name": "exec",
+      "state": "I",
+      "summary": "a command in the container exits 0"
+    },
+    {
+      "family": "probe",
+      "name": "heartbeat",
+      "state": "R",
+      "summary": "the application pushes a signal; silence means down"
+    },
+    {
+      "family": "probe",
+      "name": "http",
+      "state": "I",
+      "summary": "an HTTP request on the new container"
+    },
+    {
+      "family": "probe",
+      "name": "none",
+      "state": "I",
+      "summary": "no probe: the process stays up for stable_after"
+    },
+    {
+      "family": "probe",
+      "name": "tcp",
+      "state": "I",
+      "summary": "the port accepts a connection"
+    },
+    {
+      "family": "publish_target",
+      "name": "amo",
+      "state": "R",
+      "summary": "Firefox add-ons (AMO)"
+    },
+    {
+      "family": "publish_target",
+      "name": "chrome_web_store",
+      "state": "R",
+      "summary": "the Chrome Web Store"
+    },
+    {
+      "family": "publish_target",
+      "name": "cloudflare_pages",
+      "state": "R",
+      "summary": "Cloudflare Pages"
+    },
+    {
+      "family": "publish_target",
+      "name": "cloudflare_workers",
+      "state": "R",
+      "summary": "Cloudflare Workers"
+    },
+    {
+      "family": "publish_target",
+      "name": "crates",
+      "state": "R",
+      "summary": "a Rust crate"
+    },
+    {
+      "family": "publish_target",
+      "name": "edge_addons",
+      "state": "R",
+      "summary": "Microsoft Edge add-ons"
+    },
+    {
+      "family": "publish_target",
+      "name": "git_tag",
+      "state": "R",
+      "summary": "create a git tag"
+    },
+    {
+      "family": "publish_target",
+      "name": "github_release",
+      "state": "R",
+      "summary": "a GitHub release with assets"
+    },
+    {
+      "family": "publish_target",
+      "name": "local",
+      "state": "I",
+      "summary": "a versioned directory served by a route"
+    },
+    {
+      "family": "publish_target",
+      "name": "maven",
+      "state": "R",
+      "summary": "a Maven artifact"
+    },
+    {
+      "family": "publish_target",
+      "name": "npm",
+      "state": "R",
+      "summary": "an npm package"
+    },
+    {
+      "family": "publish_target",
+      "name": "nuget",
+      "state": "R",
+      "summary": "a NuGet package"
+    },
+    {
+      "family": "publish_target",
+      "name": "play_store",
+      "state": "R",
+      "summary": "Google Play"
+    },
+    {
+      "family": "publish_target",
+      "name": "pypi",
+      "state": "R",
+      "summary": "a Python package"
+    },
+    {
+      "family": "publish_target",
+      "name": "registry",
+      "state": "R",
+      "summary": "push an image to a container registry"
+    },
+    {
+      "family": "publish_target",
+      "name": "rsync",
+      "state": "R",
+      "summary": "rsync over SSH"
+    },
+    {
+      "family": "publish_target",
+      "name": "rubygems",
+      "state": "R",
+      "summary": "a Ruby gem"
+    },
+    {
+      "family": "publish_target",
+      "name": "s3",
+      "state": "R",
+      "summary": "an S3-compatible bucket, with prefix, ACL and CDN invalidation"
+    },
+    {
+      "family": "publish_target",
+      "name": "testflight",
+      "state": "R",
+      "summary": "Apple TestFlight"
+    },
+    {
+      "family": "publish_target",
+      "name": "webhook",
+      "state": "R",
+      "summary": "POST the result to a URL"
+    },
+    {
+      "family": "route_feature",
+      "name": "access.allow",
+      "state": "I",
+      "summary": "restrict a route to IP ranges"
+    },
+    {
+      "family": "route_feature",
+      "name": "headers",
+      "state": "I",
+      "summary": "response headers"
+    },
+    {
+      "family": "route_feature",
+      "name": "paths",
+      "state": "I",
+      "summary": "rules by path prefix"
+    },
+    {
+      "family": "route_feature",
+      "name": "redirect",
+      "state": "I",
+      "summary": "answer with a redirect"
+    },
+    {
+      "family": "route_feature",
+      "name": "tls",
+      "state": "I",
+      "summary": "serve a certificate from platform.proxy.certificates"
+    },
+    {
+      "family": "route_feature",
+      "name": "upstream",
+      "state": "I",
+      "summary": "proxy to an address that is not a Keelson service"
+    },
+    {
+      "family": "runtime",
+      "name": "docker",
+      "state": "I",
+      "summary": "a Docker engine on the server"
+    },
+    {
+      "family": "runtime",
+      "name": "kubernetes",
+      "state": "R",
+      "summary": "a Kubernetes cluster as the target"
+    },
+    {
+      "family": "runtime",
+      "name": "nomad",
+      "state": "R",
+      "summary": "a Nomad cluster as the target"
+    },
+    {
+      "family": "source_provider",
+      "name": "forgejo",
+      "state": "R",
+      "summary": "Forgejo webhooks and archives"
+    },
+    {
+      "family": "source_provider",
+      "name": "git",
+      "state": "R",
+      "summary": "any git remote, polled"
+    },
+    {
+      "family": "source_provider",
+      "name": "gitea",
+      "state": "R",
+      "summary": "Gitea webhooks and archives"
+    },
+    {
+      "family": "source_provider",
+      "name": "github",
+      "state": "I",
+      "summary": "GitHub: webhooks and a GitHub App"
+    },
+    {
+      "family": "source_provider",
+      "name": "gitlab",
+      "state": "R",
+      "summary": "GitLab webhooks and archives"
+    },
+    {
+      "family": "source_provider",
+      "name": "upload",
+      "state": "R",
+      "summary": "an archive sent by the CLI"
+    },
+    {
+      "family": "step",
+      "name": "backup",
+      "state": "I",
+      "summary": "back up a database service"
+    },
+    {
+      "family": "step",
+      "name": "host",
+      "state": "I",
+      "summary": "a command on the server, needs platform.allow: [host_steps]"
+    },
+    {
+      "family": "step",
+      "name": "http",
+      "state": "I",
+      "summary": "an HTTP call"
+    },
+    {
+      "family": "step",
+      "name": "run",
+      "state": "I",
+      "summary": "a command in a throwaway container"
+    },
+    {
+      "family": "trigger",
+      "name": "poll",
+      "state": "R",
+      "summary": "poll a plain git repository, no webhook needed"
+    },
+    {
+      "family": "trigger",
+      "name": "pull_request",
+      "state": "I",
+      "summary": "a pull request creates a preview environment"
+    },
+    {
+      "family": "trigger",
+      "name": "push",
+      "state": "I",
+      "summary": "a push to a branch, filtered by changed paths"
+    },
+    {
+      "family": "trigger",
+      "name": "schedule",
+      "state": "R",
+      "summary": "a cron schedule starts a pipeline"
+    },
+    {
+      "family": "trigger",
+      "name": "tag",
+      "state": "I",
+      "summary": "a tag that matches a glob"
+    },
+    {
+      "family": "trigger",
+      "name": "webhook",
+      "state": "R",
+      "summary": "a signed POST starts a pipeline"
+    },
+    {
+      "family": "trigger",
+      "name": "workflow",
+      "state": "I",
+      "summary": "deploy when a CI workflow succeeds"
+    }
+  ],
+  "connection_types": [
+    {
+      "fields": [
+        {
+          "kind": "string",
+          "name": "account_id",
+          "required": false,
+          "secret": false
+        },
+        {
+          "kind": "string",
+          "name": "token",
+          "required": true,
+          "secret": true
+        }
+      ],
+      "name": "cloudflare",
+      "probe": false,
+      "scope": "dashboard",
+      "slots": [
+        "route_dns"
+      ],
+      "summary": "a Cloudflare API token, for DNS and caches"
+    },
+    {
+      "fields": [
+        {
+          "env": "DISCORD_TOKEN",
+          "kind": "string",
+          "name": "token",
+          "required": true,
+          "secret": true
+        },
+        {
+          "env": "DISCORD_APPLICATION_ID",
+          "kind": "string",
+          "name": "application_id",
+          "required": true,
+          "secret": false
+        },
+        {
+          "env": "DISCORD_PUBLIC_KEY",
+          "kind": "string",
+          "name": "public_key",
+          "required": false,
+          "secret": false
+        }
+      ],
+      "name": "discord",
+      "probe": false,
+      "scope": "agent",
+      "slots": [
+        "service"
+      ],
+      "summary": "a Discord application: bot token and interaction key"
+    },
+    {
+      "fields": [
+        {
+          "kind": "string",
+          "name": "account",
+          "required": false,
+          "secret": false
+        },
+        {
+          "kind": "string",
+          "name": "token",
+          "required": true,
+          "secret": true
+        }
+      ],
+      "name": "github",
+      "probe": false,
+      "scope": "dashboard",
+      "slots": [
+        "source"
+      ],
+      "summary": "a GitHub account or App, for sources and webhooks"
+    },
+    {
+      "fields": [
+        {
+          "kind": "url",
+          "name": "url",
+          "required": true,
+          "secret": false
+        },
+        {
+          "kind": "duration",
+          "name": "every",
+          "required": false,
+          "secret": false
+        }
+      ],
+      "name": "heartbeat",
+      "probe": false,
+      "scope": "agent",
+      "slots": [
+        "notifications"
+      ],
+      "summary": "an outside dead-man switch pinged at an interval"
+    },
+    {
+      "fields": [
+        {
+          "env": "PGHOST",
+          "kind": "string",
+          "name": "host",
+          "required": true,
+          "secret": false
+        },
+        {
+          "env": "PGPORT",
+          "kind": "int",
+          "name": "port",
+          "required": false,
+          "secret": false
+        },
+        {
+          "env": "PGDATABASE",
+          "kind": "string",
+          "name": "database",
+          "required": true,
+          "secret": false
+        },
+        {
+          "env": "PGUSER",
+          "kind": "string",
+          "name": "user",
+          "required": true,
+          "secret": false
+        },
+        {
+          "env": "PGPASSWORD",
+          "kind": "string",
+          "name": "password",
+          "required": true,
+          "secret": true
+        },
+        {
+          "env": "PGSSLMODE",
+          "kind": "string",
+          "name": "ssl_mode",
+          "required": false,
+          "secret": false
+        }
+      ],
+      "name": "postgres",
+      "probe": false,
+      "scope": "agent",
+      "slots": [
+        "service"
+      ],
+      "summary": "an external PostgreSQL server"
+    },
+    {
+      "fields": [
+        {
+          "kind": "string",
+          "name": "host",
+          "required": true,
+          "secret": false
+        },
+        {
+          "kind": "string",
+          "name": "username",
+          "required": true,
+          "secret": false
+        },
+        {
+          "kind": "string",
+          "name": "password",
+          "required": true,
+          "secret": true
+        }
+      ],
+      "name": "registry",
+      "probe": false,
+      "scope": "agent",
+      "slots": [
+        "registry",
+        "publish"
+      ],
+      "summary": "a container registry"
+    },
+    {
+      "fields": [
+        {
+          "env": "S3_ENDPOINT",
+          "kind": "url",
+          "name": "endpoint",
+          "required": false,
+          "secret": false
+        },
+        {
+          "env": "S3_REGION",
+          "kind": "string",
+          "name": "region",
+          "required": false,
+          "secret": false
+        },
+        {
+          "env": "S3_BUCKET",
+          "kind": "string",
+          "name": "bucket",
+          "required": true,
+          "secret": false
+        },
+        {
+          "env": "S3_PREFIX",
+          "kind": "string",
+          "name": "prefix",
+          "required": false,
+          "secret": false
+        },
+        {
+          "env": "S3_ACCESS_KEY",
+          "kind": "string",
+          "name": "access_key_id",
+          "required": true,
+          "secret": false
+        },
+        {
+          "env": "S3_SECRET_KEY",
+          "kind": "string",
+          "name": "secret_access_key",
+          "required": true,
+          "secret": true
+        }
+      ],
+      "name": "s3",
+      "probe": false,
+      "scope": "agent",
+      "slots": [
+        "backup_destination",
+        "publish",
+        "service"
+      ],
+      "summary": "an S3-compatible bucket"
+    },
+    {
+      "fields": [
+        {
+          "env": "SLACK_BOT_TOKEN",
+          "kind": "string",
+          "name": "token",
+          "required": true,
+          "secret": true
+        },
+        {
+          "env": "SLACK_SIGNING_SECRET",
+          "kind": "string",
+          "name": "signing_secret",
+          "required": false,
+          "secret": true
+        },
+        {
+          "env": "SLACK_APP_ID",
+          "kind": "string",
+          "name": "app_id",
+          "required": false,
+          "secret": false
+        }
+      ],
+      "name": "slack",
+      "probe": false,
+      "scope": "agent",
+      "slots": [
+        "notifications",
+        "service"
+      ],
+      "summary": "a Slack app: bot token and signing secret"
+    },
+    {
+      "fields": [
+        {
+          "env": "SMTP_HOST",
+          "kind": "string",
+          "name": "host",
+          "required": true,
+          "secret": false
+        },
+        {
+          "env": "SMTP_PORT",
+          "kind": "int",
+          "name": "port",
+          "required": false,
+          "secret": false
+        },
+        {
+          "env": "SMTP_USERNAME",
+          "kind": "string",
+          "name": "username",
+          "required": false,
+          "secret": false
+        },
+        {
+          "env": "SMTP_PASSWORD",
+          "kind": "string",
+          "name": "password",
+          "required": true,
+          "secret": true
+        },
+        {
+          "env": "SMTP_FROM",
+          "kind": "string",
+          "name": "from",
+          "required": false,
+          "secret": false
+        }
+      ],
+      "name": "smtp",
+      "probe": false,
+      "scope": "agent",
+      "slots": [
+        "notifications",
+        "service"
+      ],
+      "summary": "an SMTP relay"
+    },
+    {
+      "fields": [
+        {
+          "env": "TELEGRAM_BOT_TOKEN",
+          "kind": "string",
+          "name": "token",
+          "required": true,
+          "secret": true
+        },
+        {
+          "env": "TELEGRAM_CHAT_ID",
+          "kind": "string",
+          "name": "chat_id",
+          "required": true,
+          "secret": false
+        },
+        {
+          "env": "TELEGRAM_API_URL",
+          "kind": "url",
+          "name": "api_url",
+          "required": false,
+          "secret": false
+        }
+      ],
+      "name": "telegram",
+      "probe": true,
+      "scope": "agent",
+      "slots": [
+        "notifications",
+        "service"
+      ],
+      "summary": "a Telegram bot and the chat it writes to"
+    },
+    {
+      "fields": [],
+      "free": true,
+      "name": "token",
+      "probe": false,
+      "scope": "agent",
+      "slots": [
+        "service",
+        "step",
+        "job_http",
+        "publish"
+      ],
+      "summary": "one secret value"
+    },
+    {
+      "fields": [],
+      "free": true,
+      "name": "variables",
+      "probe": false,
+      "scope": "agent",
+      "slots": [
+        "service"
+      ],
+      "summary": "a named group of variables shared by several services"
+    },
+    {
+      "fields": [
+        {
+          "env": "WEBHOOK_URL",
+          "kind": "url",
+          "name": "url",
+          "required": true,
+          "secret": false
+        },
+        {
+          "env": "WEBHOOK_SECRET",
+          "kind": "string",
+          "name": "secret",
+          "required": false,
+          "secret": true
+        }
+      ],
+      "name": "webhook",
+      "probe": false,
+      "scope": "agent",
+      "slots": [
+        "notifications",
+        "service",
+        "job_http"
+      ],
+      "summary": "an HTTP endpoint that receives events, optionally signed"
+    }
+  ],
+  "events": [
+    "deployment.succeeded",
+    "deployment.failed",
+    "deployment.rolled_back",
+    "deployment.rollback_failed",
+    "deployment.pending_approval",
+    "service.down",
+    "service.recovered",
+    "job.failed",
+    "job.recovered",
+    "job.missed",
+    "certificate.expiring",
+    "certificate.renewed",
+    "proxy.drifted",
+    "engine.down",
+    "engine.recovered",
+    "disk.high",
+    "disk.recovered",
+    "memory.low",
+    "agent.started",
+    "dashboard.unreachable",
+    "dashboard.recovered"
+  ]
+}

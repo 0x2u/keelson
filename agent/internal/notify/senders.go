@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 var httpClient = &http.Client{Timeout: sendTimeout}
@@ -56,22 +58,18 @@ func Reason(err error) string {
 
 // Webhook posts events as JSON.
 type Webhook struct {
+	name   string
 	url    string
 	secret string
-	host   string
 }
 
-// NewWebhook returns a sender for url. A non-empty secret signs the body.
-func NewWebhook(rawURL, secret string) *Webhook {
-	host := "webhook"
-	if u, err := url.Parse(rawURL); err == nil && u.Host != "" {
-		host = u.Host
-	}
-	return &Webhook{url: rawURL, secret: secret, host: host}
+// NewWebhook returns the sender of the webhook connection name, posting to rawURL. A non-empty secret signs the body.
+func NewWebhook(name, rawURL, secret string) *Webhook {
+	return &Webhook{name: name, url: rawURL, secret: secret}
 }
 
-// Name identifies the channel without revealing the secret URL path.
-func (w *Webhook) Name() string { return "webhook " + w.host }
+// Name is the connection, never the URL: its path often is the secret.
+func (w *Webhook) Name() string { return w.name }
 
 // Signature returns the value of X-Keelson-Signature for a body.
 func Signature(secret string, body []byte) string {
@@ -80,9 +78,22 @@ func Signature(secret string, body []byte) string {
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 }
 
+// payload is what a webhook receives: the event, with no ref when it is about the server instead of three empty names.
+func payload(e Event) any {
+	type plain Event
+	w := struct {
+		plain
+		Ref *model.Ref `json:"ref,omitempty"`
+	}{plain: plain(e)}
+	if e.Ref != (model.Ref{}) {
+		w.Ref = &e.Ref
+	}
+	return w
+}
+
 // Send posts the event. Any 2xx answer is success.
 func (w *Webhook) Send(ctx context.Context, e Event) error {
-	body, err := json.Marshal(e)
+	body, err := json.Marshal(payload(e))
 	if err != nil {
 		return err
 	}
@@ -110,33 +121,40 @@ func (w *Webhook) Send(ctx context.Context, e Event) error {
 
 // Telegram sends events to a chat through a bot.
 type Telegram struct {
+	name   string
 	api    string
 	token  string
 	chatID string
 }
 
-// NewTelegram returns a sender using the Bot API at api.
-func NewTelegram(api, token, chatID string) *Telegram {
-	return &Telegram{api: strings.TrimRight(api, "/"), token: token, chatID: chatID}
+// NewTelegram returns the sender of the telegram connection name, using the Bot API at api.
+func NewTelegram(name, api, token, chatID string) *Telegram {
+	return &Telegram{name: name, api: strings.TrimRight(api, "/"), token: token, chatID: chatID}
 }
 
-// Name identifies the channel.
-func (t *Telegram) Name() string { return "telegram" }
+// Name is the connection.
+func (t *Telegram) Name() string { return t.name }
 
 var icons = map[string]string{SeverityInfo: "✅", SeverityWarning: "⚠️", SeverityCritical: "🔥"}
+
+func icon(severity string) string {
+	if i := icons[severity]; i != "" {
+		return i
+	}
+	return "ℹ️"
+}
 
 // Text renders an event as Telegram HTML. Every dynamic part is escaped: an
 // error message or an image tag must not be able to inject markup.
 func Text(e Event) string {
 	var b strings.Builder
-	icon := icons[e.Severity]
-	if icon == "" {
-		icon = "ℹ️"
-	}
-	fmt.Fprintf(&b, "%s <b>%s</b>", icon, html.EscapeString(e.Title))
+	fmt.Fprintf(&b, "%s <b>%s</b>", icon(e.Severity), html.EscapeString(e.Title))
 	where := html.EscapeString(e.Server)
-	if e.Ref != "" {
-		where += " · <code>" + html.EscapeString(e.Ref) + "</code>"
+	if s := e.subject(); s != "" {
+		where += " · <code>" + html.EscapeString(s) + "</code>"
+	}
+	if e.Version != "" {
+		where += " · <code>" + html.EscapeString(e.Version) + "</code>"
 	}
 	if where != "" {
 		b.WriteString("\n" + where)
@@ -180,6 +198,90 @@ func (t *Telegram) Send(ctx context.Context, e Event) error {
 			msg = fmt.Sprintf("status %d", resp.StatusCode)
 		}
 		return rejection{"telegram: " + msg}
+	}
+	return nil
+}
+
+// Slack posts events to a Slack channel as a bot.
+//
+// A slack connection has a bot token, a signing secret and an app id, and no channel: the channel is the name of the
+// connection. slack/alerts posts to #alerts, so the operator names the connection after the channel and invites the app
+// there (or gives it the chat:write.public scope). Channel names and connection names share their alphabet, lower case
+// letters, digits, '-' and '_'.
+type Slack struct {
+	name    string
+	api     string
+	token   string
+	channel string
+}
+
+// NewSlack returns the sender of the slack connection name, using the Web API at api and posting to channel.
+func NewSlack(name, api, token, channel string) *Slack {
+	return &Slack{name: name, api: strings.TrimRight(api, "/"), token: token, channel: channel}
+}
+
+// Name is the connection.
+func (s *Slack) Name() string { return s.name }
+
+// slackEscape escapes what Slack's message markup treats as control characters (&, < and >), as its documentation asks.
+var slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// SlackText renders an event as a Slack message: every dynamic part is escaped, so that a message or an image tag
+// cannot make a mention or a link.
+func SlackText(e Event) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s *%s*", icon(e.Severity), slackEscape.Replace(e.Title))
+	where := slackEscape.Replace(e.Server)
+	if s := e.subject(); s != "" {
+		where += " · `" + slackEscape.Replace(s) + "`"
+	}
+	if e.Version != "" {
+		where += " · `" + slackEscape.Replace(e.Version) + "`"
+	}
+	if where != "" {
+		b.WriteString("\n" + where)
+	}
+	if e.Message != "" {
+		b.WriteString("\n" + slackEscape.Replace(e.Message))
+	}
+	return b.String()
+}
+
+// Send posts the message with chat.postMessage. Slack answers 200 with ok=false and an error code when it refuses.
+func (s *Slack) Send(ctx context.Context, e Event) error {
+	payload, err := json.Marshal(map[string]any{
+		"channel":      s.channel,
+		"text":         SlackText(e),
+		"mrkdwn":       true,
+		"unfurl_links": false,
+	})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.api+"/chat.postMessage", bytes.NewReader(payload))
+	if err != nil {
+		return redact(err)
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.Header.Set("Authorization", "Bearer "+s.token)
+	req.Header.Set("User-Agent", "keelson-agent")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return redact(err)
+	}
+	defer resp.Body.Close()
+
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&out)
+	if resp.StatusCode != http.StatusOK || !out.OK {
+		msg := out.Error
+		if msg == "" {
+			msg = fmt.Sprintf("status %d", resp.StatusCode)
+		}
+		return rejection{"slack: " + msg}
 	}
 	return nil
 }

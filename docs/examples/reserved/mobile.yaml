@@ -1,0 +1,9 @@
+# EXPECTED: refused at load: runs_on and publish target testflight are planned.
+schema: 2
+project: ios-app
+source: {repo: example/ios-app}
+services:
+  build:
+    kind: files
+    steps: [{name: archive, runs_on: {labels: {os: macos}}, host: [xcodebuild, archive]}]
+    publish: [{target: testflight, connection: token/appstore}]

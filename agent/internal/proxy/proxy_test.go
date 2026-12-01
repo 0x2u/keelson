@@ -8,15 +8,27 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/0x2u/keelson/agent/internal/config"
 )
 
+// app is a vhost that sends everything to one upstream.
+func app(id, host, upstream string) Vhost {
+	return Vhost{ID: id, Hosts: []string{host}, Rules: []Rule{{Handler: Upstream{Address: upstream}}}}
+}
+
+func mustBuild(t *testing.T, d Desired) map[string]any {
+	t.Helper()
+	cfg, err := BuildConfig(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
 func TestBuildConfigRoutesHostsToUpstreams(t *testing.T) {
-	cfg := BuildConfig(config.Proxy{}, []Route{
-		{Hosts: []string{"b.example.com"}, Upstream: "127.0.0.1:2"},
-		{Hosts: []string{"a.example.com", "www.a.example.com"}, Upstream: "127.0.0.1:1"},
-	})
+	cfg := mustBuild(t, Desired{Vhosts: []Vhost{
+		app("b", "b.example.com", "127.0.0.1:2"),
+		{ID: "a", Hosts: []string{"a.example.com", "www.a.example.com"}, Rules: []Rule{{Handler: Upstream{Address: "127.0.0.1:1"}}}},
+	}})
 	b, _ := json.Marshal(cfg)
 
 	var got struct {
@@ -66,9 +78,9 @@ func TestBuildConfigRoutesHostsToUpstreams(t *testing.T) {
 }
 
 func TestBuildConfigIsDeterministicAndDoesNotReorderItsInput(t *testing.T) {
-	in := []Route{{Hosts: []string{"z.example.com"}, Upstream: "z:1"}, {Hosts: []string{"a.example.com"}, Upstream: "a:1"}}
-	first, _ := json.Marshal(BuildConfig(config.Proxy{}, in))
-	second, _ := json.Marshal(BuildConfig(config.Proxy{}, in))
+	in := []Vhost{app("z", "z.example.com", "z:1"), app("a", "a.example.com", "a:1")}
+	first, _ := json.Marshal(mustBuild(t, Desired{Vhosts: in}))
+	second, _ := json.Marshal(mustBuild(t, Desired{Vhosts: in}))
 	if string(first) != string(second) {
 		t.Error("equal inputs must give identical configuration")
 	}
@@ -77,39 +89,68 @@ func TestBuildConfigIsDeterministicAndDoesNotReorderItsInput(t *testing.T) {
 	}
 }
 
-func TestBuildConfigWithNoRoutesIsAValidEmptyServer(t *testing.T) {
-	b, _ := json.Marshal(BuildConfig(config.Proxy{}, nil))
+func TestBuildConfigWithNoVhostsIsAValidEmptyServer(t *testing.T) {
+	b, _ := json.Marshal(mustBuild(t, Desired{}))
 	if !strings.Contains(string(b), `"routes":[]`) {
-		t.Errorf("an empty route list must serialize as [], not null: %s", b)
+		t.Errorf("an empty vhost list must serialize as [], not null: %s", b)
+	}
+}
+
+func TestBuildConfigRefusesWhatCannotBeServed(t *testing.T) {
+	up := Rule{Handler: Upstream{Address: "127.0.0.1:1"}}
+	for name, d := range map[string]Desired{
+		"no host":             {Vhosts: []Vhost{{ID: "a", Rules: []Rule{up}}}},
+		"no rule":             {Vhosts: []Vhost{{ID: "a", Hosts: []string{"a.example.com"}}}},
+		"no handler":          {Vhosts: []Vhost{{ID: "a", Hosts: []string{"a.example.com"}, Rules: []Rule{{PathPrefix: "/x"}}}}},
+		"upstream no address": {Vhosts: []Vhost{{ID: "a", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Upstream{}}}}}},
+		"files no source":     {Vhosts: []Vhost{{ID: "a", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Files{}}}}}},
+		"file source no root": {Vhosts: []Vhost{{ID: "a", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Files{Sources: []FileSource{{}}}}}}}},
+		"redirect no target":  {Vhosts: []Vhost{{ID: "a", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Redirect{}}}}}},
+		"proxy not a url":     {Vhosts: []Vhost{{ID: "a", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Proxy{URL: "ftp://x:1"}}}}}},
+		"proxy no host":       {Vhosts: []Vhost{{ID: "a", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Proxy{URL: "http://"}}}}}},
+		"unknown certificate": {Vhosts: []Vhost{{ID: "a", Hosts: []string{"a.example.com"}, Certificate: "origin", Rules: []Rule{up}}}},
+		"one bad among good":  {Vhosts: []Vhost{app("ok", "ok.example.com", "x:1"), {ID: "bad", Hosts: []string{"b.example.com"}}}},
+	} {
+		if _, err := BuildConfig(d); err == nil {
+			t.Errorf("%s: must be refused", name)
+		}
+	}
+	// Apply refuses it too, before talking to Caddy.
+	if err := New().Apply(context.Background(), Desired{Platform: Platform{Admin: "http://127.0.0.1:1"}, Vhosts: []Vhost{{ID: "a"}}}); err == nil || strings.Contains(err.Error(), "admin API") {
+		t.Errorf("an invalid description is refused before any request: %v", err)
 	}
 }
 
 func TestBuildConfigIssuers(t *testing.T) {
-	internal, _ := json.Marshal(BuildConfig(config.Proxy{TLS: "internal"}, nil))
-	if !strings.Contains(string(internal), `"module":"internal"`) {
+	cfg := func(p Platform) string {
+		b, _ := json.Marshal(mustBuild(t, Desired{Platform: p}))
+		return string(b)
+	}
+	if internal := cfg(Platform{TLS: "internal"}); !strings.Contains(internal, `"module":"internal"`) {
 		t.Errorf("internal CA not configured: %s", internal)
 	}
-	acme, _ := json.Marshal(BuildConfig(config.Proxy{ACMEEmail: "ops@example.com"}, nil))
-	if !strings.Contains(string(acme), `"module":"acme"`) || !strings.Contains(string(acme), "ops@example.com") {
+	if acme := cfg(Platform{ACMEEmail: "ops@example.com"}); !strings.Contains(acme, `"module":"acme"`) || !strings.Contains(acme, "ops@example.com") {
 		t.Errorf("ACME contact not configured: %s", acme)
 	}
-	both, _ := json.Marshal(BuildConfig(config.Proxy{TLS: "internal", ACMEEmail: "ops@example.com"}, nil))
-	if strings.Contains(string(both), "acme") {
+	if both := cfg(Platform{TLS: "internal", ACMEEmail: "ops@example.com"}); strings.Contains(both, "acme") {
 		t.Errorf("internal must win over ACME: %s", both)
 	}
 }
 
 func TestBuildConfigLoadsTheGivenCertificatesAndKeepsTheIssuer(t *testing.T) {
-	cfg := config.Proxy{
-		ACMEEmail:    "ops@example.com",
-		Certificates: []config.Certificate{{CertFile: "/etc/ssl/a.pem", KeyFile: "/etc/ssl/a.key"}, {CertFile: "/etc/ssl/b.pem", KeyFile: "/etc/ssl/b.key"}},
+	p := Platform{
+		ACMEEmail: "ops@example.com",
+		Certificates: []Certificate{
+			{Name: "a", CertFile: "/etc/ssl/a.pem", KeyFile: "/etc/ssl/a.key"},
+			{CertFile: "/etc/ssl/b.pem", KeyFile: "/etc/ssl/b.key"},
+		},
 	}
-	b, _ := json.Marshal(BuildConfig(cfg, nil))
+	b, _ := json.Marshal(mustBuild(t, Desired{Platform: p}))
 	var got struct {
 		Apps struct {
 			TLS struct {
 				Certificates struct {
-					LoadFiles []map[string]string `json:"load_files"`
+					LoadFiles []map[string]any `json:"load_files"`
 				} `json:"certificates"`
 				Automation map[string]any `json:"automation"`
 			} `json:"tls"`
@@ -122,17 +163,23 @@ func TestBuildConfigLoadsTheGivenCertificatesAndKeepsTheIssuer(t *testing.T) {
 	if len(files) != 2 || files[0]["certificate"] != "/etc/ssl/a.pem" || files[1]["key"] != "/etc/ssl/b.key" {
 		t.Errorf("certificates not loaded in order: %s", b)
 	}
+	if tags, _ := json.Marshal(files[0]["tags"]); string(tags) != `["a"]` {
+		t.Errorf("a named certificate is loaded with its name as a tag: %v", files[0])
+	}
+	if _, ok := files[1]["tags"]; ok {
+		t.Errorf("an unnamed certificate has no tag: %v", files[1])
+	}
 	if got.Apps.TLS.Automation == nil {
 		t.Errorf("the issuer must survive next to the certificates: %s", b)
 	}
-	none, _ := json.Marshal(BuildConfig(config.Proxy{}, nil))
+	none, _ := json.Marshal(mustBuild(t, Desired{}))
 	if strings.Contains(string(none), `"tls"`) {
 		t.Errorf("no tls app when nothing is configured: %s", none)
 	}
 }
 
 func TestBuildConfigWritesAnAccessLogOnlyWhenAsked(t *testing.T) {
-	b, _ := json.Marshal(BuildConfig(config.Proxy{AccessLog: "/data/access.log"}, nil))
+	b, _ := json.Marshal(mustBuild(t, Desired{Platform: Platform{AccessLog: "/data/access.log"}}))
 	var got struct {
 		Apps struct {
 			HTTP struct {
@@ -161,7 +208,7 @@ func TestBuildConfigWritesAnAccessLogOnlyWhenAsked(t *testing.T) {
 	if name == "" || !ok || l.Writer["output"] != "file" || l.Writer["filename"] != "/data/access.log" || l.Encoder["format"] != "json" || len(l.Include) != 1 || l.Include[0] != "http.log.access."+name {
 		t.Errorf("the server must name a logger that writes JSON lines to the file, and only collect that server's entries: %s", b)
 	}
-	none, _ := json.Marshal(BuildConfig(config.Proxy{}, nil))
+	none, _ := json.Marshal(mustBuild(t, Desired{}))
 	if strings.Contains(string(none), `"logging"`) || strings.Contains(string(none), `"logs"`) {
 		t.Errorf("no access log unless asked: %s", none)
 	}
@@ -176,8 +223,8 @@ func TestApplyPostsTheConfigurationToLoad(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := New(config.Proxy{Admin: srv.URL + "/"})
-	if err := c.Apply(context.Background(), []Route{{Hosts: []string{"a.example.com"}, Upstream: "127.0.0.1:1"}}); err != nil {
+	d := Desired{Platform: Platform{Admin: srv.URL + "/"}, Vhosts: []Vhost{app("a", "a.example.com", "127.0.0.1:1")}}
+	if err := New().Apply(context.Background(), d); err != nil {
 		t.Fatal(err)
 	}
 	if method != "POST" || path != "/load" || ctype != "application/json" || !strings.Contains(string(body), "127.0.0.1:1") {
@@ -191,43 +238,22 @@ func TestApplyReportsCaddyErrors(t *testing.T) {
 		io.WriteString(w, "loading config: invalid host")
 	}))
 	defer srv.Close()
-	err := New(config.Proxy{Admin: srv.URL}).Apply(context.Background(), nil)
+	err := New().Apply(context.Background(), Desired{Platform: Platform{Admin: srv.URL}})
 	if err == nil || !strings.Contains(err.Error(), "invalid host") {
 		t.Errorf("want Caddy's message, got %v", err)
 	}
 
 	srv.Close()
-	if err := New(config.Proxy{Admin: srv.URL}).Apply(context.Background(), nil); err == nil {
+	if err := New().Apply(context.Background(), Desired{Platform: Platform{Admin: srv.URL}}); err == nil {
 		t.Error("an unreachable admin API must be an error")
 	}
 }
 
-// A stopped app answers its hosts itself: no upstream, a 503 and a text, never a reverse proxy to a port nobody listens on.
-func TestStoppedRouteAnswers503InsteadOfProxying(t *testing.T) {
-	routes := caddyRoutes(config.Proxy{}, []Route{
-		{App: "live", Hosts: []string{"live.example.com"}, Upstream: "127.0.0.1:1"},
-		{App: "off", Hosts: []string{"off.example.com", "www.off.example.com"}, Upstream: "127.0.0.1:2", Stopped: true},
-	})
-	b, _ := json.Marshal(routes)
-	var got []struct {
-		Match  []struct{ Host []string }
-		Handle []map[string]any
+func TestTheAdminAPIDefaultsToTheLocalOne(t *testing.T) {
+	if got := (Platform{}).admin(); got != DefaultAdmin {
+		t.Errorf("admin = %q", got)
 	}
-	if err := json.Unmarshal(b, &got); err != nil || len(got) != 2 {
-		t.Fatalf("%v: %s", err, b)
-	}
-	live, off := got[0], got[1]
-	if live.Handle[0]["handler"] != "reverse_proxy" {
-		t.Errorf("an app that runs is proxied: %v", live.Handle)
-	}
-	h := off.Handle[0]
-	if len(off.Handle) != 1 || h["handler"] != "static_response" || h["status_code"] != float64(503) || h["body"] != StoppedBody || h["upstreams"] != nil {
-		t.Errorf("a stopped app answers 503 and proxies nothing: %v", off.Handle)
-	}
-	if len(off.Match[0].Host) != 2 || off.Match[0].Host[1] != "www.off.example.com" {
-		t.Errorf("every host of the app answers: %v", off.Match)
-	}
-	if !strings.Contains(string(b), "This app is stopped.") {
-		t.Errorf("the text the visitor reads: %s", b)
+	if got := (Platform{Admin: "http://caddy:2019/"}).admin(); got != "http://caddy:2019" {
+		t.Errorf("admin = %q", got)
 	}
 }

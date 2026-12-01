@@ -304,7 +304,7 @@ export async function previewUninstallOverSsh(t: SshTarget, confirmedFingerprint
 }
 
 /**
- * Removes the agent. The apps' containers are never touched. If the agent cannot be stopped nothing is removed and the
+ * Removes the agent. The services' containers are never touched. If the agent cannot be stopped nothing is removed and the
  * outcome says so; if some later step fails the report lists it.
  */
 export async function uninstallAgentOverSsh(t: SshTarget, confirmedFingerprint: string, purge: boolean, onProgress: (line: string) => void = () => {}, purgeOperatorFiles = false): Promise<UninstallOutcome> {

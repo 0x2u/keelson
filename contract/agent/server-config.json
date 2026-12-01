@@ -1,0 +1,7 @@
+{
+  "applied_hash": "<hash>",
+  "content": "# The server file of the capture: the script gives the admin address of its stand-in for Caddy.\n# Nothing here reaches the network: a connection is declared, and no notification channel uses it.\nschema: 2\nkind: server\nserver: node-a\n\nplatform:\n  proxy:\n    type: caddy\n    admin: http://127.0.0.1:2019\n    acme_email: ops@example.com\n  retention: {deployments: 100}\n\nconnections:\n  s3/backups: {type: s3, endpoint: https://s3.example.com, region: eu, bucket: backups, access_key_id: AKIAEXAMPLE}\n  telegram/ops: {type: telegram, chat_id: \"-1001234567890\"}\n\nobserved:\n  - {container: legacy-api}\n",
+  "hash": "<hash>",
+  "issues": [],
+  "modified_at": "2026-01-01T00:00:00Z"
+}

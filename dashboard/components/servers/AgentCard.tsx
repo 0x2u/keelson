@@ -1,17 +1,16 @@
 import Link from "next/link";
-import { RefreshCwIcon } from "lucide-react";
-import { ICONS } from "@/lib/icons";
-import { offersUpdate, type AgentUpdate } from "@/lib/agent-binaries-core";
-import { Badge } from "@/components/ui/badge";
+import type { AgentUpdate } from "@/lib/agent-binaries-core";
+import { StatusDot } from "@/components/status";
+import type { Tone } from "@/lib/status-core";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-const BADGE: Record<AgentUpdate, { variant: "success" | "info" | "warning" | "muted"; label: string }> = {
-  current: { variant: "success", label: "Up to date" },
-  older: { variant: "info", label: "Update available" },
-  newer: { variant: "warning", label: "Newer than this dashboard" },
-  different: { variant: "info", label: "Another version available" },
-  unknown: { variant: "muted", label: "Version unknown" },
+const BADGE: Record<AgentUpdate, { tone: Tone; label: string }> = {
+  current: { tone: "success", label: "Up to date" },
+  older: { tone: "info", label: "Update available" },
+  newer: { tone: "warning", label: "Newer than this dashboard" },
+  different: { tone: "info", label: "Another version available" },
+  unknown: { tone: "muted", label: "Version unknown" },
 };
 
 /**
@@ -23,16 +22,19 @@ export function AgentCard({ serverId, running, carried, state, relay = false }: 
   return (
     <Card className="max-w-2xl" id="agent">
       <CardHeader>
-        <CardTitle>Agent</CardTitle>
+        <CardTitle className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          Agent
+          <span className="inline-flex items-center gap-1.5 text-sm font-normal">
+            <StatusDot tone={badge.tone} />
+            {badge.label}
+          </span>
+        </CardTitle>
         <CardDescription>
           The program on the server that runs deployments and jobs.{" "}
           {relay
-            ? "Updating runs one command on the server, which keeps its settings, apps and secrets and does not touch running containers. Uninstalling is a command there too and leaves the containers running."
-            : "Updating replaces it over SSH, keeps its settings, apps and secrets, and does not touch running containers. Uninstalling removes it the same way and leaves the containers running."}
+            ? "Updating runs one command on the server, which keeps its settings, projects and secrets and does not touch running containers. Uninstalling is a command there too and leaves the containers running."
+            : "Updating replaces it over SSH, keeps its settings, projects and secrets, and does not touch running containers. Uninstalling removes it the same way and leaves the containers running."}
         </CardDescription>
-        <CardAction>
-          <Badge variant={badge.variant}>{badge.label}</Badge>
-        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center justify-between gap-4">
         <dl className="grid gap-1 text-sm">
@@ -49,16 +51,14 @@ export function AgentCard({ serverId, running, carried, state, relay = false }: 
         <div className="flex flex-wrap gap-2">
           {/* An agent ahead of the dashboard is never replaced by the older one this dashboard carries. */}
           {state !== "newer" && (
-            <Button asChild variant={offersUpdate(state) ? "default" : "outline"}>
+            <Button asChild variant="outline">
               <Link href={`/servers/${serverId}/update`}>
-                <RefreshCwIcon />
                 Update the agent
               </Link>
             </Button>
           )}
           <Button asChild variant="outline">
             <Link href={`/servers/${serverId}/uninstall`}>
-              <ICONS.remove />
               Uninstall the agent
             </Link>
           </Button>

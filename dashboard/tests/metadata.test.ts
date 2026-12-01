@@ -3,7 +3,7 @@ import { entityMetadata, entityTitle, routeName } from "@/lib/metadata";
 
 describe("page titles for one thing", () => {
   it("puts the name first and the places it lives after it", () => {
-    expect(entityTitle("web", "staging", "Apps")).toBe("web · staging · Apps");
+    expect(entityTitle("web", "staging", "Services")).toBe("web · staging · Services");
   });
 
   it("drops empty and missing parts", () => {

@@ -5,9 +5,11 @@ import (
 	"math"
 	"sort"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
-// AvailabilityRetention is how long the transitions of an app are kept.
+// AvailabilityRetention is how long the transitions of a service are kept.
 const AvailabilityRetention = 30 * 24 * time.Hour
 
 // MaxIncidents is how many incidents an availability answer lists.
@@ -18,7 +20,7 @@ const (
 	stateDown = "down"
 )
 
-// Incident is one period when an app was down, as the app watcher judged it. End is nil while it lasts.
+// Incident is one period when a service was down, as the service watcher judged it. End is nil while it lasts.
 type Incident struct {
 	Start time.Time  `json:"start"`
 	End   *time.Time `json:"end"`
@@ -26,12 +28,12 @@ type Incident struct {
 	DurationSeconds int64 `json:"duration_seconds"`
 }
 
-// Availability is how much of a range an app was up, over the part of it that was recorded.
+// Availability is how much of a range a service was up, over the part of it that was recorded.
 type Availability struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
-	// Since is where the recorded part starts: the range's start, or later when the agent has watched the app for less
-	// time than the range. Nil when the app has not been judged yet, which is also when UptimePercent is nil.
+	// Since is where the recorded part starts: the range's start, or later when the agent has watched the service for less
+	// time than the range. Nil when the service has not been judged yet, which is also when UptimePercent is nil.
 	Since          *time.Time `json:"since"`
 	CoveredSeconds int64      `json:"covered_seconds"`
 	DownSeconds    int64      `json:"down_seconds"`
@@ -40,15 +42,16 @@ type Availability struct {
 	Incidents []Incident `json:"incidents"`
 }
 
-type appTransition struct {
+// flip is one change of state of a service: it went down, or came back.
+type flip struct {
 	down bool
 	at   time.Time
 }
 
-// RecordAppState records that an app went down, or came back (or was first judged healthy), at the given instant, and
-// deletes what is past the retention, except the newest row of each app before it: it is the state the app was in when the
-// retained period began.
-func (s *Store) RecordAppState(ctx context.Context, app string, down bool, at time.Time) error {
+// RecordTransition records that a service went down, or came back (or was first judged healthy), at the given instant, and
+// deletes what is past the retention, except the newest row of each service before it: it is the state the service was in
+// when the retained period began.
+func (s *Store) RecordTransition(ctx context.Context, ref model.Ref, down bool, at time.Time) error {
 	state := stateUp
 	if down {
 		state = stateDown
@@ -58,63 +61,66 @@ func (s *Store) RecordAppState(ctx context.Context, app string, down bool, at ti
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO app_transitions (app, ts, state) VALUES (?,?,?)`, app, ms(at), state); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO transitions (project, service, env, ts, state) VALUES (?,?,?,?,?)`,
+		ref.Project, ref.Service, ref.Env, ms(at), state); err != nil {
 		return err
 	}
 	cutoff := ms(at.Add(-AvailabilityRetention))
 	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM app_transitions WHERE ts < ?1 AND id NOT IN (
-			SELECT MAX(id) FROM app_transitions WHERE ts < ?1 GROUP BY app
+		DELETE FROM transitions WHERE ts < ?1 AND id NOT IN (
+			SELECT MAX(id) FROM transitions WHERE ts < ?1 GROUP BY project, service, env
 		)`, cutoff); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// AppDownStates returns, for every app that has a record, whether it was down at its last transition.
-func (s *Store) AppDownStates(ctx context.Context) (map[string]bool, error) {
+// DownStates returns, for every service that has a record, whether it was down at its last transition.
+func (s *Store) DownStates(ctx context.Context) (map[model.Ref]bool, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT app, state FROM app_transitions WHERE id IN (SELECT MAX(id) FROM app_transitions GROUP BY app)`)
+		SELECT project, service, env, state FROM transitions WHERE id IN (SELECT MAX(id) FROM transitions GROUP BY project, service, env)`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]bool{}
+	out := map[model.Ref]bool{}
 	for rows.Next() {
-		var app, state string
-		if err := rows.Scan(&app, &state); err != nil {
+		var ref model.Ref
+		var state string
+		if err := rows.Scan(&ref.Project, &ref.Service, &ref.Env, &state); err != nil {
 			return nil, err
 		}
-		out[app] = state == stateDown
+		out[ref] = state == stateDown
 	}
 	return out, rows.Err()
 }
 
-// AppAvailability computes the availability of an app over [from, to] from its recorded transitions.
-func (s *Store) AppAvailability(ctx context.Context, app string, from, to time.Time) (Availability, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT ts, state FROM app_transitions WHERE app = ? ORDER BY ts, id`, app)
+// ServiceAvailability computes the availability of a service over [from, to] from its recorded transitions.
+func (s *Store) ServiceAvailability(ctx context.Context, ref model.Ref, from, to time.Time) (Availability, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT ts, state FROM transitions WHERE project = ? AND service = ? AND env = ? ORDER BY ts, id`,
+		ref.Project, ref.Service, ref.Env)
 	if err != nil {
 		return Availability{}, err
 	}
 	defer rows.Close()
-	var ts []appTransition
+	var flips []flip
 	for rows.Next() {
 		var at int64
 		var state string
 		if err := rows.Scan(&at, &state); err != nil {
 			return Availability{}, err
 		}
-		ts = append(ts, appTransition{down: state == stateDown, at: time.UnixMilli(at).UTC()})
+		flips = append(flips, flip{down: state == stateDown, at: time.UnixMilli(at).UTC()})
 	}
 	if err := rows.Err(); err != nil {
 		return Availability{}, err
 	}
-	return computeAvailability(ts, from, to), nil
+	return computeAvailability(flips, from, to), nil
 }
 
-// computeAvailability turns transitions (oldest first) into the answer for [from, to]. The app's state is known from its
+// computeAvailability turns transitions (oldest first) into the answer for [from, to]. The service's state is known from its
 // first transition on; before that nothing is claimed. Time after the last transition keeps its state.
-func computeAvailability(ts []appTransition, from, to time.Time) Availability {
+func computeAvailability(ts []flip, from, to time.Time) Availability {
 	a := Availability{From: from.UTC(), To: to.UTC(), Incidents: []Incident{}}
 	if len(ts) == 0 || ts[0].at.After(to) {
 		return a

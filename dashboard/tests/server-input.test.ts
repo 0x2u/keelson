@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeAppsDomain, normalizeUrl, validateServer, type ServerFormValues } from "@/lib/server-input";
+import { normalizeServicesDomain, normalizeUrl, validateServer, type ServerFormValues } from "@/lib/server-input";
 
 const valid: ServerFormValues = {
   name: "vps-1",
@@ -70,18 +70,18 @@ describe("validateServer: the public address", () => {
   });
 });
 
-describe("normalizeAppsDomain", () => {
+describe("normalizeServicesDomain", () => {
   it("keeps a plain domain in lower case without a trailing dot, and reads an empty text as no domain", () => {
-    expect(normalizeAppsDomain("apps.example.com")).toBe("apps.example.com");
-    expect(normalizeAppsDomain("  Apps.Example.COM. ")).toBe("apps.example.com");
-    expect(normalizeAppsDomain("example.org")).toBe("example.org");
-    expect(normalizeAppsDomain("")).toBeNull();
-    expect(normalizeAppsDomain("   ")).toBeNull();
+    expect(normalizeServicesDomain("services.example.com")).toBe("services.example.com");
+    expect(normalizeServicesDomain("  Services.Example.COM. ")).toBe("services.example.com");
+    expect(normalizeServicesDomain("example.org")).toBe("example.org");
+    expect(normalizeServicesDomain("")).toBeNull();
+    expect(normalizeServicesDomain("   ")).toBeNull();
   });
 
   it("refuses what is not a domain name: an address, a URL, a wildcard, a path, a port, one label", () => {
-    for (const bad of ["203.0.113.7", "https://apps.example.com", "*.example.com", "apps.example.com/x", "apps.example.com:8443", "localhost", "-a.example.com", "a..example.com", "exa mple.com"]) {
-      expect(normalizeAppsDomain(bad), bad).toBeUndefined();
+    for (const bad of ["203.0.113.7", "https://services.example.com", "*.example.com", "services.example.com/x", "services.example.com:8443", "localhost", "-a.example.com", "a..example.com", "exa mple.com"]) {
+      expect(normalizeServicesDomain(bad), bad).toBeUndefined();
     }
   });
 });

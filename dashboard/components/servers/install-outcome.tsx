@@ -21,22 +21,6 @@ export function CodeBlock({ value, label }: { value: string; label: string }) {
   );
 }
 
-const NGINX_SETTING = "proxy: {";
-
-/** One note from the installer. The nginx note carries a setting to paste into the apps file: show it as code. */
-function Note({ note }: { note: string }) {
-  const at = note.indexOf(NGINX_SETTING);
-  if (at < 0) return <li>{note}</li>;
-  const prose = note.slice(0, at).trim();
-  const snippet = note.slice(at).trim();
-  return (
-    <li className="space-y-2">
-      <p>{prose}</p>
-      <CodeBlock value={snippet} label="Copy the nginx setting" />
-    </li>
-  );
-}
-
 /** The server is registered: what the installer wants the operator to know, and the way to the server. */
 export function InstallSuccess({ serverId, notes }: { serverId: string; notes: string[] }) {
   const router = useRouter();
@@ -56,7 +40,7 @@ export function InstallSuccess({ serverId, notes }: { serverId: string; notes: s
           <p className="text-sm font-medium">Worth knowing</p>
           <ul className="list-disc space-y-3 pl-5 text-sm text-muted-foreground marker:text-muted-foreground/60">
             {notes.map((note) => (
-              <Note key={note} note={note} />
+              <li key={note}>{note}</li>
             ))}
           </ul>
         </CardContent>

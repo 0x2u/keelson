@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // Object is a stored file: its key under the destination and its size.
@@ -49,31 +49,34 @@ type Destination interface {
 	Delete(ctx context.Context, key string) error
 }
 
-// newDestination builds the destination of a backup section, reading the S3 secret key now so a rotated secret is
-// used by the next run.
-func newDestination(d config.BackupDestination, hc *http.Client) (Destination, error) {
-	if d.Local != nil {
-		return &localDestination{dir: d.Local.Dir}, nil
+// newDestination builds one destination of a backup section. An s3 one reads its connection now, both halves, so a
+// rotated secret is used by the next run.
+func (s *Service) newDestination(d model.Destination, hc *http.Client) (Destination, error) {
+	if d.Local != "" {
+		return &localDestination{dir: d.Local}, nil
 	}
-	secret, err := readSecretFile(d.S3.SecretKeyFile)
-	if err != nil {
-		return nil, classify(ErrSecret, fmt.Errorf("read s3 secret key: %w", err))
+	typ, _, err := model.SplitConnection(d.Connection)
+	if err != nil || typ != "s3" {
+		return nil, classify(ErrDestination, fmt.Errorf("%q is not an s3 connection", d.Connection))
 	}
-	return newS3(*d.S3, secret, hc), nil
-}
-
-// readSecretFile returns the content of a file without its trailing newline. An empty file is an error: a secret
-// that is not there is never what was meant.
-func readSecretFile(path string) (string, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
+	plain, secret, ok := s.fields(d.Connection)
+	if !ok {
+		return nil, classify(ErrSecret, fmt.Errorf("read the connection %s: it does not exist", d.Connection))
 	}
-	s := strings.TrimRight(string(b), "\r\n")
-	if s == "" {
-		return "", fmt.Errorf("%s is empty", path)
+	if secret["secret_access_key"] == "" {
+		return nil, classify(ErrSecret, fmt.Errorf("read the secret access key of %s: it has none", d.Connection))
 	}
-	return s, nil
+	cfg := s3Config{
+		Endpoint: plain["endpoint"], Region: plain["region"], Bucket: plain["bucket"], Prefix: plain["prefix"],
+		AccessKeyID: plain["access_key_id"],
+	}
+	if cfg.Endpoint == "" && cfg.Region != "" {
+		cfg.Endpoint = "https://s3." + cfg.Region + ".amazonaws.com"
+	}
+	if err := cfg.validate(); err != nil {
+		return nil, classify(ErrDestination, fmt.Errorf("connection %s: %w", d.Connection, err))
+	}
+	return newS3(cfg, secret["secret_access_key"], hc), nil
 }
 
 // localDestination keeps backups as files under dir.

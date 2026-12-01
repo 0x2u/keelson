@@ -2,7 +2,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { buildFeed, parseFilter, type ActivityEvent } from "@/lib/activity-core";
-import { triggerLabel } from "@/lib/labels-core";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {}, replace: () => {} }) }));
 
@@ -29,37 +28,34 @@ const event = (over: Partial<ActivityEvent> = {}): ActivityEvent => ({
   tone: "success",
   status: "Succeeded",
   failed: false,
-  summary: "Deployed web",
-  subject: { label: "web", href: "/servers/a/apps/web" },
-  href: "/servers/a/deployments/1",
+  summary: "Deployed shop/web",
+  subject: { label: "shop/web", href: "/projects/shop/services/web?env=production" },
+  href: "/deployments/1",
   ...over,
 });
 
 describe("ActivityRow", () => {
   it("never cuts the tag of a long image reference: the tag is a chip next to the shortened repository", () => {
-    const out = html(createElement(ActivityRow, { event: event({ ref: "registry.example.com/team/platform/services/checkout-api:v1.4.2" }) }));
+    const out = html(createElement(ActivityRow, { event: event({ version: "registry.example.com/team/platform/services/checkout-api:v1.4.2" }) }));
     expect(out).toContain("…");
     expect(out).toContain(">v1.4.2<");
   });
-  it("links the app inside the sentence, names the server, the trigger and who did it", () => {
-    const out = html(createElement(ActivityRow, { event: event({ trigger: "GitHub webhook", actor: "token:ci" }) }));
-    expect(out.replace(/<!-- -->/g, "")).toMatch(/Deployed <a [^>]*href="\/servers\/a\/apps\/web"[^>]*>web<\/a>/);
+  it("links the service inside the sentence, names the server, the trigger and who did it", () => {
+    const out = html(createElement(ActivityRow, { event: event({ trigger: "CI workflow", actor: "token:ci" }) }));
+    expect(out.replace(/<!-- -->/g, "")).toMatch(/Deployed <a [^>]*href="\/projects\/shop\/services\/web\?env=production"[^>]*>shop\/web<\/a>/);
     expect(links(out)).toEqual(expect.arrayContaining([{ href: "/servers/a", text: "prod", current: false }]));
-    expect(out).toContain("GitHub webhook");
+    expect(out).toContain("CI workflow");
     expect(out).toContain("by token:ci");
-    expect(out).toContain('aria-label="Open: Deployed web on prod"');
+    expect(out).toContain('aria-label="Open: Deployed shop/web on prod"');
     expect(out).toContain("Succeeded");
   });
   it("marks a failed row and shows its error line", () => {
-    const out = html(createElement(ActivityRow, { event: event({ tone: "danger", status: "Failed", failed: true, summary: "Deploy of web failed", note: "health check failed" }) }));
+    const out = html(createElement(ActivityRow, { event: event({ tone: "danger", status: "Failed", failed: true, summary: "Deploy of shop/web failed", note: "health check failed" }) }));
     expect(out).toContain('data-failed="true"');
-    expect(out).toContain("border-l-destructive");
     expect(out).toContain("health check failed");
   });
-  it("links the output of a run, and says what kind of event it is for assistive technology", () => {
-    const out = html(createElement(ActivityRow, { event: event({ kind: "job", summary: "Job ping failed", subject: undefined, outputHref: "/servers/a/jobs/ping?run=r1#run-r1" }) }));
-    expect(out).toContain('href="/servers/a/jobs/ping?run=r1#run-r1"');
-    expect(out).toContain("Output");
+  it("says what kind of event it is for assistive technology", () => {
+    const out = html(createElement(ActivityRow, { event: event({ kind: "job", summary: "Job shop/nightly failed", subject: undefined, href: "/projects/shop/services/nightly?env=production" }) }));
     expect(out).toContain('<span class="sr-only">Job</span>');
   });
   it("shows a dashboard-level event without a server link", () => {
@@ -81,9 +77,9 @@ describe("UnansweredRow", () => {
 });
 
 describe("ActivityFilters", () => {
-  const options = buildFeed({ servers: [], dashboard: [], now: 0, filter: parseFilter({}), trigger: triggerLabel }).options;
+  const options = buildFeed({ servers: [], dashboard: [], now: 0, filter: parseFilter({}) }).options;
   const render = (query: Record<string, string>) =>
-    html(createElement(ActivityFilters, { filter: parseFilter(query), options: { ...options, servers: [{ id: "a", name: "prod" }], projects: ["shop"], apps: ["web"] } }));
+    html(createElement(ActivityFilters, { filter: parseFilter(query), options: { ...options, servers: [{ id: "a", name: "prod" }], projects: ["shop"], services: ["web"] } }));
 
   it("offers every kind as a link that keeps the other filters", () => {
     const out = render({ failed: "1", window: "24h" });
@@ -100,11 +96,11 @@ describe("ActivityFilters", () => {
     expect(on.find((l) => l.text === "All")).toEqual({ href: "/activity?failed=1", text: "All", current: false });
     expect(links(render({})).find((l) => l.text === "Failed only")).toEqual({ href: "/activity?failed=1", text: "Failed only", current: false });
   });
-  it("lists servers, projects and apps to choose from, and the three windows", () => {
+  it("lists servers, projects, services to choose from, and the three windows", () => {
     const out = render({ server: "a", project: "shop" });
     expect(out).toContain('<option value="a" selected="">prod</option>');
-    expect(out).toContain('<option value="project:shop" selected="">shop</option>');
-    expect(out).toContain('<option value="app:web">web</option>');
+    expect(out).toContain('<option value="shop" selected="">shop</option>');
+    expect(out).toContain('<option value="web">web</option>');
     for (const label of [">1 h<", ">24 h<", ">7 d<"]) expect(out).toContain(label);
   });
 });

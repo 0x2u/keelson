@@ -144,6 +144,22 @@ type Detail struct {
 	Networks        []string          `json:"-"`
 	Volumes         []string          `json:"-"`
 	ConfiguredPorts []Port            `json:"-"`
+	// Mounts are all the mounts of the container, named volumes and binds; RestartPolicy is the engine's policy name
+	// ("no", "always", "unless-stopped", "on-failure"); Cmd is the command the container was given. The agent reads
+	// them to suggest a service definition for a container it did not create (adoption).
+	Mounts        []Mount  `json:"-"`
+	RestartPolicy string   `json:"-"`
+	Cmd           []string `json:"-"`
+}
+
+// Mount is one mount of a container.
+type Mount struct {
+	// Type is "volume" or "bind" (or "tmpfs").
+	Type        string
+	Name        string // the volume's name
+	Source      string // the host path of a bind
+	Destination string
+	ReadOnly    bool
 }
 
 type rawInspect struct {
@@ -156,6 +172,7 @@ type rawInspect struct {
 		Image  string            `json:"Image"`
 		Tty    bool              `json:"Tty"`
 		Env    []string          `json:"Env"`
+		Cmd    []string          `json:"Cmd"`
 		Labels map[string]string `json:"Labels"`
 	} `json:"Config"`
 	State struct {
@@ -176,12 +193,18 @@ type rawInspect struct {
 		Networks map[string]struct{}     `json:"Networks"`
 	} `json:"NetworkSettings"`
 	HostConfig struct {
-		Memory       int64                   `json:"Memory"`
-		PortBindings map[string][]rawBinding `json:"PortBindings"`
+		Memory        int64                   `json:"Memory"`
+		PortBindings  map[string][]rawBinding `json:"PortBindings"`
+		RestartPolicy struct {
+			Name string `json:"Name"`
+		} `json:"RestartPolicy"`
 	} `json:"HostConfig"`
 	Mounts []struct {
-		Type string `json:"Type"`
-		Name string `json:"Name"`
+		Type        string `json:"Type"`
+		Name        string `json:"Name"`
+		Source      string `json:"Source"`
+		Destination string `json:"Destination"`
+		RW          bool   `json:"RW"`
 	} `json:"Mounts"`
 }
 
@@ -267,6 +290,9 @@ func (c *Client) Inspect(ctx context.Context, id string) (*Detail, error) {
 		if m.Type == "volume" && m.Name != "" {
 			d.Volumes = append(d.Volumes, m.Name)
 		}
+		d.Mounts = append(d.Mounts, Mount{Type: m.Type, Name: m.Name, Source: m.Source, Destination: m.Destination, ReadOnly: !m.RW})
 	}
+	d.RestartPolicy = r.HostConfig.RestartPolicy.Name
+	d.Cmd = r.Config.Cmd
 	return d, nil
 }

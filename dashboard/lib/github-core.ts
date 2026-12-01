@@ -19,40 +19,6 @@ export function isBranchName(name: string): boolean {
   return BRANCH.test(name) && !name.includes("..") && !name.endsWith("/") && !name.endsWith(".lock");
 }
 
-/** The commit a deployment reference points at when its tag is a commit SHA (7 to 40 hex digits), else null. */
-export function commitOfRef(ref: string): string | null {
-  if (ref.includes("@")) return null; // a digest says nothing about a commit
-  const tag = ref.slice(ref.lastIndexOf(":") + 1);
-  if (tag === ref || tag.includes("/")) return null;
-  return /^[0-9a-f]{7,40}$/.test(tag) ? tag : null;
-}
-
-/** The same, only when the tag is the full 40-hex hash (what a build from source tags its image with): the one a commit lookup can use. */
-export function fullCommitOfRef(ref: string): string | null {
-  const sha = commitOfRef(ref);
-  return sha !== null && sha.length === 40 ? sha : null;
-}
-
-/** Whether a deployment reference is the commit, which may be given in full or abbreviated. */
-export function refIsCommit(ref: string, sha: string): boolean {
-  const tag = commitOfRef(ref);
-  return tag !== null && sha.startsWith(tag);
-}
-
-/** The commit status Keelson writes for a preview, so a pull request shows whether its preview is up. */
-export const PREVIEW_STATUS_CONTEXT = "keelson/preview";
-
-/** The commit status Keelson writes while the GitHub App's build of a commit runs, and how it ended. */
-export const BUILD_STATUS_CONTEXT = "keelson/build";
-
-export type CommitStatusState = "pending" | "success" | "failure";
-
-/** GitHub accepts at most 140 characters of description, on one line. */
-export function statusDescription(text: string): string {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length <= 140 ? line : `${line.slice(0, 139)}…`;
-}
-
 export interface Commit {
   sha: string;
   /** The first line of the message. */
@@ -74,11 +40,6 @@ export interface WorkflowRun {
   event: string;
   startedAt: string;
   url: string;
-}
-
-export interface Comparison {
-  aheadBy: number;
-  behindBy: number;
 }
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -109,7 +70,6 @@ const RunItem = z.object({
 });
 
 const Runs = z.object({ workflow_runs: z.array(z.unknown()) });
-const Compare = z.object({ ahead_by: z.number(), behind_by: z.number() });
 const RepoItem = z.object({ full_name: z.string() });
 
 /** The entries of a list that match the schema; the rest are dropped rather than failing the whole page. */
@@ -175,27 +135,6 @@ export function parseRuns(json: unknown): WorkflowRun[] {
   }));
 }
 
-export function parseComparison(json: unknown): Comparison | null {
-  const parsed = Compare.safeParse(json);
-  return parsed.success ? { aheadBy: parsed.data.ahead_by, behindBy: parsed.data.behind_by } : null;
-}
-
-/** What a preview needs to know of a pull request: whether it is still open, and the commit it is at now. */
-export interface PullRequestInfo {
-  open: boolean;
-  merged: boolean;
-  headSha: string;
-}
-
-const PullRequest = z.object({ state: z.string(), merged: z.boolean().optional(), head: z.object({ sha: z.string() }) });
-
-export function parsePullRequest(json: unknown): PullRequestInfo | null {
-  const parsed = PullRequest.safeParse(json);
-  if (!parsed.success) return null;
-  const { state, merged, head } = parsed.data;
-  return { open: state === "open", merged: merged === true, headSha: head.sha.toLowerCase() };
-}
-
 const BranchItem = z.object({ name: z.string() });
 
 /** The names of a repository's branches, in the order GitHub gives them, those that cannot be one dropped. */
@@ -228,18 +167,4 @@ export function commitCi(sha: string, runs: WorkflowRun[]): RunState | null {
     if (states.includes(wanted)) return wanted;
   }
   return "success";
-}
-
-export type CommitDeployment = "serving" | "deploying" | "deployed" | "failed";
-
-/**
- * What happened to a commit on this app, from its deployments (whose tag is the commit): it is serving now, being
- * deployed, was deployed before, or every attempt failed. Null when it was never deployed from here.
- */
-export function commitDeployment(sha: string, servingRef: string | null, deployments: { ref: string; status: string }[]): CommitDeployment | null {
-  if (servingRef !== null && refIsCommit(servingRef, sha)) return "serving";
-  const mine = deployments.filter((d) => refIsCommit(d.ref, sha));
-  if (mine.length === 0) return null;
-  if (mine.some((d) => d.status === "running")) return "deploying";
-  return mine.some((d) => d.status === "succeeded") ? "deployed" : "failed";
 }

@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
 	"github.com/0x2u/keelson/agent/internal/docker"
 )
 
@@ -77,9 +76,9 @@ func TestRealDockerBuildOfATinyArchive(t *testing.T) {
 	cfg.Context = "app"
 	cfg.Target = ""
 	cfg.Args = map[string]string{"GREETING": "hi"}
-	cfg.Memory = config.S(256 << 20)
+	cfg.Memory = size(256 << 20)
 	cfg.CPUs = fl(1)
-	cfg.Timeout = config.D(time.Minute)
+	cfg.Timeout = dur(time.Minute)
 
 	var rec recorder
 	req := Request{Image: repo, SHA: testSHA, Config: cfg, Source: Source{URL: "https://api.github.com/repos/o/r/tarball/" + testSHA, Token: testToken}}
@@ -179,7 +178,7 @@ func TestRealDockerTimeoutKillsTheBuildAndLeavesNoContainer(t *testing.T) {
 	s := newSite(t, serveArchive(archive(t, file("o-r-abc/Dockerfile", "FROM "+base+"\nRUN sleep 120\n"))))
 	cfg := testConfig()
 	cfg.Target = ""
-	cfg.Timeout = config.D(3 * time.Second)
+	cfg.Timeout = dur(3 * time.Second)
 	start := time.Now()
 	_, err := newBuilder(eng, s).Build(ctx, Request{Image: repo, SHA: testSHA, Config: cfg, Source: Source{URL: "https://api.github.com/x"}}, (&recorder{}).emit)
 	if err == nil || !strings.Contains(err.Error(), "timed out after 3s") {
@@ -261,7 +260,7 @@ func TestRealDockerBuildOfTheStaticPreset(t *testing.T) {
 	s := newSite(t, serveArchive(archive(t, dir("o-r-abc/"), dir("o-r-abc/public/"), file("o-r-abc/public/index.html", "<h1>hi</h1>"))))
 	req := presetRequest(t, "      preset: static\n      output_dir: public\n")
 	req.Image, req.HealthPath = repo, "/"
-	req.Config.Timeout = config.D(3 * time.Minute) // presetRequest's 5 s is for fakes; a real engine may refresh the base image
+	req.Config.Timeout = dur(3 * time.Minute) // presetRequest's 5 s is for fakes; a real engine may refresh the base image
 	req.Config.Args = nil
 	var rec recorder
 	ref, err := newBuilder(eng, s).Build(ctx, req, rec.emit)

@@ -5,23 +5,24 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"strings"
+
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 )
 
-// requireToken authenticates every request except GET /v1/health, so
-// unauthenticated callers cannot enumerate routes. Reads use the bearer
-// token, compared through SHA-256 digests in constant time. When deployments
-// are enabled, every request that changes something (POST, PUT, DELETE) is
-// instead authenticated by its HMAC signature in one place (verifySigned):
-// a route cannot forget to check it, and the read token does not authorize
-// changes.
-func (s *server) requireToken(token string, next http.Handler) http.Handler {
-	want := sha256.Sum256([]byte(token))
+const healthPath = apitypes.Prefix + "/health"
+
+// authenticate checks the credential of every request but the liveness probe, so that an unauthenticated caller cannot
+// enumerate routes. Reads use the bearer token, compared through SHA-256 digests in constant time. A request that changes
+// something (POST, PUT, PATCH, DELETE) is instead authenticated by its HMAC signature, in this one place: a route cannot
+// forget to check it, and the read token does not authorize changes.
+func (s *Server) authenticate(next http.Handler) http.Handler {
+	want := sha256.Sum256([]byte(s.d.Token))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && r.URL.Path == "/v1/health" {
+		if r.Method == http.MethodGet && r.URL.Path == healthPath {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if s.deploy != nil && changesState(r.Method) {
+		if changesState(r.Method) {
 			s.verifySigned(w, r, next)
 			return
 		}
@@ -30,7 +31,7 @@ func (s *server) requireToken(token string, next http.Handler) http.Handler {
 		if !ok || subtle.ConstantTimeCompare(sum[:], want[:]) != 1 {
 			s.log.Warn("unauthorized request", "method", r.Method, "path", r.URL.Path, "remote", r.RemoteAddr)
 			w.Header().Set("WWW-Authenticate", `Bearer realm="keelson-agent"`)
-			writeError(w, http.StatusUnauthorized, "unauthorized")
+			writeError(w, apitypes.CodeUnauthorized, "unauthorized")
 			return
 		}
 		next.ServeHTTP(w, r)

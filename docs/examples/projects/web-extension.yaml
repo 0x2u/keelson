@@ -1,0 +1,26 @@
+# A browser extension. Signed .xpi files and updates.json are served from a stable URL by a `files` service.
+schema: 2
+project: tab-saver
+source: {repo: example/tab-saver}
+services:
+  extension:
+    kind: files
+    steps:
+      - name: test
+        run: {image: "node:22-bookworm-slim", command: [sh, -c, "corepack enable && pnpm install --frozen-lockfile && pnpm test"]}
+      - name: sign
+        run: {image: "node:22-bookworm-slim", command: [sh, -c, "pnpm web-ext sign --channel=unlisted"]}
+        secrets: [WEB_EXT_API_KEY, WEB_EXT_API_SECRET]
+        retry: {attempts: 3, backoff: 30s}      # the signing service is flaky
+    publish:
+      - {target: local, from: ["web-ext-artifacts/*.xpi", "updates.json"]}
+    keep: 20
+    on: {tag: "v*"}
+  landing:
+    kind: static
+    from: ["landing/**"]
+    on: {push: {branches: [main], paths: ["landing/**"]}}
+secrets: [WEB_EXT_API_KEY, WEB_EXT_API_SECRET]
+routes:
+  - host: tab-saver.example.com
+    to: [extension, landing]            # the signed .xpi pins https://tab-saver.example.com/updates.json

@@ -1,4 +1,7 @@
-import type { JobRun } from "@/lib/agent-types";
+import type { JobRun } from "@/contract/types";
+
+// What the pages say about the runs of a job and of a database: a database's runs are its backups, its restores and its
+// clones in one list, newest first, and this tells them apart.
 
 /** The id of the element of one run in a list: the target of the toast's link (#run-<id>). */
 export function runAnchor(runId: string): string {
@@ -11,8 +14,27 @@ export function highlightedRun(param: string | string[] | undefined): string | u
   return value === undefined || value === "" ? undefined : value;
 }
 
+/**
+ * Whether a run of a database is a restore. The agent records a restore with the trigger "restore", which the contract's
+ * `JobRunTrigger` (schedule, manual) does not list: a backup, a clone and a job's run carry the first two.
+ */
+export const isRestoreRun = (run: Pick<JobRun, "trigger">): boolean => (run.trigger as string) === "restore";
+
+export interface DatabaseRuns {
+  /** Backups and clones: what the destination's copies and the data's replacement came from. */
+  backups: JobRun[];
+  restores: JobRun[];
+}
+
+/** A database's runs as two lists, each newest first. */
+export function splitRuns(runs: readonly JobRun[]): DatabaseRuns {
+  const newest = (a: JobRun, b: JobRun) => Date.parse(b.started_at) - Date.parse(a.started_at);
+  const sorted = [...runs].sort(newest);
+  return { backups: sorted.filter((r) => !isRestoreRun(r)), restores: sorted.filter(isRestoreRun) };
+}
+
 export interface RowCounts {
-  /** "row counts (public schema, 2 tables)" */
+  /** "row counts (2 tables, public ones by name, the others as schema.table)" */
   summary: string;
   tables: { name: string; rows: number }[];
 }
@@ -20,8 +42,8 @@ export interface RowCounts {
 const ROW_COUNTS = /^(row counts \([^)]*\)): (.+)$/;
 
 /**
- * The row counts a restore ends with (its last line: "row counts (public schema, 2 tables): orders=7, users=42"), to
- * compare with the source. Null when the output has none: a backup, a failed restore, or counts that were unavailable.
+ * The row counts a restore ends with (its last line: "row counts (2 tables, ...): orders=7, users=42"), to compare with the
+ * source. Null when the output has none: a backup, a failed restore, or counts that were unavailable.
  */
 export function parseRowCounts(output: string | undefined): RowCounts | null {
   if (!output) return null;
@@ -39,13 +61,13 @@ export function parseRowCounts(output: string | undefined): RowCounts | null {
 }
 
 /** The most recent of the runs, by start time. */
-export function latestRun(runs: JobRun[] | undefined): JobRun | undefined {
+export function latestRun(runs: readonly JobRun[] | undefined): JobRun | undefined {
   let best: JobRun | undefined;
   for (const r of runs ?? []) if (best === undefined || Date.parse(r.started_at) > Date.parse(best.started_at)) best = r;
   return best;
 }
 
 /** Whether a page showing these runs should keep refreshing: one is still running. */
-export function anyRunning(...lists: (JobRun[] | undefined)[]): boolean {
+export function anyRunning(...lists: (readonly JobRun[] | undefined)[]): boolean {
   return lists.some((runs) => runs?.some((r) => r.status === "running"));
 }

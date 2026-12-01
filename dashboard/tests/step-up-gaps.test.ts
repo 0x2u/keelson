@@ -19,21 +19,13 @@ vi.mock("@/lib/agent", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/agent")>()),
   probeAgent: async () => ({}),
 }));
-vi.mock("@/lib/github", async (importActual) => ({
-  ...(await importActual<typeof import("@/lib/github")>()),
-  githubCommits: async () => [],
-}));
-vi.mock("@/lib/github-app", async (importActual) => ({
-  ...(await importActual<typeof import("@/lib/github-app")>()),
-  installationToken: async () => "installation-token",
-}));
 
 const { db } = await import("@/lib/db");
 const servers = await import("@/lib/servers");
 const integrations = await import("@/lib/integrations");
 const { importServersAction } = await import("@/app/server-import-actions");
 const { savePublicIpAction } = await import("@/app/public-ip-actions");
-const { generateWebhookSecretAction, linkRepoAction } = await import("@/app/github-actions");
+const { generateWebhookSecretAction } = await import("@/app/github-actions");
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -49,10 +41,9 @@ beforeAll(() => {
 });
 beforeEach(() => {
   resetStepUp();
-  for (const table of ["app_repos", "audit_log", "integrations"]) db().exec(`DELETE FROM ${table}`);
+  for (const table of ["audit_log", "connections"]) db().exec(`DELETE FROM ${table}`);
   db().exec("DELETE FROM servers WHERE name <> 'web'");
   servers.updateServer(web, { name: "web", url: "https://web.example.com", caCert: "", clientCert: "", publicIp: "" });
-  integrations.saveGithubApp({ appId: "1", slug: "keelson", privateKey: "KEY" });
 });
 
 describe("importServersAction", () => {
@@ -100,27 +91,5 @@ describe("generateWebhookSecretAction", () => {
     expect(integrations.webhookSecretSince()).toBe(since);
     state.locked = false;
     expect((await generateWebhookSecretAction()).secret).toBeDefined();
-  });
-});
-
-describe("linkRepoAction", () => {
-  const link = (repo: string, branch = "main") => linkRepoAction(web, "shop", {}, form({ repo, branch }));
-
-  it("does not point an app at another repository or branch while the session is locked", async () => {
-    await link("acme/shop");
-    state.locked = true;
-    expect(isStepUpError((await link("acme/other")).error)).toBe(true);
-    expect(isStepUpError((await link("acme/shop", "evil")).error)).toBe(true);
-    expect(integrations.getAppRepo(web, "shop")).toMatchObject({ repo: "acme/shop", branch: "main" });
-  });
-
-  it("links a first time only after the unlock, and re-saving the same link needs nothing", async () => {
-    state.locked = true;
-    expect(isStepUpError((await link("acme/shop")).error)).toBe(true);
-    expect(integrations.getAppRepo(web, "shop")).toBeNull();
-    state.locked = false;
-    expect(await link("acme/shop")).toEqual({ ok: true });
-    state.locked = true;
-    expect(await link("acme/shop")).toEqual({ ok: true });
   });
 });

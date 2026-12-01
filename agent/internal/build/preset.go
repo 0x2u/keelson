@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // contextFile is a file the agent adds to the build context.
@@ -18,9 +18,9 @@ type contextFile struct {
 
 // presetInput is everything a preset's Dockerfile depends on.
 type presetInput struct {
-	// Build is the app's build block (defaults applied, so its preset options are valid).
-	Build *config.Build
-	// Port is the app's port; HealthPath its health_path, which the image's HEALTHCHECK follows.
+	// Build is the service's build block (defaults applied, so its preset options are valid).
+	Build *model.Build
+	// Port is the service's port; HealthPath its health_path, which the image's HEALTHCHECK follows.
 	Port       int
 	HealthPath string
 	// Args are the names of the build arguments: the generated Dockerfile declares them for the build stage.
@@ -67,36 +67,36 @@ func detectPackageManager(root map[string]bool) packageManager {
 // fallback), and it picks the version package.json's packageManager field names.
 const corepackSetup = "command -v corepack >/dev/null 2>&1 || npm install -g corepack; corepack enable"
 
-// presetFiles returns the files to add to the build context for the app's preset: the Dockerfile, and a .dockerignore
+// presetFiles returns the files to add to the build context for the service's preset: the Dockerfile, and a .dockerignore
 // unless the repository has one.
 func presetFiles(in presetInput) ([]contextFile, error) {
 	dockerfile, err := in.dockerfile()
 	if err != nil {
 		return nil, err
 	}
-	files := []contextFile{{Name: config.PresetDockerfile, Data: []byte(dockerfile)}}
+	files := []contextFile{{Name: model.PresetDockerfile, Data: []byte(dockerfile)}}
 	if !in.Root[ignoreName] {
 		files = append(files, contextFile{Name: ignoreName, Data: []byte(ignoreBody)})
 	}
 	return files, nil
 }
 
-func (in presetInput) port() int { return config.PresetPort(in.Build.Preset, in.Port) }
+func (in presetInput) port() int { return model.PresetPort(in.Build.Preset, in.Port) }
 
 func (in presetInput) dockerfile() (string, error) {
 	b := in.Build
 	pm := detectPackageManager(in.Root)
-	if b.Preset != config.PresetStatic && !in.Root["package.json"] {
-		return "", archiveErr("the %s preset needs a package.json at the root of the build context (context: %q)", b.Preset, b.Context)
+	if b.Preset != model.PresetStatic && !in.Root["package.json"] {
+		return "", archiveErr("the %s preset needs a package.json at the root of the build context (context: %q)", b.Preset, b.ContextDir())
 	}
 	var d dockerfileWriter
 	if b.HasBuildStage() {
 		in.buildStage(&d, pm)
 	}
 	switch b.Preset {
-	case config.PresetNextJS:
+	case model.PresetNextJS:
 		in.nextRunner(&d, pm)
-	case config.PresetNode:
+	case model.PresetNode:
 		in.nodeRunner(&d, pm)
 	default:
 		in.nginxRunner(&d)
@@ -108,8 +108,8 @@ func (in presetInput) dockerfile() (string, error) {
 // reused while they do not change.
 func (in presetInput) buildStage(d *dockerfileWriter, pm packageManager) {
 	b := in.Build
-	d.line("FROM node:%s-alpine AS build", b.Node)
-	if b.Preset == config.PresetNextJS {
+	d.line("FROM node:%s-alpine AS build", b.NodeVersion())
+	if b.Preset == model.PresetNextJS {
 		d.line("ENV NEXT_TELEMETRY_DISABLED=1")
 	}
 	usesCorepack := pm.name != "npm"
@@ -144,13 +144,13 @@ func (in presetInput) buildStage(d *dockerfileWriter, pm packageManager) {
 	switch {
 	case b.BuildCommand != "":
 		d.run(b.BuildCommand)
-	case b.Preset == config.PresetNode:
+	case b.Preset == model.PresetNode:
 		// A plain Node.js app often has nothing to build.
 		d.run("if node -e 'const s=require(\"./package.json\").scripts||{};process.exit(s.build?0:1)'; then " + pm.run + "build; fi")
 	default:
 		d.run(pm.run + "build")
 	}
-	if b.Preset == config.PresetNextJS && b.Standalone {
+	if b.Preset == model.PresetNextJS && b.Standalone {
 		d.run("mkdir -p public && test -f .next/standalone/server.js || { echo 'keelson: standalone is on, but the build wrote no .next/standalone/server.js: set output: \"standalone\" in next.config' >&2; exit 1; }")
 	}
 }
@@ -162,7 +162,7 @@ const corepackHome = "/opt/corepack"
 // SIGTERM), the port and health path, and the files of the build owned by the non-root user.
 func (in presetInput) nodeRuntime(d *dockerfileWriter, pm packageManager, withPM bool) {
 	b := in.Build
-	d.line("FROM node:%s-alpine", b.Node)
+	d.line("FROM node:%s-alpine", b.NodeVersion())
 	d.run("apk add --no-cache tini")
 	if withPM && pm.name != "npm" {
 		d.line("ENV COREPACK_HOME=%s COREPACK_ENABLE_DOWNLOAD_PROMPT=0", corepackHome)
@@ -225,13 +225,13 @@ func (in presetInput) nextRunner(d *dockerfileWriter, pm packageManager) {
 func (in presetInput) nginxRunner(d *dockerfileWriter) {
 	b := in.Build
 	d.line("FROM nginx:alpine")
-	d.writeFile(nginxConf(b.Preset == config.PresetVite, b.SPAEnabled()), "/etc/nginx/keelson.conf.tpl", "rm -rf /usr/share/nginx/html/*")
+	d.writeFile(nginxConf(b.Preset == model.PresetVite, b.SPAEnabled()), "/etc/nginx/keelson.conf.tpl", "rm -rf /usr/share/nginx/html/*")
 	d.line("ENV PORT=%d", in.port())
 	in.healthEnv(d)
 	if b.HasBuildStage() {
-		d.exec("COPY --from=build --chown=nginx:nginx", "/app/"+b.OutputDir, "/usr/share/nginx/html")
+		d.exec("COPY --from=build --chown=nginx:nginx", "/app/"+b.OutputDirectory(), "/usr/share/nginx/html")
 	} else {
-		d.exec("COPY --chown=nginx:nginx", b.OutputDir, "/usr/share/nginx/html")
+		d.exec("COPY --chown=nginx:nginx", b.OutputDirectory(), "/usr/share/nginx/html")
 	}
 	d.line("USER nginx")
 	d.line("EXPOSE %d", in.port())

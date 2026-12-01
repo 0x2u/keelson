@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // The two vectors below are published by AWS: "get-vanilla" of the Signature Version 4 test suite, and the "GET
@@ -173,7 +173,7 @@ func newTestS3(t *testing.T, prefix string) (*s3Client, *fakeS3) {
 	f := &fakeS3{objects: map[string][]byte{}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	c := newS3(config.S3Destination{Endpoint: srv.URL, Region: "eu-west-1", Bucket: "my-backups", Prefix: prefix, AccessKeyID: "AKIA"}, "secret", srv.Client())
+	c := newS3(s3Config{Endpoint: srv.URL, Region: "eu-west-1", Bucket: "my-backups", Prefix: prefix, AccessKeyID: "AKIA"}, "secret", srv.Client())
 	c.now = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 	return c, f
 }
@@ -270,21 +270,52 @@ func TestS3UploadFailuresAreReported(t *testing.T) {
 	}
 }
 
-func TestS3SecretIsReadFromItsFileAtEveryRun(t *testing.T) {
-	secret := writeTemp(t, "first\n")
-	d := config.BackupDestination{S3: &config.S3Destination{Endpoint: "https://s3.example.com", Region: "r", Bucket: "bucket", AccessKeyID: "A", SecretKeyFile: secret}}
-	dest, err := newDestination(d, http.DefaultClient)
+func TestS3SecretIsReadFromItsConnectionAtEveryRun(t *testing.T) {
+	conns := &fakeConns{conns: map[string]fakeConn{"s3/offsite": {
+		plain:  map[string]string{"endpoint": "https://s3.example.com", "region": "r", "bucket": "bucket", "access_key_id": "A"},
+		secret: map[string]string{"secret_access_key": "first"},
+	}}}
+	svc := New(Options{Connections: conns, DataDir: t.TempDir()})
+	d := model.Destination{Connection: "s3/offsite"}
+	dest, err := svc.newDestination(d, http.DefaultClient)
 	if err != nil || dest.(*s3Client).signer.secretKey != "first" {
 		t.Fatalf("%v %+v", err, dest)
 	}
-	os.WriteFile(secret, []byte("rotated\n"), 0o600)
-	dest, _ = newDestination(d, http.DefaultClient)
+	conns.conns["s3/offsite"] = fakeConn{plain: conns.conns["s3/offsite"].plain, secret: map[string]string{"secret_access_key": "rotated"}}
+	dest, _ = svc.newDestination(d, http.DefaultClient)
 	if dest.(*s3Client).signer.secretKey != "rotated" {
 		t.Error("a rotated secret must be used by the next run")
 	}
-	os.WriteFile(secret, nil, 0o600)
-	if _, err := newDestination(d, http.DefaultClient); err == nil {
-		t.Error("an empty secret file is an error")
+	conns.conns["s3/offsite"] = fakeConn{plain: conns.conns["s3/offsite"].plain, secret: map[string]string{"secret_access_key": ""}}
+	if _, err := svc.newDestination(d, http.DefaultClient); !errors.Is(err, ErrSecret) {
+		t.Errorf("an empty secret is an error: %v", err)
+	}
+}
+
+func TestS3ConfigRefusesWhatWouldEndUpInAURLOrAKeyWrong(t *testing.T) {
+	good := s3Config{Endpoint: "https://s3.example.com", Region: "r", Bucket: "my-bucket", Prefix: "a/b", AccessKeyID: "A"}
+	if err := good.validate(); err != nil {
+		t.Fatalf("a good one: %v", err)
+	}
+	if err := (s3Config{Endpoint: "http://127.0.0.1:9000", Region: "r", Bucket: "my-bucket", AccessKeyID: "A"}).validate(); err != nil {
+		t.Errorf("plain http is accepted on a loopback host: %v", err)
+	}
+	for name, mutate := range map[string]func(*s3Config){
+		"plain http":        func(c *s3Config) { c.Endpoint = "http://s3.example.com" },
+		"endpoint path":     func(c *s3Config) { c.Endpoint = "https://s3.example.com/x" },
+		"endpoint userinfo": func(c *s3Config) { c.Endpoint = "https://u:p@s3.example.com" },
+		"no region":         func(c *s3Config) { c.Region = "" },
+		"bad bucket":        func(c *s3Config) { c.Bucket = "Not_A_Bucket" },
+		"leading slash":     func(c *s3Config) { c.Prefix = "/a" },
+		"trailing slash":    func(c *s3Config) { c.Prefix = "a/" },
+		"dot segment":       func(c *s3Config) { c.Prefix = "a/../b" },
+		"no access key":     func(c *s3Config) { c.AccessKeyID = "" },
+	} {
+		c := good
+		mutate(&c)
+		if err := c.validate(); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
 	}
 }
 
@@ -319,7 +350,7 @@ func TestS3ClientDoesNotFollowRedirects(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	c := newS3(config.S3Destination{Endpoint: srv.URL, Region: "r", Bucket: "b", AccessKeyID: "A"}, "secret", newHTTPClient(time.Minute))
+	c := newS3(s3Config{Endpoint: srv.URL, Region: "r", Bucket: "b", AccessKeyID: "A"}, "secret", newHTTPClient(time.Minute))
 	src := writeTemp(t, "ciphertext")
 	for name, call := range map[string]func() error{
 		"put":    func() error { return c.Put(t.Context(), "shop/x", src) },
@@ -341,7 +372,7 @@ func TestS3ClientGivesUpOnAStoreThatNeverAnswers(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
 	t.Cleanup(func() { close(release); srv.Close() })
-	c := newS3(config.S3Destination{Endpoint: srv.URL, Region: "r", Bucket: "b", AccessKeyID: "A"}, "secret", newHTTPClient(100*time.Millisecond))
+	c := newS3(s3Config{Endpoint: srv.URL, Region: "r", Bucket: "b", AccessKeyID: "A"}, "secret", newHTTPClient(100*time.Millisecond))
 	start := time.Now()
 	if _, err := c.List(t.Context(), "shop/"); err == nil || time.Since(start) > 5*time.Second {
 		t.Errorf("a store that sends no answer must time out: %v after %s", err, time.Since(start))

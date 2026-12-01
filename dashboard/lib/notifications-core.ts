@@ -1,44 +1,49 @@
-import { HIDDEN, type NotificationsConfig } from "@/lib/agent-types";
+import type { ChannelResult, ConnectionView, NotificationRecord, NotificationStatus, NotificationsView, Op, ProbeFailure, ProjectView, TestResult } from "@/contract/types";
+import { splitConnectionRef, type PickerData } from "@/lib/connections-core";
+import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import type { Reach } from "@/lib/status-core";
 
-// The notification settings of the whole fleet, as pure functions. The truth stays on each agent (its apps file, saved through
-// its signed API): nothing here is desired state. A *default* is a template the operator applies on demand; whether a server
-// follows it is computed by comparing what the agent reports with the template, and what applying it would write is computed
-// from the same two things. Secrets never enter: a webhook URL is asked for when the default is applied and goes to the agents
-// only; a bot token and a signing secret are files on each agent that the dashboard never reads or writes (only their paths).
+// Where a server's alerts go, as pure functions. The truth is two files on the agent: `notifications:` of server.yaml (channels,
+// events, thresholds, cooldown) and `notifications:` of a project's file (channels and events that replace the server's for that
+// project). A channel is a connection "<type>/<name>" of a type whose slots include "notifications"; the connection library puts it
+// on the server and the file names it. Nothing here is desired state kept by the dashboard.
 
-// ---- What the agent knows ---------------------------------------------------------------------------------------------
+/** The slot name of the registry: the connection types that may be a notification channel. */
+export const NOTIFICATIONS_SLOT = "notifications";
 
-/** The events an agent can send, in the order the forms list them. */
+/** The events an agent can send (model.KnownEvents), in the order the forms list them. */
 export const KNOWN_EVENTS: { value: string; label: string }[] = [
-  { value: "deployment.failed", label: "A deploy or a roll back failed" },
-  { value: "deployment.rolled_back", label: "A deploy failed and was rolled back" },
-  { value: "deployment.rollback_failed", label: "A deploy failed and the previous version could not be restored" },
-  { value: "deployment.succeeded", label: "A deploy or a roll back succeeded" },
-  { value: "app.down", label: "An app went down" },
-  { value: "app.recovered", label: "An app recovered" },
+  { value: "deployment.succeeded", label: "A deployment succeeded" },
+  { value: "deployment.failed", label: "A deployment failed" },
+  { value: "deployment.rolled_back", label: "A deployment failed and was rolled back" },
+  { value: "deployment.rollback_failed", label: "A deployment failed and the previous version could not be restored" },
+  { value: "deployment.pending_approval", label: "A deployment waits for approval" },
+  { value: "service.down", label: "A service went down" },
+  { value: "service.recovered", label: "A service recovered" },
   { value: "job.failed", label: "A job failed" },
   { value: "job.recovered", label: "A job recovered" },
+  { value: "job.missed", label: "Scheduled runs were missed (the agent was not running)" },
   { value: "certificate.expiring", label: "A certificate is about to expire" },
   { value: "certificate.renewed", label: "A certificate was renewed" },
-  { value: "proxy.drifted", label: "The proxy no longer served what the agent had applied" },
-  { value: "dashboard.unreachable", label: "The server cannot reach the dashboard" },
-  { value: "dashboard.recovered", label: "The server reaches the dashboard again" },
-  { value: "job.missed", label: "Scheduled runs were missed (the agent was not running)" },
+  { value: "proxy.drifted", label: "The proxy no longer serves what the agent applied" },
   { value: "engine.down", label: "The Docker engine stopped answering" },
   { value: "engine.recovered", label: "The Docker engine answers again" },
   { value: "disk.high", label: "A disk is nearly full" },
   { value: "disk.recovered", label: "A disk is back under its threshold" },
   { value: "memory.low", label: "Memory is low" },
   { value: "agent.started", label: "The agent started (a reboot or a crash loop shows)" },
+  { value: "dashboard.unreachable", label: "The server cannot reach the dashboard" },
+  { value: "dashboard.recovered", label: "The server reaches the dashboard again" },
 ];
 
-/** What an agent sends when its file lists no events (its `DefaultEvents`). */
-export const DEFAULT_EVENTS = [
+/** What a server sends when its file names no events (model.DefaultEvents): what needs attention, not every routine success. */
+export const DEFAULT_EVENTS: readonly string[] = [
   "deployment.failed",
   "deployment.rolled_back",
   "deployment.rollback_failed",
-  "app.down",
-  "app.recovered",
+  "deployment.pending_approval",
+  "service.down",
+  "service.recovered",
   "job.failed",
   "job.recovered",
   "certificate.expiring",
@@ -47,287 +52,523 @@ export const DEFAULT_EVENTS = [
 ];
 
 export const DEFAULT_DISK_PERCENT = 85;
-export const DEFAULT_MEMORY_PERCENT = 10;
+export const DEFAULT_MEMORY_PERCENT = 90;
+export const DEFAULT_CERT_WARN_DAYS = 14;
 export const DEFAULT_COOLDOWN = "5m";
-/** The bounds the agent enforces (and the forms check): disk 6..100, memory 1..95. */
-export const DISK_RANGE = { min: 6, max: 100 } as const;
-export const MEMORY_RANGE = { min: 1, max: 95 } as const;
-export const MAX_WEBHOOK_SLOTS = 5;
+/** The bounds the agent enforces (model/validate_server.go): percentages 1..100, certificate warning 1..365 days. */
+export const PERCENT_RANGE = { min: 1, max: 100 } as const;
+export const CERT_DAYS_RANGE = { min: 1, max: 365 } as const;
 
-const DURATION = /^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/;
-const UNIT_SECONDS: Record<string, number> = { ns: 1e-9, us: 1e-6, µs: 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 };
+const DURATION = /^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h|d))+$/;
+const UNIT_SECONDS: Record<string, number> = { ns: 1e-9, us: 1e-6, µs: 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600, d: 86_400 };
 
-/** A Go duration ("90s", "1h30m") in seconds, or null when it is not one. */
+/** A duration of the file ("90s", "1h30m", "7d") in seconds, or null when it is not one. */
 export function durationSeconds(text: string): number | null {
   const t = text.trim();
   if (!DURATION.test(t)) return null;
   let total = 0;
-  for (const [, n, , unit] of t.matchAll(/(\d+(\.\d+)?)(ns|us|µs|ms|s|m|h)/g)) total += Number(n) * UNIT_SECONDS[unit];
+  for (const [, n, , unit] of t.matchAll(/(\d+(\.\d+)?)(ns|us|µs|ms|s|m|h|d)/g)) total += Number(n) * UNIT_SECONDS[unit];
   return total;
 }
 
-// ---- The default (template) -------------------------------------------------------------------------------------------
+export const eventLabel = (value: string): string => KNOWN_EVENTS.find((e) => e.value === value)?.label ?? value;
 
-/**
- * The non-secret part of a server's notifications that the operator wants to be the same everywhere. A channel is expected
- * when it is listed: a Telegram chat (the bot token is a file on each server: only its path is shared) and webhook slots
- * (only the path of the signing-secret file: the URLs are secrets, asked for when the default is applied). The name, the
- * heartbeat and any webhook beyond the slots stay what each server has.
- */
-export interface NotificationsTemplate {
-  /** Empty: the agent's own default events. */
-  events: string[];
-  diskPercent: number;
-  memoryPercent: number;
-  cooldown: string;
-  telegram: { botTokenFile: string; chatId: string; apiUrl: string } | null;
-  webhooks: { secretFile: string }[];
+/** The events a selection holds, in the order of KNOWN_EVENTS, then any the agent names that this list does not know. */
+export function toggleEvent(selected: readonly string[], value: string, on: boolean): string[] {
+  const next = new Set(selected);
+  if (on) next.add(value);
+  else next.delete(value);
+  const known = KNOWN_EVENTS.map((e) => e.value).filter((e) => next.has(e));
+  return [...known, ...[...next].filter((e) => !KNOWN_EVENTS.some((k) => k.value === e))];
 }
 
-/** What the template editor holds: text fields, as typed. */
-export interface TemplateDraft {
-  events: string[];
-  diskPercent: string;
-  memoryPercent: string;
-  cooldown: string;
-  telegram: boolean;
-  botTokenFile: string;
-  chatId: string;
-  apiUrl: string;
-  webhookSecretFiles: string[];
+// ---- Slots: where channels are written -------------------------------------------------------------------------------------
+
+/** The file a list of channels is written into: the server's, or one project's on that server. */
+export type NotificationSlot = { kind: "server"; serverId: string } | { kind: "project"; serverId: string; project: string };
+
+export const serverSlot = (serverId: string): NotificationSlot => ({ kind: "server", serverId });
+export const projectSlot = (serverId: string, project: string): NotificationSlot => ({ kind: "project", serverId, project });
+
+export const slotKey = (slot: NotificationSlot): string => (slot.kind === "server" ? `server:${slot.serverId}` : `project:${slot.serverId}:${slot.project}`);
+
+// ---- Reading the `notifications:` section of a file --------------------------------------------------------------------------
+
+/** What a file says under `notifications:`. Absent keys are null or empty: the agent's defaults (server) or the server's (project). */
+export interface NotificationsBlock {
+  /** The file has a `notifications:` key. */
+  present: boolean;
+  /** The keys under it, dotted ("channels", "thresholds.disk_percent"): the agent refuses to delete a key that is not there. */
+  has: ReadonlySet<string>;
+  name: string | null;
+  channels: string[];
+  /** null: the key is absent. For a server that means the default events; an empty list means none. */
+  events: string[] | null;
+  diskPercent: number | null;
+  memoryPercent: number | null;
+  certWarnDays: number | null;
+  cooldown: string | null;
 }
 
-/** The default's Events help: a new default starts with the agent's default events ticked, so it says so and what unticking all does. */
-export const TEMPLATE_EVENTS_HELP =
-  "Ticked: the events the agent sends by default. Untick the ones you do not want; with none ticked, each server keeps the agent's default events.";
+export type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 
-export function draftOfTemplate(t: NotificationsTemplate | null): TemplateDraft {
-  return {
-    events: t ? t.events : [...DEFAULT_EVENTS],
-    diskPercent: String(t?.diskPercent ?? DEFAULT_DISK_PERCENT),
-    memoryPercent: String(t?.memoryPercent ?? DEFAULT_MEMORY_PERCENT),
-    cooldown: t?.cooldown ?? DEFAULT_COOLDOWN,
-    telegram: t?.telegram != null,
-    botTokenFile: t?.telegram?.botTokenFile ?? "",
-    chatId: t?.telegram?.chatId ?? "",
-    apiUrl: t?.telegram?.apiUrl ?? "",
-    webhookSecretFiles: t ? t.webhooks.map((w) => w.secretFile) : [],
-  };
+const EMPTY_BLOCK: NotificationsBlock = { present: false, has: new Set(), name: null, channels: [], events: null, diskPercent: null, memoryPercent: null, certWarnDays: null, cooldown: null };
+
+class Unreadable extends Error {}
+
+interface Line {
+  indent: number;
+  text: string;
 }
 
-export type TemplateErrors = Record<string, string>;
-export type TemplateParse = { ok: true; template: NotificationsTemplate } | { ok: false; errors: TemplateErrors };
-
-const MAX_TEXT = 500;
-
-function integerIn(value: unknown, what: string, min: number, max: number): { value: number } | { error: string } {
-  const n = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
-  if (typeof n !== "number" || !Number.isInteger(n)) return { error: `${what} must be a whole number.` };
-  if (n < min || n > max) return { error: `${what} must be between ${min} and ${max}.` };
-  return { value: n };
-}
-
-const text = (v: unknown): string | null => (typeof v === "string" && v.length <= MAX_TEXT ? v.trim() : null);
-
-/**
- * Validates and normalises a template (from the editor's fields, or a request: nothing about its shape is trusted). The rules
- * are the agent's: the same bounds, only known events, a Telegram chat needs both its token file and its chat id.
- */
-export function parseTemplate(raw: unknown): TemplateParse {
-  const errors: TemplateErrors = {};
-  const o: Record<string, unknown> = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-
-  const events = Array.isArray(o.events) && o.events.every((e) => typeof e === "string") ? (o.events as string[]) : null;
-  if (events === null) errors.events = "The events must be a list.";
-  else if (events.some((e) => !KNOWN_EVENTS.some((k) => k.value === e))) errors.events = "One of the events is not one the agent sends.";
-
-  const disk = integerIn(o.diskPercent, "The disk threshold", DISK_RANGE.min, DISK_RANGE.max);
-  if ("error" in disk) errors.diskPercent = disk.error;
-  const memory = integerIn(o.memoryPercent, "The memory threshold", MEMORY_RANGE.min, MEMORY_RANGE.max);
-  if ("error" in memory) errors.memoryPercent = memory.error;
-
-  const cooldown = text(o.cooldown);
-  if (cooldown === null || !DURATION.test(cooldown)) errors.cooldown = "Not a duration. A number and a unit, for example 90s, 5m or 1h30m.";
-
-  let telegram: NotificationsTemplate["telegram"] = null;
-  if (o.telegram !== null && o.telegram !== undefined) {
-    const t = typeof o.telegram === "object" ? (o.telegram as Record<string, unknown>) : {};
-    const botTokenFile = text(t.botTokenFile);
-    const chatId = text(t.chatId);
-    const apiUrl = text(t.apiUrl ?? "");
-    if (!botTokenFile) errors.botTokenFile = "Enter the path of the file that holds the bot token.";
-    if (!chatId) errors.chatId = "Enter the chat id.";
-    if (apiUrl === null) errors.apiUrl = "That is not a valid URL.";
-    else if (apiUrl !== "" && !/^https?:\/\/\S+$/.test(apiUrl)) errors.apiUrl = "The URL must start with http:// or https://.";
-    if (botTokenFile && chatId && apiUrl !== null) telegram = { botTokenFile, chatId, apiUrl };
+/** `text` without its trailing comment: a `#` starts one at the start of a value or after a space, outside quotes. */
+function withoutComment(text: string): string {
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === "\\" && quote === '"') i++;
+      else if (c === quote) quote = "";
+    } else if ((c === '"' || c === "'") && (i === 0 || /[\s[,]/.test(text[i - 1]))) quote = c;
+    else if (c === "#" && (i === 0 || /\s/.test(text[i - 1]))) return text.slice(0, i);
   }
-
-  const slots = Array.isArray(o.webhooks) ? o.webhooks : null;
-  const webhooks: { secretFile: string }[] = [];
-  if (slots === null) errors.webhooks = "The webhooks must be a list.";
-  else if (slots.length > MAX_WEBHOOK_SLOTS) errors.webhooks = `At most ${MAX_WEBHOOK_SLOTS} webhooks.`;
-  else {
-    slots.forEach((slot, i) => {
-      const secretFile = text(typeof slot === "object" && slot !== null ? ((slot as Record<string, unknown>).secretFile ?? "") : null);
-      if (secretFile === null) errors[`webhook.${i}`] = "That is not a valid path.";
-      else webhooks.push({ secretFile });
-    });
-  }
-
-  if (Object.keys(errors).length > 0 || events === null || "error" in disk || "error" in memory || cooldown === null) return { ok: false, errors };
-  const known = KNOWN_EVENTS.map((e) => e.value).filter((e) => events.includes(e));
-  return { ok: true, template: { events: known, diskPercent: disk.value, memoryPercent: memory.value, cooldown, telegram, webhooks } };
+  return text;
 }
 
-/** The template the editor's fields describe, or what is wrong with them. */
-export function templateOfDraft(d: TemplateDraft): TemplateParse {
-  return parseTemplate({
-    events: d.events,
-    diskPercent: d.diskPercent,
-    memoryPercent: d.memoryPercent,
-    cooldown: d.cooldown,
-    telegram: d.telegram ? { botTokenFile: d.botTokenFile, chatId: d.chatId, apiUrl: d.apiUrl } : null,
-    webhooks: d.webhookSecretFiles.map((secretFile) => ({ secretFile })),
+function scalar(raw: string): string | null {
+  const t = raw.trim();
+  if (t === "" || t === "~" || t === "null") return null;
+  if (t.startsWith('"')) {
+    try {
+      const v: unknown = JSON.parse(t);
+      if (typeof v === "string") return v;
+    } catch {
+      // falls through to the refusal
+    }
+    throw new Unreadable(`${t} is not a quoted string it reads`);
+  }
+  if (t.startsWith("'")) {
+    if (t.length < 2 || !t.endsWith("'")) throw new Unreadable(`${t} is not a quoted string it reads`);
+    return t.slice(1, -1).replaceAll("''", "'");
+  }
+  if (/^[&*!|>{[]/.test(t)) throw new Unreadable(`${t} uses an anchor, a tag, a block scalar or a nested flow collection`);
+  return t;
+}
+
+function flowList(raw: string): string[] {
+  const t = raw.trim();
+  if (!t.endsWith("]")) throw new Unreadable(`${t} is not a closed list`);
+  const items: string[] = [];
+  let quote = "";
+  let start = 1;
+  const inner = t.slice(0, -1);
+  for (let i = 1; i <= inner.length; i++) {
+    const c = inner[i];
+    if (quote) {
+      if (c === "\\" && quote === '"') i++;
+      else if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === "," || i === inner.length) {
+      const item = inner.slice(start, i);
+      if (item.trim() !== "") items.push(item);
+      start = i + 1;
+    }
+  }
+  if (quote) throw new Unreadable(`${t} has an unclosed quote`);
+  return items.map((i) => {
+    const v = scalar(i);
+    if (v === null) throw new Unreadable("a list holds an empty item");
+    return v;
   });
 }
 
-/** Why a webhook URL typed for the apply is not acceptable, or undefined. Empty is allowed here: it keeps what each server has. */
-export function webhookUrlProblem(url: string): string | undefined {
-  const t = url.trim();
-  if (t === "") return undefined;
-  if (t.length > 2000) return "That URL is too long.";
-  try {
-    const parsed = new URL(t);
-    return parsed.protocol === "http:" || parsed.protocol === "https:" ? undefined : "The URL must start with http:// or https://.";
-  } catch {
-    return "That is not a valid URL. Include the scheme, for example https://example.com/hook.";
+type Value = string | null | string[] | { [key: string]: Value };
+
+function sequence(lines: readonly Line[], from: number, indent: number): { items: string[]; next: number } {
+  const items: string[] = [];
+  let i = from;
+  while (i < lines.length && lines[i].indent === indent && /^-(\s|$)/.test(lines[i].text)) {
+    const v = scalar(lines[i].text.slice(1));
+    if (v === null || /^[^\s"']+:(\s|$)/.test(v)) throw new Unreadable("a list holds something other than plain values");
+    items.push(v);
+    i++;
   }
+  return { items, next: i };
 }
 
-// ---- Reading a server's section ---------------------------------------------------------------------------------------
-
-export interface Channels {
-  telegram: boolean;
-  webhooks: number;
-  heartbeat: boolean;
+function mapping(lines: readonly Line[], from: number, indent: number): { map: Record<string, Value>; next: number } {
+  const map: Record<string, Value> = {};
+  let i = from;
+  while (i < lines.length && lines[i].indent === indent) {
+    const m = /^("[^"]*"|'[^']*'|[^\s:#"'][^:]*?)\s*:(?:\s+(.*))?$/.exec(lines[i].text);
+    if (!m) throw new Unreadable(`"${lines[i].text}" is not a key`);
+    const key = scalar(m[1]);
+    if (key === null) throw new Unreadable("a key is empty");
+    const rest = (m[2] ?? "").trim();
+    i++;
+    if (rest !== "") {
+      map[key] = rest.startsWith("[") ? flowList(rest) : scalar(rest);
+      continue;
+    }
+    const n = lines[i];
+    if (n && (n.indent > indent || (n.indent === indent && /^-(\s|$)/.test(n.text)))) {
+      if (/^-(\s|$)/.test(n.text)) {
+        const s = sequence(lines, i, n.indent);
+        map[key] = s.items;
+        i = s.next;
+      } else {
+        const sub = mapping(lines, i, n.indent);
+        map[key] = sub.map;
+        i = sub.next;
+      }
+    } else map[key] = null;
+  }
+  if (i < lines.length && lines[i].indent > indent) throw new Unreadable("an entry is indented unexpectedly");
+  return { map, next: i };
 }
 
-export const channelsOf = (n: NotificationsConfig | undefined): Channels => ({
-  telegram: n?.telegram !== undefined,
-  webhooks: n?.webhooks?.length ?? 0,
-  heartbeat: n?.heartbeat !== undefined,
-});
+const asList = (v: Value | undefined, what: string): string[] | null => {
+  if (v === undefined || v === null) return null;
+  if (!Array.isArray(v)) throw new Unreadable(`${what} is not a list`);
+  return v;
+};
 
-/** Whether anything is set up that can say an alert (a heartbeat only pings an external switch). */
-export const hasAlertChannel = (c: Channels): boolean => c.telegram || c.webhooks > 0;
-
-/** "None", "Telegram", "Webhook", "2 webhooks", "Telegram + Webhook". */
-export function channelLabel(c: Channels): string {
-  const parts = [...(c.telegram ? ["Telegram"] : []), ...(c.webhooks === 0 ? [] : [c.webhooks === 1 ? "Webhook" : `${c.webhooks} webhooks`])];
-  return parts.length === 0 ? "None" : parts.join(" + ");
-}
-
-const sortedEvents = (events: readonly string[]): string[] => [...new Set(events)].sort();
-
-/** The events a server really sends: its list, or the agent's default when the file has none. */
-export const effectiveEvents = (n: NotificationsConfig | undefined): string[] => sortedEvents(n?.events ?? DEFAULT_EVENTS);
-
-/** The events of a section in a few words: "Default (7)", "4 events", "None". */
-export function eventsSummary(n: NotificationsConfig | undefined): { text: string; list: string[] } {
-  const list = effectiveEvents(n);
-  if (n?.events === undefined) return { text: `Default (${list.length})`, list };
-  return { text: list.length === 0 ? "None" : `${list.length} ${list.length === 1 ? "event" : "events"}`, list };
-}
-
-// ---- Differences ------------------------------------------------------------------------------------------------------
-
-export type Difference = "events" | "disk" | "memory" | "cooldown" | "telegram" | "webhooks";
-
-export const DIFFERENCE_LABEL: Record<Difference, string> = {
-  events: "events",
-  disk: "disk threshold",
-  memory: "memory threshold",
-  cooldown: "cooldown",
-  telegram: "Telegram",
-  webhooks: "webhooks",
+const asInt = (v: Value | undefined, what: string): number | null => {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string" || !/^\d+$/.test(v)) throw new Unreadable(`${what} is not a whole number`);
+  return Number(v);
 };
 
 /**
- * How a server's real section differs from the template, compared on what the agent would do (a missing value is its
- * default, "300s" is "5m"). A channel the template does not expect is left alone; one it expects must be there and match.
- * Webhook URLs cannot be compared (the agent never says them): only that a webhook is there and which secret file it uses.
+ * The `notifications:` section of a server or project file. Only what the agent's own edits and a hand-written section use is
+ * read (block or flow lists, plain or quoted scalars, one level of nesting); anything else is refused with the reason, and the
+ * page then says to edit the file, since a guess about a section it cannot read could lose a channel.
  */
-export function differences(template: NotificationsTemplate, n: NotificationsConfig | undefined): Difference[] {
-  const out: Difference[] = [];
-  const wanted = sortedEvents(template.events.length > 0 ? template.events : DEFAULT_EVENTS);
-  if (effectiveEvents(n).join() !== wanted.join()) out.push("events");
-  if ((n?.disk_alert_percent ?? DEFAULT_DISK_PERCENT) !== template.diskPercent) out.push("disk");
-  if ((n?.memory_alert_percent ?? DEFAULT_MEMORY_PERCENT) !== template.memoryPercent) out.push("memory");
-  if (durationSeconds(n?.alert_cooldown ?? DEFAULT_COOLDOWN) !== durationSeconds(template.cooldown)) out.push("cooldown");
-  const t = template.telegram;
-  if (t && !(n?.telegram && n.telegram.bot_token_file === t.botTokenFile && n.telegram.chat_id === t.chatId && (n.telegram.api_url ?? "") === t.apiUrl)) out.push("telegram");
-  if (template.webhooks.some((slot, i) => !n?.webhooks?.[i] || (n.webhooks[i].secret_file ?? "") !== slot.secretFile)) out.push("webhooks");
-  return out;
+export function readNotifications(content: string): Read<NotificationsBlock> {
+  try {
+    const rows = content.split(/\r?\n/);
+    const at = rows.findIndex((r) => /^notifications\s*:/.test(r));
+    if (at < 0) return { ok: true, value: EMPTY_BLOCK };
+    const inline = withoutComment(rows[at].replace(/^notifications\s*:/, "")).trim();
+    if (inline !== "") {
+      if (inline === "{}" || inline === "~" || inline === "null") return { ok: true, value: { ...EMPTY_BLOCK, present: true } };
+      throw new Unreadable("`notifications:` is written inline");
+    }
+    const lines: Line[] = [];
+    for (const row of rows.slice(at + 1)) {
+      const text = withoutComment(row).trimEnd();
+      if (text.trim() === "") continue;
+      const indent = text.length - text.trimStart().length;
+      if (indent === 0) break;
+      if (text.slice(0, indent).includes("\t")) throw new Unreadable("a line is indented with a tab");
+      lines.push({ indent, text: text.trimStart() });
+    }
+    const { map } = lines.length === 0 ? { map: {} as Record<string, Value> } : mapping(lines, 0, lines[0].indent);
+    const t = map.thresholds;
+    if (t !== undefined && t !== null && (typeof t !== "object" || Array.isArray(t))) throw new Unreadable("thresholds is not a mapping");
+    const thresholds = (t ?? {}) as Record<string, Value>;
+    const name = map.name ?? null;
+    const cooldown = map.cooldown ?? null;
+    if (typeof name !== "string" && name !== null) throw new Unreadable("name is not text");
+    if (typeof cooldown !== "string" && cooldown !== null) throw new Unreadable("cooldown is not a duration");
+    const has = new Set<string>(Object.keys(map));
+    for (const k of Object.keys(thresholds)) has.add(`thresholds.${k}`);
+    return {
+      ok: true,
+      value: {
+        present: true,
+        has,
+        name,
+        channels: asList(map.channels, "channels") ?? [],
+        events: asList(map.events, "events"),
+        diskPercent: asInt(thresholds.disk_percent, "disk_percent"),
+        memoryPercent: asInt(thresholds.memory_percent, "memory_percent"),
+        certWarnDays: asInt(thresholds.cert_warn_days, "cert_warn_days"),
+        cooldown,
+      },
+    };
+  } catch (err) {
+    if (!(err instanceof Unreadable)) throw err;
+    return { ok: false, error: `The notifications section is written in a way this page does not read (${err.message}). Edit the file in the configuration editor.` };
+  }
 }
 
-// ---- Applying the template to one server ------------------------------------------------------------------------------
+// ---- Writing it: the edits ------------------------------------------------------------------------------------------------
 
-/** Stands for a webhook URL the operator typed, in what the dashboard shows (the URL itself is never shown, kept or logged). */
-export const NEW_URL_TEXT = "<new URL, write-only>";
+const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
-export type Merge = { ok: true; config: NotificationsConfig } | { ok: false; needsUrl: number };
+/** Builds the edits one section needs: sets what changed, deletes what is now empty and is in the file (the agent refuses to delete a key that is not there). */
+class Edits {
+  readonly ops: Op[] = [];
+  private readonly has: Set<string>;
+  constructor(private readonly current: NotificationsBlock) {
+    this.has = new Set(current.has);
+  }
+  /** `value` undefined removes the key. `unchanged` says the file already holds it. */
+  put(key: string, value: unknown, unchanged: boolean): void {
+    const path = ["notifications", ...key.split(".")];
+    if (value === undefined) {
+      if (!this.has.delete(key)) return;
+      this.ops.push({ op: "delete", path });
+    } else if (!(unchanged && this.has.has(key))) {
+      this.has.add(key);
+      this.ops.push({ op: "set", path, value });
+    }
+  }
+  /** The edits, with the empty parents gone: `thresholds` with no key left, and for a project the whole section. */
+  finish(scope: "server" | "project"): Op[] {
+    if (this.ops.length === 0) return [];
+    if (this.has.has("thresholds") && ![...this.has].some((k) => k.startsWith("thresholds."))) this.ops.push({ op: "delete", path: ["notifications", "thresholds"] });
+    if (scope === "project" && this.has.size === 0 && this.current.present) return [{ op: "delete", path: ["notifications"] }];
+    return this.ops;
+  }
+}
+
+export interface ChannelsChange {
+  channels: readonly string[];
+  /** Absent: untouched. null: the key goes (the server's default events, or the server's events for a project). */
+  events?: readonly string[] | null;
+}
 
 /**
- * The section to save on a server so that it follows the template: the template's events, thresholds and cooldown, its
- * Telegram chat and its webhook slots; everything else of the server's section stays (its name, its heartbeat, a webhook
- * beyond the slots, a Telegram chat when the template expects none). `urls[i]` is the URL for webhook slot i; empty keeps
- * the URL the server stores for that position, and a slot with neither is `needsUrl` (the 1-based slot).
+ * The edits that make a file's channels (and events) what `change` says. Empty channels remove the key (a project then follows
+ * the server's); a project with nothing left loses its whole `notifications:` section. No edit when the file already says it.
  */
-export function mergeTemplate(current: NotificationsConfig | undefined, template: NotificationsTemplate, urls: readonly string[]): Merge {
-  const out: NotificationsConfig = {};
-  if (current?.name) out.name = current.name;
-  if (template.events.length > 0) out.events = [...template.events];
-  const existing = current?.webhooks ?? [];
-  if (template.webhooks.length > 0 || existing.length > 0) {
-    const webhooks: { url: string; secret_file?: string }[] = existing.map((w) => ({ ...w }));
-    for (let i = 0; i < template.webhooks.length; i++) {
-      const url = urls[i]?.trim() || existing[i]?.url;
-      if (!url) return { ok: false, needsUrl: i + 1 };
-      const hook: { url: string; secret_file?: string } = { url };
-      if (template.webhooks[i].secretFile) hook.secret_file = template.webhooks[i].secretFile;
-      webhooks[i] = hook;
-    }
-    out.webhooks = webhooks;
+export function channelsOps(scope: "server" | "project", current: NotificationsBlock, change: ChannelsChange): Op[] {
+  const edits = new Edits(current);
+  edits.put("channels", change.channels.length === 0 ? undefined : [...change.channels], sameList(change.channels, current.channels));
+  if (change.events !== undefined) {
+    // A server's empty list means "nothing"; a project's means "the server's".
+    const drop = change.events === null || (scope === "project" && change.events.length === 0);
+    edits.put("events", drop ? undefined : [...(change.events as readonly string[])], !drop && current.events !== null && sameList(change.events as readonly string[], current.events));
   }
-  const t = template.telegram;
-  if (t) out.telegram = { bot_token_file: t.botTokenFile, chat_id: t.chatId, ...(t.apiUrl ? { api_url: t.apiUrl } : {}) };
-  else if (current?.telegram) out.telegram = { ...current.telegram };
-  if (current?.heartbeat) out.heartbeat = { ...current.heartbeat };
-  out.disk_alert_percent = template.diskPercent;
-  out.memory_alert_percent = template.memoryPercent;
-  out.alert_cooldown = template.cooldown;
-  return { ok: true, config: out };
+  return edits.finish(scope);
 }
 
-/** Whether applying the template with these URLs (one per slot, empty = keep) writes anything on a server that has `current`. */
-export const wouldChange = (template: NotificationsTemplate, current: NotificationsConfig | undefined, urls: readonly string[]): boolean =>
-  differences(template, current).length > 0 || template.webhooks.some((_, i) => (urls[i] ?? "").trim() !== "");
+/** What the server's alert rules say: undefined leaves the key as it is, null removes it (the agent's default). */
+export interface RulesChange {
+  events?: readonly string[] | null;
+  diskPercent?: number | null;
+  memoryPercent?: number | null;
+  certWarnDays?: number | null;
+  cooldown?: string | null;
+}
 
-/** A section as text, for the diff. Secrets are what the agent shows (`<hidden>`), never more. */
-export function sectionText(n: NotificationsConfig | undefined): string {
-  if (n === undefined) return "";
-  const q = (v: string | number) => (typeof v === "number" ? String(v) : JSON.stringify(v));
-  const lines: string[] = [];
-  if (n.name !== undefined) lines.push(`name: ${q(n.name)}`);
-  if (n.events !== undefined) lines.push(n.events.length === 0 ? "events: []" : "events:", ...n.events.map((e) => `  - ${e}`));
-  if (n.webhooks?.length) {
-    lines.push("webhooks:");
-    for (const w of n.webhooks) lines.push(`  - url: ${w.url === HIDDEN || w.url === NEW_URL_TEXT ? w.url : HIDDEN}`, ...(w.secret_file ? [`    secret_file: ${q(w.secret_file)}`] : []));
-  }
-  if (n.telegram) lines.push("telegram:", `  bot_token_file: ${q(n.telegram.bot_token_file)}`, `  chat_id: ${q(n.telegram.chat_id)}`, ...(n.telegram.api_url ? [`  api_url: ${q(n.telegram.api_url)}`] : []));
-  if (n.heartbeat) lines.push("heartbeat:", `  url: ${HIDDEN}`, ...(n.heartbeat.every ? [`  every: ${q(n.heartbeat.every)}`] : []));
-  if (n.disk_alert_percent !== undefined) lines.push(`disk_alert_percent: ${n.disk_alert_percent}`);
-  if (n.memory_alert_percent !== undefined) lines.push(`memory_alert_percent: ${n.memory_alert_percent}`);
-  if (n.alert_cooldown !== undefined) lines.push(`alert_cooldown: ${q(n.alert_cooldown)}`);
-  return `${lines.join("\n")}\n`;
+/** The edits for the server's events, thresholds and cooldown: only what `change` names. */
+export function rulesOps(current: NotificationsBlock, change: RulesChange): Op[] {
+  const edits = new Edits(current);
+  if (change.events !== undefined) edits.put("events", change.events === null ? undefined : [...change.events], change.events !== null && current.events !== null && sameList(change.events, current.events));
+  const number = (key: string, value: number | null | undefined, held: number | null) => {
+    if (value !== undefined) edits.put(`thresholds.${key}`, value === null ? undefined : value, value === held);
+  };
+  number("disk_percent", change.diskPercent, current.diskPercent);
+  number("memory_percent", change.memoryPercent, current.memoryPercent);
+  number("cert_warn_days", change.certWarnDays, current.certWarnDays);
+  if (change.cooldown !== undefined) edits.put("cooldown", change.cooldown === null ? undefined : change.cooldown, change.cooldown === current.cooldown);
+  return edits.finish("server");
+}
+
+// ---- The rules form: thresholds and cooldown, as typed -------------------------------------------------------------------------
+
+export interface RulesDraft {
+  diskPercent: string;
+  memoryPercent: string;
+  certWarnDays: string;
+  cooldown: string;
+}
+
+export type RulesErrors = Partial<Record<keyof RulesDraft, string>>;
+
+export interface RulesValue {
+  diskPercent: number | null;
+  memoryPercent: number | null;
+  certWarnDays: number | null;
+  cooldown: string | null;
+}
+
+/** The form's fields for a server's section: empty means the agent's default. */
+export function rulesDraft(block: NotificationsBlock | undefined): RulesDraft {
+  return {
+    diskPercent: block?.diskPercent?.toString() ?? "",
+    memoryPercent: block?.memoryPercent?.toString() ?? "",
+    certWarnDays: block?.certWarnDays?.toString() ?? "",
+    cooldown: block?.cooldown ?? "",
+  };
+}
+
+function wholeNumber(text: string, what: string, range: { min: number; max: number }): { value: number | null } | { error: string } {
+  const t = text.trim();
+  if (t === "") return { value: null };
+  if (!/^\d+$/.test(t)) return { error: `${what} is a whole number.` };
+  const n = Number(t);
+  return n < range.min || n > range.max ? { error: `${what} is between ${range.min} and ${range.max}.` } : { value: n };
+}
+
+export function parseRules(draft: RulesDraft): { ok: true; value: RulesValue } | { ok: false; errors: RulesErrors } {
+  const errors: RulesErrors = {};
+  const disk = wholeNumber(draft.diskPercent, "The disk threshold", PERCENT_RANGE);
+  const memory = wholeNumber(draft.memoryPercent, "The memory threshold", PERCENT_RANGE);
+  const days = wholeNumber(draft.certWarnDays, "The certificate warning", CERT_DAYS_RANGE);
+  if ("error" in disk) errors.diskPercent = disk.error;
+  if ("error" in memory) errors.memoryPercent = memory.error;
+  if ("error" in days) errors.certWarnDays = days.error;
+  const cooldown = draft.cooldown.trim();
+  if (cooldown !== "" && durationSeconds(cooldown) === null) errors.cooldown = "Not a duration. A number and a unit, for example 90s, 5m, 1h30m or 7d.";
+  if ("error" in disk || "error" in memory || "error" in days || errors.cooldown) return { ok: false, errors };
+  return { ok: true, value: { diskPercent: disk.value, memoryPercent: memory.value, certWarnDays: days.value, cooldown: cooldown === "" ? null : cooldown } };
+}
+
+// ---- Channels: what they are and whether the server holds them -------------------------------------------------------------
+
+export type ChannelState = "ready" | "absent" | "incomplete" | "invalid" | "unknown";
+
+export interface ChannelStatus {
+  ref: string;
+  type: string;
+  name: string;
+  state: ChannelState;
+  /** A sentence for a person. */
+  message: string;
+}
+
+/**
+ * Whether each channel of a file is something the server can use: its connection is declared in the server's file and holds its
+ * secrets. `known` is false when the server did not answer, and nothing is claimed then.
+ */
+export function channelStatuses(refs: readonly string[], connections: readonly ConnectionView[], known: boolean): ChannelStatus[] {
+  return refs.map((ref): ChannelStatus => {
+    const parts = splitConnectionRef(ref);
+    if (!parts) return { ref, type: "", name: ref, state: "invalid", message: `"${ref}" is not a connection: a channel is written "type/name".` };
+    const base = { ref, type: parts.type, name: parts.name };
+    if (!known) return { ...base, state: "unknown", message: "The server does not answer: whether it holds this connection is not known." };
+    const view = connections.find((c) => c.name === ref);
+    if (!view?.defined) return { ...base, state: "absent", message: `${ref} is not on this server.` };
+    if (view.missing.length > 0) return { ...base, state: "incomplete", message: `${ref} is on this server but has no value for ${view.missing.join(", ")}.` };
+    return { ...base, state: "ready", message: `${ref} is on this server.` };
+  });
+}
+
+/** The channels that need an action: those the library can put on the server. */
+export const needsAssignment = (s: ChannelStatus): boolean => s.state === "absent" || s.state === "incomplete";
+
+/** Which channels a project's events go to: its own when it lists any, else the server's. */
+export function effectiveChannels(server: readonly string[], project: NotificationsView | undefined): { channels: string[]; from: "project" | "server" } {
+  return project && project.channels.length > 0 ? { channels: [...project.channels], from: "project" } : { channels: [...server], from: "server" };
+}
+
+/** The events a project is told about: its own, else the server's, else the agent's default. */
+export function effectiveEvents(server: readonly string[] | null, project: NotificationsView | undefined): string[] {
+  if (project && project.events.length > 0) return [...project.events];
+  return [...(server ?? DEFAULT_EVENTS)];
+}
+
+/** A short line for a list of events: how many, or that the default applies. */
+export function eventsSummary(events: readonly string[] | null): string {
+  if (events === null) return `Default events (${DEFAULT_EVENTS.length})`;
+  if (events.length === 0) return "No events";
+  return `${events.length} ${events.length === 1 ? "event" : "events"}`;
+}
+
+// ---- Tests and history ------------------------------------------------------------------------------------------------------
+
+const FAILURE_TEXT: Record<ProbeFailure, string> = {
+  timeout: "timed out",
+  refused: "could not connect",
+  rejected: "was rejected",
+  unsupported: "cannot be tested",
+  other: "failed",
+};
+
+export function describeChannelResult(r: ChannelResult): string {
+  return r.ok ? `${r.channel}: delivered` : `${r.channel}: ${FAILURE_TEXT[r.reason ?? "other"]}`;
+}
+
+/** The sentence over the per-channel lines of a test, and how to colour it. */
+export function testSummary(result: TestResult): { tone: "success" | "warning" | "danger"; text: string } {
+  const sent = result.channels.length;
+  if (sent === 0) return { tone: "warning", text: "No channel is configured: nothing was sent." };
+  const failed = result.channels.filter((c) => !c.ok).length;
+  if (failed === 0) return { tone: "success", text: sent === 1 ? "The test message was delivered." : `The test message was delivered on all ${sent} channels.` };
+  if (failed === sent) return { tone: "danger", text: sent === 1 ? "The test message was not delivered." : `The test message reached none of the ${sent} channels.` };
+  return { tone: "warning", text: `The test message reached ${sent - failed} of ${sent} channels.` };
+}
+
+export const STATUS_LABEL: Record<NotificationStatus, { text: string; tone: "success" | "warning" | "danger" | "muted" }> = {
+  delivered: { text: "Delivered", tone: "success" },
+  partial: { text: "Partly delivered", tone: "warning" },
+  failed: { text: "Not delivered", tone: "danger" },
+  dropped: { text: "Dropped", tone: "danger" },
+  no_channel: { text: "No channel", tone: "warning" },
+  suppressed: { text: "Suppressed", tone: "muted" },
+};
+
+// ---- The page ---------------------------------------------------------------------------------------------------------------------
+
+/** One project of a server, with what it overrides. */
+export interface ProjectOverride {
+  project: string;
+  /** The hash of the project's file as the snapshot holds it: an edit names it as its base. */
+  hash: string;
+  overridden: boolean;
+  channels: ChannelStatus[];
+  /** The project's own events; empty means the server's. */
+  events: string[];
+}
+
+export interface ServerCard {
+  serverId: string;
+  serverName: string;
+  reach: Reach;
+  error?: string;
+  /** Whether the page may write to this server's files. */
+  writable: boolean;
+  /** The server's section, or why it cannot be shown. Absent when the server did not answer. */
+  config?: Read<{ hash: string; block: NotificationsBlock }>;
+  channels: ChannelStatus[];
+  overrides: ProjectOverride[];
+  history: NotificationRecord[];
+  picker: PickerData;
+}
+
+export interface CardInput {
+  snapshot: Pick<ServerSnapshot, "server" | "reach" | "error" | "info" | "projects" | "connections">;
+  /** The server's file: its hash and its section. Absent when it was not read. */
+  config?: Read<{ hash: string; block: NotificationsBlock }>;
+  history: readonly NotificationRecord[];
+  picker: PickerData;
+}
+
+function overrideOf(project: ProjectView, connections: readonly ConnectionView[], known: boolean): ProjectOverride {
+  const own = project.notifications;
+  return {
+    project: project.name,
+    hash: project.hash,
+    overridden: Boolean(own && (own.channels.length > 0 || own.events.length > 0)),
+    channels: channelStatuses(own?.channels ?? [], connections, known),
+    events: own?.events ?? [],
+  };
+}
+
+/** What the page shows of one server, from its snapshot, its file and its history. */
+export function buildCard({ snapshot, config, history, picker }: CardInput): ServerCard {
+  const { server, reach, info, connections } = snapshot;
+  const known = reach === "up";
+  return {
+    serverId: server.id,
+    serverName: server.name,
+    reach,
+    ...(snapshot.error === undefined ? {} : { error: snapshot.error }),
+    writable: known && server.canDeploy && !info?.read_only,
+    ...(config === undefined ? {} : { config }),
+    channels: channelStatuses(config?.ok ? config.value.block.channels : [], connections, known),
+    overrides: snapshot.projects.map((p) => overrideOf(p, connections, known)).sort((a, b) => Number(b.overridden) - Number(a.overridden) || a.project.localeCompare(b.project)),
+    history: [...history],
+    picker,
+  };
+}
+
+/** Servers that need a look come first: unreachable, then those with a channel that is not on the server, then the rest by name. */
+export function orderCards(cards: readonly ServerCard[]): ServerCard[] {
+  const rank = (c: ServerCard): number => (c.reach !== "up" ? 0 : c.channels.some(needsAssignment) || c.overrides.some((o) => o.channels.some(needsAssignment)) ? 1 : 2);
+  return [...cards].sort((a, b) => rank(a) - rank(b) || a.serverName.localeCompare(b.serverName));
 }

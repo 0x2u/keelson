@@ -26,7 +26,6 @@ type fakeSystem struct {
 	ufwAllows []string
 	ufwDels   []string
 	allowErr  error
-	sudoersOK error
 	removed   []string
 	// rules are the allow rules ufw already holds, "from:port"; true when the installer wrote them.
 	rules map[string]bool
@@ -44,7 +43,7 @@ func newFake() *fakeSystem {
 	return &fakeSystem{
 		groups: map[string]bool{"docker": true},
 		owners: map[string]string{},
-		tools:  map[string]string{"systemctl": "/usr/bin/systemctl", "docker": "/usr/bin/docker", "nginx": "/usr/sbin/nginx"},
+		tools:  map[string]string{"systemctl": "/usr/bin/systemctl", "docker": "/usr/bin/docker"},
 	}
 }
 
@@ -81,8 +80,7 @@ func (f *fakeSystem) LookPath(name string) (string, error) {
 	}
 	return "", errors.New("not found")
 }
-func (f *fakeSystem) ValidateSudoers(string) error { return f.sudoersOK }
-func (f *fakeSystem) UfwActive() bool              { return f.ufw }
+func (f *fakeSystem) UfwActive() bool { return f.ufw }
 func (f *fakeSystem) UfwAllow(from string, port int) error {
 	f.ufwAllows = append(f.ufwAllows, from)
 	if f.allowErr == nil {
@@ -182,7 +180,7 @@ func TestInstallLaysOutFilesWithTheRightModesAndOwners(t *testing.T) {
 	}
 	want := map[string]os.FileMode{
 		p.Token(): 0o640, p.DeploySecret(): 0o640, p.CAKey(): 0o600, p.ServerKey(): 0o640,
-		p.CACert(): 0o644, p.ServerCert(): 0o644, p.Apps(): 0o640, p.Binary(): 0o755, p.Unit(): 0o644,
+		p.CACert(): 0o644, p.ServerCert(): 0o644, p.Server(): 0o640, p.Binary(): 0o755, p.Unit(): 0o644,
 		// The agent deletes redeemed codes: it needs write access to the directory, not to the files in it.
 		p.EnrollDir(): 0o770,
 	}
@@ -193,7 +191,7 @@ func TestInstallLaysOutFilesWithTheRightModesAndOwners(t *testing.T) {
 	}
 	// The agent's account must not be able to read the CA key; it can read what it serves with.
 	for path, owner := range map[string]string{
-		p.CAKey(): "root:root", p.Token(): "root:keelson", p.ServerKey(): "root:keelson", p.Apps(): "keelson:keelson",
+		p.CAKey(): "root:root", p.Token(): "root:keelson", p.ServerKey(): "root:keelson", p.Server(): "keelson:keelson",
 		p.ConfigDir(): "keelson:keelson", p.DataDir(): "keelson:keelson", p.ConfDir(): "root:keelson", p.EnrollDir(): "root:keelson",
 	} {
 		if r.sys.owners[path] != owner {
@@ -203,8 +201,11 @@ func TestInstallLaysOutFilesWithTheRightModesAndOwners(t *testing.T) {
 	if len(r.sys.users) != 1 || r.sys.users[0] != "keelson" {
 		t.Errorf("users: %v", r.sys.users)
 	}
-	if got := r.read("etc/keelson/config/apps.yaml"); !strings.Contains(got, "apps: []") {
-		t.Errorf("starter apps file: %q", got)
+	if got := r.read("etc/keelson/config/server.yaml"); got != StarterServer {
+		t.Errorf("starter server file: %q", got)
+	}
+	if !exists(p.ProjectsDir()) || r.sys.owners[p.ProjectsDir()] != "keelson:keelson" {
+		t.Errorf("projects.d must exist and belong to the agent: %v", r.sys.owners[p.ProjectsDir()])
 	}
 	var cmds []string
 	for _, c := range r.sys.ctl {
@@ -298,47 +299,22 @@ func TestReinstallKeepsSecretsAndCAButIssuesAFreshClientCertificate(t *testing.T
 	if server.VerifyHostname("new.example.com") != nil {
 		t.Error("the server certificate must be reissued to cover the new host")
 	}
-	// An edited apps file is the operator's: it is never overwritten.
-	os.WriteFile(filepath.Join(r.root, "etc/keelson/config/apps.yaml"), []byte("apps: [] # mine\n"), 0o640)
+	// An edited server file is the operator's: it is never overwritten.
+	os.WriteFile(filepath.Join(r.root, "etc/keelson/config/server.yaml"), []byte("schema: 2\nkind: server # mine\n"), 0o640)
 	r.install()
-	if !strings.Contains(r.read("etc/keelson/config/apps.yaml"), "# mine") {
-		t.Error("the apps file must be kept")
-	}
-}
-
-func TestNginxOptionCreatesTheDirectoryAndAScopedSudoersRule(t *testing.T) {
-	r := newRig(t)
-	r.opts.WithNginx = true
-	b := r.install()
-	p := Paths{r.root}
-	if r.sys.owners[p.NginxDir()] != "keelson:keelson" {
-		t.Errorf("nginx dir owner: %q", r.sys.owners[p.NginxDir()])
-	}
-	rule := r.read("etc/sudoers.d/keelson")
-	if !strings.Contains(rule, "keelson ALL=(root) NOPASSWD: /usr/bin/systemctl reload nginx, /usr/sbin/nginx -t") || strings.Count(rule, "NOPASSWD") != 1 {
-		t.Errorf("sudoers: %q", rule)
-	}
-	if mode(t, p.Sudoers()) != 0o440 {
-		t.Errorf("sudoers mode: %o", mode(t, p.Sudoers()))
-	}
-	unit := r.read("etc/systemd/system/keelson-agent.service")
-	if strings.Contains(unit, "\nNoNewPrivileges=yes") || !strings.Contains(unit, "-/etc/nginx/keelson") {
-		t.Errorf("the unit must allow sudo and the nginx dir:\n%s", unit)
-	}
-	if len(b.Notes) != 1 || !strings.Contains(b.Notes[0], "include /etc/nginx/keelson/*.conf") {
-		t.Errorf("notes: %v", b.Notes)
+	if !strings.Contains(r.read("etc/keelson/config/server.yaml"), "# mine") {
+		t.Error("the server file must be kept")
 	}
 }
 
 func TestUpgradeReplacesTheBinaryAndKeepsHowTheAgentWasInstalled(t *testing.T) {
 	r := newRig(t)
-	r.opts.WithNginx = true
 	r.opts.Listen = "0.0.0.0:7555"
 	r.opts.Hosts = []string{"203.0.113.10", "vps.example.com"}
 	first := r.install()
 	unitBefore := r.read("etc/systemd/system/keelson-agent.service")
 
-	// An upgrade is given the new binary and nothing else: no host, no listen address, no --nginx.
+	// An upgrade is given the new binary and nothing else: no host, no listen address.
 	os.WriteFile(r.opts.Binary, []byte("#!/bin/sh\necho newer\n"), 0o755)
 	r.opts = Options{Root: r.root, Binary: r.opts.Binary, Version: "1.3.0", Sys: r.sys, Upgrade: true, HealthCheck: r.opts.HealthCheck}
 	second := r.install()
@@ -347,10 +323,7 @@ func TestUpgradeReplacesTheBinaryAndKeepsHowTheAgentWasInstalled(t *testing.T) {
 		t.Error("the binary must be replaced")
 	}
 	if r.read("etc/systemd/system/keelson-agent.service") != unitBefore {
-		t.Error("the unit must be what the installation had: listen address and the nginx privileges included")
-	}
-	if _, err := os.Stat(filepath.Join(r.root, "etc/sudoers.d/keelson")); err != nil {
-		t.Error("the nginx rule must still be there")
+		t.Error("the unit must be what the installation had: the listen address included")
 	}
 	if second.URL != first.URL || second.AgentVersion != "1.3.0" || second.Token != first.Token || second.CACert != first.CACert {
 		t.Errorf("same address, same secrets, new version: %+v", second)
@@ -392,35 +365,20 @@ func TestUpgradeRefusesAnAgentThatIsNotInstalled(t *testing.T) {
 	}
 }
 
-func TestWithoutNginxTheUnitForbidsGainingPrivileges(t *testing.T) {
+func TestTheUnitForbidsGainingPrivilegesAndRunsTheAgentOnTheConfigDirectory(t *testing.T) {
 	r := newRig(t)
 	r.install()
 	unit := r.read("etc/systemd/system/keelson-agent.service")
-	for _, want := range []string{"NoNewPrivileges=yes", "ProtectSystem=full", "User=keelson", "--tls-client-ca /etc/keelson/tls/ca.crt", "ReadWritePaths=/etc/keelson/config -/etc/keelson/enroll /var/lib/keelson", "--enroll-dir /etc/keelson/enroll", "\nTimeoutStopSec=180\n"} {
+	for _, want := range []string{"NoNewPrivileges=yes", "ProtectSystem=full", "User=keelson", "keelson-agent run ", "--config-dir /etc/keelson/config", "--tls-client-ca /etc/keelson/tls/ca.crt", "ReadWritePaths=/etc/keelson/config -/etc/keelson/enroll /var/lib/keelson", "--enroll-dir /etc/keelson/enroll", "\nTimeoutStopSec=180\n"} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("unit lacks %q:\n%s", want, unit)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(r.root, "etc/sudoers.d/keelson")); err == nil {
-		t.Error("no sudoers rule without the nginx option")
-	}
-}
-
-func TestNginxOptionFailsCleanlyWhenNginxOrTheSudoersRuleIsBad(t *testing.T) {
-	r := newRig(t)
-	r.opts.WithNginx = true
-	delete(r.sys.tools, "nginx")
-	if _, err := Install(context.Background(), r.opts); err == nil || !strings.Contains(err.Error(), "nginx") {
-		t.Errorf("missing nginx: %v", err)
-	}
-	r = newRig(t)
-	r.opts.WithNginx = true
-	r.sys.sudoersOK = errors.New("syntax error")
-	if _, err := Install(context.Background(), r.opts); err == nil {
-		t.Error("a rejected sudoers rule must fail the install")
+	if strings.Contains(unit, "--apps") || strings.Contains(unit, "keelson-agent serve") {
+		t.Errorf("the unit still speaks the old command line:\n%s", unit)
 	}
 	if _, err := os.Stat(filepath.Join(r.root, "etc/sudoers.d/keelson")); err == nil {
-		t.Error("a rejected sudoers rule must not be left behind")
+		t.Error("the installer writes no sudoers rule")
 	}
 }
 

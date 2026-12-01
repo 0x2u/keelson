@@ -6,13 +6,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
 // UninstallOptions say how far an uninstall goes.
 type UninstallOptions struct {
-	// Purge also deletes the apps file, secrets, certificates and history, the firewall rule the install added and the
+	// Purge also deletes the configuration, secrets, certificates and history, the firewall rule the install added and the
 	// account. Without it everything that describes what the agent ran stays, and a later install picks it up.
 	Purge bool
 	// PurgeOperatorFiles, with Purge, also deletes the files under /etc/keelson the installer did not write (database
@@ -33,7 +32,7 @@ type UninstallReport struct {
 	Removed []string `json:"removed"`
 	// Kept is what was deliberately left, with the reason.
 	Kept []string `json:"kept"`
-	// Containers are the apps' containers, which an uninstall never stops or removes: they keep running, unmanaged.
+	// Containers are the services' containers, which an uninstall never stops or removes: they keep running, unmanaged.
 	Containers []string `json:"containers"`
 	// Problems are steps that failed after the agent had stopped; the others still ran.
 	Problems []string `json:"problems"`
@@ -41,17 +40,14 @@ type UninstallReport struct {
 
 // Uninstall removes the agent from the server without touching what it ran:
 //
-//   - The apps' containers are never stopped or removed. They keep serving, with their restart policy, and only stop
+//   - The services' containers are never stopped or removed. They keep serving, with their restart policy, and only stop
 //     being managed. The report lists them.
 //   - The agent is stopped first, and if it cannot be stopped nothing is removed: a half-removed unit that restarts on
 //     its own and crashes is worse than the agent.
-//   - The nginx upstream file is deleted only when no nginx configuration refers to its upstreams: removing it
-//     otherwise would make the next reload (a certificate renewal, any change) fail with the site down. When it stays,
-//     it is handed to root, as the account that wrote it is going away.
 //   - A firewall rule is removed only if it carries the comment the installer gives its own rules.
 //   - Once the agent has stopped, a failing step does not prevent the others: every problem is reported together.
 //
-// Without Purge the apps file, secrets, certificates, history and account stay, so removing the agent never deletes
+// Without Purge the configuration, secrets, certificates, history and account stay, so removing the agent never deletes
 // the description of what it ran. Running it again, or on a server without the agent, is harmless.
 func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 	if uo.PurgeOperatorFiles && !uo.Purge {
@@ -116,7 +112,7 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 
 	if !uo.Purge {
 		if hasConf {
-			kept(displayPath(o.Root, p.ConfDir()) + ": the apps file, secrets and certificates (a later install reuses them)")
+			kept(displayPath(o.Root, p.ConfDir()) + ": the configuration, secrets and certificates (a later install reuses them)")
 		}
 		if hasData {
 			kept(displayPath(o.Root, p.DataDir()) + ": deployment records, job runs and stats history")
@@ -158,21 +154,6 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 			problem("remove the sudoers rule", err)
 		} else {
 			did(displayPath(o.Root, p.Sudoers()))
-		}
-	}
-
-	if fileExists(p.NginxDir()) {
-		if refs := nginxReferences(p); len(refs) > 0 {
-			kept(fmt.Sprintf("%s: nginx still uses its upstreams (%s). Deleting it would make the next nginx reload fail. The apps keep running behind it; edit or remove it when you retire them", displayPath(o.Root, p.NginxDir()), strings.Join(refs, ", ")))
-			if !uo.DryRun {
-				if err := handToRoot(sys, p.NginxDir()); err != nil {
-					problem("hand "+displayPath(o.Root, p.NginxDir())+" to root", err)
-				}
-			}
-		} else if err := removeAll(uo.DryRun, p.NginxDir()); err != nil {
-			problem("remove "+displayPath(o.Root, p.NginxDir()), err)
-		} else {
-			did(displayPath(o.Root, p.NginxDir()) + " (no nginx configuration uses it)")
 		}
 	}
 
@@ -270,39 +251,6 @@ func (o *Options) defaultsForUninstall() error {
 		o.Sys = HostSystem()
 	}
 	return nil
-}
-
-// upstreamName matches the upstream blocks the nginx driver writes (keelson_<app>).
-var upstreamName = regexp.MustCompile(`\bkeelson_[A-Za-z0-9_.-]+`)
-
-const maxNginxFile = 1 << 20
-
-// nginxReferences lists the nginx configuration files outside the agent's own directory that use one of its upstreams
-// (a proxy_pass to keelson_<app>). A symlink such as sites-enabled/shop is followed, and reported by its own name.
-func nginxReferences(p Paths) []string {
-	var found []string
-	own := p.NginxDir()
-	_ = filepath.WalkDir(p.at("etc/nginx"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			if path == own {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		info, err := os.Stat(path) // follows a symlink to its target
-		if err != nil || !info.Mode().IsRegular() || info.Size() > maxNginxFile {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err == nil && upstreamName.Match(data) {
-			found = append(found, displayPath(p.Root, path))
-		}
-		return nil
-	})
-	return found
 }
 
 // handToRoot gives a directory and its files to root: the account that owned them is being removed, and a number left

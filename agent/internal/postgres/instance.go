@@ -5,24 +5,26 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
+
+// imageOf is the image of the instance for the settings.
+func imageOf(s model.PostgresSettings) string { return fmt.Sprintf("postgres:%d-alpine", s.Version) }
 
 // specHash identifies the settings an instance is created with. Only what the operator chooses counts: improving the
 // server's own tuning in a later release must not recreate a container that holds everybody's databases.
-func specHash(s config.PostgresSettings) string {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%d", s.Image(), s.Port, s.MemoryBytes())))
+func specHash(s model.PostgresSettings) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%d", imageOf(s), s.Port, s.Memory.Bytes())))
 	return hex.EncodeToString(sum[:8])
 }
 
 // serverArgs are the settings the server starts with, sized from the container's memory cap: conservative, for a server
-// of a few gigabytes that has to leave most of its memory to the apps.
+// of a few gigabytes that has to leave most of its memory to the services.
 func serverArgs(memory int64) []string {
 	const mb = 1 << 20
 	m := memory / mb
@@ -62,7 +64,7 @@ func (i instance) running() bool { return i.detail != nil && i.detail.State.Runn
 func instanceOf(d *docker.Detail) instance {
 	in := instance{detail: d}
 	for _, p := range d.ConfiguredPorts {
-		if p.PrivatePort == config.ManagedPostgresPort {
+		if p.PrivatePort == ContainerPort {
 			in.hostPort = int(p.PublicPort)
 			break
 		}
@@ -73,7 +75,7 @@ func instanceOf(d *docker.Detail) instance {
 // inspect returns the instance's container, or nil when there is none. A container of that name that is not the
 // agent's is an error: it must not be started, removed or trusted.
 func (m *Manager) inspect(ctx context.Context) (*docker.Detail, error) {
-	d, err := m.eng.Inspect(ctx, config.ManagedPostgresContainer)
+	d, err := m.eng.Inspect(ctx, Container)
 	switch {
 	case err == nil:
 		if d.Labels[instanceLabel] != "true" {
@@ -91,14 +93,14 @@ func (m *Manager) inspect(ctx context.Context) (*docker.Detail, error) {
 // and never creates a second one. A container that was created and never started is the leftover of a crash between
 // the two steps and is made again.
 func (m *Manager) ensureInstance(ctx context.Context) (instance, error) {
-	set := m.cfg.Config().PostgresSettings()
+	set := m.settings()
 	d, err := m.inspect(ctx)
 	if err != nil {
 		return instance{}, err
 	}
 	if d != nil && d.State.Status == "created" {
 		m.log.Warn("removing a managed PostgreSQL container that was created and never started")
-		if err := m.eng.Remove(ctx, config.ManagedPostgresContainer); err != nil && !docker.IsNotFound(err) {
+		if err := m.eng.Remove(ctx, Container); err != nil && !docker.IsNotFound(err) {
 			return instance{}, err
 		}
 		d = nil
@@ -109,8 +111,8 @@ func (m *Manager) ensureInstance(ctx context.Context) (instance, error) {
 		}
 	}
 	if !d.State.Running && !d.State.Restarting {
-		if err := m.eng.Start(ctx, config.ManagedPostgresContainer); err != nil {
-			return instance{}, m.wrapInstance("start %s: %v", config.ManagedPostgresContainer, err)
+		if err := m.eng.Start(ctx, Container); err != nil {
+			return instance{}, m.wrapInstance("start %s: %v", Container, err)
 		}
 	}
 	if err := m.waitHealthy(ctx); err != nil {
@@ -118,7 +120,7 @@ func (m *Manager) ensureInstance(ctx context.Context) (instance, error) {
 	}
 	if d, err = m.inspect(ctx); err != nil || d == nil {
 		if err == nil {
-			err = m.wrapInstance("%s disappeared", config.ManagedPostgresContainer)
+			err = m.wrapInstance("%s disappeared", Container)
 		}
 		return instance{}, err
 	}
@@ -128,19 +130,19 @@ func (m *Manager) ensureInstance(ctx context.Context) (instance, error) {
 	return instanceOf(d), nil
 }
 
-// warnDrift says once that the apps file asks for settings the running instance was not created with.
+// warnDrift says once that the server file asks for settings the running instance was not created with.
 func (m *Manager) warnDrift() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	const msg = "the postgres section of the apps file differs from the settings the instance was created with; they apply only to a new container"
+	const msg = "platform.postgres differs from the settings the instance was created with; they apply only to a new container"
 	if m.ensureWarned != msg {
 		m.ensureWarned = msg
 		m.log.Warn(msg)
 	}
 }
 
-func (m *Manager) createInstance(ctx context.Context, set config.PostgresSettings) (*docker.Detail, error) {
-	volumeExists, err := m.eng.VolumeExists(ctx, config.ManagedPostgresVolume)
+func (m *Manager) createInstance(ctx context.Context, set model.PostgresSettings) (*docker.Detail, error) {
+	volumeExists, err := m.eng.VolumeExists(ctx, Volume)
 	if err != nil {
 		return nil, err
 	}
@@ -148,30 +150,31 @@ func (m *Manager) createInstance(ctx context.Context, set config.PostgresSetting
 	if err != nil {
 		return nil, err
 	}
-	if err := m.ensureImage(ctx, set.Image()); err != nil {
+	image := imageOf(set)
+	if err := m.ensureImage(ctx, image); err != nil {
 		return nil, err
 	}
 	labels := map[string]string{instanceLabel: "true"}
-	if _, err := m.eng.EnsureNetwork(ctx, config.ManagedPostgresNetwork, labels); err != nil {
-		return nil, m.wrapInstance("create the %s network: %v", config.ManagedPostgresNetwork, err)
+	if _, err := m.eng.EnsureNetwork(ctx, Network, labels); err != nil {
+		return nil, m.wrapInstance("create the %s network: %v", Network, err)
 	}
-	if _, err := m.eng.EnsureVolume(ctx, config.ManagedPostgresVolume, labels); err != nil {
-		return nil, m.wrapInstance("create the %s volume: %v", config.ManagedPostgresVolume, err)
+	if _, err := m.eng.EnsureVolume(ctx, Volume, labels); err != nil {
+		return nil, m.wrapInstance("create the %s volume: %v", Volume, err)
 	}
-	memory := set.MemoryBytes()
+	memory := set.Memory.Bytes()
 	spec := docker.ContainerSpec{
-		Name:  config.ManagedPostgresContainer,
-		Image: set.Image(),
+		Name:  Container,
+		Image: image,
 		Env: []string{
-			"POSTGRES_USER=" + config.ManagedPostgresSuperuser,
+			"POSTGRES_USER=" + Superuser,
 			"POSTGRES_DB=postgres",
 			"POSTGRES_PASSWORD_FILE=" + superSecretDir + "/" + superSecretName,
 		},
 		Labels:        map[string]string{instanceLabel: "true", specLabel: specHash(set)},
 		Cmd:           serverArgs(memory),
-		Ports:         []docker.PortBinding{{HostIP: "127.0.0.1", HostPort: strconv.Itoa(set.Port), ContainerPort: strconv.Itoa(config.ManagedPostgresPort), Proto: "tcp"}},
-		Binds:         []string{config.ManagedPostgresVolume + ":" + dataMount},
-		NetworkMode:   config.ManagedPostgresNetwork,
+		Ports:         []docker.PortBinding{{HostIP: "127.0.0.1", HostPort: strconv.Itoa(set.Port), ContainerPort: strconv.Itoa(ContainerPort), Proto: "tcp"}},
+		Binds:         []string{Volume + ":" + dataMount},
+		NetworkMode:   Network,
 		RestartPolicy: "unless-stopped",
 		StopTimeout:   60,
 		LogDriver:     "json-file",
@@ -179,38 +182,38 @@ func (m *Manager) createInstance(ctx context.Context, set config.PostgresSetting
 		LogMaxFile:    3,
 		Memory:        memory,
 		Healthcheck: &docker.Healthcheck{
-			Test:     []string{"CMD-SHELL", "pg_isready -q -U " + config.ManagedPostgresSuperuser + " -d postgres"},
+			Test:     []string{"CMD-SHELL", "pg_isready -q -U " + Superuser + " -d postgres"},
 			Interval: 10 * time.Second, Timeout: 5 * time.Second, StartPeriod: 30 * time.Second, Retries: 5,
 		},
 	}
 	if _, err := m.eng.Create(ctx, spec); err != nil {
-		return nil, m.wrapInstance("create %s: %v", config.ManagedPostgresContainer, err)
+		return nil, m.wrapInstance("create %s: %v", Container, err)
 	}
 	// From here on a failure removes the container again: one that exists without its password file, or without
 	// having started, is a restart loop in waiting.
 	undo := func() {
 		rmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
-		_ = m.eng.Remove(rmCtx, config.ManagedPostgresContainer)
+		_ = m.eng.Remove(rmCtx, Container)
 	}
-	if err := m.eng.PutFile(ctx, config.ManagedPostgresContainer, superSecretDir, superSecretName, []byte(password), postgresUID, postgresUID, 0o400); err != nil {
+	if err := m.eng.PutFile(ctx, Container, superSecretDir, superSecretName, []byte(password), postgresUID, postgresUID, 0o400); err != nil {
 		undo()
-		return nil, m.wrapInstance("give %s its password file: %v", config.ManagedPostgresContainer, err)
+		return nil, m.wrapInstance("give %s its password file: %v", Container, err)
 	}
-	if err := m.eng.Start(ctx, config.ManagedPostgresContainer); err != nil {
+	if err := m.eng.Start(ctx, Container); err != nil {
 		undo()
-		return nil, m.wrapInstance("start %s: %v", config.ManagedPostgresContainer, err)
+		return nil, m.wrapInstance("start %s: %v", Container, err)
 	}
-	m.log.Info("created the managed PostgreSQL", "container", config.ManagedPostgresContainer, "image", set.Image(), "port", set.Port, "memory", memory)
-	d, err := m.eng.Inspect(ctx, config.ManagedPostgresContainer)
+	m.log.Info("created the managed PostgreSQL", "container", Container, "image", image, "port", set.Port, "memory", memory)
+	d, err := m.eng.Inspect(ctx, Container)
 	if err != nil {
 		return nil, err
 	}
 	return d, nil
 }
 
-// ensureImage pulls the image unless the engine has it, with the credentials the apps file gives its registry (the
-// same rule as an app's image: Docker Hub is "docker.io").
+// ensureImage pulls the image unless the engine has it, with the credentials the server's registry connections give its
+// registry (the same rule as a service's image: Docker Hub is "docker.io").
 func (m *Manager) ensureImage(ctx context.Context, image string) error {
 	repo, tag, _ := strings.Cut(image, ":")
 	if images, err := m.eng.ListImages(ctx, repo); err == nil {
@@ -233,18 +236,22 @@ func (m *Manager) ensureImage(ctx context.Context, image string) error {
 	return nil
 }
 
-// registryAuth returns the X-Registry-Auth value for the image's registry, "" when the apps file has no credentials for it.
+// registryAuth returns the X-Registry-Auth value for the image's registry, "" when the server has no registry
+// connection for it.
 func (m *Manager) registryAuth(image string) (string, error) {
-	host := config.RegistryHost(image)
-	for _, r := range m.cfg.Config().Registries {
-		if r.Host != host {
+	host := registryHost(image)
+	if m.conns == nil {
+		return "", nil
+	}
+	for _, name := range m.registries() {
+		plain, secret, ok := m.conns.Fields(name)
+		if !ok || plain["host"] != host {
 			continue
 		}
-		pw, err := os.ReadFile(r.PasswordFile)
-		if err != nil {
+		if secret["password"] == "" {
 			return "", fmt.Errorf("read the registry password for %s", host)
 		}
-		return docker.RegistryAuth(host, r.Username, strings.TrimSpace(string(pw))), nil
+		return docker.RegistryAuth(host, plain["username"], secret["password"]), nil
 	}
 	return "", nil
 }
@@ -253,22 +260,22 @@ func (m *Manager) registryAuth(image string) (string, error) {
 func (m *Manager) waitHealthy(ctx context.Context) error {
 	deadline := m.now().Add(m.healthy)
 	for {
-		d, err := m.eng.Inspect(ctx, config.ManagedPostgresContainer)
+		d, err := m.eng.Inspect(ctx, Container)
 		if err != nil {
 			return err
 		}
 		switch {
 		case d.State.Restarting:
-			return m.wrapInstance("%s is restarting in a loop (exit code %d): see `docker logs %s`", config.ManagedPostgresContainer, d.State.ExitCode, config.ManagedPostgresContainer)
+			return m.wrapInstance("%s is restarting in a loop (exit code %d): see `docker logs %s`", Container, d.State.ExitCode, Container)
 		case !d.State.Running:
-			return m.wrapInstance("%s exited with code %d: see `docker logs %s`", config.ManagedPostgresContainer, d.State.ExitCode, config.ManagedPostgresContainer)
+			return m.wrapInstance("%s exited with code %d: see `docker logs %s`", Container, d.State.ExitCode, Container)
 		case d.State.Health == "unhealthy":
-			return m.wrapInstance("%s reports unhealthy: see `docker logs %s`", config.ManagedPostgresContainer, config.ManagedPostgresContainer)
+			return m.wrapInstance("%s reports unhealthy: see `docker logs %s`", Container, Container)
 		case d.State.Health == "healthy" || d.State.Health == "":
 			return nil
 		}
 		if !m.now().Before(deadline) {
-			return m.wrapInstance("%s is not healthy after %s", config.ManagedPostgresContainer, m.healthy)
+			return m.wrapInstance("%s is not healthy after %s", Container, m.healthy)
 		}
 		select {
 		case <-ctx.Done():

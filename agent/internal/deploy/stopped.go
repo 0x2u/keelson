@@ -3,97 +3,106 @@ package deploy
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
-// StoppedError is returned when an app that the file stops (enabled: false) is asked to deploy, roll back, build or have
-// a container started: it stays stopped until the file says otherwise.
-type StoppedError struct{ App string }
+// stopGrace is what a stop is given beyond the container's own stop timeout: the engine's reply after the kill.
+const stopGrace = 10 * time.Second
 
-func (e *StoppedError) Error() string {
-	return fmt.Sprintf("app %s is stopped (enabled: false): start it first", e.App)
-}
-
-// refuseStopped is the guard of every way to put a new version of an app on this server.
-func refuseStopped(a config.App) error {
-	if !a.IsEnabled() {
-		return &StoppedError{App: a.Name}
-	}
-	return nil
-}
-
-// stoppedSet names the apps a configuration stops.
-func stoppedSet(c *config.Config) map[string]bool {
-	out := map[string]bool{}
-	for _, a := range c.Apps {
-		if !a.IsEnabled() {
-			out[a.Name] = true
-		}
-	}
-	return out
-}
-
-// EnforceStopped stops, with the app's stop_timeout, every running container of an app the file stops (enabled: false),
-// and never removes one: starting the app again is a start. It runs at every reconcile tick and after a change of the
-// file, so that whatever starts such a container (a person, a restart policy after a boot, a recovery after a crash of the
-// agent) is undone within seconds. An app being deployed or acted on is left alone, the next tick looks again; it
-// stops nothing else, and it is a no-op for an app already stopped.
-func (d *Deployer) EnforceStopped(ctx context.Context) error {
-	var firstErr error
-	for _, a := range d.config().Apps {
-		if a.IsEnabled() {
-			continue
-		}
-		if err := d.enforceStopped(ctx, a); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	return firstErr
-}
-
-func (d *Deployer) enforceStopped(ctx context.Context, a config.App) error {
-	if !d.reserve(a.Name) {
-		return nil // a deployment or a start of a container is under way: not fought with
-	}
-	defer d.release(a.Name)
-	// The file may have changed while this waited for the app: look again at what is in force.
-	if now, ok := d.config().App(a.Name); !ok || now.IsEnabled() {
-		return nil
-	}
-	list, err := d.eng.ListByLabel(ctx, appLabel+"="+a.Name)
+// EnforceStopped keeps every service the file stops (enabled: false) stopped: what is running of it is stopped, never
+// removed (starting it again is a start), and its routes answer 503 (see buildDesired). It runs at every tick of the
+// reconciler and after a change of the files, so that whatever starts such a service (a person, a restart policy after a
+// boot, a recovery after a crash of the agent) is undone within seconds. A service being deployed or acted on is left
+// alone and looked at again next time. A service already stopped costs one listing.
+func (e *Engine) EnforceStopped(ctx context.Context) error {
+	groups, err := e.groups(ctx)
 	if err != nil {
 		return err
 	}
-	stop := int(a.Stop().Seconds())
-	for _, c := range list {
-		if c.State != "running" && c.State != "restarting" {
+	var stopped []Instance
+	for _, g := range groups {
+		for _, in := range g.instances {
+			if !in.Enabled() {
+				stopped = append(stopped, in)
+			}
+		}
+	}
+	sort.Slice(stopped, func(i, j int) bool { return stopped[i].Ref.String() < stopped[j].Ref.String() })
+	var first error
+	for _, in := range stopped {
+		if err := e.enforceStopped(ctx, in); err != nil && first == nil {
+			first = fmt.Errorf("%s: %w", in.Ref, err)
+		}
+	}
+	return first
+}
+
+func (e *Engine) enforceStopped(ctx context.Context, in Instance) error {
+	a, err := e.activator(in)
+	if err != nil {
+		return nil // a kind this agent cannot run has nothing of it to stop
+	}
+	enf, ok := a.(Enforcer)
+	if !ok {
+		return nil
+	}
+	release, ok := e.hold(in.Ref, "enforce")
+	if !ok {
+		return nil // a deployment or an operation is under way: not fought with
+	}
+	defer release()
+	// The files may have changed while the turn was taken: look again at what is in force.
+	now, err := e.instance(ctx, in.Ref)
+	if err != nil || now.Enabled() {
+		return nil
+	}
+	return enf.EnforceStopped(ctx, now)
+}
+
+// EnforceStopped stops the containers of the service that run, with the service's stop_timeout, and removes none: the
+// containers keep their place for the day the file starts the service again.
+func (c *containerActivator) EnforceStopped(ctx context.Context, in Instance) error {
+	list, err := c.e.eng.ListByLabel(ctx, model.LabelProject+"="+in.Ref.Project)
+	if err != nil {
+		return err
+	}
+	stop := in.Container().Run.Stop()
+	for _, ct := range list {
+		if ct.Labels[model.LabelService] != in.Ref.Service || ct.Labels[model.LabelEnv] != in.Ref.Env ||
+			ct.Labels[model.LabelRole] == model.RoleStep {
 			continue
 		}
-		d.log.Warn("stopping a container of an app that is stopped (enabled: false)", "app", a.Name, "container", c.Name)
-		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(stop)*time.Second+restartGrace)
-		err := d.eng.Stop(sctx, c.Name, stop)
+		if ct.State != "running" && ct.State != "restarting" {
+			continue
+		}
+		c.e.log.Warn("stopping a container of a service that is stopped (enabled: false)", "service", in.Ref.String(), "container", ct.Name)
+		// The stop is not cut short with the caller's context: a half-stopped container is worse than a late one.
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stop+stopGrace)
+		err := c.e.eng.Stop(sctx, ct.Name, int(stop.Seconds()))
 		cancel()
 		if err != nil && !docker.IsNotFound(err) {
-			return fmt.Errorf("stop %s: %w", c.Name, err)
+			return fmt.Errorf("stop %s: %w", ct.Name, err)
 		}
 	}
 	return nil
 }
 
-// settleStopped is what follows a change of the file that stopped or started an app: the containers of a stopped app are
-// stopped, and the proxy is told. It runs in the background (a stop may take the whole stop_timeout, and the change is
-// being applied by someone who should not wait for it); the reconcile loop would do the same at its next tick.
-func (d *Deployer) settleStopped() {
+// Reload puts a new configuration in force. What it stops (enabled: false) is stopped, and the proxy is told, in the
+// background: a stop may take a whole stop_timeout, and the one who applies the change must not wait for it (the
+// reconciler would do the same at its next tick).
+func (e *Engine) Reload(cfg *model.Config) {
+	e.cfg.Store(cfg)
 	go func() {
-		ctx := d.buildCtx
-		if err := d.EnforceStopped(ctx); err != nil && ctx.Err() == nil {
-			d.log.Warn("could not stop the apps that the file stops", "err", err)
+		ctx := e.base
+		if err := e.EnforceStopped(ctx); err != nil && ctx.Err() == nil {
+			e.log.Warn("could not stop the services that the files stop", "err", err)
 		}
-		if err := d.Reconcile(ctx); err != nil && ctx.Err() == nil {
-			d.log.Warn("could not reconcile the proxy after a change of the apps that are stopped", "err", err)
+		if err := e.Reconcile(ctx); err != nil && ctx.Err() == nil {
+			e.log.Warn("could not reconcile the proxy after a change of the files", "err", err)
 		}
 	}()
 }

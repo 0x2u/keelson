@@ -6,7 +6,7 @@ import { confirmPassword } from "@/lib/auth/confirm";
 import { invalidateInstalledRepos } from "@/lib/github-app";
 import { connectBase, createConnectState } from "@/lib/github-connect";
 import { buildManifest, isOrgLogin, manifestFormAction, validAppName } from "@/lib/github-connect-core";
-import { githubAppSummary, webhookSecretSince } from "@/lib/integrations";
+import { githubAppSummary } from "@/lib/integrations";
 import { clientInfo, currentSession, requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import { githubApp } from "@/lib/step-up-core";
@@ -43,7 +43,7 @@ export async function startGithubConnectAction(_prev: ConnectState, form: FormDa
   const org = text(form, "account") === "org" ? text(form, "org") : null;
   if (org !== null && !isOrgLogin(org)) return { error: "That is not an organization name: use its login, the last part of github.com/<organization>." };
 
-  const replacing = githubAppSummary() !== null || webhookSecretSince() !== null;
+  const replacing = githubAppSummary() !== null;
   if (replacing) {
     if (form.get("confirmReplace") !== "on") {
       return { error: "Confirm that the current App and webhook secret are replaced and that the old App's webhooks stop working." };

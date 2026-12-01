@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheckIcon, LoaderCircleIcon } from "lucide-react";
+import { LoaderCircleIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { connectAddressAction } from "@/app/relay-actions";
@@ -8,10 +8,8 @@ import { CodeBlock } from "@/components/servers/install-outcome";
 import { useConnectCode } from "@/components/servers/useConnectCode";
 import { Notice } from "@/components/states";
 import { StepUpAction } from "@/components/unlock";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { ICONS } from "@/lib/icons";
 import { newProjectHref } from "@/lib/nav-core";
 import { PUBLIC_URL_HOW } from "@/lib/public-url-help-core";
 
@@ -53,14 +51,11 @@ export function ConnectServer() {
     return (
       <Card data-testid="connect-server">
         <CardHeader>
-          <div className="flex items-center gap-3">
-            <CircleCheckIcon aria-hidden className="size-6 text-success" />
-            <CardTitle role="status">{progress.name} connected</CardTitle>
-          </div>
+          <CardTitle role="status">{progress.name} connected</CardTitle>
           <CardDescription>
             {progress.serves
-              ? "The server is online. Create a project on it, or add apps to an existing one."
-              : "The machine is online and does not serve traffic: choose it under Build on in an app's Source page to build on it."}
+              ? "The server is online. Create a project on it, or add services to an existing one."
+              : "The machine is online and does not serve traffic: choose it under Build on in a service's Source page to build on it."}
           </CardDescription>
         </CardHeader>
         <CardFooter className="flex-wrap gap-2">
@@ -89,9 +84,7 @@ export function ConnectServer() {
   return (
     <Card data-testid="connect-server">
       <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
-          Connect with one command <Badge variant="info">Recommended</Badge>
-        </CardTitle>
+        <CardTitle>Connect with one command</CardTitle>
         <CardDescription>Run one command on the server. The agent installs itself and connects out to this dashboard.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -121,7 +114,6 @@ export function ConnectServer() {
           )}
           <div>
             <Button type="button" onClick={create} loading={pending} variant={code && !expired ? "outline" : "default"}>
-              <ICONS.server />
               {code ? "Make another command" : "Make the command"}
             </Button>
           </div>

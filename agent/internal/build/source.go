@@ -187,3 +187,25 @@ func defaultHTTPClient() *http.Client {
 	tr.ResponseHeaderTimeout = 60 * time.Second
 	return &http.Client{Transport: tr}
 }
+
+// FetchTree downloads a GitHub-style source archive and writes the whole repository, the top directory stripped, to w as a
+// tar, with the same checks as a build's context (https and an allowed host, size bounds, no path that escapes, no device,
+// no link that leaves the tree). A step workspace is unpacked from it. hosts is the allow-list the caller chose.
+func FetchTree(ctx context.Context, src Source, hosts []string, maxSource, maxUnpacked int64, w io.Writer) error {
+	b := &Builder{http: defaultHTTPClient()}
+	body, err := b.fetch(ctx, src, hosts, maxSource)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	// A Generate that adds nothing lifts the "must hold a Dockerfile" rule: the whole tree is wanted, not a build context.
+	none := func(map[string]bool) ([]contextFile, error) { return nil, nil }
+	return buildContext(w, body, archiveOptions{Context: ".", MaxUnpacked: maxUnpacked, Generate: none})
+}
+
+// ValidateSource checks a source before anything is downloaded: https, no credentials in the URL, a host of the list, a
+// plausible token. A workspace is refused at once for a source that could never be fetched.
+func ValidateSource(src Source, hosts []string) error {
+	_, err := (&Builder{}).validateSource(src, hosts)
+	return err
+}

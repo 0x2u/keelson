@@ -8,66 +8,133 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
 )
 
-func parsed(t *testing.T, yaml string) *config.Config {
-	t.Helper()
-	cfg, issues := config.Parse([]byte(yaml))
-	if cfg == nil {
-		t.Fatalf("%v", config.LoadIssues(issues))
-	}
-	return cfg
-}
-
 func levels(cs []check) []level {
-	var out []level
-	for _, c := range cs {
-		out = append(out, c.level)
+	out := make([]level, len(cs))
+	for i, c := range cs {
+		out[i] = c.level
 	}
 	return out
 }
 
-func TestDoctorFilesFailsOnAMissingFileAndWarnsOnAnOpenSecret(t *testing.T) {
-	dir := t.TempDir()
-	open := filepath.Join(dir, "registry-token")
-	closed := filepath.Join(dir, "env")
-	if err := os.WriteFile(open, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
+func TestDoctorConfigurationIsFailureForInvalidFilesAndNamesTheLine(t *testing.T) {
+	dir := configDir(t, testServerFile, map[string]string{
+		"shop": project("shop", "  web:\n    kind: container\n    image: ghcr.io/acme/shop:1\n    helth_path: /x\n"),
+	})
+	c, cfg := checkConfig(dir)
+	if c.level != levelFail || cfg != nil || !strings.Contains(c.detail, "shop.yaml:7") || !strings.Contains(c.fix, "config validate --config-dir "+dir) {
+		t.Errorf("%+v", c)
 	}
-	if err := os.WriteFile(closed, []byte("A=1"), 0o644); err != nil { // an env_file is settings: any mode will do
-		t.Fatal(err)
+	if c, cfg = checkConfig(filepath.Join(t.TempDir(), "absent")); c.level != levelFail || cfg != nil {
+		t.Errorf("no directory: %+v", c)
 	}
-	cfg := parsed(t, "registries:\n  - {host: ghcr.io, username: me, password_file: "+open+"}\n"+
-		"apps:\n  - {name: web, image: ghcr.io/me/web, env_file: "+closed+"}\n  - {name: api, image: ghcr.io/me/api, env_file: "+filepath.Join(dir, "absent")+"}\n")
 
-	got := checkFiles(cfg)
-	want := map[string]level{
-		"File registries[ghcr.io].password_file": levelWarn,
-		"File apps[api].env_file":                levelFail,
+	ok := configDir(t, testServerFile, map[string]string{"shop": project("shop", "  web: {kind: container, image: ghcr.io/acme/shop:1}\n")})
+	if c, cfg = checkConfig(ok); c.level != levelOK || cfg == nil || !strings.Contains(c.detail, "1 project, 1 service instance") {
+		t.Errorf("a valid configuration: %+v", c)
 	}
-	if len(got) != len(want) {
-		t.Fatalf("%d checks, want %d: %+v", len(got), len(want), got)
-	}
-	for _, c := range got {
-		if l, ok := want[c.name]; !ok || l != c.level {
-			t.Errorf("%s: level %d, want %v", c.name, c.level, want)
-		}
+	warn := configDir(t, testServerFile, map[string]string{"shop": project("shop", "  web: {kind: container, image: x, uses: [{connection: variables/stripe}]}\n")})
+	if c, cfg = checkConfig(warn); c.level != levelWarn || cfg == nil {
+		t.Errorf("a warning keeps the configuration: %+v", c)
 	}
 }
 
-func TestDoctorFilesIsOKWhenEveryFileIsThere(t *testing.T) {
-	dir := t.TempDir()
-	env := filepath.Join(dir, "env")
-	os.WriteFile(env, []byte("A=1"), 0o600)
-	got := checkFiles(parsed(t, "apps:\n  - {name: web, image: x, env_file: "+env+"}\n"))
-	if len(got) != 1 || got[0].level != levelOK || !strings.Contains(got[0].detail, "1, all readable") {
+func TestDoctorConnectionsMustBeDefinedAndHoldTheirSecrets(t *testing.T) {
+	data := t.TempDir()
+	cfgOf := func(server string) *model.Config {
+		r := newRig(t, server, map[string]string{
+			"shop": project("shop", "  web: {kind: container, image: x, uses: [{connection: s3/backups}, {connection: variables/stripe}]}\n  cron: {kind: job, schedule: '@daily', http: {url: 'http://x'}, uses: [{connection: s3/backups}]}\n"),
+		})
+		return r.cfg
+	}
+	// Defined nowhere: a failure, and the users are named.
+	got := checkConnections(cfgOf(testServerFile), data)
+	if !slices.Equal(levels(got), []level{levelFail, levelFail}) || !strings.Contains(got[0].detail, "shop/web@production") {
+		t.Fatalf("%+v", got)
+	}
+
+	// Defined with no secret on this server: the services stay blocked, which is a warning.
+	server := testServerFile + "connections:\n  s3/backups: {type: s3, bucket: b, access_key_id: AKIA}\n  variables/stripe: {type: variables, keys: [KEY]}\n"
+	got = checkConnections(cfgOf(server), data)
+	if !slices.Equal(levels(got), []level{levelWarn, levelWarn}) || !strings.Contains(got[0].name, "s3/backups") || !strings.Contains(got[0].detail, "shop/cron@production, shop/web@production") {
+		t.Fatalf("%+v", got)
+	}
+
+	// With the secrets in place (the files the secret store writes), all is well.
+	sec, err := secretsAt(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sec.PutConnection("s3/backups", map[string]string{"secret_access_key": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sec.PutConnection("variables/stripe", map[string]string{"KEY": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	got = checkConnections(cfgOf(server), data)
+	if len(got) != 1 || got[0].level != levelOK || !strings.Contains(got[0].detail, "2, all defined") {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestDoctorPrivilegesNameWhatTheServerGrantsToProjects(t *testing.T) {
+	r := newRig(t, testServerFile, nil)
+	if c := checkPrivileges(r.cfg); c.level != levelOK {
+		t.Errorf("nothing granted: %+v", c)
+	}
+	r = newRig(t, testServerFile+"platform: {allow: [host_steps, docker_socket]}\n", nil)
+	if c := checkPrivileges(r.cfg); c.level != levelWarn || !strings.Contains(c.detail, "host_steps, docker_socket") {
+		t.Errorf("a granted privilege is a decision, said as a warning: %+v", c)
+	}
+}
+
+func TestDoctorNotificationsWarnWhenNothingWouldBeTold(t *testing.T) {
+	if c := checkNotifications(newRig(t, testServerFile, nil).cfg); c.level != levelWarn {
+		t.Errorf("%+v", c)
+	}
+	server := testServerFile + "connections:\n  webhook/pager: {type: webhook, url: https://example.com/x}\nnotifications:\n  channels: [webhook/pager]\n"
+	if c := checkNotifications(newRig(t, server, nil).cfg); c.level != levelOK || !strings.Contains(c.detail, "1 channel") {
+		t.Errorf("%+v", c)
+	}
+}
+
+func TestDoctorDeploySecret(t *testing.T) {
+	dir := t.TempDir()
+	write := func(content string, mode os.FileMode) string {
+		p := filepath.Join(dir, "secret")
+		os.Remove(p)
+		if err := os.WriteFile(p, []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if c := checkDeploySecret(write(testSecret+"\n", 0o600)); c.level != levelOK {
+		t.Errorf("a good secret: %+v", c)
+	}
+	if c := checkDeploySecret(write("short", 0o600)); c.level != levelFail || !strings.Contains(c.detail, "5 characters") {
+		t.Errorf("too short: %+v", c)
+	}
+	if c := checkDeploySecret(write(testSecret, 0o644)); c.level != levelWarn {
+		t.Errorf("readable by everyone: %+v", c)
+	}
+	if c := checkDeploySecret(filepath.Join(dir, "absent")); c.level != levelFail {
+		t.Errorf("absent: %+v", c)
+	}
+	t.Setenv("KEELSON_DEPLOY_SECRET", "")
+	if c := checkDeploySecret(""); c.level != levelWarn {
+		t.Errorf("none given: %+v", c)
+	}
+	t.Setenv("KEELSON_DEPLOY_SECRET", testSecret)
+	if c := checkDeploySecret(""); c.level != levelOK {
+		t.Errorf("from the environment: %+v", c)
 	}
 }
 
@@ -81,7 +148,7 @@ func TestDoctorRefusesADatabaseFromANewerAgentAndLeavesItAlone(t *testing.T) {
 	st.Close()
 
 	got, _ := checkData(dir)
-	if !slicesEqual(levels(got), []level{levelOK, levelOK}) || !strings.Contains(got[1].detail, "current") {
+	if !slices.Equal(levels(got), []level{levelOK, levelOK}) || !strings.Contains(got[1].detail, "current") {
 		t.Fatalf("a current database is fine: %+v", got)
 	}
 
@@ -136,7 +203,7 @@ func TestDoctorDiskLevels(t *testing.T) {
 	}
 }
 
-func TestDoctorCaddyIsAFailureOnlyWhenAnAppNeedsIt(t *testing.T) {
+func TestDoctorCaddyIsAFailureOnlyWhenAServiceHasARoute(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/config/" {
 			t.Errorf("path %s", r.URL.Path)
@@ -147,26 +214,26 @@ func TestDoctorCaddyIsAFailureOnlyWhenAnAppNeedsIt(t *testing.T) {
 	downURL := down.URL
 	down.Close()
 
-	withApp := func(admin string) *config.Config {
-		return parsed(t, "proxy: {admin: "+admin+"}\napps:\n  - {name: web, image: x, domains: [www.example.com], port: 3000}\n")
+	proxyOf := func(admin string) string {
+		return testServerFile + "platform:\n  proxy: {type: caddy, admin: " + admin + "}\n"
 	}
-	withoutApp := func(admin string) *config.Config {
-		return parsed(t, "proxy: {admin: "+admin+"}\napps:\n  - {name: web, image: x}\n")
-	}
+	routed := project("shop", "  web: {kind: container, image: x, run: {port: 3000}}\n") + "routes:\n  - {host: www.example.com, to: web}\n"
+	plain := project("shop", "  web: {kind: container, image: x}\n")
 	for name, tc := range map[string]struct {
-		cfg  *config.Config
-		want level
+		server, project string
+		want            level
 	}{
-		"answers":                      {withApp(up.URL), levelOK},
-		"down and an app needs it":     {withApp(downURL), levelFail},
-		"down and no app needs it yet": {withoutApp(downURL), levelWarn},
+		"answers":                        {proxyOf(up.URL), routed, levelOK},
+		"down and a service has a route": {proxyOf(downURL), routed, levelFail},
+		"down and no route needs it yet": {proxyOf(downURL), plain, levelWarn},
 	} {
-		c, ok := checkCaddy(context.Background(), tc.cfg)
+		r := newRig(t, tc.server, map[string]string{"shop": tc.project})
+		c, ok := checkCaddy(context.Background(), r.cfg)
 		if !ok || c.level != tc.want {
 			t.Errorf("%s: %+v (checked %v), want level %d", name, c, ok, tc.want)
 		}
 	}
-	if _, ok := checkCaddy(context.Background(), parsed(t, "apps:\n  - {name: web, image: x}\n")); ok {
+	if _, ok := checkCaddy(context.Background(), newRig(t, testServerFile, nil).cfg); ok {
 		t.Error("without a proxy section there is nothing to check")
 	}
 }
@@ -202,20 +269,20 @@ func TestDoctorDashboardReachability(t *testing.T) {
 
 func TestDoctorExitsOneWhenACheckFails(t *testing.T) {
 	var out bytes.Buffer
-	err := runDoctor(context.Background(), &out, doctorOptions{socket: filepath.Join(t.TempDir(), "no.sock"), dataDir: t.TempDir()})
-	if exitCode(err) != 1 || !strings.Contains(out.String(), "FAIL  Docker engine") || !strings.Contains(out.String(), "1 failures") {
+	err := runDoctor(context.Background(), &out, doctorOptions{socket: filepath.Join(t.TempDir(), "no.sock"), configDir: t.TempDir(), dataDir: t.TempDir()})
+	if exitCode(err) != 1 || !strings.Contains(out.String(), "FAIL  Docker engine") || !strings.Contains(out.String(), "FAIL  Configuration") {
 		t.Fatalf("exit %d:\n%s", exitCode(err), out.String())
 	}
 }
 
-func slicesEqual(a, b []level) bool {
-	if len(a) != len(b) {
-		return false
+// With everything in place, a healthy machine reports no failure.
+func TestDoctorIsHappyWithAHealthyMachine(t *testing.T) {
+	cfg := configDir(t, testServerFile, nil)
+	secret := filepath.Join(t.TempDir(), "deploy-secret")
+	os.WriteFile(secret, []byte(testSecret), 0o600)
+	var out bytes.Buffer
+	err := runDoctor(context.Background(), &out, doctorOptions{socket: fakeDocker(t), configDir: cfg, dataDir: t.TempDir(), secretFile: secret})
+	if err != nil || !strings.Contains(out.String(), "ok    Docker engine") || !strings.Contains(out.String(), "0 failures") {
+		t.Fatalf("%v\n%s", err, out.String())
 	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

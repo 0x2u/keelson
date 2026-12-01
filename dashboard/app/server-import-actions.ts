@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { AgentError, probeAgent } from "@/lib/agent";
+import { probeAgent } from "@/lib/agent";
+import { AgentError } from "@/lib/agent-core";
 import { parseImport, type ImportEntry } from "@/lib/server-import-core";
 import { normalizeUrl } from "@/lib/server-input";
 import { DuplicateServerError, createServer, listServers } from "@/lib/servers";

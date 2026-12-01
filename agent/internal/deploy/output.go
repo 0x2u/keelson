@@ -11,7 +11,7 @@ import (
 
 const (
 	// OutputLevel is the level of the deployment events that hold a failed container's own output, one per line.
-	// Readers show them apart from the progress log: they are the app's stdout and stderr, not the agent's words.
+	// Readers show them apart from the progress log: they are the service's stdout and stderr, not the agent's words.
 	OutputLevel = "output"
 
 	// maxOutputLines and maxOutputBytes bound what is kept of a failed container's output (its end: that is where
@@ -27,13 +27,13 @@ var outputTimeout = 10 * time.Second
 
 // recordOutput stores the end of a failed container's output as deployment events of level "output", before the
 // container is removed. It never fails the deployment: a container that is gone or whose logs cannot be read is
-// told in a warning, and the wait is bounded. The app's output is stored as it is: it is the app's own.
-func (d *Deployer) recordOutput(id, name string) {
+// told in a warning, and the wait is bounded. The output is stored as it is: it is the service's own.
+func (e *Engine) recordOutput(id, name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), outputTimeout)
 	defer cancel()
 
 	var lines []string
-	err := d.eng.Logs(ctx, name, docker.LogOptions{Tail: "200"}, func(l docker.LogLine) error {
+	err := e.eng.Logs(ctx, name, docker.LogOptions{Tail: "200"}, func(l docker.LogLine) error {
 		lines = append(lines, l.Line)
 		if len(lines) > 2*maxOutputLines { // Tail bounds the engine's answer; a fake or an old engine may not
 			lines = lines[len(lines)-maxOutputLines:]
@@ -44,21 +44,21 @@ func (d *Deployer) recordOutput(id, name string) {
 	case docker.IsNotFound(err):
 		return // never created: nothing ran
 	case err != nil && len(lines) == 0:
-		d.event(id, "warn", "could not read the output of %s: %v", name, err)
+		e.event(id, "warn", "could not read the output of %s: %v", name, err)
 		return
 	}
 	lines, cut := boundOutput(lines)
 	if len(lines) == 0 {
-		d.event(id, "info", "%s printed no output", name)
+		e.event(id, "info", "%s printed no output", name)
 		return
 	}
 	head := "last output of " + name + ":"
 	if cut {
 		head = "last output of " + name + " (older lines are not kept):"
 	}
-	d.event(id, "info", "%s", head)
+	e.event(id, "info", "%s", head)
 	for _, l := range lines {
-		d.event(id, OutputLevel, "%s", l)
+		e.event(id, OutputLevel, "%s", l)
 	}
 }
 

@@ -25,7 +25,7 @@ export function PageHeader({
 }) {
   const owner = projectOfCrumbs(breadcrumbs);
   return (
-    <header className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0 space-y-1.5">
         {owner !== null && <ShellOwner project={owner} />}
         {breadcrumbs && breadcrumbs.length > 0 && (
@@ -47,7 +47,7 @@ export function PageHeader({
           </nav>
         )}
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="truncate font-display text-[1.75rem] leading-tight font-semibold tracking-tight">{title}</h1>
+          <h1 className="truncate text-2xl leading-tight font-semibold tracking-tight">{title}</h1>
           {status}
         </div>
         {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}

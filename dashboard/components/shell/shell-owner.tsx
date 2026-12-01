@@ -3,7 +3,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
 // The project the page being shown belongs to, as its own breadcrumb says (Projects > shop > ...): a page of a server's
-// entity (an app, a job, a deployment...) that a project owns lights Projects in the sidebar, not Servers. The page knows
+// entity (a service, a job, a deployment...) that a project owns lights Projects in the sidebar, not Servers. The page knows
 // the owner, the sidebar (a layout that stays mounted between pages) does not: the page's header tells it. Until it has,
 // the sidebar falls back to what the path says, which is never wrong, only less specific.
 

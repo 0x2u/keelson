@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { AgentError, agentFor, probeAgent } from "@/lib/agent";
+import { agentFor, probeAgent } from "@/lib/agent";
+import { AgentError } from "@/lib/agent-core";
 import { DuplicateServerError, createServer, getCredentials, listServers, updateServer } from "@/lib/servers";
 import { currentlyBusy } from "@/lib/agent-busy";
 import { requireSession } from "@/lib/session";
@@ -27,7 +28,6 @@ export interface InstallValues {
   name: string;
   /** The port the agent will listen on. */
   agentPort: string;
-  nginx: boolean;
   openFirewall: boolean;
 }
 
@@ -83,7 +83,7 @@ export async function installOverSshAction(values: InstallValues, confirmedFinge
 
   let bundle: AgentBundle;
   try {
-    bundle = await installAgentOverSsh(sshTarget, confirmedFingerprint, { name, listenPort: agentPort, nginx: values.nginx, openFirewall: values.openFirewall });
+    bundle = await installAgentOverSsh(sshTarget, confirmedFingerprint, { name, listenPort: agentPort, openFirewall: values.openFirewall });
   } catch (err) {
     if (err instanceof SshInstallError) return { ok: false, message: err.message, stage: err.stage };
     return { ok: false, message: describe(err) };
@@ -134,7 +134,7 @@ export type UpgradeResult = { ok: true; version: string } | { ok: false; message
 
 /**
  * Replaces the agent on a server this dashboard already manages with the version it carries. The agent keeps its
- * address, secrets, apps and nginx setting (the installer remembers them); the dashboard stores the fresh client
+ * address, secrets and projects (the installer remembers them); the dashboard stores the fresh client
  * certificate the installer issues. The SSH login is used for this call only.
  */
 export async function upgradeAgentOverSshAction(serverId: string, values: InstallValues, confirmedFingerprint: string, opts: { force?: boolean } = {}): Promise<UpgradeResult> {
@@ -168,7 +168,7 @@ export async function upgradeAgentOverSshAction(serverId: string, values: Instal
       // What it printed (the renewed client certificate) is lost, but the stored certificate stays valid for years.
       let running: string | null = null;
       try {
-        running = (await agentFor(server).info()).version;
+        running = (await agentFor(server).get("GET /v2/info", {})).version;
       } catch {
         // no answer: it may be restarting
       }
@@ -187,7 +187,9 @@ export async function upgradeAgentOverSshAction(serverId: string, values: Instal
   const renewed = { ...server, caCert: bundle.caCert, clientCert: bundle.clientCert, clientKey: bundle.clientKey };
   let version: string;
   try {
-    version = (await agentFor(renewed).info()).version;
+    // The renewed certificate is tried on a pool of its own before it is stored; the version is read over the stored one.
+    await probeAgent(renewed);
+    version = (await agentFor(server).get("GET /v2/info", {})).version;
   } catch (err) {
     return {
       ok: false,

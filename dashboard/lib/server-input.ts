@@ -82,7 +82,7 @@ export function validateServer(values: ServerFormValues, existing: boolean): Fie
  * dot. null for an empty text (no default domain); undefined when it is not a plain domain name (an address, a URL, a
  * wildcard, one label).
  */
-export function normalizeAppsDomain(text: string): string | null | undefined {
+export function normalizeServicesDomain(text: string): string | null | undefined {
   const domain = text.trim().toLowerCase().replace(/\.$/, "");
   if (domain === "") return null;
   return isHostname(domain) ? domain : undefined;

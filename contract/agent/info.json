@@ -1,4 +1,11 @@
 {
+  "api": "v2",
+  "config_hash": "<hash>",
+  "labels": {},
+  "last_event_seq": 7,
+  "name": "node-a",
   "read_only": false,
+  "schema": 2,
+  "started_at": "2026-01-01T00:00:00Z",
   "version": "v0.0.0-contract"
 }

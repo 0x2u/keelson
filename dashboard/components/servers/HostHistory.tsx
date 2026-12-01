@@ -1,17 +1,16 @@
 import { ICONS } from "@/lib/icons";
-import type { HostHistory as History } from "@/lib/agent-types";
+import type { HostHistory as History } from "@/contract/types";
 import type { Loaded } from "@/lib/data";
 import { coverage, niceMax, rangeSeconds, withValue, type Range } from "@/lib/history-core";
-import { FormCard } from "@/components/layout";
+import { Section } from "@/components/servers/ledger";
 import { EmptyState, Notice } from "@/components/states";
 import { Chart, CoverageNote, RangeNav } from "@/components/StatsHistory";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const percent = (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v)}%`;
 
-/** Load, memory and disk of the machine over the last hour, six hours or day, from what the agent recorded. */
-export async function HostHistory({ serverId, range, history }: { serverId: string; range: Range; history: Promise<Loaded<History | null>> }) {
+/** Load, memory and disk of the machine over a day, a week or a month, from what the agent recorded. */
+export async function HostHistory({ serverId, range, history }: { serverId: string; range: Range; history: Promise<Loaded<History>> }) {
   const result = await history;
   const to = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
   const from = to - rangeSeconds(range) * 1000;
@@ -19,12 +18,6 @@ export async function HostHistory({ serverId, range, history }: { serverId: stri
   let body;
   if (result.error !== undefined) {
     body = <Notice title="The resource history could not be read">{result.error}</Notice>;
-  } else if (result.data === null) {
-    body = (
-      <EmptyState icon={ICONS.history} title="No resource history yet">
-        A server records it once it is set up for deployments and runs a recent version of Keelson.
-      </EmptyState>
-    );
   } else if (result.data.points.length === 0) {
     body = (
       <EmptyState icon={ICONS.history} title="No samples yet">
@@ -72,31 +65,29 @@ export async function HostHistory({ serverId, range, history }: { serverId: stri
   }
 
   return (
-    <FormCard
-      title="Resources over time"
-      description="Load is the 1 minute average per CPU: 1.00 means every CPU is busy. Memory leaves out what can be reclaimed. The pale line is the peak inside each point."
-      action={<RangeNav label="Resources range" href={(r) => `/servers/${serverId}?range=${r}`} range={range} />}
-    >
+    <Section title="Resources over time" action={<RangeNav label="Resources range" href={(r) => `/servers/${serverId}/system?range=${r}`} range={range} />}>
+      <p className="max-w-prose text-sm text-muted-foreground">
+        Load is the 1 minute average per CPU: 1.00 means every CPU is busy. Memory leaves out what can be reclaimed. The pale line is the peak inside each point.
+      </p>
       {body}
-    </FormCard>
+    </Section>
   );
 }
 
-/** Placeholder with the card's geometry: a title, its range switch and three chart-sized blocks. */
+/** Placeholder with the section's geometry: a heading, its range switch, a line of help and three chart-sized blocks. */
 export function HostHistorySkeleton() {
   return (
-    <Card aria-hidden>
-      <CardHeader className="gap-2">
-        <Skeleton className="h-5 w-40" />
-        <Skeleton className="h-4 w-96 max-w-full" />
-      </CardHeader>
-      <CardContent>
-        <div className="grid gap-6 lg:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-44 w-full" />
-          ))}
-        </div>
-      </CardContent>
-    </Card>
+    <div aria-hidden className="space-y-2">
+      <div className="flex min-h-6 items-center justify-between">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-4 w-24" />
+      </div>
+      <Skeleton className="h-4 w-96 max-w-full" />
+      <div className="grid gap-6 pt-2 lg:grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-44 w-full" />
+        ))}
+      </div>
+    </div>
   );
 }

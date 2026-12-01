@@ -24,7 +24,8 @@ import (
 	"unicode/utf16"
 
 	"github.com/0x2u/keelson/agent/internal/api"
-	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/install"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/relay"
 )
 
@@ -45,7 +46,8 @@ type machineDir string
 func (d machineDir) token() string   { return filepath.Join(string(d), "token") }
 func (d machineDir) secret() string  { return filepath.Join(string(d), "deploy-secret") }
 func (d machineDir) relay() string   { return filepath.Join(string(d), "relay.json") }
-func (d machineDir) apps() string    { return filepath.Join(string(d), "apps.yaml") }
+func (d machineDir) config() string  { return filepath.Join(string(d), "config") }
+func (d machineDir) server() string  { return filepath.Join(d.config(), model.ServerFileName) }
 func (d machineDir) dataDir() string { return filepath.Join(string(d), "data") }
 
 // connectCmd makes this machine a build machine of a dashboard: the agent opens one outbound connection to it and serves
@@ -84,12 +86,14 @@ func connectCmd(ctx context.Context, args []string) error {
 	socket := sock.path
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	stk, err := startStack(ctx, stackConfig{socket: socket, appsFile: dir.apps(), dataDir: dir.dataDir(), secret: secret, log: log, buildMachine: true})
+	stk, err := startStack(ctx, stackConfig{socket: socket, configDir: dir.config(), dataDir: dir.dataDir(), secret: secret, version: version, log: log})
 	if err != nil {
 		return err
 	}
 	defer stk.close()
-	handler, err := api.New(docker.New(socket), api.Options{Token: token, Version: version, Logger: log, Deploy: stk.api})
+	deps := stk.apiDeps()
+	deps.Token = token
+	handler, err := api.New(deps)
 	if err != nil {
 		return err
 	}
@@ -187,7 +191,7 @@ type registration struct {
 }
 
 // register enrols this machine with the dashboard the connection string names and returns what it was given. It writes
-// nothing, so a refused code leaves the machine as it was. serves says whether this is a full agent that can run apps
+// nothing, so a refused code leaves the machine as it was. serves says whether this is a full agent that can run services
 // (a server installed with `install --connect`) or a machine that only builds (`connect`).
 func register(ctx context.Context, connection, name string, serves bool, hc *http.Client) (r registration, err error) {
 	dashboard, code, err := parseConnection(connection)
@@ -266,9 +270,12 @@ func saveMachine(dir machineDir, r registration) error {
 	if err := writePrivate(dir.secret(), []byte(r.secret+"\n")); err != nil {
 		return err
 	}
-	// What the dashboard edits through the config API; kept when the directory already has one.
-	if _, err := os.Stat(dir.apps()); errors.Is(err, os.ErrNotExist) {
-		if err := writePrivate(dir.apps(), []byte("apps: []\n")); err != nil {
+	// What the dashboard edits through the configuration API; kept when the directory already has one.
+	if err := os.MkdirAll(filepath.Join(dir.config(), model.ProjectsDirName), 0o700); err != nil {
+		return err
+	}
+	if _, err := os.Stat(dir.server()); errors.Is(err, os.ErrNotExist) {
+		if err := writePrivate(dir.server(), []byte(install.StarterServer)); err != nil {
 			return err
 		}
 	}

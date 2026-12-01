@@ -1,261 +1,255 @@
-import { appStopped, type Deployment, type DeploymentPhase } from "@/lib/agent-types";
-import { envPending } from "@/lib/env-core";
-import { commitKey, commitOfRef, fullCommitOfRef, type CommitInfo, type CommitRef } from "@/lib/github-core";
-import { splitRef } from "@/lib/image-ref-core";
-import { triggerLabel } from "@/lib/labels-core";
-import { projectHref } from "@/lib/nav-core";
-import { environmentState, type Environment, type EnvironmentState, type Placement, type Project, type ServerRef } from "@/lib/projects-core";
-import { publishedAddresses, type LocalAddress } from "@/lib/published-address-core";
+import type { ConnectionView, DeploymentSummary, Issue, Ref, RouteView, ServiceKind, ServiceState, ServiceView, UseView } from "@/contract/types";
+import { projectHref, projectTabs, serviceHref, type ProjectTabId, type ProjectTabView } from "@/lib/nav-core";
+import {
+  DEFAULT_ENVIRONMENT,
+  environmentState,
+  projectServices,
+  type EnvironmentState,
+  type FleetProject,
+  type Placement,
+  type ProjectEnvironment,
+} from "@/lib/projects-core";
+import { deploymentStatus, serviceStatus, type StatusView } from "@/lib/status-core";
 
-// What a project, and each of its environments, look like to the person reading the dashboard: the address, what serves
-// and from which commit, how it got there. Pure: the pages only fetch (links, deployments, commit messages) and render.
+// What the project list and the project's tabs show, decided from what the agents say (ProjectView through the fleet cache).
+// Pure: the pages and components only render these.
 
-export const appKey = (serverId: string, app: string): string => `${serverId}/${app}`;
+// --- The list -------------------------------------------------------------------------------------------------------------
 
-/** What started a build of a commit: a push to the linked branch, or Deploy in the dashboard. */
-export type BuildStart = "push" | "dashboard";
-
-/** What the dashboard knows about where an app's code comes from: only apps linked to a repository have one. */
-export interface AppSource {
-  repo: string;
-  branch: string;
-  /** The name of the machine that builds the app when that is not where it runs. */
-  builtOn: string | null;
-  /** How the builds of each commit (full hash) the agent accepted were started. */
-  started: Record<string, BuildStart>;
-}
-
-export interface ProjectContext {
-  /** By `appKey`. */
-  sources: Record<string, AppSource>;
-  /** By `commitKey`: only the commits that could be read. */
-  commits: Record<string, CommitInfo>;
-  /** The deployments of an app (by `appKey`), newest first, when the page loaded them: they tell which one shipped what serves. */
-  deployments: Record<string, Deployment[]>;
-}
-
-/** The first domain that is an address one can open: the operator lists the main one first, and a wildcard is not a site. */
-export function primaryDomain(domains: string[] | undefined): string | null {
-  return domains?.find((d) => !d.startsWith("*.")) ?? null;
-}
-
-export const siteUrl = (domain: string): string => `https://${domain}`;
-
-export const appHref = (serverId: string, app: string): string => `/servers/${serverId}/apps/${encodeURIComponent(app)}`;
-
-export interface RefView {
-  /** The commit message (first line) when it is known. */
-  message: string | null;
-  /** What names the version: the short hash, the tag, or the short digest. */
-  version: string;
-  /** The short hash when the reference is a commit. */
-  sha: string | null;
-  /** The linked branch, said only for a commit of an app that builds from one. */
-  branch: string | null;
-}
-
-/** A deployment reference as a person names it. */
-export function describeRef(ref: string, source: AppSource | undefined, commits: Record<string, CommitInfo>): RefView {
-  const commit = commitOfRef(ref);
-  const full = fullCommitOfRef(ref);
-  const sha = commit?.slice(0, 7) ?? null;
-  const { tag, digest } = splitRef(ref);
-  return {
-    message: source && full ? (commits[commitKey(source.repo, full)]?.message ?? null) : null,
-    version: sha ?? tag ?? (digest ? `@${digest}` : "latest"),
-    sha,
-    branch: sha !== null && source ? source.branch : null,
-  };
-}
-
-/**
- * What started a deployment, in words: the table of lib/labels-core, except that a build a push started says "Push"
- * (with the machine that built it when that is another one).
- */
-export function triggerWords(trigger: string, started: BuildStart | undefined, builtOn: string | null = null): string {
-  if (started === "push" && (trigger === "build" || trigger === "transfer")) return trigger === "transfer" && builtOn ? `Push (built on ${builtOn})` : "Push";
-  return triggerLabel(trigger, builtOn);
-}
-
-export interface DeploymentView {
-  id: string;
-  status: Deployment["status"];
-  ref: RefView;
-  /** The image the deployment put in service, as the agent records it. */
-  image: string;
-  /** What started it, in words (it names the machine that built the image when that was another one). */
-  trigger: string;
-  /** What started it, as the agent says: `triggerCode` and `status` tell a roll back from a deploy. */
-  triggerCode: string;
-  startedAt: string;
-  finishedAt?: string;
-  error?: string;
-  phases?: DeploymentPhase[];
-  servingRef?: string;
-}
-
-export function describeDeployment(d: Deployment, source: AppSource | undefined, commits: Record<string, CommitInfo>): DeploymentView {
-  const full = fullCommitOfRef(d.ref);
-  return {
-    id: d.id,
-    status: d.status,
-    ref: describeRef(d.ref, source, commits),
-    image: d.ref,
-    trigger: triggerWords(d.trigger, full === null ? undefined : source?.started[full], d.trigger === "transfer" ? (source?.builtOn ?? null) : null),
-    triggerCode: d.trigger,
-    startedAt: d.started_at,
-    finishedAt: d.finished_at,
-    error: d.error,
-    ...(d.phases ? { phases: d.phases } : {}),
-    ...(d.serving_ref ? { servingRef: d.serving_ref } : {}),
-  };
-}
-
-/**
- * The deployment whose version serves now: the newest successful one, preferring one that shipped the running image.
- * Null when nothing runs, or none of the known deployments succeeded.
- */
-export function servingDeployment(placement: Placement, deployments: Deployment[] | undefined): Deployment | null {
-  const { app } = placement;
-  if (!app.container) return null;
-  const known = [...(deployments ?? []), ...(app.last_deployment ? [app.last_deployment] : [])].filter((d) => d.status === "succeeded");
-  known.sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at));
-  return known.find((d) => d.ref === app.container?.image) ?? known[0] ?? null;
-}
-
-/** One environment, as a card, a chip or a row shows it. */
-export interface EnvironmentView {
+/** One environment of a project as a pastille of the list. */
+export interface EnvPill {
   name: string;
-  /** Where it runs: usually one server. The page of the environment is the first one's. */
-  servers: ServerRef[];
-  app: string;
-  /** The environment's own page. */
+  kind: ProjectEnvironment["env"]["kind"];
+  view: EnvironmentState;
+}
+
+export interface ProjectRow {
+  name: string;
+  /** Where a click goes: the one service of a project that has one, the project otherwise. */
   href: string;
-  state: EnvironmentState;
-  /** The address people open; null when none is known (no domain, or an older agent that does not say). */
-  domain: string | null;
-  /** Every address of the site, the first one first. */
-  domains: string[];
-  /**
-   * Where it answers when it has no domain: the ports its running container publishes on the server, as addresses to open
-   * (`host:port`, a link when the browser can reach the host). Empty with a domain, or when nothing runs.
-   */
-  localAddresses: LocalAddress[];
-  /** The version of the container the environment has: what serves now, or what last ran when the container is stopped or unwell; null when there is none. */
-  serving: RefView | null;
-  /** The container is up: `serving` really is what people get. */
-  serves: boolean;
-  /** The deployment that shipped what serves; null when nothing runs or it is not known. */
-  deployed: DeploymentView | null;
-  /** The latest deployment, whatever its outcome; null when there never was one. */
-  latest: DeploymentView | null;
-  /** Variables were saved after the serving version was deployed: it does not have them yet. Known only when the deployments were loaded. */
-  variablesBehind: boolean;
+  state: StatusView;
+  /** Declared environments and templates; the previews are counted apart. */
+  envs: EnvPill[];
+  previews: number;
+  services: number;
+  /** Services that need a redeploy. */
+  stale: number;
+  /** Problems found in the project's files. */
+  issues: number;
+  repo?: string;
+  servers: string[];
+  /** The latest deployment of any of its services. */
+  latest?: { id: string; service: string; env: string; view: StatusView; at: string };
+}
+
+/** The environment a project opens on: production when it has one, else the first. */
+function mainEnvironment(p: FleetProject): ProjectEnvironment | undefined {
+  return p.environments.find((e) => e.env.name === DEFAULT_ENVIRONMENT) ?? p.environments.find((e) => e.env.kind !== "template") ?? p.environments[0];
 }
 
 /**
- * An environment is shown by its first app (one per server it runs on, in server name order); a stopped one (`enabled: false`)
- * only when every app of the environment is stopped, so a mixed environment is judged on the apps that run.
+ * Where a project opens (spec §4): a project with one service opens that service, in its main environment; any other opens
+ * its page. The project page itself is always reachable (the breadcrumb, the tabs).
  */
-export function environmentView(env: Environment, ctx: ProjectContext): EnvironmentView {
-  const first = env.placements.find((p) => !appStopped(p.app)) ?? env.placements[0];
-  const { server, app } = first;
-  const key = appKey(server.id, app.name);
-  const source = ctx.sources[key];
-  const history = ctx.deployments[key];
-  const deployed = servingDeployment(first, history);
-  const state = environmentState(app);
-  const stopped = appStopped(app);
+export function projectEntryHref(p: FleetProject): string {
+  const all = projectServices(p);
+  const names = new Set(all.map((s) => s.service));
+  if (names.size !== 1) return projectHref(p.name);
+  const main = mainEnvironment(p);
+  const service = main?.services[0] ?? all[0];
+  return serviceHref(service);
+}
+
+const stamp = (d: DeploymentSummary): string => d.finished_at ?? d.started_at ?? d.created_at;
+
+function latestDeployment(p: FleetProject): DeploymentSummary | undefined {
+  return projectServices(p)
+    .map((s) => s.last_deployment)
+    .filter((d): d is DeploymentSummary => d !== undefined)
+    .sort((a, b) => stamp(b).localeCompare(stamp(a)))[0];
+}
+
+export function projectRow(p: FleetProject, now: number): ProjectRow {
+  const latest = latestDeployment(p);
   return {
-    name: env.name,
-    servers: env.placements.map((p) => p.server),
-    app: app.name,
-    href: appHref(server.id, app.name),
-    state,
-    domain: primaryDomain(app.domains),
-    domains: (app.domains ?? []).filter((d) => !d.startsWith("*.")),
-    localAddresses: primaryDomain(app.domains) === null && app.container !== null && state.label !== "Down" && !stopped ? publishedAddresses(app.container.ports, server.host ?? null) : [],
-    serving: app.container ? describeRef(app.container.image, source, ctx.commits) : null,
-    serves: app.container !== null && state.label !== "Down" && !stopped,
-    deployed: deployed && describeDeployment(deployed, source, ctx.commits),
-    latest: app.last_deployment ? describeDeployment(app.last_deployment, source, ctx.commits) : null,
-    variablesBehind: envPending(app, history ?? null) !== null,
+    name: p.name,
+    href: projectEntryHref(p),
+    state: p.enabled ? serviceStatus(p.state) : { tone: "muted", label: "Disabled" },
+    envs: p.environments.filter((e) => e.env.kind !== "instance").map((e) => ({ name: e.env.name, kind: e.env.kind, view: environmentState(e, now) })),
+    previews: p.environments.filter((e) => e.env.kind === "instance").length,
+    services: new Set(projectServices(p).map((s) => s.service)).size,
+    stale: p.stale,
+    issues: p.issues,
+    ...(p.repo ? { repo: p.repo } : {}),
+    servers: p.placements.map((pl) => pl.server.name),
+    ...(latest ? { latest: { id: latest.id, service: latest.service, env: latest.env, view: deploymentStatus(latest.status, { waitingFor: latest.waiting_for, trigger: latest.trigger, version: latest.version }), at: stamp(latest) } } : {}),
   };
 }
 
-export interface ProjectView {
-  name: string;
-  href: string;
-  /** `owner/name` of the repository the project builds from; null when no app of it is linked. */
-  repo: string | null;
-  /** The environment the project is judged by: production, else the first (the environments come in display order). */
-  primary: EnvironmentView;
-  /** Every environment, primary included. */
-  environments: EnvironmentView[];
+/** Every project, the ones that need a look first, then by name. */
+export function projectRows(projects: readonly FleetProject[], now: number): ProjectRow[] {
+  const rank = (r: ProjectRow): number => (r.state.tone === "danger" ? 0 : r.state.tone === "warning" || r.stale > 0 || r.issues > 0 ? 1 : 2);
+  return projects.map((p) => projectRow(p, now)).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
-export function projectView(project: Project, ctx: ProjectContext): ProjectView {
-  const environments = project.environments.map((e) => environmentView(e, ctx));
-  const sources = project.environments.flatMap((e) => e.placements).map((p) => ctx.sources[appKey(p.server.id, p.app.name)]);
-  return { name: project.name, href: projectHref(project.name), repo: sources.find((s) => s !== undefined)?.repo ?? null, primary: environments[0], environments };
+// --- The project page ------------------------------------------------------------------------------------------------------
+
+/** The placement to show: the one on `serverId` when it is given and holds the project, the first otherwise. */
+export function pickPlacement(p: FleetProject, serverId?: string): Placement {
+  return p.placements.find((pl) => pl.server.id === serverId) ?? p.placements[0];
 }
 
-/** A deployment reference of an app: what to ask GitHub about. */
-export interface AppRef {
-  serverId: string;
-  app: string;
-  ref: string;
+/** The services of a placement, one row per service name, one cell per declared environment. */
+export interface ServiceRow {
+  service: string;
+  kind: ServiceKind;
+  /** By environment name. */
+  cells: Record<string, ServiceView>;
 }
 
-/** The commits that references of apps linked to a repository name by their full hash: what to ask GitHub for, once each. */
-export function commitsToResolve(refs: AppRef[], sources: Record<string, AppSource>): CommitRef[] {
-  const found = new Map<string, CommitRef>();
-  for (const { serverId, app, ref } of refs) {
-    const source = sources[appKey(serverId, app)];
-    const sha = fullCommitOfRef(ref);
-    if (source && sha) found.set(commitKey(source.repo, sha), { repo: source.repo, sha });
+export function serviceRows(pl: Placement): ServiceRow[] {
+  const rows = new Map<string, ServiceRow>();
+  const declared = new Set(pl.project.environments.filter((e) => e.kind !== "instance").map((e) => e.name));
+  for (const s of pl.project.services) {
+    if (!declared.has(s.env)) continue;
+    const row = rows.get(s.service) ?? { service: s.service, kind: s.kind, cells: {} };
+    row.cells[s.env] = s;
+    rows.set(s.service, row);
   }
-  return [...found.values()];
+  return [...rows.values()].sort((a, b) => a.service.localeCompare(b.service));
 }
 
-/** The references an environment shows: what serves and its latest deployment. */
-export function environmentRefs(env: Environment): AppRef[] {
-  const { server, app } = env.placements[0];
-  return [app.container?.image, app.last_deployment?.ref].flatMap((ref) => (ref ? [{ serverId: server.id, app: app.name, ref }] : []));
+/** The declared environments of a placement in reading order, as the services matrix has them as columns. */
+export function environmentColumns(pl: Placement): string[] {
+  const names = pl.project.environments.filter((e) => e.kind === "declared").map((e) => e.name);
+  const rank = (n: string): number => (n === DEFAULT_ENVIRONMENT ? 0 : n === "staging" ? 1 : 2);
+  return names.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 
-/** A deployment of an app, with where it ran. */
-export interface DeploymentEntry {
-  server: ServerRef;
-  app: string;
-  environment: string;
-  deployment: Deployment;
+/** What a route sends traffic to, in a few words. */
+export function routeTarget(r: RouteView): string {
+  if (r.redirect) return `${r.redirect.code} to ${r.redirect.to}`;
+  if (r.upstream) return r.upstream;
+  const paths = r.paths.length > 0 ? ` (${r.paths.length} path rule${r.paths.length === 1 ? "" : "s"})` : "";
+  return r.to.length > 0 ? `${r.to.join(", ")}${paths}` : "nothing";
 }
 
-export interface DeploymentsOf {
-  server: ServerRef;
-  app: string;
-  environment: string;
-  deployments: Deployment[];
+export type RouteKindLabel = "Redirect" | "Upstream" | "Service" | "Ordered files";
+
+export function routeKind(r: RouteView): RouteKindLabel {
+  if (r.redirect) return "Redirect";
+  if (r.upstream) return "Upstream";
+  return r.to.length > 1 ? "Ordered files" : "Service";
 }
 
-/** The newest deployments across apps, newest first. */
-export function newestDeployments(from: DeploymentsOf[], limit: number): DeploymentEntry[] {
-  return from
-    .flatMap(({ deployments, ...where }) => deployments.map((deployment): DeploymentEntry => ({ ...where, deployment })))
-    .sort((a, b) => Date.parse(b.deployment.started_at) - Date.parse(a.deployment.started_at))
-    .slice(0, limit);
+export interface ResourcesView {
+  volumes: string[];
+  databases: { service: string; env: string; engine: string; managed: boolean; ref: Ref; state: ServiceState }[];
+  /** The secrets the project declares. */
+  secrets: string[];
 }
 
-/** Where a project's app is built when that is not the server that runs it, with the latest builds there (deployments of the same app name, trigger `build`). */
-export interface BuildsInfo {
-  server: ServerRef;
-  app: string;
-  /** Newest first. */
-  recent: Deployment[];
+export function resourcesOf(pl: Placement): ResourcesView {
+  return {
+    volumes: [...pl.project.volumes].sort(),
+    databases: pl.project.services
+      .filter((s) => s.kind === "database" && s.database)
+      .map((s) => ({ service: s.service, env: s.env, engine: s.database?.engine ?? "", managed: s.database?.managed ?? false, ref: { project: s.project, service: s.service, env: s.env }, state: s.state }))
+      .sort((a, b) => a.service.localeCompare(b.service) || a.env.localeCompare(b.env)),
+    secrets: [...pl.project.secrets].sort(),
+  };
 }
 
-/** The latest `limit` builds the build server ran for `app`. `history` is that server's deployments of the app, newest first (null when they could not be read). */
-export function buildsOn(server: ServerRef, app: string, history: Deployment[] | null, limit: number): BuildsInfo {
-  return { server, app, recent: (history ?? []).filter((d) => d.trigger === "build").slice(0, limit) };
+export type UseStatus = "ok" | "incomplete" | "undefined" | "absent" | "database";
+
+export interface UsedConnection {
+  /** "telegram/ops" for a connection, the service's name for a database. */
+  name: string;
+  kind: "connection" | "database";
+  status: UseStatus;
+  /** What is wrong, in words; empty when nothing is. */
+  detail: string;
+  /** The services that take it; empty when the project does (its notification channels). */
+  by: string[];
+}
+
+function collectUses(entries: { use: UseView; by: string | null }[], connections: readonly ConnectionView[]): UsedConnection[] {
+  const used = new Map<string, UsedConnection>();
+  for (const { use, by } of entries) {
+    const name = use.connection ?? use.database;
+    if (name === undefined) continue;
+    const known = used.get(name);
+    if (known) {
+      if (by !== null && !known.by.includes(by)) known.by.push(by);
+      continue;
+    }
+    const kind = use.connection === undefined ? "database" : "connection";
+    const held = kind === "connection" ? connections.find((c) => c.name === name) : undefined;
+    let status: UseStatus = "database";
+    let detail = "";
+    if (kind === "connection") {
+      if (!held) [status, detail] = ["absent", "this server does not hold it"];
+      else if (!held.defined) [status, detail] = ["undefined", "its secrets are here but server.yaml does not declare it"];
+      else if (held.missing.length > 0) [status, detail] = ["incomplete", `missing ${held.missing.join(", ")}`];
+      else status = "ok";
+    }
+    used.set(name, { name, kind, status, detail, by: by === null ? [] : [by] });
+  }
+  return [...used.values()].sort((a, b) => a.name.localeCompare(b.name)).map((u) => ({ ...u, by: [...u.by].sort() }));
+}
+
+/** The connections and databases the project and its services use, with what this server holds of each. */
+export function connectionsUsed(pl: Placement, connections: readonly ConnectionView[]): UsedConnection[] {
+  return collectUses([...pl.project.uses.map((use) => ({ use, by: null })), ...pl.project.services.flatMap((s) => s.uses.map((use) => ({ use, by: s.service })))], connections);
+}
+
+/** The same for one service. */
+export function serviceConnections(s: ServiceView, connections: readonly ConnectionView[]): UsedConnection[] {
+  return collectUses(s.uses.map((use) => ({ use, by: s.service })), connections);
+}
+
+/** The tabs of a project with what each holds and which ones need a look. */
+export function projectTabsOf(pl: Placement, connections: readonly ConnectionView[]): ProjectTabView[] {
+  const p = pl.project;
+  const used = connectionsUsed(pl, connections);
+  const res = resourcesOf(pl);
+  const counts: Partial<Record<ProjectTabId, number>> = {
+    services: new Set(p.services.map((s) => s.service)).size,
+    environments: p.environments.length,
+    routes: p.routes.length,
+    resources: res.volumes.length + res.databases.length + res.secrets.length,
+    connections: used.length,
+  };
+  const attention: ProjectTabId[] = [];
+  if (p.services.some((s) => s.state === "down" || s.state === "degraded" || s.state === "blocked" || s.stale.length > 0)) attention.push("services");
+  if (used.some((u) => u.status === "absent" || u.status === "incomplete" || u.status === "undefined")) attention.push("connections");
+  if (p.error || p.issues.some((i) => i.severity === "error")) attention.push("config");
+  return projectTabs(p.name, counts, attention);
+}
+
+/** What the file of a project says is wrong, errors first. */
+export function sortedIssues(issues: readonly Issue[]): Issue[] {
+  const rank = (i: Issue): number => (i.severity === "error" ? 0 : 1);
+  return [...issues].sort((a, b) => rank(a) - rank(b) || (a.line ?? 0) - (b.line ?? 0));
+}
+
+export interface PreviewTemplate {
+  name: string;
+  /** What generates its instances ("pull_request"). */
+  per?: string;
+  ttlSeconds?: number;
+  max?: number;
+  /** The services an instance gets: those of the environment the template copies. */
+  services: { name: string; kind: ServiceKind }[];
+}
+
+/** The templates of the project, with the services a preview made from each would have. A preview holds no database or job of its own to deploy. */
+export function previewTemplates(pl: Placement): PreviewTemplate[] {
+  return pl.project.environments
+    .filter((e) => e.kind === "template")
+    .map((t) => {
+      const source = t.from ?? DEFAULT_ENVIRONMENT;
+      const services = pl.project.services.filter((s) => s.env === source && s.kind !== "database" && s.kind !== "job").map((s) => ({ name: s.service, kind: s.kind }));
+      return { name: t.name, ...(t.per ? { per: t.per } : {}), ...(t.ttl_seconds ? { ttlSeconds: t.ttl_seconds } : {}), ...(t.max ? { max: t.max } : {}), services };
+    });
 }

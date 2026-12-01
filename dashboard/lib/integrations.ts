@@ -1,30 +1,51 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { decrypt, encrypt } from "@/lib/crypto";
-import { db } from "@/lib/db";
+import { connectionRef, type StoredConnection } from "@/lib/connections-core";
+import { DuplicateConnectionError, sqliteConnectionStore, type ConnectionStore } from "@/lib/connections-store";
+
+// GitHub and Cloudflare, as the dashboard itself uses them, read from the library of connections (lib/connections-store.ts):
+// they are connections of the dashboard's scope, `github/<name>` and `cloudflare/<name>`, never sent to an agent. This module
+// is the one place that knows which field of such a connection means what; the rest of the code asks for "the GitHub App" or
+// "the Cloudflare token". When several connections of a type could answer, the first by name does: an operator who keeps two
+// removes one.
+//
+//   github: token (a personal token) + account, or app_id + app_slug + private_key (+ account, account_type, app_name) for a
+//           GitHub App, and webhook_secret for the signature of the deliveries a repository's webhook or the App sends.
+//   cloudflare: token (+ account_id, token_id, expires_on).
+
+const GITHUB = "github";
+const CLOUDFLARE = "cloudflare";
+
+/** The name a GitHub connection made without a better one gets. */
+export const DEFAULT_TOKEN_NAME = "token";
+/** The connection that holds a webhook secret generated here, for a repository's webhook set up by hand. */
+export const WEBHOOK_NAME = "webhook";
+export const DEFAULT_CLOUDFLARE_NAME = "default";
+
+const of = (store: ConnectionStore, type: string): StoredConnection[] => store.list().filter((c) => c.type === type).sort((a, b) => a.name.localeCompare(b.name));
+
+const has = (c: StoredConnection, secret: string): boolean => c.secretNames.includes(secret);
+
+// ---- GitHub ---------------------------------------------------------------------------------------------------------------
 
 export interface GithubConnection {
+  /** "github/<name>". */
+  ref: string;
   token: string;
-  /** The GitHub account the token belongs to. */
+  /** The GitHub account the token belongs to; empty when it was not recorded. */
   account: string;
 }
 
-export interface AppRepo {
-  repo: string;
-  branch: string;
-  /** The workflow whose success on the branch deploys the app; null when automatic deploys are off. */
-  autoDeployWorkflow: string | null;
-  /** The workflow whose success on a pull request creates its preview; null when previews are off. */
-  previewsWorkflow: string | null;
-  /** A push to the linked branch is built and deployed by the app's agent (GitHub App). */
-  buildOnPush: boolean;
-  /** A pull request of the same repository is built and deployed as a preview by the agent (GitHub App). */
-  buildPreviews: boolean;
-  /** The server that builds the app when that is not the one that runs it (an id); null = the app's own server. */
-  buildOn: string | null;
+/** The stored GitHub token, or null when none is connected. */
+export function githubConnection(store: ConnectionStore = sqliteConnectionStore()): GithubConnection | null {
+  const c = of(store, GITHUB).find((x) => has(x, "token"));
+  if (!c) return null;
+  return { ref: connectionRef(c.type, c.name), token: store.secrets(c.type, c.name).token, account: c.fields.account ?? "" };
 }
 
 export interface GithubAppSummary {
+  /** "github/<name>". */
+  ref: string;
   appId: string;
   /** The App's URL name on GitHub (github.com/apps/<slug>), or null when it is not known. */
   slug: string | null;
@@ -34,247 +55,161 @@ export interface GithubAppSummary {
   createdAt: number;
 }
 
-/** The webhook secret's provider name in `integrations`: token_enc holds the secret, account stays empty. */
-const WEBHOOK_PROVIDER = "github-webhook";
-
-/** The GitHub App's provider name: token_enc holds the private key (PEM), account the App ID and slug as JSON (neither is secret). */
-const APP_PROVIDER = "github-app";
-
-/** The Cloudflare API token's provider name: token_enc holds the token, account the token's id and expiry as JSON (neither is secret). */
-const CLOUDFLARE_PROVIDER = "cloudflare";
-
-const APP_COLUMNS = "repo, branch, auto_deploy_workflow, previews_workflow, build_on_push, build_previews, build_server";
-
-/** The stored GitHub token, or null when none is connected. */
-export function githubConnection(): GithubConnection | null {
-  const row = db().prepare("SELECT token_enc, account FROM integrations WHERE provider = 'github'").get();
-  if (!row || typeof row.token_enc !== "string" || typeof row.account !== "string") return null;
-  return { token: decrypt(row.token_enc), account: row.account };
-}
-
-export function saveGithubConnection(token: string, account: string): void {
-  db()
-    .prepare(
-      `INSERT INTO integrations (provider, token_enc, account, created_at) VALUES ('github', ?, ?, ?)
-       ON CONFLICT(provider) DO UPDATE SET token_enc = excluded.token_enc, account = excluded.account, created_at = excluded.created_at`,
-    )
-    .run(encrypt(token), account, Date.now());
-}
-
-export function removeGithubConnection(): void {
-  db().prepare("DELETE FROM integrations WHERE provider = 'github'").run();
-}
-
-function toAppRepo(row: Record<string, unknown> | undefined): AppRepo | null {
-  if (!row || typeof row.repo !== "string" || typeof row.branch !== "string") return null;
+/** What is stored about the GitHub App, never its private key; null when none is set. */
+export function githubAppSummary(store: ConnectionStore = sqliteConnectionStore()): GithubAppSummary | null {
+  const c = of(store, GITHUB).find((x) => has(x, "private_key") && (x.fields.app_id ?? "") !== "");
+  if (!c) return null;
+  const login = c.fields.account ?? "";
+  const type = c.fields.account_type ?? "";
   return {
-    repo: row.repo,
-    branch: row.branch,
-    autoDeployWorkflow: typeof row.auto_deploy_workflow === "string" ? row.auto_deploy_workflow : null,
-    previewsWorkflow: typeof row.previews_workflow === "string" ? row.previews_workflow : null,
-    buildOnPush: row.build_on_push === 1,
-    buildPreviews: row.build_previews === 1,
-    buildOn: typeof row.build_server === "string" ? row.build_server : null,
+    ref: connectionRef(c.type, c.name),
+    appId: c.fields.app_id,
+    slug: c.fields.app_slug ?? null,
+    name: c.fields.app_name ?? null,
+    owner: login !== "" && type !== "" ? { login, type } : null,
+    createdAt: c.createdAt,
   };
 }
 
-type LinkedApp = AppRepo & { serverId: string; app: string };
-
-function linksOf(rows: Record<string, unknown>[]): LinkedApp[] {
-  const out: LinkedApp[] = [];
-  for (const row of rows) {
-    const link = toAppRepo(row);
-    if (link && typeof row.server_id === "string" && typeof row.app === "string") out.push({ ...link, serverId: row.server_id, app: row.app });
-  }
-  return out;
-}
-
-export function getAppRepo(serverId: string, app: string): AppRepo | null {
-  return toAppRepo(db().prepare(`SELECT ${APP_COLUMNS} FROM app_repos WHERE server_id = ? AND app = ?`).get(serverId, app));
-}
-
-/**
- * Links an app to a repository and branch. Automatic deploys and previews are kept only while the repository and
- * branch stay the same: pointing the app at another source must not keep deploying from whatever the old workflow
- * name matches there.
- */
-export function setAppRepo(serverId: string, app: string, link: { repo: string; branch: string }): void {
-  db()
-    .prepare(
-      `INSERT INTO app_repos (server_id, app, repo, branch) VALUES (?, ?, ?, ?)
-       ON CONFLICT(server_id, app) DO UPDATE SET
-         auto_deploy_workflow = CASE WHEN repo = excluded.repo AND branch = excluded.branch THEN auto_deploy_workflow ELSE NULL END,
-         previews_workflow = CASE WHEN repo = excluded.repo AND branch = excluded.branch THEN previews_workflow ELSE NULL END,
-         build_on_push = CASE WHEN repo = excluded.repo AND branch = excluded.branch THEN build_on_push ELSE 0 END,
-         build_previews = CASE WHEN repo = excluded.repo AND branch = excluded.branch THEN build_previews ELSE 0 END,
-         repo = excluded.repo, branch = excluded.branch`,
-    )
-    .run(serverId, app, link.repo, link.branch);
-}
-
-/** Turns automatic deploys on for the workflow, or off with null. False when the app has no link. */
-export function setAutoDeployWorkflow(serverId: string, app: string, workflow: string | null): boolean {
-  return Number(db().prepare("UPDATE app_repos SET auto_deploy_workflow = ? WHERE server_id = ? AND app = ?").run(workflow, serverId, app).changes) > 0;
-}
-
-/** Turns previews on for the workflow, or off with null. False when the app has no link. */
-export function setPreviewsWorkflow(serverId: string, app: string, workflow: string | null): boolean {
-  return Number(db().prepare("UPDATE app_repos SET previews_workflow = ? WHERE server_id = ? AND app = ?").run(workflow, serverId, app).changes) > 0;
-}
-
-/** Every app, on any server, that deploys automatically from this repository (any letter case): the rest is up to the caller's match. */
-export function autoDeployLinks(repo: string): LinkedApp[] {
-  const rows = db()
-    .prepare(`SELECT server_id, app, ${APP_COLUMNS} FROM app_repos WHERE auto_deploy_workflow IS NOT NULL AND lower(repo) = lower(?)`)
-    .all(repo);
-  return linksOf(rows);
-}
-
-/**
- * Every app, on any server, that has previews on for this repository (any letter case), by workflow or by build: the
- * rest is up to the caller's match. A closed pull request removes the previews of all of them.
- */
-export function previewLinks(repo: string): LinkedApp[] {
-  const rows = db()
-    .prepare(`SELECT server_id, app, ${APP_COLUMNS} FROM app_repos WHERE (previews_workflow IS NOT NULL OR build_previews = 1) AND lower(repo) = lower(?)`)
-    .all(repo);
-  return linksOf(rows);
-}
-
-/** Turns the GitHub App builds of a linked app on or off. False when the app has no link. */
-export function setBuildModes(serverId: string, app: string, modes: { onPush: boolean; previews: boolean }): boolean {
-  return Number(db().prepare("UPDATE app_repos SET build_on_push = ?, build_previews = ? WHERE server_id = ? AND app = ?").run(modes.onPush ? 1 : 0, modes.previews ? 1 : 0, serverId, app).changes) > 0;
-}
-
-/** Builds the app on another server (its id), or on its own server with null. False when the app has no link. */
-export function setBuildOn(serverId: string, app: string, buildServerId: string | null): boolean {
-  return Number(db().prepare("UPDATE app_repos SET build_server = ? WHERE server_id = ? AND app = ?").run(buildServerId, serverId, app).changes) > 0;
-}
-
-/** Every app, on any server, that builds from this repository's pushes or pull requests (any letter case): the rest is up to the caller's match. */
-export function buildLinks(repo: string): LinkedApp[] {
-  const rows = db()
-    .prepare(`SELECT server_id, app, ${APP_COLUMNS} FROM app_repos WHERE (build_on_push = 1 OR build_previews = 1) AND lower(repo) = lower(?)`)
-    .all(repo);
-  return linksOf(rows);
-}
-
-/** What is stored about the GitHub App, never its private key; null when none is set. */
-export function githubAppSummary(): GithubAppSummary | null {
-  const row = db().prepare("SELECT account, created_at FROM integrations WHERE provider = ?").get(APP_PROVIDER);
-  if (!row || typeof row.account !== "string" || typeof row.created_at !== "number") return null;
-  try {
-    const meta: unknown = JSON.parse(row.account);
-    if (typeof meta !== "object" || meta === null || !("appId" in meta) || typeof meta.appId !== "string") return null;
-    const m = meta as Record<string, unknown>;
-    const owner = m.owner;
-    const ownerOk = typeof owner === "object" && owner !== null && typeof (owner as Record<string, unknown>).login === "string" && typeof (owner as Record<string, unknown>).type === "string";
-    return {
-      appId: meta.appId,
-      slug: typeof m.slug === "string" ? m.slug : null,
-      name: typeof m.name === "string" ? m.name : null,
-      owner: ownerOk ? { login: (owner as { login: string }).login, type: (owner as { type: string }).type } : null,
-      createdAt: row.created_at,
-    };
-  } catch {
-    return null;
-  }
-}
-
 /** The App's ID and private key for signing, or null when none is set. Only the GitHub App client reads it: the UI never gets the key back. */
-export function githubAppCredentials(): { appId: string; privateKey: string } | null {
-  const summary = githubAppSummary();
-  const row = db().prepare("SELECT token_enc FROM integrations WHERE provider = ?").get(APP_PROVIDER);
-  if (!summary || !row || typeof row.token_enc !== "string") return null;
-  return { appId: summary.appId, privateKey: decrypt(row.token_enc) };
+export function githubAppCredentials(store: ConnectionStore = sqliteConnectionStore()): { appId: string; privateKey: string } | null {
+  const app = githubAppSummary(store);
+  if (!app) return null;
+  const [type, name] = [GITHUB, app.ref.slice(GITHUB.length + 1)];
+  const privateKey = store.secrets(type, name).private_key;
+  return privateKey ? { appId: app.appId, privateKey } : null;
 }
 
-export function saveGithubApp(app: { appId: string; slug: string | null; privateKey: string; name?: string | null; owner?: { login: string; type: string } | null }): void {
-  db()
-    .prepare(
-      `INSERT INTO integrations (provider, token_enc, account, created_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(provider) DO UPDATE SET token_enc = excluded.token_enc, account = excluded.account, created_at = excluded.created_at`,
-    )
-    .run(APP_PROVIDER, encrypt(app.privateKey), JSON.stringify({ appId: app.appId, slug: app.slug, name: app.name ?? null, owner: app.owner ?? null }), Date.now());
+/**
+ * Every webhook secret the dashboard holds: a delivery is believed if its signature matches any of them (the App's, and one
+ * a repository's webhook was set up with by hand), compared in constant time by the caller.
+ */
+export function webhookSecrets(store: ConnectionStore = sqliteConnectionStore()): string[] {
+  return of(store, GITHUB)
+    .filter((c) => has(c, "webhook_secret"))
+    .map((c) => store.secrets(c.type, c.name).webhook_secret);
 }
 
-/** Removes the App's credentials and turns every build off: without the App nothing can be built. */
-export function removeGithubApp(): void {
-  db().prepare("DELETE FROM integrations WHERE provider = ?").run(APP_PROVIDER);
-  db().prepare("UPDATE app_repos SET build_on_push = 0, build_previews = 0").run();
+/** When the oldest webhook secret was last written (milliseconds), or null when there is none. */
+export function webhookSecretSince(store: ConnectionStore = sqliteConnectionStore()): number | null {
+  const times = of(store, GITHUB).filter((c) => has(c, "webhook_secret")).map((c) => c.updatedAt);
+  return times.length === 0 ? null : Math.min(...times);
 }
 
-/** The webhook secret, or null when none is set. Only the verifier reads it: the UI never gets it back. */
-export function webhookSecret(): string | null {
-  const row = db().prepare("SELECT token_enc FROM integrations WHERE provider = ?").get(WEBHOOK_PROVIDER);
-  return row && typeof row.token_enc === "string" ? decrypt(row.token_enc) : null;
+export interface NewGithubApp {
+  appId: string;
+  /** The App's URL name; null when it is not known (an App entered by hand without it). */
+  slug: string | null;
+  privateKey: string;
+  /** The secret GitHub generated for an App the manifest flow created; an App entered by hand uses the webhook secret generated here. */
+  webhookSecret?: string;
+  name?: string | null;
+  owner?: { login: string; type: string } | null;
 }
 
-/** When the webhook secret was generated (ms), or null when none is set. */
-export function webhookSecretSince(): number | null {
-  const row = db().prepare("SELECT created_at FROM integrations WHERE provider = ?").get(WEBHOOK_PROVIDER);
-  return row && typeof row.created_at === "number" ? row.created_at : null;
+/**
+ * Stores a GitHub App as `github/<slug>` (`github/app-<id>` without a slug), replacing the previous App and the webhook
+ * secret that came with it (they are one pair: the old App's deliveries stop being believed). A name already taken by
+ * another connection gets `-app` after it. Returns whether it replaced an App.
+ */
+export function saveGithubApp(app: NewGithubApp, store: ConnectionStore = sqliteConnectionStore()): { replaced: boolean } {
+  const previous = githubAppSummary(store);
+  if (previous) store.delete(GITHUB, previous.ref.slice(GITHUB.length + 1));
+  const fields: Record<string, string> = { app_id: app.appId };
+  if (app.slug) fields.app_slug = app.slug;
+  if (app.name) fields.app_name = app.name;
+  if (app.owner) Object.assign(fields, { account: app.owner.login, account_type: app.owner.type });
+  const secrets: Record<string, string> = { private_key: app.privateKey };
+  if (app.webhookSecret) secrets.webhook_secret = app.webhookSecret;
+  const wanted = app.slug ?? `app-${app.appId}`;
+  const name = store.get(GITHUB, wanted) ? `${wanted}-app` : wanted;
+  store.create({ type: GITHUB, name, scope: "dashboard", fields, secrets });
+  return { replaced: previous !== null };
 }
 
-/** Stores a fresh random secret (replacing any) and returns it: the only time it can be read by a person. */
-export function regenerateWebhookSecret(): string {
-  const secret = randomBytes(32).toString("hex");
-  saveWebhookSecret(secret);
+/** Removes the App, with the webhook secret it brought. */
+export function removeGithubApp(store: ConnectionStore = sqliteConnectionStore()): boolean {
+  const app = githubAppSummary(store);
+  return app ? store.delete(GITHUB, app.ref.slice(GITHUB.length + 1)) : false;
+}
+
+/** Stores a personal token (replacing the one there), as `github/token`. */
+export function saveGithubToken(token: string, account: string, store: ConnectionStore = sqliteConnectionStore()): void {
+  const existing = githubConnection(store);
+  if (existing) {
+    const name = existing.ref.slice(GITHUB.length + 1);
+    store.update(GITHUB, name, { fields: { ...(store.get(GITHUB, name)?.fields ?? {}), account }, secrets: { token } });
+    return;
+  }
+  try {
+    store.create({ type: GITHUB, name: DEFAULT_TOKEN_NAME, scope: "dashboard", fields: { account }, secrets: { token } });
+  } catch (err) {
+    if (!(err instanceof DuplicateConnectionError)) throw err;
+    store.update(GITHUB, DEFAULT_TOKEN_NAME, { fields: { ...(store.get(GITHUB, DEFAULT_TOKEN_NAME)?.fields ?? {}), account }, secrets: { token } });
+  }
+}
+
+export function removeGithubToken(store: ConnectionStore = sqliteConnectionStore()): boolean {
+  const existing = githubConnection(store);
+  return existing ? store.delete(GITHUB, existing.ref.slice(GITHUB.length + 1)) : false;
+}
+
+/**
+ * Generates the secret of a repository's webhook set up by hand, as `github/webhook`, replacing any (a rotation). Returned
+ * once, here: it cannot be read back afterwards.
+ */
+export function regenerateWebhookSecret(store: ConnectionStore = sqliteConnectionStore()): string {
+  const secret = randomBytes(32).toString("base64url");
+  if (store.get(GITHUB, WEBHOOK_NAME)) store.update(GITHUB, WEBHOOK_NAME, { secrets: { webhook_secret: secret } });
+  else store.create({ type: GITHUB, name: WEBHOOK_NAME, scope: "dashboard", fields: {}, secrets: { webhook_secret: secret } });
   return secret;
 }
 
-/** Stores a webhook secret chosen elsewhere (the one GitHub generated for an App it created for us), replacing any. */
-export function saveWebhookSecret(secret: string): void {
-  db()
-    .prepare(
-      `INSERT INTO integrations (provider, token_enc, account, created_at) VALUES (?, ?, '', ?)
-       ON CONFLICT(provider) DO UPDATE SET token_enc = excluded.token_enc, account = '', created_at = excluded.created_at`,
-    )
-    .run(WEBHOOK_PROVIDER, encrypt(secret), Date.now());
+export function removeWebhookSecret(store: ConnectionStore = sqliteConnectionStore()): boolean {
+  return store.delete(GITHUB, WEBHOOK_NAME);
 }
 
-export function removeWebhookSecret(): void {
-  db().prepare("DELETE FROM integrations WHERE provider = ?").run(WEBHOOK_PROVIDER);
-}
+// ---- Cloudflare -----------------------------------------------------------------------------------------------------------
 
 export interface CloudflareSummary {
+  /** "cloudflare/<name>". */
+  ref: string;
   /** The token's id at Cloudflare (not its value); null when Cloudflare has no verify endpoint for this kind of token. */
   tokenId: string | null;
   expiresOn: string | null;
   connectedAt: number;
 }
 
+const cloudflare = (store: ConnectionStore): StoredConnection | undefined => of(store, CLOUDFLARE).find((c) => has(c, "token"));
+
 /** What is stored about the Cloudflare connection, never the token; null when none is connected. */
-export function cloudflareSummary(): CloudflareSummary | null {
-  const row = db().prepare("SELECT account, created_at FROM integrations WHERE provider = ?").get(CLOUDFLARE_PROVIDER);
-  if (!row || typeof row.account !== "string" || typeof row.created_at !== "number") return null;
-  try {
-    const meta = JSON.parse(row.account) as Record<string, unknown>;
-    return { tokenId: typeof meta.tokenId === "string" ? meta.tokenId : null, expiresOn: typeof meta.expiresOn === "string" ? meta.expiresOn : null, connectedAt: row.created_at };
-  } catch {
-    return null;
-  }
+export function cloudflareSummary(store: ConnectionStore = sqliteConnectionStore()): CloudflareSummary | null {
+  const c = cloudflare(store);
+  return c ? { ref: connectionRef(c.type, c.name), tokenId: c.fields.token_id ?? null, expiresOn: c.fields.expires_on ?? null, connectedAt: c.createdAt } : null;
 }
 
 /** The Cloudflare API token, or null when none is connected. Only lib/cloudflare's callers read it: the UI never gets it back. */
-export function cloudflareToken(): string | null {
-  const row = db().prepare("SELECT token_enc FROM integrations WHERE provider = ?").get(CLOUDFLARE_PROVIDER);
-  return row && typeof row.token_enc === "string" ? decrypt(row.token_enc) : null;
+export function cloudflareToken(store: ConnectionStore = sqliteConnectionStore()): string | null {
+  const c = cloudflare(store);
+  return c ? store.secrets(c.type, c.name).token : null;
 }
 
-export function saveCloudflare(token: string, meta: { tokenId: string | null; expiresOn: string | null }): void {
-  db()
-    .prepare(
-      `INSERT INTO integrations (provider, token_enc, account, created_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(provider) DO UPDATE SET token_enc = excluded.token_enc, account = excluded.account, created_at = excluded.created_at`,
-    )
-    .run(CLOUDFLARE_PROVIDER, encrypt(token), JSON.stringify(meta), Date.now());
+/** Stores the Cloudflare token (replacing the one there), as `cloudflare/default`. */
+export function saveCloudflare(token: string, meta: { tokenId: string | null; expiresOn: string | null }, store: ConnectionStore = sqliteConnectionStore()): void {
+  const fields: Record<string, string> = {};
+  if (meta.tokenId) fields.token_id = meta.tokenId;
+  if (meta.expiresOn) fields.expires_on = meta.expiresOn;
+  const existing = cloudflare(store);
+  if (existing) {
+    // The token's own details (id, expiry) belong to the old token: they are replaced, not merged. What the operator added stays.
+    const kept = Object.fromEntries(Object.entries(existing.fields).filter(([name]) => name !== "token_id" && name !== "expires_on"));
+    store.update(existing.type, existing.name, { fields: { ...kept, ...fields }, secrets: { token } });
+  } else {
+    store.create({ type: CLOUDFLARE, name: DEFAULT_CLOUDFLARE_NAME, scope: "dashboard", fields, secrets: { token } });
+  }
 }
 
-export function removeCloudflare(): void {
-  db().prepare("DELETE FROM integrations WHERE provider = ?").run(CLOUDFLARE_PROVIDER);
-}
-
-export function removeAppRepo(serverId: string, app: string): void {
-  db().prepare("DELETE FROM app_repos WHERE server_id = ? AND app = ?").run(serverId, app);
+export function removeCloudflare(store: ConnectionStore = sqliteConnectionStore()): boolean {
+  const c = cloudflare(store);
+  return c ? store.delete(c.type, c.name) : false;
 }

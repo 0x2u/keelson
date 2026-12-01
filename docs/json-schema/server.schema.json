@@ -1,0 +1,443 @@
+{
+  "$defs": {
+    "BuildLimits": {
+      "additionalProperties": false,
+      "description": "BuildLimits are what the server accepts to build for other servers.",
+      "properties": {
+        "cpus": {
+          "type": "number"
+        },
+        "host_network": {
+          "type": "boolean"
+        },
+        "keep_images": {
+          "type": "integer"
+        },
+        "max_source": {
+          "$ref": "#/$defs/size"
+        },
+        "memory": {
+          "$ref": "#/$defs/size"
+        },
+        "source_hosts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeout": {
+          "$ref": "#/$defs/duration"
+        }
+      },
+      "type": "object"
+    },
+    "BuildsPlatform": {
+      "additionalProperties": false,
+      "description": "BuildsPlatform sizes the build queue of the server.",
+      "properties": {
+        "parallel": {
+          "type": "integer"
+        },
+        "queue": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "Certificate": {
+      "additionalProperties": false,
+      "description": "Certificate is a certificate and key the proxy serves as they are.",
+      "properties": {
+        "cert_file": {
+          "type": "string"
+        },
+        "key_file": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ObservedRef": {
+      "additionalProperties": false,
+      "description": "ObservedRef is a container the agent shows but does not manage.",
+      "properties": {
+        "container": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Platform": {
+      "additionalProperties": false,
+      "description": "Platform is what belongs to the machine and not to a project.",
+      "properties": {
+        "allow": {
+          "description": "Allow are the privileges this server grants to project files. Closed list: host_steps, docker_privileged, docker_socket, docker_host_namespaces.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "build_limits": {
+          "$ref": "#/$defs/BuildLimits"
+        },
+        "builds": {
+          "$ref": "#/$defs/BuildsPlatform"
+        },
+        "events": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): an outgoing event stream to other tools."
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Labels are what this server announces about itself (arch, os...).",
+          "type": "object"
+        },
+        "postgres": {
+          "$ref": "#/$defs/PostgresPlatform"
+        },
+        "proxy": {
+          "$ref": "#/$defs/ProxyPlatform"
+        },
+        "retention": {
+          "$ref": "#/$defs/Retention"
+        },
+        "runtime": {
+          "description": "Runtime is the kind of target the server drives. Only docker.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "PostgresPlatform": {
+      "additionalProperties": false,
+      "description": "PostgresPlatform tunes the shared PostgreSQL of the server.",
+      "properties": {
+        "memory": {
+          "$ref": "#/$defs/size"
+        },
+        "port": {
+          "type": "integer"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ProxyPlatform": {
+      "additionalProperties": false,
+      "description": "ProxyPlatform configures the reverse proxy (Caddy).",
+      "properties": {
+        "access_log": {
+          "type": "string"
+        },
+        "acme_email": {
+          "type": "string"
+        },
+        "admin": {
+          "type": "string"
+        },
+        "certificates": {
+          "items": {
+            "$ref": "#/$defs/Certificate"
+          },
+          "type": "array"
+        },
+        "client_ip_header": {
+          "type": "string"
+        },
+        "tls": {
+          "type": "string"
+        },
+        "trusted_proxies": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Retention": {
+      "additionalProperties": false,
+      "description": "Retention bounds what the server keeps. Nothing is kept forever.",
+      "properties": {
+        "artifacts": {
+          "$ref": "#/$defs/duration"
+        },
+        "deployments": {
+          "type": "integer"
+        },
+        "logs": {
+          "$ref": "#/$defs/duration"
+        },
+        "stats": {
+          "$ref": "#/$defs/duration"
+        }
+      },
+      "type": "object"
+    },
+    "ServerNotifications": {
+      "additionalProperties": false,
+      "description": "ServerNotifications chooses where events go and when.",
+      "properties": {
+        "channels": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "cooldown": {
+          "$ref": "#/$defs/duration"
+        },
+        "events": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "thresholds": {
+          "$ref": "#/$defs/Thresholds"
+        }
+      },
+      "type": "object"
+    },
+    "Thresholds": {
+      "additionalProperties": false,
+      "description": "Thresholds are the percentages and delays that raise a host alert.",
+      "properties": {
+        "cert_warn_days": {
+          "type": "integer"
+        },
+        "disk_percent": {
+          "type": "integer"
+        },
+        "memory_percent": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "connectionDef": {
+      "description": "The non-secret half of a connection. Its fields depend on its type; secret fields are never written in a file.",
+      "properties": {
+        "type": {
+          "enum": [
+            "discord",
+            "heartbeat",
+            "postgres",
+            "registry",
+            "s3",
+            "slack",
+            "smtp",
+            "telegram",
+            "token",
+            "variables",
+            "webhook"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "duration": {
+      "anyOf": [
+        {
+          "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h|d))+)$",
+          "type": "string"
+        },
+        {
+          "const": 0
+        }
+      ],
+      "description": "A length of time as a string with a unit: 90s, 5m, 1h30m, 7d. A bare number is refused, but for 0."
+    },
+    "imageRef": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "build": {
+              "description": "The Dockerfile, relative to the repository.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "build"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "An image name with a tag, or {build: \u003cpath of a Dockerfile\u003e} to build it first."
+    },
+    "port": {
+      "anyOf": [
+        {
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "container": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "env": {
+              "pattern": "^[A-Z_][A-Z0-9_]*$",
+              "type": "string"
+            },
+            "host": {
+              "items": {
+                "maximum": 65535,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      ],
+      "description": "The container port the proxy forwards to, or {host: [3000, 3001], env: PORT} for a service on the host network that alternates between two host ports and is told which one to listen on through the variable env."
+    },
+    "reserved": {
+      "deprecated": true,
+      "description": "Reserved: planned but not implemented. The loader refuses it; see `keelson-agent capabilities`.",
+      "not": {}
+    },
+    "size": {
+      "anyOf": [
+        {
+          "pattern": "^([0-9]+)([kKmMgG]?)([iI]?[bB]?)$",
+          "type": "string"
+        },
+        {
+          "minimum": 0,
+          "type": "integer"
+        }
+      ],
+      "description": "An amount of bytes: 512m, 2g, 1GiB, or a number of bytes."
+    },
+    "stringList": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "One name, or a list of names."
+    },
+    "useEnv": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Z_][A-Z0-9_]*$",
+          "type": "string"
+        },
+        {
+          "additionalProperties": {
+            "pattern": "^[A-Z_][A-Z0-9_]*$",
+            "type": "string"
+          },
+          "type": "object"
+        }
+      ],
+      "description": "For a database: the variable that receives its URL. For a connection: a map from its fields to variable names."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "annotations": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "connections": {
+      "additionalProperties": {
+        "$ref": "#/$defs/connectionDef"
+      },
+      "description": "Connections maps \"\u003ctype\u003e/\u003cname\u003e\" to the non-secret half of a connection; the secret half is write-only on the server.",
+      "type": "object"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "labels": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "notifications": {
+      "$ref": "#/$defs/ServerNotifications"
+    },
+    "observed": {
+      "description": "Observed are containers that are visible but not managed; `adopt` turns one into a container service.",
+      "items": {
+        "$ref": "#/$defs/ObservedRef"
+      },
+      "type": "array"
+    },
+    "platform": {
+      "$ref": "#/$defs/Platform"
+    },
+    "registries": {
+      "description": "Registries are the connections of type registry the agent pulls private images with.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "const": 2,
+      "description": "The version of the file format. Always 2."
+    },
+    "server": {
+      "description": "Name is how the server is called in project files and in messages. Default: the hostname.",
+      "type": "string"
+    },
+    "targets": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/reserved"
+        }
+      ],
+      "description": "Reserved (planned): targets other than this Docker host."
+    }
+  },
+  "required": [
+    "schema"
+  ],
+  "title": "Keelson server file (server.yaml)",
+  "type": "object"
+}

@@ -1,20 +1,22 @@
 import "server-only";
-import { AgentError, agentFor } from "@/lib/agent";
+import { agentFor } from "@/lib/agent";
+import { isUnreachable } from "@/lib/agent-core";
+import { readProjects } from "@/lib/fleet-cache";
 import type { ServerCredentials } from "@/lib/servers";
 import { busyWork } from "@/lib/uninstall-core";
 
 /**
- * The deployments and jobs under way on the agent, read through the dashboard's own connection. Replacing or removing the
+ * The deployments and runs under way on the agent, read through the dashboard's own connection. Replacing or removing the
  * agent while one runs interrupts it (a migration cut in half, a backup abandoned). Unreachable: nothing to ask.
  */
 export async function currentlyBusy(server: ServerCredentials): Promise<{ reachable: boolean; busy: string[] }> {
   const agent = agentFor(server);
   try {
-    const deployments = await agent.deployments(undefined, 20);
-    const jobs = await agent.jobs();
-    return { reachable: true, busy: busyWork(deployments, jobs) };
+    const running = await agent.get("GET /v2/deployments", { query: { status: "running", limit: 20 } });
+    const projects = await readProjects(agent);
+    return { reachable: true, busy: busyWork(running.items, projects.flatMap((p) => p.services)) };
   } catch (err) {
-    // A read-only agent has no deployments route (404) but answers: only a network failure means unreachable.
-    return { reachable: !(err instanceof AgentError && err.status === 0), busy: [] };
+    // An agent that refuses or fails but answers is reachable: only a network failure means unreachable.
+    return { reachable: !isUnreachable(err), busy: [] };
   }
 }

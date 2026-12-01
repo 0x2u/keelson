@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -18,7 +18,7 @@ func TestADumpThatIsCutShortIsNotABackup(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "verify the dump") || !strings.Contains(err.Error(), "read to the end") {
 		t.Fatalf("a dump that cannot be read to the end must fail the backup: %v", err)
 	}
-	if h.rec.has("put shop/shop-20261021T030000Z.dump.age") || len(h.stagingLeft()) != 0 {
+	if h.rec.has("put shop-db/shop-db-20261021T030000Z.dump.age") || len(h.stagingLeft()) != 0 {
 		t.Errorf("nothing is stored and nothing is left: %v %v", h.rec.list(), h.stagingLeft())
 	}
 }
@@ -67,7 +67,7 @@ func TestTwoBackupsOfOneDatabaseRunOneAfterTheOther(t *testing.T) {
 	var secondOut []string
 	second := make(chan error, 1)
 	go func() {
-		second <- h.svc.BackupBeforeDeploy(t.Context(), "shop", func(l string) { secondOut = append(secondOut, l) })
+		second <- h.svc.BackupBeforeDeploy(t.Context(), shopRef, func(l string) { secondOut = append(secondOut, l) })
 	}()
 	time.Sleep(400 * time.Millisecond)
 	if n := strings.Count(strings.Join(h.rec.list(), " "), "run pg_dump"); n != 1 {
@@ -89,19 +89,19 @@ func TestADeploymentReusesABackupTakenAMomentAgoAndDumpsAgainOtherwise(t *testin
 	h := newHarness(t, "", "")
 	h.seed(h.now.Add(-30*time.Second), h.id)
 	var out []string
-	if err := h.svc.BackupBeforeDeploy(t.Context(), "shop", func(l string) { out = append(out, l) }); err != nil {
+	if err := h.svc.BackupBeforeDeploy(t.Context(), shopRef, func(l string) { out = append(out, l) }); err != nil {
 		t.Fatal(err)
 	}
-	if h.rec.has("run pg_dump") || !strings.Contains(strings.Join(out, "\n"), "reusing shop/shop-20261021T025930Z.dump.age") {
+	if h.rec.has("run pg_dump") || !strings.Contains(strings.Join(out, "\n"), "reusing shop-db/shop-db-20261021T025930Z.dump.age") {
 		t.Errorf("a backup of 30 seconds ago is the backup: %v %v", out, h.rec.list())
 	}
 
 	h2 := newHarness(t, "", "")
 	h2.seed(h2.now.Add(-time.Hour), h2.id)
-	if err := h2.svc.BackupBeforeDeploy(t.Context(), "shop", func(string) {}); err != nil {
+	if err := h2.svc.BackupBeforeDeploy(t.Context(), shopRef, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
-	if !h2.rec.has("run pg_dump") || !h2.rec.has("put shop/shop-20261021T030000Z-pre-deploy.dump.age") {
+	if !h2.rec.has("run pg_dump") || !h2.rec.has("put shop-db/shop-db-20261021T030000Z-pre-deploy.dump.age") {
 		t.Errorf("an hour old is not recent, and the backup is kept as a pre-deploy one: %v", h2.rec.list())
 	}
 }
@@ -116,11 +116,11 @@ func TestPreDeployBackupsAreKeptApartFromTheScheduledOnes(t *testing.T) {
 	var pre []string
 	for i := 1; i <= 3; i++ {
 		at := h.now.Add(-time.Duration(i) * time.Hour * 30)
-		key := BackupKeyOf("shop", KindPreDeploy, at)
+		key := BackupKeyOf(shopName, KindPreDeploy, at)
 		h.dest.objects[key] = []byte("x")
 		pre = append(pre, key)
 	}
-	if err := h.svc.BackupBeforeDeploy(t.Context(), "shop", func(string) {}); err != nil {
+	if err := h.svc.BackupBeforeDeploy(t.Context(), shopRef, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range nightly {
@@ -134,7 +134,7 @@ func TestPreDeployBackupsAreKeptApartFromTheScheduledOnes(t *testing.T) {
 			left++
 		}
 	}
-	if _, ok := h.dest.objects["shop/shop-20261021T030000Z-pre-deploy.dump.age"]; !ok || left != 1 {
+	if _, ok := h.dest.objects["shop-db/shop-db-20261021T030000Z-pre-deploy.dump.age"]; !ok || left != 1 {
 		t.Errorf("keep_pre_deploy 2: the new one and the newest older one stay (older ones left: %d)", left)
 	}
 }
@@ -142,10 +142,9 @@ func TestPreDeployBackupsAreKeptApartFromTheScheduledOnes(t *testing.T) {
 func TestEveryDestinationHoldsTheBackupOrTheBackupFailsAndLeavesNoCopy(t *testing.T) {
 	h := newHarness(t, "", "")
 	second := &fakeDest{rec: h.rec, objects: map[string][]byte{}}
-	cfg := h.svc.config()
-	cfg.Databases[0].Backups.Destinations = []config.BackupDestination{{Local: &config.LocalDestination{Dir: "/a"}}, {Local: &config.LocalDestination{Dir: "/b"}}}
-	h.svc.newDest = func(d config.BackupDestination) (Destination, error) {
-		if d.Local.Dir == "/b" {
+	h.spec.Backups.Destinations = []model.Destination{{Local: "/a"}, {Local: "/b"}}
+	h.svc.newDest = func(d model.Destination) (Destination, error) {
+		if d.Local == "/b" {
 			return second, nil
 		}
 		return h.dest, nil
@@ -154,7 +153,7 @@ func TestEveryDestinationHoldsTheBackupOrTheBackupFailsAndLeavesNoCopy(t *testin
 	if _, err := h.backup(); err != nil {
 		t.Fatal(err)
 	}
-	key := "shop/shop-20261021T030000Z.dump.age"
+	key := "shop-db/shop-db-20261021T030000Z.dump.age"
 	if len(h.dest.objects[key]) == 0 || string(h.dest.objects[key]) != string(second.objects[key]) {
 		t.Fatalf("both destinations hold the same backup: %d and %d bytes", len(h.dest.objects[key]), len(second.objects[key]))
 	}
@@ -166,7 +165,7 @@ func TestEveryDestinationHoldsTheBackupOrTheBackupFailsAndLeavesNoCopy(t *testin
 	if err == nil || !strings.Contains(err.Error(), "local:/b") || !strings.Contains(err.Error(), "AccessDenied") {
 		t.Fatalf("the failure names the destination that refused: %v", err)
 	}
-	if _, left := h.dest.objects["shop/shop-20261022T030000Z.dump.age"]; left {
+	if _, left := h.dest.objects["shop-db/shop-db-20261022T030000Z.dump.age"]; left {
 		t.Error("a backup that is not everywhere it was promised is not a backup of record: the first copy must go")
 	}
 	if _, kept := h.dest.objects[key]; !kept {
@@ -188,7 +187,7 @@ func TestARestoreOverTheLiveDatabaseTakesASafetyBackupFirstAndStopsIfItFails(t *
 	if dumpAt < 0 || restoreAt < dumpAt {
 		t.Errorf("the safety backup comes before the overwrite: %v", ops)
 	}
-	if !h.rec.has("put shop/shop-20261021T030000Z-pre-restore.dump.age") {
+	if !h.rec.has("put shop-db/shop-db-20261021T030000Z-pre-restore.dump.age") {
 		t.Errorf("and it is kept as a pre-restore backup: %v", ops)
 	}
 

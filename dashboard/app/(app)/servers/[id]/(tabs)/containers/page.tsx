@@ -1,17 +1,18 @@
-import { entityMetadata } from "@/lib/metadata";
-import { loadServer } from "@/lib/data";
 import type { Metadata } from "next";
-import { ContainersCard } from "@/components/servers/ContainersCard";
-import { serverContainers } from "@/lib/server-data";
+import { ContainersTable } from "@/components/servers/containers/ContainersTable";
+import { loadServer } from "@/lib/data";
+import { entityMetadata } from "@/lib/metadata";
+import { serverServices } from "@/lib/server-containers-core";
+import { serverSnapshot } from "@/lib/server-data";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const server = loadServer(id);
-  return entityMetadata("Containers", server.name);
+  return entityMetadata("Containers", loadServer(id).name);
 }
 
-/** Every container on the server. Reads the container list and nothing else. */
+/** What runs on the server: the services its projects' files place on it, and the containers no file declares. Reads the snapshot and nothing else. */
 export default async function ContainersPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return <ContainersCard serverId={id} containers={await serverContainers(id)} />;
+  const snapshot = await serverSnapshot(id);
+  return <ContainersTable serverId={id} services={serverServices(snapshot.projects)} observed={snapshot.observed} />;
 }

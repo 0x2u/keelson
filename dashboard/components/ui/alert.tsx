@@ -8,11 +8,10 @@ const alertVariants = cva(
     variants: {
       variant: {
         default: "bg-card text-card-foreground",
-        destructive:
-          "border-destructive/40 bg-card text-destructive-text *:data-[slot=alert-description]:text-destructive-text/90 [&>svg]:text-current",
-        warning:
-          "border-warning/40 bg-card text-warning-text *:data-[slot=alert-description]:text-warning-text/90 [&>svg]:text-current",
-        info: "border-info/40 bg-card text-info-text *:data-[slot=alert-description]:text-info-text/90 [&>svg]:text-current",
+        // Colour sits on the icon and the title only; the box stays a hairline, so a page of notices is not a page of coloured boxes.
+        destructive: "text-card-foreground [&>svg]:text-destructive-text *:data-[slot=alert-title]:text-destructive-text",
+        warning: "text-card-foreground [&>svg]:text-warning-text *:data-[slot=alert-title]:text-warning-text",
+        info: "text-card-foreground [&>svg]:text-muted-foreground",
       },
     },
     defaultVariants: {

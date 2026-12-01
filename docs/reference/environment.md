@@ -1,21 +1,76 @@
 # Environment variables and secrets
 
-Variables can be written in the apps file (`env`, `env_file`) or set through the API, which is what the dashboard's *Variables* page does so that an operator never needs a shell on the server. Both are for **the app's runtime**; the apps file is not changed by the API.
+A service receives its environment from four places. The last one wins:
 
-- **Where they live.** In files under `<data-dir>/env/` (the directory is `0700`): `<app>.<scope>.env`, mode `0600`, replaced atomically (a temporary file in the same directory, flushed, then renamed, so a crash leaves the old file or the new one, and a reader never sees half of a change). The file is a dotenv file with a `# keelson-env v1` header: every value is a JSON string, so a multi-line or quoted value (a private key) survives, and `ReadEnvFile`, the agent's own reader, parses it back. Beside each key, comment lines keep when it changed and whether it is a build argument; the time the scope last changed is there too. **No value is ever written anywhere else**: not in the agent's database, its log, the audit log, a deployment's events, an error, a process argument or an API answer. A permission drift (a directory restored from a backup with another umask) is repaired when the agent starts.
-- **Write only.** Once saved, a value is never sent back: `GET` lists the key names, when each changed, whether it is a build argument, and whether it **shadows** a value of the apps file. The only way to read a value is on the server, in the file.
-- **Two scopes.** `app` is the running app (its container, its release steps, its one-off container jobs and the app variables a job reads its bearer secret from). `preview` applies to **every preview instance of that app** and only to them: an instance never gets the parent's `env_file`, `env` or `app` scope, and the app never gets the `preview` scope. A preview's environment is the template's `env_file`, then the template's `env`, then the `preview` scope.
-- **Precedence** for an app: `env_file`, then `env`, then the stored `app` variables (the store wins: it is what the UI edits). The environment is computed **when a deployment starts**, in one read of the scope, and shared by the release steps and the container: a change made while a deployment runs does not reach it (and cannot corrupt it), and the next deployment gets it. A running container never changes: **a change needs a redeploy**. The listing of apps carries `env_changed_at`, to compare with the serving deployment, so the dashboard can say that a redeploy is due.
-- **Build arguments.** `build` in a change is the exact list of keys that are *also* passed as `--build-arg` in builds of the app (a [build on the server](./builds.md#building-on-the-server-from-a-github-app)); left out of the request, the flags stay as they are. The classic Docker builder is used, so a build argument is **not secret**: it stays in the image's history. They are merged under the `build.args` of the apps file, which win, and a preview's build uses the `preview` scope. The agent scrubs them from the build output and from errors (values of 6 characters or more; shorter ones such as `true` or `3000` would garble the log), and removes the URL from a failed engine request, which is where they travel.
-- **Rules**, all checked before anything is written (a refusal lists every problem): a name matches `[A-Za-z_][A-Za-z0-9_]{0,127}`; `PATH`, `HOME`, `HOSTNAME` and anything starting `KEELSON_` are reserved; so is `PORT` for an app that has `port` (the agent controls the port; with `port.host` also the variable `port.env` names); a value is at most 32 KiB without a NUL character; a scope holds at most 200 variables and 256 KiB of names and values; a `build` key must exist once the change is applied. If a key becomes reserved after it was stored (the app later got a `port`), it is left out at deployment and the deployment's log says so, by name.
-- **Audit.** `env.set`, `env.unset` and `env.delete`, with the app, the scope and the key names. A key that is not a valid name (someone pasted `NAME=value` into the key field) is counted, not copied.
-- **Apps removed from the file.** Their stored variables are **kept** (adding the app back brings them back), not served (`404`, with `orphan_scopes` naming what is still stored) and removed by an explicit `DELETE`. A change of the apps file, a restore of one of its versions, or a hot reload never touches them.
-- **Backups.** The directory holds secrets in clear text, like an `env_file`: back it up as carefully as the data directory it sits in.
+1. `env_file`: a `KEY=VALUE` file on the server, no interpolation.
+2. `env`: plain `NAME: value` pairs in the service.
+3. **Secrets**: the names the service lists in `secrets:`, with the values stored on the agent.
+4. What the service `uses`: the fields of a [connection](./connections.md) and the URL of a database of the project.
+
+The agent then sets what it owns itself (the port of a service on host ports, `run.port.env`, default `PORT`). Plain variables belong in the file; anything you would not paste in a repository is a secret.
+
+```yaml
+schema: 2
+project: shop
+services:
+  web:
+    kind: container
+    image: ghcr.io/example/shop
+    env: {NODE_ENV: production}
+    secrets: [SESSION_SECRET, CRON_SECRET]
+    run: {port: 3000}
+secrets: [SESSION_SECRET, CRON_SECRET, STRIPE_KEY]
+```
+
+## Declaring and setting secrets
+
+A project lists the secret names it uses in `secrets:`, and each service (and each step) lists the ones it receives. A name a service lists but the project does not declare is refused when the file loads. Only declared names accept a value.
+
+Values are **write-only**: set through the API or the dashboard, never written in a file, never returned, never logged. The agent lists names and dates.
+
+## Scopes
+
+A value lives in a scope. For a service the agent reads them from the least to the most precise; the most precise that holds the name wins.
+
+| Scope | Written as | Applies to |
+|---|---|---|
+| server | `server` | Every project on the server. |
+| project | `project:shop` | Every environment of the project. |
+| environment | `env:shop/@staging` | One environment. |
+| service | `service:shop/web@staging` | One service of one environment. |
+| preview | `preview:shop/@previews` | Every environment generated from the template `previews`, and the last word for them. |
+| build | `build:shop/web@production` | The variables of a build (see below). |
+
+An environment generated from a template inherits nothing from the one it was copied from: it reads its own scopes and the template's `preview` scope.
+
+## Build variables
+
+A `build` scope holds the variables passed as build arguments in builds of the service. They are **not secret**: a build argument ends up in the image's history, so they are not declared, accept any valid name, and never reach a container's environment. The agent scrubs their values from the build output and from errors.
+
+## Rules
+
+Checked before anything is written; a refusal lists every problem and writes nothing.
+
+- A name is upper case letters, digits and `_`, not starting with a digit, at most 128 characters.
+- `PATH`, `HOME`, `HOSTNAME` and anything starting `KEELSON_` are reserved.
+- A value is at most 32 KiB; a scope holds at most 200 values and 256 KiB of names and values.
+
+## Changes need a redeployment
+
+A running container never changes. When a secret or a connection a service uses changes, the service is marked **stale** (the dashboard says a redeployment is due) until it is deployed again. The agent compares a hash of the inputs a deployment was given (the names, the scope that won and when each changed, the fingerprints of the connections; never a value) with the hash of the inputs now. The environment is read once when a deployment starts, so a change made meanwhile applies to the next one.
+
+A deployment whose connection is not defined on the server, or has no secret value, or whose database cannot give its URL, ends `blocked` and touches nothing.
+
+## Where they live
+
+Under the data directory (`--data-dir`, default `/var/lib/keelson`): `secrets/` holds one file per scope and `connections/` one per connection, directories `0700`, files `0600`, replaced atomically so a crash leaves the old file or the new one. They are clear text, like an `env_file`: back the directory up as carefully as the data directory it sits in.
 
 ## Routes
 
 | Route | Auth | Description |
 |---|---|---|
-| `GET /v1/apps/{app}/env?scope=` | read token | The names of the variables stored for the app, never a value: `{"scope","vars":[{key,updated_at,build,shadows}],"last_changed"}`. `scope` is `app` (default) or `preview`. `shadows` is `"env"`, `"env_file"` or `null`. `404` for an app that is not in the apps file (with `orphan_scopes` when variables of it are still stored), `400` a bad scope. See [Environment variables and secrets](#environment-variables-and-secrets). |
-| `PUT /v1/apps/{app}/env` | signature | `{"scope":"app","set":{"KEY":"value"},"build":["KEY"],"unset":["OLD"]}` -> `200 {"scope","changed":[keys],"removed":[keys]}`. All or nothing: `400 {"error":"invalid","message","issues":[{"key","message"}]}` lists every problem and writes nothing. The body may be up to 2 MiB on this route (64 KiB elsewhere). Audited as `env.set` or `env.unset`, with key names only. |
-| `DELETE /v1/apps/{app}/env?scope=` | signature | Removes every stored variable of the scope: `200 {"scope","removed":[keys]}`. For an app no longer in the apps file it deletes the orphaned file instead. Audited as `env.delete`. |
+| `GET /v2/secrets?scope=` | read | The names and dates of the secrets of a scope, or of every scope when none is given. Never a value. |
+| `PUT /v2/secrets` | signed | `{"scope": "project:shop", "set": {"KEY": "value"}, "unset": ["OLD"]}`. All or nothing. Answers `changed`, `removed` and `stale` (the services that need a redeployment). |
+| `DELETE /v2/secrets?scope=` | signed | Deletes every secret of a scope. |
+
+See the [API](./api.md) for authentication and signing.

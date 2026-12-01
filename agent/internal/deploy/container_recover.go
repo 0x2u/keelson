@@ -1,0 +1,266 @@
+package deploy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/store"
+)
+
+// Recover resolves a deployment of a container service found running at startup, by what really serves.
+//
+// A service replaced in place has its previous container under <Base>.prev while the swap is open. If the state already
+// names the new version in the container of the service, the swap happened and the new version serves: the previous
+// container is only removed. Otherwise the swap was cut short: the new container goes, the previous one comes back.
+//
+// A blue/green deployment switched when the state names its container; then the new version serves. Otherwise nothing was
+// switched, the previous version kept serving, and the containers of the deployment are orphans to remove.
+func (c *containerActivator) Recover(ctx context.Context, d store.Deployment, in Instance) (string, error) {
+	e := c.e
+	log := Log{e: e, id: d.ID}
+	run := in.Container().Run
+	name := in.Ref.Base()
+	prev := name + prevSuffix
+
+	st, err := e.st.GetServiceState(ctx, in.Ref)
+	hasState := err == nil
+	if err != nil && !isNotFound(err) {
+		return "", err
+	}
+
+	if _, err := e.eng.Inspect(ctx, prev); err == nil {
+		if hasState && st.Version == d.Version && st.Container == name {
+			if _, ok := e.containerRunning(ctx, name); ok {
+				log.Warn("interrupted by an agent restart after the new version took over: it is serving")
+				c.removeContainer(ctx, log, prev, int(run.Stop().Seconds()))
+				return store.StatusSucceeded, nil
+			}
+		}
+		log.Warn("interrupted by an agent restart during the swap; restoring the previous version")
+		if err := e.eng.Remove(ctx, name); err != nil && !docker.IsNotFound(err) {
+			return store.StatusRollbackFailed, fmt.Errorf("interrupted: remove the new container: %w", err)
+		}
+		rctx, cancel := restoreContext(ctx, run)
+		defer cancel()
+		if err := c.restorePrevious(rctx, in.Ref, run, log); err != nil {
+			return store.StatusRollbackFailed, fmt.Errorf("interrupted: restore the previous version: %w", err)
+		}
+		return store.StatusRolledBack, errors.New("interrupted: agent restarted during the swap")
+	} else if !docker.IsNotFound(err) {
+		return "", err
+	}
+
+	if hasState && st.Version == d.Version && st.Container == name+"-"+d.ID {
+		log.Warn("interrupted by an agent restart after traffic was switched; the new version is serving")
+		return store.StatusSucceeded, nil
+	}
+	log.Warn("interrupted by an agent restart before anything was switched; the previous version, if any, kept serving")
+	// The new container of a deployment cut short is no use to anybody: it goes, whatever its name.
+	list, err := e.eng.ListByLabel(ctx, model.LabelDeployment+"="+d.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, ct := range list {
+		if hasState && ct.Name == st.Container {
+			continue
+		}
+		c.removeContainer(ctx, log, ct.Name, int(run.Stop().Seconds()))
+	}
+	return store.StatusFailed, errors.New("interrupted: agent restarted")
+}
+
+// instanceContainers lists the containers the agent made for the service of in, whatever their names: the labels are the
+// identity.
+func (c *containerActivator) instanceContainers(ctx context.Context, in Instance) ([]docker.Container, error) {
+	list, err := c.e.eng.ListByLabel(ctx, model.LabelProject+"="+in.Ref.Project)
+	if err != nil {
+		return nil, err
+	}
+	var out []docker.Container
+	for _, ct := range list {
+		if ct.Labels[model.LabelService] == in.Ref.Service && ct.Labels[model.LabelEnv] == in.Ref.Env {
+			out = append(out, ct)
+		}
+	}
+	return out, nil
+}
+
+// Sweep removes what a crashed deployment left behind: the throwaway containers of its steps and the containers of
+// versions that do not serve. It is run when nothing of the service runs (at startup).
+//
+// If the state of the service cannot be trusted to name the container that serves (it names one that does not exist, or
+// it has no row while nothing was ever deployed from this database: a database restored from an older copy while the
+// site still runs), the newest running container is adopted as the serving one and running containers are left alone:
+// a later deployment, which then has a state, removes them.
+func (c *containerActivator) Sweep(ctx context.Context, in Instance) error {
+	e := c.e
+	list, err := c.instanceContainers(ctx, in)
+	if err != nil {
+		return err
+	}
+	var versions []docker.Container
+	for _, ct := range list {
+		if ct.Labels[model.LabelRole] == model.RoleStep {
+			e.log.Warn("removing the container of an interrupted step", "service", in.Ref.String(), "container", ct.Name)
+			if err := e.eng.RemoveThrowaway(ctx, ct.ID); err != nil && !docker.IsNotFound(err) {
+				return err
+			}
+			continue
+		}
+		versions = append(versions, ct)
+	}
+
+	keep, hasState := "", false
+	if st, err := e.st.GetServiceState(ctx, in.Ref); err == nil {
+		keep, hasState = st.Container, true
+	} else if !isNotFound(err) {
+		return err
+	}
+	lost, err := c.stateLost(ctx, in, hasState, keep, versions)
+	if err != nil {
+		return err
+	}
+	adopted := ""
+	if lost {
+		if adopted, err = c.adoptServing(ctx, in, versions); err != nil {
+			return err
+		}
+		if adopted != "" {
+			keep = adopted
+		}
+	}
+	for _, ct := range versions {
+		if ct.Name == keep {
+			continue
+		}
+		if lost && ct.State == "running" {
+			e.log.Warn("the state of a service was lost: leaving a running container alone", "service", in.Ref.String(), "container", ct.Name, "adopted", adopted)
+			continue
+		}
+		e.log.Warn("removing an orphaned container", "service", in.Ref.String(), "container", ct.Name)
+		if err := e.eng.Remove(ctx, ct.Name); err != nil && !docker.IsNotFound(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+// stateLost says whether the state cannot be trusted to name the serving container.
+func (c *containerActivator) stateLost(ctx context.Context, in Instance, hasState bool, keep string, versions []docker.Container) (bool, error) {
+	if hasState {
+		for _, ct := range versions {
+			if ct.Name == keep {
+				return false, nil
+			}
+		}
+		return len(versions) > 0, nil
+	}
+	if len(versions) == 0 {
+		return false, nil
+	}
+	past, err := c.e.st.ListDeployments(ctx, store.DeploymentFilter{Project: in.Ref.Project, Service: in.Ref.Service, Env: in.Ref.Env}, "", 1)
+	if err != nil {
+		return false, err
+	}
+	return len(past.Items) == 0, nil
+}
+
+// adoptServing records the newest running container as the one that serves, and returns its name ("" when there is none,
+// or its port cannot be read: nothing is then adopted).
+func (c *containerActivator) adoptServing(ctx context.Context, in Instance, versions []docker.Container) (string, error) {
+	var newest *docker.Container
+	for i := range versions {
+		if ct := &versions[i]; ct.State == "running" && (newest == nil || ct.Created > newest.Created) {
+			newest = ct
+		}
+	}
+	if newest == nil {
+		return "", nil
+	}
+	det, err := c.e.eng.Inspect(ctx, newest.Name)
+	if err != nil {
+		return "", err
+	}
+	run := in.Container().Run
+	port := 0
+	if len(hostPortsOf(run)) > 0 {
+		port = envPort(det.Env, run.PortEnvName())
+	} else {
+		port = hostPortIn(det, containerPortOf(run))
+	}
+	if port == 0 && in.Routed() {
+		c.e.log.Warn("the state of a service was lost and the port of its running container is unknown: nothing adopted", "service", in.Ref.String(), "container", newest.Name)
+		return "", nil
+	}
+	raw, _ := json.Marshal(stateDetail{})
+	st := store.ServiceState{Ref: in.Ref, Kind: "container", Version: det.Image, Container: newest.Name, HostPort: port, Detail: raw}
+	if err := c.e.st.SetServiceState(ctx, st, c.e.now()); err != nil {
+		return "", err
+	}
+	c.e.log.Warn("the state of a service was lost: adopted its running container as the serving one", "service", in.Ref.String(), "container", newest.Name, "version", det.Image, "port", port)
+	return newest.Name, nil
+}
+
+// Remove removes every container of the instance and its state: the instance is going away (a generated environment).
+func (c *containerActivator) Remove(ctx context.Context, in Instance) error {
+	list, err := c.instanceContainers(ctx, in)
+	if err != nil {
+		return err
+	}
+	for _, ct := range list {
+		if err := c.e.eng.Stop(ctx, ct.Name, int(in.Container().Run.Stop().Seconds())); err != nil && !docker.IsNotFound(err) {
+			return fmt.Errorf("stop %s: %w", ct.Name, err)
+		}
+		if err := c.e.eng.Remove(ctx, ct.Name); err != nil && !docker.IsNotFound(err) {
+			return fmt.Errorf("remove %s: %w", ct.Name, err)
+		}
+	}
+	return c.e.st.DeleteServiceState(ctx, in.Ref)
+}
+
+// Start, Stop and Restart act on the container that serves the service: the one its state names, else the one named after
+// it.
+func (c *containerActivator) Start(ctx context.Context, in Instance) error {
+	name, err := c.servingName(ctx, in)
+	if err != nil {
+		return err
+	}
+	if err := c.e.eng.Start(ctx, name); err != nil {
+		return fmt.Errorf("start %s: %w", name, err)
+	}
+	return nil
+}
+
+func (c *containerActivator) Stop(ctx context.Context, in Instance) error {
+	name, err := c.servingName(ctx, in)
+	if err != nil {
+		return err
+	}
+	if err := c.e.eng.Stop(ctx, name, int(in.Container().Run.Stop().Seconds())); err != nil {
+		return fmt.Errorf("stop %s: %w", name, err)
+	}
+	return nil
+}
+
+func (c *containerActivator) Restart(ctx context.Context, in Instance) error {
+	if err := c.Stop(ctx, in); err != nil {
+		return err
+	}
+	return c.Start(ctx, in)
+}
+
+// servingName is the container that serves the service.
+func (c *containerActivator) servingName(ctx context.Context, in Instance) (string, error) {
+	st, err := c.e.st.GetServiceState(ctx, in.Ref)
+	switch {
+	case err == nil:
+		return st.Container, nil
+	case isNotFound(err):
+		return in.Ref.Base(), nil
+	}
+	return "", err
+}

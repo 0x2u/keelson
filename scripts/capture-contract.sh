@@ -1,15 +1,15 @@
 #!/bin/sh
 # Captures what a real agent answers to the requests the dashboard makes, into contract/agent/*.json. The dashboard's tests
-# (dashboard/tests/contract) read those files with the dashboard's own code, and CI fails when running this again changes
+# (dashboard/tests/contract) check those files against the generated types, and CI fails when running this again changes
 # one: the agent's API shape moved, so the dashboard must be checked against it.
 #
 #   scripts/capture-contract.sh
 #
-# It builds the agent, starts it on a loopback port with a temporary data directory and the apps files of contract/input,
-# gives it a stand-in for the Docker engine and for /proc (scripts/contract-engine.mjs: no engine, no network and no
-# registry are needed, and what the machine holds does not matter), deploys one app, reads the answers, replaces what
-# differs from machine to machine and run to run (times, ids, hashes, hostnames, paths, ports) and stops the agent. Needs
-# Go and Node 22 or later.
+# It builds the agent, starts it on a loopback port with a temporary data directory and the configuration of contract/input
+# (a server file and one project), gives it a stand-in for the Docker engine and for Caddy's admin API and for /proc
+# (scripts/contract-engine.mjs: no engine, no network and no registry are needed, and what the machine holds does not
+# matter), deploys a service, reads the answers, replaces what differs from machine to machine and run to run (times, ids,
+# hashes, hostnames, paths, ports) and stops the agent. Needs Go, curl and Node 22 or later.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -48,14 +48,11 @@ set -- $ports
 port=$1
 admin=$2
 
-mkdir -p "$work/projects.d" "$work/data" "$work/proc" "$work/out"
-for file in apps.yaml projects.d/blog.yaml; do
-  sed -e "s|@WORK@|$work|g" -e "s|@ADMIN_PORT@|$admin|g" "$root/contract/input/$file" > "$work/$file"
+mkdir -p "$work/config/projects.d" "$work/data" "$work/proc" "$work/out"
+sed -e "s|@WORK@|$work|g" -e "s|@ADMIN_PORT@|$admin|g" "$root/contract/input/server.yaml" > "$work/config/server.yaml"
+for file in "$root"/contract/input/projects.d/*.yaml; do
+  sed -e "s|@WORK@|$work|g" -e "s|@ADMIN_PORT@|$admin|g" "$file" > "$work/config/projects.d/$(basename "$file")"
 done
-# The files the apps file names (secrets, env files, certificates) must exist: the agent reads some of them while it starts.
-mkdir -p "$work/etc"
-grep -oh '@WORK@/etc/[A-Za-z0-9._-]*' "$root"/contract/input/apps.yaml "$root"/contract/input/projects.d/*.yaml | sort -u | sed 's|.*/||' |
-  while read -r name; do printf '%s\n' "contract" > "$work/etc/$name"; done
 printf '%s\n' "contract-read-token-0123456789abcdef0123456789abcdef" > "$work/token"
 printf '%s\n' "contract-deploy-secret-0123456789abcdef0123456789" > "$work/secret"
 chmod 600 "$work/token" "$work/secret"
@@ -66,8 +63,9 @@ printf '%s\n' "3600.00 7200.00" > "$work/proc/uptime"
 
 echo "building the agent" >&2
 (cd "$root/agent" && go build -o "$work/keelson-agent" -ldflags "-X main.version=v0.0.0-contract" ./cmd/keelson-agent)
+"$work/keelson-agent" config validate --strict --config-dir "$work/config" >&2
 
-node "$root/scripts/contract-engine.mjs" "$work/engine.sock" "$work/engine.log" 2> "$work/engine.err" &
+node "$root/scripts/contract-engine.mjs" "$work/engine.sock" "$work/engine.log" "$admin" 2> "$work/engine.err" &
 pids="$pids $!"
 i=0
 while [ ! -S "$work/engine.sock" ]; do
@@ -76,18 +74,18 @@ while [ ! -S "$work/engine.sock" ]; do
   sleep 0.1
 done
 
-KEELSON_PROC_DIR="$work/proc" "$work/keelson-agent" serve \
+KEELSON_PROC_DIR="$work/proc" "$work/keelson-agent" run \
   --listen "127.0.0.1:$port" --token-file "$work/token" --deploy-secret-file "$work/secret" \
-  --apps "$work/apps.yaml" --data-dir "$work/data" --docker-socket "$work/engine.sock" > "$work/agent.log" 2>&1 &
+  --config-dir "$work/config" --data-dir "$work/data" --docker-socket "$work/engine.sock" --enroll-dir "" > "$work/agent.log" 2>&1 &
 pids="$pids $!"
 i=0
-until curl -fsS "http://127.0.0.1:$port/v1/health" > /dev/null 2>&1; do
+until curl -fsS "http://127.0.0.1:$port/v2/health" > /dev/null 2>&1; do
   i=$((i + 1))
   [ "$i" -le 100 ] || { echo "the agent did not become healthy" >&2; exit 1; }
   sleep 0.1
 done
 
-node "$root/scripts/contract-capture.mjs" "http://127.0.0.1:$port" "$work/token" "$work/secret" "$work/apps.yaml" "$work" "$admin" "$work/out"
+node "$root/scripts/contract-capture.mjs" "http://127.0.0.1:$port" "$work/token" "$work/secret" "$work" "$admin" "$work/out"
 
 # Only a complete capture replaces the last one, so that a file for a request that is gone does not stay behind.
 rm -rf "$root/contract/agent"

@@ -1,63 +1,38 @@
 import "server-only";
 import { cache } from "react";
-import { agentFor } from "@/lib/agent";
-import { snapshotFrom, type ServerAnswers, type ServerSnapshot } from "@/lib/attention-core";
-import { recentAlerts } from "@/lib/alert-history";
+import { agentFor, all, type AgentClient } from "@/lib/agent";
 import { load, loadServer } from "@/lib/data";
-import { AGENT_ROLLBACK_WINDOW } from "@/lib/rollback-core";
-import { lastSeen, markSeen } from "@/lib/servers";
+import { fleetSnapshot } from "@/lib/fleet-cache";
+import type { HistoryRange } from "@/contract/types";
+import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import { notFound } from "next/navigation";
 
-// What the pages of one server read from its agent. Each call is started once per request however many components ask
-// for it (the layout's tab bar and the page share them), and each page asks only for what it shows: a tab never loads
-// another tab's data. The result is a promise, so a page can start several and let the parts stream.
+// What the pages of one server read. The fleet cache holds the snapshot (info, system, projects, services, deployments,
+// proxy, observed, connections) and keeps it fresh from the server's event stream: a page reads it, it does not fan out.
+// What the snapshot does not hold (host history, disk, backups, runs, proofs, config) is one call to the agent, started
+// once per request however many components ask, and returned as a `Loaded` so a page shows the error instead of crashing.
 
-const agentOf = (id: string) => agentFor(loadServer(id));
+/** The agent client of a registered server (a 404 for an unknown one). Create nothing else: the client holds only the shared ETag cache. */
+export const serverAgent = cache((id: string): AgentClient => agentFor(loadServer(id)));
 
-export const serverInfo = cache((id: string) => load(agentOf(id).info()));
-export const serverSystem = cache((id: string) => load(agentOf(id).system()));
-export const serverContainers = cache((id: string) => load(agentOf(id).containers(true)));
-export const serverApps = cache((id: string) => load(agentOf(id).apps()));
-export const serverJobs = cache((id: string) => load(agentOf(id).jobs()));
-export const serverDatabases = cache((id: string) => load(agentOf(id).databases()));
-export const serverProxy = cache((id: string) => load(agentOf(id).proxy()));
-export const serverDeployments = cache((id: string) => load(agentOf(id).deployments(undefined, 10)));
-/** The machine's load, memory and disk over a range; null data for a server that records none. */
-export const serverHostHistory = cache((id: string, range: string) => load(agentOf(id).hostHistory(range)));
-export const serverDisk = cache((id: string) => load(agentOf(id).diskUsage()));
-/** The backups at a database's destination, newest first: read from the destination, so it can be slow. */
-export const databaseBackups = cache((id: string, database: string) => load(agentOf(id).databaseBackups(database)));
-
-export const serverConfig = cache((id: string) => load(agentOf(id).config()));
-/** The latest successful proofs of the agent (key, restore, alert); null data for an agent older than the route. */
-export const serverProofs = cache((id: string) => load(agentOf(id).proofs()));
-/** The restore tests of one database, newest first; null data for an agent older than the route. */
-export const databaseRestoreTests = cache((id: string, database: string) => load(agentOf(id).restoreTests(database)));
-/** The deployments of one app, newest first, as far back as the agent looks for a rollback target. */
-export const appHistory = cache((id: string, app: string) => load(agentOf(id).deployments(app, AGENT_ROLLBACK_WINDOW)));
-
-/** Everything the attention model reads about one server: the tab bar's counts and dots, and the overview's verdict. */
-export const serverAnswers = cache(
-  async (id: string): Promise<ServerAnswers> => {
-    const [info, system, containers, apps, jobs, databases, proxy] = await Promise.all([
-      serverInfo(id),
-      serverSystem(id),
-      serverContainers(id),
-      serverApps(id),
-      serverJobs(id),
-      serverDatabases(id),
-      serverProxy(id),
-    ]);
-    return { info, system, containers, apps, jobs, databases, proxy };
-  },
-);
-
-/** The server as the attention model sees it (unreachable when the agent did not answer, with why). */
+/** The snapshot of a server from the fleet cache; a 404 for a server that is not registered. */
 export const serverSnapshot = cache(async (id: string): Promise<ServerSnapshot> => {
-  const server = loadServer(id);
-  const answers = await serverAnswers(id);
-  const reachable = answers.info.error === undefined;
-  if (reachable) markSeen(id);
-  const snapshot = snapshotFrom({ id, name: server.name }, answers, reachable ? Date.now() : lastSeen(id));
-  const alerts = reachable ? await recentAlerts(id, agentOf(id)) : undefined;
-  return alerts === undefined ? snapshot : { ...snapshot, alerts };
+  const snapshot = await fleetSnapshot(id);
+  if (!snapshot) notFound();
+  return snapshot;
 });
+
+/** The machine's load, memory and disk over a range. */
+export const serverHostHistory = cache((id: string, range: HistoryRange) => load(serverAgent(id).get("GET /v2/system/history", { query: { range } })));
+
+/** What Docker keeps on the host: images, containers, volumes, build cache. */
+export const serverDisk = cache((id: string) => load(serverAgent(id).get("GET /v2/system/disk", {})));
+
+/** The latest successful proofs of the server (key, restore, alert). */
+export const serverProofs = cache((id: string) => load(serverAgent(id).get("GET /v2/proofs", {})));
+
+/** The server file (server.yaml) with its hash. */
+export const serverConfig = cache((id: string) => load(serverAgent(id).get("GET /v2/server/config", {})));
+
+/** The latest audit entries the agent wrote, newest first. */
+export const serverAudit = cache((id: string) => load(all(serverAgent(id), "GET /v2/audit", { query: { limit: 200 } }, 200)));

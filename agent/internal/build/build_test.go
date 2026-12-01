@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 const (
@@ -111,10 +111,10 @@ func (s *site) requests() []seenRequest {
 	return append([]seenRequest(nil), s.seen...)
 }
 
-func testConfig() *config.Build {
-	return &config.Build{
+func testConfig() *model.Build {
+	return &model.Build{
 		Dockerfile: "Dockerfile", Context: ".", Args: map[string]string{"NODE_ENV": "production"}, Target: "runner",
-		Timeout: config.D(5 * time.Second), Memory: config.S(512 << 20), CPUs: fl(1.5), MaxSource: config.S(1 << 20), Network: "host", Platform: "linux/amd64",
+		Timeout: dur(5 * time.Second), Memory: size(512 << 20), CPUs: fl(1.5), MaxSource: size(1 << 20), Network: "host", Platform: "linux/amd64",
 		SourceHosts: []string{"api.github.com", "codeload.github.com"},
 	}
 }
@@ -131,14 +131,14 @@ func serveArchive(data []byte) func(http.ResponseWriter, *http.Request) {
 }
 
 func newBuilder(eng Engine, s *site) *Builder {
-	b := New(eng)
+	b := NewBuilder(eng, 1, 0)
 	if s != nil {
 		b.http = s.client()
 	}
 	return b
 }
 
-func request(cfg *config.Build) Request {
+func request(cfg *model.Build) Request {
 	return Request{Image: "ghcr.io/o/shop", SHA: testSHA, Config: cfg, Source: Source{URL: "https://api.github.com/repos/o/r/tarball/" + testSHA, Token: testToken}}
 }
 
@@ -456,7 +456,7 @@ func TestEngineFailureIsReportedAndNothingIsBuilt(t *testing.T) {
 func TestBuildTimesOut(t *testing.T) {
 	s := newSite(t, serveArchive(standardArchive(t)))
 	cfg := testConfig()
-	cfg.Timeout = config.D(80 * time.Millisecond)
+	cfg.Timeout = dur(80 * time.Millisecond)
 	eng := &fakeEngine{block: true}
 	start := time.Now()
 	_, err := newBuilder(eng, s).Build(context.Background(), request(cfg), (&recorder{}).emit)
@@ -480,7 +480,7 @@ func TestBuildTimesOut(t *testing.T) {
 	// Canceling the parent (the agent stopping) is not a timeout.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	cfg.Timeout = config.D(time.Minute)
+	cfg.Timeout = dur(time.Minute)
 	if _, err := newBuilder(&fakeEngine{block: true}, s).Build(ctx, request(cfg), (&recorder{}).emit); err == nil || strings.Contains(err.Error(), "timed out") {
 		t.Errorf("got %v", err)
 	}
@@ -537,30 +537,8 @@ func TestBuildOutputByteBound(t *testing.T) {
 	}
 }
 
-func TestOnlyOneBuildAtATime(t *testing.T) {
-	b := New(&fakeEngine{})
-	release, ok := b.TryAcquire()
-	if !ok {
-		t.Fatal("the first build must get the slot")
-	}
-	if _, ok := b.TryAcquire(); ok {
-		t.Fatal("a second build must be refused while the first holds the slot")
-	}
-	release()
-	release() // twice is harmless: it must not free a slot someone else holds
-	r2, ok := b.TryAcquire()
-	if !ok {
-		t.Fatal("the slot must be free after release")
-	}
-	release()
-	if _, ok := b.TryAcquire(); ok {
-		t.Error("a stale release freed the slot of another build")
-	}
-	r2()
-}
-
 func TestValidateRefusesBadRequests(t *testing.T) {
-	b := New(&fakeEngine{})
+	b := NewBuilder(&fakeEngine{}, 1, 0)
 	req := request(testConfig())
 	if err := b.Validate(req); err != nil {
 		t.Fatal(err)
@@ -594,12 +572,12 @@ func TestValidateRefusesBadRequests(t *testing.T) {
 
 func presetRequest(t *testing.T, build string) Request {
 	t.Helper()
-	b, app := presetBuild(t, build, "")
-	b.Timeout, b.MaxSource = config.D(5*time.Second), config.S(1<<20)
+	b, port := presetBuild(t, build)
+	b.Timeout, b.MaxSource = dur(5*time.Second), size(1<<20)
 	b.SourceHosts = []string{"api.github.com", "codeload.github.com"}
 	b.Args = map[string]string{"NEXT_PUBLIC_URL": "https://x.example"}
 	r := request(b)
-	r.Port, r.HealthPath = app.ContainerPort, "/up"
+	r.Port, r.HealthPath = port, "/up"
 	return r
 }
 
@@ -714,3 +692,7 @@ func TestBuildWithAPresetWithoutPackageJSONFailsBeforeTheEngineBuilds(t *testing
 }
 
 func fl(f float64) *float64 { return &f }
+
+func dur(d time.Duration) *model.Duration { v := model.Duration(d); return &v }
+
+func size(n int64) *model.Size { v := model.Size(n); return &v }

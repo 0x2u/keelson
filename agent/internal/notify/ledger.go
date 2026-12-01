@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // KeepHistory is how many events the history keeps; the newest win.
@@ -24,7 +26,7 @@ const (
 	StatusFailed = "failed"
 	// StatusDropped: the queue was full and the event was thrown away before it was tried.
 	StatusDropped = "dropped"
-	// StatusNoChannel: the event is selected but no webhook or Telegram chat is configured.
+	// StatusNoChannel: the event is selected but no channel is configured for it.
 	StatusNoChannel = "no_channel"
 	// StatusSuppressed: the agent decided not to send it (a restart loop sends one agent.started a minute).
 	StatusSuppressed = "suppressed"
@@ -127,7 +129,7 @@ func (l *Ledger) Add(r Record) int64 {
 }
 
 // Pending lists the events that never reached a channel and are worth sending again: those that failed, were dropped
-// by a full queue, or had no channel at all (a job that failed before the first webhook was configured), raised no
+// by a full queue, or had no channel at all (a job that failed before the first channel was configured), raised no
 // longer ago than maxAge and tried fewer than maxRetries times. Oldest first, so they arrive in the order they
 // happened.
 func (l *Ledger) Pending(now time.Time, maxAge time.Duration, maxRetries int) []Record {
@@ -217,39 +219,40 @@ func (l *Ledger) Last(eventType string) (Record, bool) {
 	return Record{}, false
 }
 
-// JobAlert returns the alert state of a job's current failure streak.
-func (l *Ledger) JobAlert(job string) (JobAlert, bool) {
+// JobAlert returns the alert state of the current failure streak of a job (or of a database's backups).
+func (l *Ledger) JobAlert(ref model.Ref) (JobAlert, bool) {
 	if l == nil {
 		return JobAlert{}, false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	a, ok := l.jobs[job]
+	a, ok := l.jobs[ref.String()]
 	return a, ok
 }
 
 // SetJobAlert records that job.failed was raised for the job at a.At, and whether it got through.
-func (l *Ledger) SetJobAlert(job string, a JobAlert) {
+func (l *Ledger) SetJobAlert(ref model.Ref, a JobAlert) {
 	if l == nil {
 		return
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.jobs[job] = a
+	l.jobs[ref.String()] = a
 	l.saveLocked()
 }
 
 // ClearJobAlert forgets the alert of a job: its streak is over.
-func (l *Ledger) ClearJobAlert(job string) {
+func (l *Ledger) ClearJobAlert(ref model.Ref) {
 	if l == nil {
 		return
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, ok := l.jobs[job]; !ok {
+	key := ref.String()
+	if _, ok := l.jobs[key]; !ok {
 		return
 	}
-	delete(l.jobs, job)
+	delete(l.jobs, key)
 	l.saveLocked()
 }
 

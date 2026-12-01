@@ -2,21 +2,24 @@ package proxy
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/0x2u/keelson/agent/internal/config"
 )
 
-func TestACanaryRouteKeepsABrowserOnItsVersionWithACookieKeyedByTheStep(t *testing.T) {
-	cfg := BuildConfig(config.Proxy{}, []Route{{
-		App: "web", Hosts: []string{"a.example.com"}, Upstream: "127.0.0.1:1",
-		Canary: &Canary{Upstream: "127.0.0.1:2", Percent: 50, Key: "dep-50"},
-	}})
+func TestACanaryKeepsABrowserOnItsVersionWithACookieKeyedByTheStep(t *testing.T) {
+	cfg, err := BuildConfig(Desired{Vhosts: []Vhost{{
+		ID: "web", Hosts: []string{"a.example.com"},
+		Rules: []Rule{{Handler: Upstream{Address: "127.0.0.1:1", Canary: &Canary{Upstream: "127.0.0.1:2", Percent: 50, Key: "dep-50"}}}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	b, _ := json.Marshal(cfg)
 	for _, want := range []string{`"policy":"cookie"`, `"name":"keelson_canary"`, `"secret":"dep-50"`, `"policy":"weighted_round_robin"`} {
 		if !strings.Contains(string(b), want) {
@@ -67,22 +70,41 @@ func TestTheWeightsOfACanaryAddUpToTheShareAndAreSpreadOverTheCycle(t *testing.T
 	}
 }
 
-func TestARouteWithoutACanaryIsExactlyWhatItWas(t *testing.T) {
-	plain := Route{Hosts: []string{"a.example.com"}, Upstream: "127.0.0.1:1"}
-	got, _ := json.Marshal(BuildConfig(config.Proxy{}, []Route{plain}))
+func TestAnUpstreamWithoutACanaryIsExactlyWhatItWas(t *testing.T) {
+	cfg, err := BuildConfig(Desired{Vhosts: []Vhost{{ID: "web", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Upstream{Address: "127.0.0.1:1"}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(cfg)
 	for _, word := range []string{"load_balancing", "selection_policy", "cookie"} {
 		if strings.Contains(string(got), word) {
-			t.Errorf("a route with no canary must not mention %q: %s", word, got)
+			t.Errorf("an upstream with no canary must not mention %q: %s", word, got)
 		}
 	}
 }
 
-// versionServer answers every request with its name, so that a test knows which version it reached.
-func versionServer(t *testing.T, name string) string {
+func TestACanaryNeedsAnUpstreamAndAShareBetween1And99(t *testing.T) {
+	for _, c := range []Canary{{Upstream: "", Percent: 10}, {Upstream: "x:1", Percent: 0}, {Upstream: "x:1", Percent: 100}} {
+		_, err := BuildConfig(Desired{Vhosts: []Vhost{{ID: "web", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Upstream{Address: "y:1", Canary: &c}}}}}})
+		if err == nil {
+			t.Errorf("canary %+v must be refused", c)
+		}
+	}
+}
+
+// versionServer answers every request with its name, so that a test knows which version it reached. The container can
+// reach it: it listens on every address and is returned by the gateway's.
+func versionServer(t *testing.T, c *RealCaddy, name string) string {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, name) }))
+	ln, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, name) }))
+	srv.Listener = ln
+	srv.Start()
 	t.Cleanup(srv.Close)
-	return strings.TrimPrefix(srv.URL, "http://")
+	return net.JoinHostPort(c.Gateway, fmt.Sprint(ln.Addr().(*net.TCPAddr).Port))
 }
 
 // visitors makes n browsers (each with its own cookies) request host four times and says how many only ever reached
@@ -116,20 +138,13 @@ func visitors(t *testing.T, c *RealCaddy, jars []*cookiejar.Jar, host string) (o
 
 func TestRealCaddyCanaryGivesTheNewVersionItsShareAndNeverMixesAVisitor(t *testing.T) {
 	c := StartRealCaddy(t)
-	oldUp, newUp := versionServer(t, "old"), versionServer(t, "new")
-	driver := New(config.Proxy{Admin: config.DefaultProxyAdmin, TLS: "internal"})
+	oldUp, newUp := versionServer(t, c, "old"), versionServer(t, c, "new")
 	const host = "canary.test"
-	apply := func(r Route) {
+	apply := func(u Upstream) {
 		t.Helper()
-		r.App, r.Hosts = "web", []string{host}
-		if err := driver.Apply(t.Context(), []Route{r}); err != nil {
-			t.Fatalf("Caddy refused the route: %v", err)
-		}
-		if in := driver.Inspect(t.Context(), []Route{r}); in.InSync == nil || !*in.InSync {
-			t.Fatalf("Caddy must serve exactly what was applied, or the reconciler reports a drift and applies it again every few seconds: %+v", in)
-		}
+		c.Apply(Desired{Platform: c.Platform(), Vhosts: []Vhost{{ID: "web", Hosts: []string{host}, Rules: []Rule{{Handler: u}}}}})
 	}
-	apply(Route{Upstream: oldUp})
+	apply(Upstream{Address: oldUp})
 	c.Get(host, "/", nil) // the first request of a host waits for its certificate
 
 	jars := make([]*cookiejar.Jar, 100)
@@ -137,7 +152,7 @@ func TestRealCaddyCanaryGivesTheNewVersionItsShareAndNeverMixesAVisitor(t *testi
 		jars[i], _ = cookiejar.New(nil)
 	}
 
-	apply(Route{Upstream: oldUp, Canary: &Canary{Upstream: newUp, Percent: 10, Key: "dep-10"}})
+	apply(Upstream{Address: oldUp, Canary: &Canary{Upstream: newUp, Percent: 10, Key: "dep-10"}})
 	// A quiet site: the first twenty visitors of a step must already include the new version (it would not at all with
 	// the weights in the order of the list, which give the first 90 visitors to the old one).
 	if n, _, _ := visitors(t, c, jars[:20], host); n < 1 || n > 3 {
@@ -153,7 +168,7 @@ func TestRealCaddyCanaryGivesTheNewVersionItsShareAndNeverMixesAVisitor(t *testi
 	}
 
 	// The next step is a new draw: a cookie given at 10% must not decide who is in the 50%.
-	apply(Route{Upstream: oldUp, Canary: &Canary{Upstream: newUp, Percent: 50, Key: "dep-50"}})
+	apply(Upstream{Address: oldUp, Canary: &Canary{Upstream: newUp, Percent: 50, Key: "dep-50"}})
 	onlyNew, onlyOld, both = visitors(t, c, jars, host)
 	t.Logf("50%%: %d on the new version, %d on the old, %d on both", onlyNew, onlyOld, both)
 	if both != 0 {
@@ -164,15 +179,15 @@ func TestRealCaddyCanaryGivesTheNewVersionItsShareAndNeverMixesAVisitor(t *testi
 	}
 
 	// The end of the rollout: everyone goes to the new version, whatever their cookie says.
-	apply(Route{Upstream: newUp})
+	apply(Upstream{Address: newUp})
 	if onlyNew, _, both = visitors(t, c, jars, host); onlyNew != 100 || both != 0 {
 		t.Errorf("after the last step all 100 visitors must be on the new version: %d, both %d", onlyNew, both)
 	}
 
 	// The way back: everyone returns to the version that served, including those who carry a cookie for the new one.
-	apply(Route{Upstream: oldUp, Canary: &Canary{Upstream: newUp, Percent: 50, Key: "dep-50"}})
+	apply(Upstream{Address: oldUp, Canary: &Canary{Upstream: newUp, Percent: 50, Key: "dep-50"}})
 	visitors(t, c, jars, host)
-	apply(Route{Upstream: oldUp})
+	apply(Upstream{Address: oldUp})
 	if _, onlyOld, both = visitors(t, c, jars, host); onlyOld != 100 || both != 0 {
 		t.Errorf("after a rollback all 100 visitors must be on the old version: %d, both %d", onlyOld, both)
 	}

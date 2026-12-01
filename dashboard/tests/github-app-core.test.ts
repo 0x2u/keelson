@@ -1,6 +1,6 @@
 import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { INSTALLATION_PERMISSIONS, isAppId, isAppSlug, parsePrivateKey, signAppJwt, tarballUrl } from "@/lib/github-app-core";
+import { INSTALLATION_PERMISSIONS, isAppId, isAppSlug, parsePrivateKey, signAppJwt } from "@/lib/github-app-core";
 
 const rsa = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
 const NOW = 1_800_000_000;
@@ -63,13 +63,5 @@ describe("what the App's inputs must look like", () => {
 
   it("asks for the minimum permissions", () => {
     expect(INSTALLATION_PERMISSIONS).toEqual({ contents: "read", statuses: "write", pull_requests: "read", metadata: "read" });
-  });
-
-  it("builds the tarball address of a commit, and nothing for anything else", () => {
-    const sha = "a".repeat(40);
-    expect(tarballUrl("Acme/shop", sha)).toBe(`https://api.github.com/repos/Acme/shop/tarball/${sha}`);
-    expect(tarballUrl("acme/shop", "main")).toBeNull();
-    expect(tarballUrl("acme/shop/../x", sha)).toBeNull();
-    expect(tarballUrl("acme", sha)).toBeNull();
   });
 });

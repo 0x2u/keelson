@@ -14,7 +14,7 @@ export function skeletonRoot(label: string) {
 /** The heading block of a page: breadcrumb-sized line, title, optional description and action button. */
 export function PageHeaderSkeleton({ description = true, action = false }: { description?: boolean; action?: boolean }) {
   return (
-    <div className="mb-6 flex items-start justify-between gap-4" aria-hidden>
+    <div className="mb-8 flex items-start justify-between gap-4" aria-hidden>
       <div className="space-y-2">
         <Skeleton className="h-8 w-48" />
         {description && <Skeleton className="h-4 w-80 max-w-full" />}
@@ -50,11 +50,11 @@ export function TableCardSkeleton({
           <Skeleton className="h-5 w-32" />
         </CardHeader>
       )}
-      <div className="flex h-10 items-center border-b px-4">
+      <div className="flex h-9 items-center border-b px-4">
         <Skeleton className="h-3 w-24" />
       </div>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-12 items-center border-b px-4 last:border-b-0">
+        <div key={i} className="flex h-10 items-center border-b px-4 last:border-b-0">
           <Skeleton className="h-4 w-full max-w-md" />
         </div>
       ))}
@@ -62,20 +62,21 @@ export function TableCardSkeleton({
   );
 }
 
-/** Placeholder for a card of the server's overview while the agent measures something. */
+/** Placeholder for a section of the server's overview while the agent measures something: a heading, then a divided list of rows. */
 export function HealthSkeleton({ rows = 2 }: { rows?: number }) {
   return (
-    <Card className="gap-4 py-4" aria-hidden>
-      <CardHeader className="gap-2">
-        <Skeleton className="h-5 w-32" />
-        <Skeleton className="h-4 w-64 max-w-full" />
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <div className="space-y-2" aria-hidden>
+      <div className="flex min-h-6 items-center">
+        <Skeleton className="h-4 w-32" />
+      </div>
+      <div className="divide-y overflow-hidden rounded-lg border">
         {Array.from({ length: rows }, (_, i) => (
-          <Skeleton key={i} className="h-8 w-full" />
+          <div key={i} className="flex h-10 items-center px-4">
+            <Skeleton className="h-4 w-full max-w-md" />
+          </div>
         ))}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
