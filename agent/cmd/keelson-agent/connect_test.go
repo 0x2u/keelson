@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/0x2u/keelson/agent/internal/install"
 )
 
 // enrolServer is a dashboard that implements POST /api/relay/enrol as the contract says and records what it was sent.
@@ -78,18 +80,21 @@ func TestEnrolmentWritesTheFilesPrivatelyAndRegistersTheSecrets(t *testing.T) {
 	}
 
 	// Every file is private; the directories too.
-	for _, f := range []string{dir.token(), dir.secret(), dir.relay(), dir.apps()} {
+	for _, f := range []string{dir.token(), dir.secret(), dir.relay(), dir.server()} {
 		if got := mode(t, f); got != 0o600 {
 			t.Errorf("%s has mode %o, want 600", f, got)
 		}
 	}
-	for _, d := range []string{string(dir), dir.dataDir()} {
+	for _, d := range []string{string(dir), dir.dataDir(), dir.config()} {
 		if got := mode(t, d); got != 0o700 {
 			t.Errorf("%s has mode %o, want 700", d, got)
 		}
 	}
-	if b, _ := os.ReadFile(dir.apps()); string(b) != "apps: []\n" {
-		t.Errorf("apps.yaml: %q", b)
+	if b, _ := os.ReadFile(dir.server()); string(b) != install.StarterServer {
+		t.Errorf("server.yaml: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(dir.config(), "projects.d")); err != nil {
+		t.Errorf("projects.d: %v", err)
 	}
 	var saved map[string]string
 	b, _ := os.ReadFile(dir.relay())
@@ -186,16 +191,16 @@ func TestEnrolmentFailuresAreExplainedAndLeaveNoMachine(t *testing.T) {
 	}
 }
 
-func TestAnExistingAppsFileIsKept(t *testing.T) {
+func TestAnExistingServerFileIsKept(t *testing.T) {
 	srv := newEnrolServer(t)
 	dir := machineDir(filepath.Join(t.TempDir(), "keelson"))
-	os.MkdirAll(string(dir), 0o700)
-	os.WriteFile(dir.apps(), []byte("apps: [] # mine\n"), 0o600)
+	os.MkdirAll(dir.config(), 0o700)
+	os.WriteFile(dir.server(), []byte("schema: 2\nkind: server # mine\n"), 0o600)
 	if _, _, _, err := openMachine(context.Background(), dir, connectionString(srv.URL, "c"), "m", srv.Client(), quiet); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(dir.apps()); string(b) != "apps: [] # mine\n" {
-		t.Errorf("apps.yaml was overwritten: %q", b)
+	if b, _ := os.ReadFile(dir.server()); string(b) != "schema: 2\nkind: server # mine\n" {
+		t.Errorf("server.yaml was overwritten: %q", b)
 	}
 }
 

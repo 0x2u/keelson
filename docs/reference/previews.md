@@ -1,32 +1,80 @@
 # Previews
 
-A `previews` block in an app gives it temporary copies named `<app>-pr-<n>`, each on its own domain. CI builds the pull request's image tagged with its commit. The dashboard's webhook then asks the agent for the instance (see [Hosting](../hosting.md#github-webhook-automatic-deploys-and-previews)) and removes it when the pull request is closed. The agent never talks to GitHub.
+A preview is an [environment](../concepts.md) generated for one pull request: a temporary copy of a project, named `pr-<n>`, on its own host. It is declared once, as an environment with `per: pull_request`, and created when a pull request needs it. CI builds the pull request's version, then the dashboard's GitHub webhook (see [Hosting](../hosting.md)) or any signed caller asks the agent for the environment, and removes it when the pull request is closed. The agent never talks to GitHub.
 
 ```yaml
-apps:
-  - name: shop                         # the parent app: proxied with `port`, behind Caddy
-    image: ghcr.io/acme/shop
-    domains: [shop.example.com]
-    port: 3000
-    previews:
-      domain: pr-{pr}-shop.example.com   # {pr} in the first label: one level, so a wildcard certificate covers it
-      env_file: /etc/keelson/shop-preview.env   # optional, the instance's own
-      env: { NODE_ENV: production }             # optional
-      ttl: 72h                           # default 168h: it expires this long after its last deployment
-      max: 5                             # default 5: one more instance removes a failed one, else the least recently deployed
+schema: 2
+project: blog
+source: {repo: example/blog, branch: main}
+
+environments:
+  production: {}
+  previews:
+    from: production                    # the environment copied: its services, minus what could reach production
+    per: pull_request                   # one environment per pull request, named pr-<n>
+    ttl: 72h                            # default 168h: removed this long after its last deployment
+    max: 5                              # default 5: one more removes the oldest
+    routes:
+      - {host: "pr-{pr}.blog.example.com", to: web}   # {pr} is the pull request number
+
+services:
+  web:
+    kind: container
+    image: ghcr.io/example/blog
+    run: {port: 3000, health: {path: /healthz}}
+
+routes:
+  - {host: blog.example.com, to: web}
 ```
 
-See [`examples/previews.apps.yaml`](../examples/previews.apps.yaml).
+## The template
 
-- An instance is built from the parent: it takes the parent's image repository, port, health check, command, timeouts, logs, drain and restart policy. It gets its own domain, `environment: pr-<n>` and the same `project`. Nothing that could reach production is copied: no `env_file` or `env` of the parent (only the template's own, then the app's stored `preview` variables), no volumes, no release steps, no ports.
-- Instances are not in the apps file, only their template is. They live in the agent's database, are not in `GET /v1/apps` (so the dashboard's Projects view does not change), and are deployed by the same blue/green pipeline as any proxied app (health gate, then the proxy switch).
-- Previews need the Caddy driver (nginx keeps the hosts in your own server blocks). The file is refused, with one issue per template, when the parent is not proxied with `port`, uses `port.host`, when `domain` has no `{pr}` or has it outside the first label, when two templates share a pattern, or when a pattern can produce a domain of a configured app or an app is named like an instance.
-- Removal is idempotent. It removes the containers (leftovers of an interrupted deployment included), the route, the database row and the images the instance pulled, except versions the parent or another instance keeps. The parent's image retention never removes an instance's version, and an instance never removes the parent's.
-- A sweeper runs every minute and removes instances past their TTL, instances above `max` (failed ones first, then the least recently deployed) and instances whose template was removed from the file (the proxy route goes at the next reconcile, within 10 seconds; removing a template needs `force`, as it removes live environments). Creating an instance beyond `max` removes failed instances first, then the least recently deployed (last deploy time, not creation), and says so in the answer. An instance whose first deployment fails is removed at once (it never served anything; the deployment stays readable by id and `GET /v1/previews` does not list it); a failed redeploy keeps the old version serving. Nothing is removed while an instance is being deployed: it is refused with `409` and the sweeper waits.
-- A preview's deployments do not raise `deployment.*` events. The pull request's status says how it went.
+| Key | Default | Meaning |
+|---|---|---|
+| `per` | none | `pull_request`: this environment is a template that generates one environment per pull request. |
+| `from` | none | The environment copied before this one's patches apply. Required with `per`. |
+| `ttl` | `168h` | How long an instance lives after its last deployment. At least `1m`. |
+| `max` | `5` | How many instances exist at once, from 1 to 100. |
+| `routes` | none | Routes of the instance. Each host must contain `{pr}`, or every preview would answer on the same name. |
+| `services` | none | Patches merged over the copied services, as in any [environment](../concepts.md). |
+
+`ttl` and `max` only apply to a template: they are refused without `per`. A project may have several templates; a request then names the one to use.
+
+The template itself is not an environment that runs: it holds no service of its own, appears as kind `template` in `GET /v2/projects/{project}/environments`, and its instances appear there with kind `instance`.
+
+## What an instance is
+
+An instance is the template's services that can run for a pull request (`container`, `static`, `files`; jobs and databases are left out), with its own hosts (`{pr}` replaced by the number). Nothing that could reach production is inherited. These keys of the copied services are dropped:
+
+- `env`, `env_file`, `secrets`, `uses` and `self`: no variable, secret, connection or database of production;
+- `run.volumes` and `run.publish`: no data and no host port;
+- `before_activate`, `after_activate` and `publish`: no migration, no publication;
+- `run.soak`, `run.verify`, `run.canary` and `run.analysis`: what only real visitors need.
+
+Patch back in `services` of the template what a preview really needs, for instance an `env` of its own or a `uses` of a scratch database.
+
+Instances are not in the project file, only their template is. They live in the agent's database, are deployed like any other environment (health gate, then the proxy switch) and are served through the [proxy](./proxy.md) like any route.
+
+## Lifecycle
+
+- **Create or redeploy.** `PUT /v2/projects/{project}/environments/{pr}` creates the instance of pull request `{pr}` (a number from 1 to 999999) or deploys a new version into it, which also renews its lifetime. Every service of the instance is deployed together with the same version.
+- **Remove.** `DELETE /v2/projects/{project}/environments/{pr}` removes the instance completely: its containers (leftovers of an interrupted deployment included), its routes, its record and the images it pulled that nothing else keeps. It answers `204`, also when the instance does not exist.
+- **Expire.** A sweeper runs every minute and removes instances past their `ttl`, instances above `max` and instances whose template was removed from the file.
+- **Evict.** Creating an instance beyond `max` removes the failed ones first, then the least recently deployed (last deployment, not creation), and says so in the answer. When none can be removed because they are being deployed, the request is refused as busy.
+- **A failed first deployment** removes the instance again: it never served anything. A failed redeployment keeps the old version serving.
+
+Removals the agent decides itself are in the [audit log](./api.md) as `preview.expire`, `preview.evict` and `preview.remove`.
+
+## API
 
 | Route | Auth | Description |
 |---|---|---|
-| `GET /v1/previews` | read token | `{"previews": [{name, app, pr, domain, url, ref, status, deployment_id, created_at, updated_at, expires_at}]}`, oldest first. `status` is `deploying`, `running` or `failed`; `ref` is the image reference of the latest deployment. |
-| `PUT /v1/previews/{app}/{pr}` | signature | Body `{"tag":"<commit sha>"}` (CI built the image), or `{"sha":"<40 hex>","source":{"url":"...","token":"..."}}` (this agent builds it: [Building on the server](./builds.md#building-on-the-server-from-a-github-app)); exactly one of the two. Creates or redeploys the instance: `202 {deployment_id, name, url, evicted}`. `404` no template for the app, `400` bad number (1 to 999999), tag, sha or source, or the app has no `build:` block, `409` a deployment of that instance is running or another build is running, `503` shutting down. The deployment is recorded with the trigger `preview`. |
-| `DELETE /v1/previews/{app}/{pr}` | signature | Removes the instance completely: `204`, also when it does not exist. `409` while one of its deployments runs. |
+| `GET /v2/projects/{project}/environments` | read token | The environments of a project: declared ones, templates and instances, with `domain`, `version`, `deployment_id`, `expires_at` and `state` for an instance. |
+| `PUT /v2/projects/{project}/environments/{pr}` | signature | Body `{"template"?, "services": {"<service>": {"tag": "…"}}}`. `template` names the environment to generate from, and may be left out when the project has only one. Each service names exactly one of `version`, `tag`, `digest` or `sha`, and every service of the instance must be there with the same target. An empty `services` deploys what the file names. Answers `201` when the instance is created and `200` when it already existed, with the environment, `created` and the `deployments` started. |
+| `DELETE /v2/projects/{project}/environments/{pr}` | signature | Removes the instance: `204`. |
+
+Errors are the [common ones](./api.md): `404` for an unknown project, `400` for a bad number or a version that does not fit the services, `409` while a deployment of the instance runs. A deployment started this way is recorded with the trigger `preview`.
+
+A preview's deployments do not raise `deployment.*` notifications: the pull request's status says how it went.
+
+Every preview host gets its own certificate from the certificate authority. To cover them all with one wildcard certificate, add it to `platform.proxy.certificates` ([Reverse proxy](./proxy.md#platformproxy)) and name it in the template's routes with `tls: {certificate: <name>}`.

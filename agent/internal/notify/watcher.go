@@ -4,37 +4,38 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
-// AppState is what the watcher needs to know about one configured app.
-type AppState struct {
-	Name string
-	// Present is false when the app has no container: not deployed yet, or gone.
+// ServiceState is what the watcher needs to know about one container service of the configuration.
+type ServiceState struct {
+	Ref model.Ref
+	// Present is false when the service has no container: not deployed yet, or gone.
 	Present    bool
 	Running    bool
 	Restarting bool
 	Health     string // "starting", "healthy", "unhealthy" or "" without a HEALTHCHECK
 	ExitCode   int
-	// Busy means a deployment is changing the app right now: its container is
+	// Busy means a deployment is changing the service right now: its container is
 	// expected to stop, start and be unhealthy for a while.
 	Busy bool
-	// Stopped means the file stops the app (enabled: false): its container is meant to be down, which is no outage, and
-	// no other field says anything.
+	// Stopped means the file stops the service (enabled: false): its container is meant to be down, which is no outage,
+	// and no other field says anything.
 	Stopped bool
 }
 
-// Source reports the state of every configured app.
+// Source reports the state of every container service of the configuration.
 type Source interface {
-	Observe(ctx context.Context) ([]AppState, error)
+	Observe(ctx context.Context) ([]ServiceState, error)
 }
 
-// Watcher turns changes in app state into app.down and app.recovered events.
+// Watcher turns changes in service state into service.down and service.recovered events.
 //
 // An alert needs several bad observations in a row, so a restart or a deploy
-// that takes a few seconds does not page anyone, and an app is announced once
+// that takes a few seconds does not page anyone, and a service is announced once
 // when it goes down and once when it is back, not on every observation.
 type Watcher struct {
 	src       Source
@@ -43,31 +44,33 @@ type Watcher struct {
 	threshold int
 	log       *slog.Logger
 	now       func() time.Time
-	apps      map[string]*watched
-	// cooldown is how long after an app.down the next one for the same app is held back; 0 sends every one.
-	cooldown time.Duration
-	// record, when set, is told when an app goes down and when it is up again: see AvailabilityWatcher.
+	services  map[model.Ref]*watched
+	// cooldown is how long (a time.Duration) after a service.down the next one for the same service is held back; 0
+	// sends every one. It is atomic because a reload of the configuration changes it while the watcher runs.
+	cooldown atomic.Int64
+	// record, when set, is told when a service goes down and when it is up again: see NewAvailabilityWatcher.
 	record AvailabilitySink
 }
 
-// Observation rhythm of the app watcher: three bad observations 15 s apart make an app down, so a restart or a slow deploy
-// stays quiet. The alerts and the availability record use the same, so that they say the same thing.
+// Observation rhythm of the service watcher: three bad observations 15 s apart make a service down, so a restart or a
+// slow deploy stays quiet. The alerts and the availability record use the same, so that they say the same thing.
 const (
 	WatchEvery     = 15 * time.Second
 	WatchThreshold = 3
 )
 
-// AvailabilitySink keeps the app's up and down transitions.
+// AvailabilitySink keeps the service's up and down transitions. *store.Store is one.
 type AvailabilitySink interface {
-	// AppDownStates says, for each app on record, whether it was down at its last transition.
-	AppDownStates(ctx context.Context) (map[string]bool, error)
-	RecordAppState(ctx context.Context, app string, down bool, at time.Time) error
+	// DownStates says, for each service on record, whether it was down at its last transition.
+	DownStates(ctx context.Context) (map[model.Ref]bool, error)
+	RecordTransition(ctx context.Context, ref model.Ref, down bool, at time.Time) error
 }
 
-// NewAvailabilityWatcher watches the apps like the one behind the alerts, and records when each goes down and comes back
-// instead of sending anything. It judges the same way (the consecutive-observation threshold, no verdict while an app is
-// being deployed or warming up) but not the alert cooldown: an app that is down is recorded as down whether or not its
-// alert was held back. An incident that was open when the agent stopped stays open until the app is seen healthy.
+// NewAvailabilityWatcher watches the services like the one behind the alerts, and records when each goes down and comes
+// back instead of sending anything. It judges the same way (the consecutive-observation threshold, no verdict while a
+// service is being deployed or warming up) but not the alert cooldown: a service that is down is recorded as down
+// whether or not its alert was held back. An incident that was open when the agent stopped stays open until the service
+// is seen healthy.
 func NewAvailabilityWatcher(src Source, sink AvailabilitySink, log *slog.Logger) *Watcher {
 	w := NewWatcher(src, func(Event) {}, WatchEvery, WatchThreshold, log)
 	w.record = sink
@@ -75,39 +78,40 @@ func NewAvailabilityWatcher(src Source, sink AvailabilitySink, log *slog.Logger)
 }
 
 type watched struct {
-	seen     bool // the app has had a container while we were watching
+	seen     bool // the service has had a container while we were watching
 	bad      int
-	down     bool // the app is down for the availability record: bad reached the threshold, no recovery since
-	recorded bool // the record has a state for the app
+	down     bool // the service is down for the availability record: bad reached the threshold, no recovery since
+	recorded bool // the record has a state for the service
 	alerted  bool
-	held     bool // an app.down is waiting for the cooldown to end
+	held     bool // a service.down is waiting for the cooldown to end
 	since    time.Time
-	lastDown time.Time // when app.down was last sent for the app
+	lastDown time.Time // when service.down was last sent for the service
 }
 
 // NewWatcher watches src every interval; threshold consecutive bad
-// observations make an app "down".
+// observations make a service "down".
 func NewWatcher(src Source, emit func(Event), every time.Duration, threshold int, log *slog.Logger) *Watcher {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Watcher{src: src, emit: emit, every: every, threshold: threshold, log: log, now: time.Now, apps: map[string]*watched{}}
+	return &Watcher{src: src, emit: emit, every: every, threshold: threshold, log: log, now: time.Now, services: map[model.Ref]*watched{}}
 }
 
-// SetCooldown holds back an app.down while the previous one for the same app is younger than d: a flapping app
-// then sends one pair of messages per cooldown, not one per cycle. The first app.down of an app is never held.
-func (w *Watcher) SetCooldown(d time.Duration) { w.cooldown = d }
+// SetCooldown holds back a service.down while the previous one for the same service is younger than d: a flapping
+// service then sends one pair of messages per cooldown, not one per cycle. The first service.down of a service is never
+// held. It may be called while the watcher runs.
+func (w *Watcher) SetCooldown(d time.Duration) { w.cooldown.Store(int64(d)) }
 
-// problem describes what is wrong with an app, or "" if nothing is.
-func problem(a AppState) string {
+// problem describes what is wrong with a service, or "" if nothing is.
+func problem(s ServiceState) string {
 	switch {
-	case !a.Present:
+	case !s.Present:
 		return "The container is gone"
-	case a.Restarting:
+	case s.Restarting:
 		return "The container keeps restarting"
-	case !a.Running:
-		return fmt.Sprintf("The container is not running (exit code %d)", a.ExitCode)
-	case a.Health == "unhealthy":
+	case !s.Running:
+		return fmt.Sprintf("The container is not running (exit code %d)", s.ExitCode)
+	case s.Health == "unhealthy":
 		return "The container is unhealthy"
 	}
 	return ""
@@ -119,21 +123,22 @@ func (w *Watcher) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	listed := make(map[string]bool, len(states))
+	listed := make(map[model.Ref]bool, len(states))
+	cooldown := time.Duration(w.cooldown.Load())
 	for _, a := range states {
-		listed[a.Name] = true
-		st := w.apps[a.Name]
+		listed[a.Ref] = true
+		st := w.services[a.Ref]
 		if st == nil {
 			st = &watched{}
-			w.apps[a.Name] = st
+			w.services[a.Ref] = st
 		}
 		if a.Stopped {
-			// Down on purpose: nothing to alert, and an incident that was open ends here, as it would if the app came back.
-			// Whatever follows (the app started again) is judged afresh.
+			// Down on purpose: nothing to alert, and an incident that was open ends here, as it would if the service came
+			// back. Whatever follows (the service started again) is judged afresh.
 			st.bad, st.alerted, st.held = 0, false, false
 			if st.down {
 				st.down = false
-				w.persist(ctx, a.Name, false)
+				w.persist(ctx, a.Ref, false)
 			}
 			continue
 		}
@@ -151,23 +156,23 @@ func (w *Watcher) Check(ctx context.Context) error {
 			st.bad++
 			if st.bad >= w.threshold && !st.down {
 				st.down, st.recorded = true, true
-				w.persist(ctx, a.Name, true)
+				w.persist(ctx, a.Ref, true)
 			}
 			if st.bad >= w.threshold && !st.alerted {
 				now := w.now()
-				if !st.lastDown.IsZero() && now.Sub(st.lastDown) < w.cooldown {
-					// A flapping app: the last alert is too recent. If it is still down when the cooldown ends,
+				if !st.lastDown.IsZero() && now.Sub(st.lastDown) < cooldown {
+					// A flapping service: the last alert is too recent. If it is still down when the cooldown ends,
 					// it alerts then; if it came back before, nobody is told about the blip.
 					if !st.held {
 						st.held = true
-						w.log.Info("app.down held back: the app alerted recently", "app", a.Name, "cooldown", w.cooldown)
+						w.log.Info("service.down held back: the service alerted recently", "ref", a.Ref.String(), "cooldown", cooldown)
 					}
 					continue
 				}
 				st.alerted, st.held, st.since, st.lastDown = true, false, now, now
 				w.emit(Event{
-					Type: config.EventAppDown, Severity: SeverityCritical, App: a.Name,
-					Title: a.Name + " is down", Message: p + ".",
+					Type: EventServiceDown, Severity: SeverityCritical, Ref: a.Ref,
+					Title: a.Ref.String() + " is down", Message: p + ".",
 				})
 			}
 			continue
@@ -175,22 +180,22 @@ func (w *Watcher) Check(ctx context.Context) error {
 		st.bad, st.held = 0, false
 		if st.down || !st.recorded {
 			st.down, st.recorded = false, true
-			w.persist(ctx, a.Name, false) // the first healthy verdict of an app starts its record
+			w.persist(ctx, a.Ref, false) // the first healthy verdict of a service starts its record
 		}
 		if st.alerted {
 			st.alerted = false
 			w.emit(Event{
-				Type: config.EventAppRecovered, Severity: SeverityInfo, App: a.Name,
-				Title:   a.Name + " is back",
+				Type: EventServiceRecovered, Severity: SeverityInfo, Ref: a.Ref,
+				Title:   a.Ref.String() + " is back",
 				Message: fmt.Sprintf("It was down for %s.", w.now().Sub(st.since).Round(time.Second)),
 			})
 		}
 	}
-	// An app that left the configuration while down is no longer down: its incident ends with it.
-	for name, st := range w.apps {
-		if !listed[name] && st.down {
+	// A service that left the configuration while down is no longer down: its incident ends with it.
+	for ref, st := range w.services {
+		if !listed[ref] && st.down {
 			st.down, st.bad, st.alerted, st.held = false, 0, false, false
-			w.persist(ctx, name, false)
+			w.persist(ctx, ref, false)
 		}
 	}
 	return nil
@@ -198,32 +203,32 @@ func (w *Watcher) Check(ctx context.Context) error {
 
 // persist tells the availability record about a transition. A record that cannot be written is logged, not retried: the
 // next transition writes its own row.
-func (w *Watcher) persist(ctx context.Context, app string, down bool) {
+func (w *Watcher) persist(ctx context.Context, ref model.Ref, down bool) {
 	if w.record == nil {
 		return
 	}
-	if err := w.record.RecordAppState(ctx, app, down, w.now()); err != nil && ctx.Err() == nil {
-		w.log.Warn("app availability could not be recorded", "app", app, "down", down, "err", err)
+	if err := w.record.RecordTransition(ctx, ref, down, w.now()); err != nil && ctx.Err() == nil {
+		w.log.Warn("service availability could not be recorded", "ref", ref.String(), "down", down, "err", err)
 	}
 }
 
-// seed loads the state the record ended with, so that an app that was down when the agent stopped is still one now, and
-// an app that was up is not recorded as newly seen.
+// seed loads the state the record ended with, so that a service that was down when the agent stopped is still one now, and
+// a service that was up is not recorded as newly seen.
 func (w *Watcher) seed(ctx context.Context) {
 	if w.record == nil {
 		return
 	}
-	known, err := w.record.AppDownStates(ctx)
+	known, err := w.record.DownStates(ctx)
 	if err != nil {
-		w.log.Warn("app availability could not be read", "err", err)
+		w.log.Warn("service availability could not be read", "err", err)
 		return
 	}
-	for app, down := range known {
+	for ref, down := range known {
 		st := &watched{recorded: true, down: down}
 		if down {
 			st.seen = true // it has been judged: a missing container counts against it
 		}
-		w.apps[app] = st
+		w.services[ref] = st
 	}
 }
 
@@ -238,7 +243,7 @@ func (w *Watcher) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			if err := w.Check(ctx); err != nil && ctx.Err() == nil {
-				w.log.Warn("app watcher could not observe the apps", "err", err)
+				w.log.Warn("service watcher could not observe the services", "err", err)
 			}
 		}
 	}

@@ -26,7 +26,7 @@ const bundled = { version: "v0.2.0" };
 vi.mock("@/lib/agent", async (importOriginal) => ({
   ...(await importOriginal<typeof AgentModule>()),
   agentFor: () => ({
-    info: async () => {
+    get: async () => {
       if (reported.version === "") throw new Error("the agent on this server is not connected to the dashboard");
       return { version: reported.version, read_only: false };
     },
@@ -135,7 +135,7 @@ describe("connectProgressAction", () => {
     expect(await connectProgressAction(since)).toEqual({ connected: true, serverId: made.id, name: "marc-mac", serves: false });
   });
 
-  it("notices a server that runs apps too, and says so", async () => {
+  it("notices a server that runs services too, and says so", async () => {
     const since = Date.now();
     const made = relayServer("vps-1", true);
     expect(await connectProgressAction(since)).toEqual({ connected: true, serverId: made.id, name: "vps-1", serves: true });

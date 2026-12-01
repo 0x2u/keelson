@@ -1,0 +1,42 @@
+# /etc/keelson/server.yaml : what belongs to the machine, not to a project.
+schema: 2
+kind: server
+server: node-a                      # how this server is named in project files and in messages
+
+platform:
+  proxy:
+    type: caddy
+    acme_email: ops@example.com
+    access_log: /var/log/keelson/access.log
+    trusted_proxies: [173.245.48.0/20]   # e.g. Cloudflare ranges
+    client_ip_header: CF-Connecting-IP
+    certificates:
+      - {name: origin, cert_file: /etc/keelson/tls/origin.pem, key_file: /etc/keelson/tls/origin.key}
+  postgres: {version: 16, memory: 512m}     # the shared PostgreSQL: a platform service, not a project's
+  build_limits: {memory: 2g, cpus: 2, timeout: 15m, keep_images: 5}
+  builds: {parallel: 1, queue: 20}
+  labels: {arch: amd64, os: linux}
+  allow: [host_steps]                    # monorepo and sqlite-app run a command on the host
+  retention: {deployments: 200, logs: 30d, artifacts: 14d, stats: 30d}
+
+connections:                        # the non-secret half; the secret half is write-only on this server
+  telegram/ops:   {type: telegram, chat_id: "-1001234567890"}
+  webhook/pager:  {type: webhook, url: https://hooks.example.com/keelson}
+  heartbeat/hc:   {type: heartbeat, url: https://hc-ping.com/your-uuid, every: 5m}
+  registry/ghcr:  {type: registry, host: ghcr.io, username: ci-bot}
+  telegram/shop-bot:   {type: telegram, chat_id: "-1001111111111"}
+  telegram/shop-alerts: {type: telegram, chat_id: "-1002222222222"}
+  variables/queue: {type: variables, keys: [QUEUE_URL, QUEUE_TOKEN]}
+  discord/helper: {type: discord, application_id: "123456789012345678", public_key: 0123abcd}
+  s3/backups:     {type: s3, endpoint: https://s3.example.com, region: eu, bucket: backups, access_key_id: AKIA...}
+
+registries: [registry/ghcr]
+
+notifications:
+  events: [deployment.failed, deployment.rolled_back, deployment.rollback_failed, service.down, service.recovered, job.failed]
+  channels: [telegram/ops, webhook/pager, heartbeat/hc]
+  thresholds: {disk_percent: 90, memory_percent: 90, cert_warn_days: 14}
+  cooldown: 30m
+
+observed:                            # visible, not managed; `adopt` turns one into a container service
+  - {container: legacy-api}

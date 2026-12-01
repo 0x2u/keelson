@@ -4,62 +4,52 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
-// AuditLog stores and lists the requests the agent acted on.
-type AuditLog interface {
-	AddAudit(ctx context.Context, e store.AuditEntry) error
-	Audit(ctx context.Context, limit int, before int64) ([]store.AuditEntry, error)
-}
-
 // HeaderActor names who sent a signed request ("dashboard", "ci"). It is not signed: it labels the audit log,
 // it does not authenticate anyone (only holders of the deploy secret can send a signed request at all).
 const HeaderActor = "X-Keelson-Actor"
 
-// auditActions names the routes worth recording. A route that is absent, or maps to "", is not recorded:
-// validating a document happens at every pause in typing and would drown the log.
+// auditActions names the routes worth recording. A route that is absent, or maps to "", is not recorded: validating a
+// document happens at every pause in typing and would drown the log. The actions are the vocabulary of the audit log; what
+// a request carried (a secret, an identity) is never part of it.
 var auditActions = map[string]string{
-	"POST /v1/apps/{app}/deploy":                  "deploy",
-	"POST /v1/apps/{app}/rollback":                "rollback",
-	"POST /v1/apps/{app}/build":                   "build",
-	"POST /v1/builds":                             "build",
-	"POST /v1/apps/{app}/image/export":            "image.export",
-	"POST /v1/images/export":                      "image.export",
-	"PUT /v1/apps/{app}/image/{tag}":              "image.import",
-	"POST /v1/containers/{name}/start":            "container.start",
-	"POST /v1/containers/{name}/restart":          "container.restart",
-	"POST /v1/jobs/{name}/run":                    "job.run",
-	"PUT /v1/config":                              "config.update",
-	"POST /v1/config/versions/{id}/restore":       "config.restore",
-	"PUT /v1/config/apps/{name}":                  "app.save",
-	"DELETE /v1/config/apps/{name}":               "app.delete",
-	"PUT /v1/config/jobs/{name}":                  "job.save",
-	"DELETE /v1/config/jobs/{name}":               "job.delete",
-	"PUT /v1/config/notifications":                "notifications.save",
-	"PUT /v1/config/databases/{name}":             "database.save",
-	"DELETE /v1/config/databases/{name}":          "database.delete",
-	"POST /v1/databases/{name}/restore":           "database.restore",
-	"POST /v1/databases/{name}/verify-key":        "database.verify_key",
-	"POST /v1/databases/{name}/restore-test":      "database.restore_test",
-	"POST /v1/notifications/test":                 "notifications.test",
-	"PUT /v1/previews/{app}/{pr}":                 "preview.deploy",
-	"DELETE /v1/previews/{app}/{pr}":              "preview.remove",
-	"PUT /v1/config/previews/{app}":               "preview.save",
-	"DELETE /v1/config/previews/{app}":            "preview.delete",
-	"PUT /v1/projects/{name}/config":              "project.save",
-	"DELETE /v1/projects/{name}/config":           "project.delete",
-	"POST /v1/projects/{name}/split":              "project.split",
-	"PUT /v1/apps/{app}/env":                      "env.set", // env.unset when the request only removes keys
-	"DELETE /v1/apps/{app}/env":                   "env.delete",
-	"PUT /v1/build-vars/{app}":                    "build_vars.set", // build_vars.remove when the request only removes names
-	"DELETE /v1/build-vars/{app}":                 "build_vars.remove",
-	"POST /v1/postgres/databases":                 "postgres.create",
-	"DELETE /v1/postgres/databases/{name}":        "postgres.drop",
-	"POST /v1/postgres/databases/{name}/password": "postgres.password",
+	"PUT /v2/projects/{project}/config":                        "project.save",
+	"PATCH /v2/projects/{project}/config":                      "project.edit",
+	"DELETE /v2/projects/{project}":                            "project.delete",
+	"POST /v2/projects/{project}/config/versions/{id}/restore": "project.restore",
+	"PUT /v2/server/config":                                    "server.save",
+	"PATCH /v2/server/config":                                  "server.edit",
+	"POST /v2/server/config/versions/{id}/restore":             "server.restore",
+	"POST /v2/services/{ref}/actions":                          "service.action",
+	"POST /v2/services/{ref}/deployments":                      "deploy",
+	"POST /v2/deployments/{id}/cancel":                         "deployment.cancel",
+	"POST /v2/deployments/{id}/approve":                        "deployment.approve",
+	"POST /v2/deployments/{id}/reject":                         "deployment.reject",
+	"POST /v2/deployments/{id}/retry":                          "deployment.retry",
+	"POST /v2/services/{ref}/rollback":                         "rollback",
+	"POST /v2/services/{ref}/promote":                          "promote",
+	"PUT /v2/projects/{project}/environments/{pr}":             "preview.deploy",
+	"DELETE /v2/projects/{project}/environments/{pr}":          "preview.remove",
+	"POST /v2/services/{ref}/runs":                             "job.run",
+	"POST /v2/services/{ref}/backups":                          "database.backup",
+	"POST /v2/services/{ref}/restore":                          "database.restore",
+	"POST /v2/services/{ref}/restore-test":                     "database.restore_test",
+	"POST /v2/services/{ref}/verify-key":                       "database.verify_key",
+	"POST /v2/services/{ref}/clone":                            "database.clone",
+	"POST /v2/services/{ref}/rotate-password":                  "database.rotate_password",
+	"PUT /v2/secrets":                                          "secrets.set", // secrets.unset when the request only removes names
+	"DELETE /v2/secrets":                                       "secrets.delete",
+	"PUT /v2/connections/{type}/{name}":                        "connection.set",
+	"DELETE /v2/connections/{type}/{name}":                     "connection.delete",
+	"POST /v2/connections/{type}/{name}/test":                  "connection.test",
+	"POST /v2/server/observed/{container}/adopt":               "observed.adopt",
+	"POST /v2/notifications/test":                              "notifications.test",
+	"POST /v2/artifacts/export":                                "artifact.export",
+	"PUT /v2/artifacts/import":                                 "artifact.import",
 }
 
 type auditNoteKey struct{}
@@ -84,11 +74,7 @@ func noteAuditAction(r *http.Request, action string) {
 // The status a handler wrote is read from the request log's statusRecorder (server.go), which wraps every response;
 // it stays 0 when a handler writes a body without choosing a status, which means 200.
 // serveAudited runs an authenticated request and records it afterwards, with the status it got.
-func (s *server) serveAudited(w http.ResponseWriter, r *http.Request, next http.Handler) {
-	if s.deploy.Audit == nil {
-		next.ServeHTTP(w, r)
-		return
-	}
+func (s *Server) serveAudited(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	note := &auditNote{}
 	r = r.WithContext(context.WithValue(r.Context(), auditNoteKey{}, note))
 	rec := &statusRecorder{ResponseWriter: w}
@@ -107,7 +93,7 @@ func (s *server) serveAudited(w http.ResponseWriter, r *http.Request, next http.
 	}
 	detail := note.detail
 	if detail == "" {
-		detail = firstNonEmpty(r.PathValue("app"), r.PathValue("name"), r.PathValue("id"))
+		detail = pathDetail(r)
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -118,7 +104,7 @@ func (s *server) serveAudited(w http.ResponseWriter, r *http.Request, next http.
 		Method: r.Method, Path: r.URL.Path, Action: action, Status: status, Detail: detail,
 	}
 	// The request has been answered: a failure to record it must not turn into an error for the caller.
-	if err := s.deploy.Audit.AddAudit(context.WithoutCancel(r.Context()), e); err != nil {
+	if err := s.d.Store.AddAudit(context.WithoutCancel(r.Context()), e); err != nil {
 		s.log.Error("record audit entry", "err", err)
 	}
 }
@@ -146,35 +132,11 @@ func cleanActor(s string) string {
 	return s
 }
 
-func (s *server) listAudit(w http.ResponseWriter, r *http.Request) {
-	limit := 50
-	if v := r.URL.Query().Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 200 {
-			writeError(w, http.StatusBadRequest, "limit must be between 1 and 200")
-			return
-		}
-		limit = n
+// pathDetail is what the entry says it was about when the handler did not say: the reference, project, deployment or
+// connection the path names.
+func pathDetail(r *http.Request) string {
+	if t, n := r.PathValue("type"), r.PathValue("name"); t != "" && n != "" {
+		return t + "/" + n
 	}
-	var before int64
-	if v := r.URL.Query().Get("before"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || n < 1 {
-			writeError(w, http.StatusBadRequest, "before must be an entry id")
-			return
-		}
-		before = n
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
-	defer cancel()
-	entries, err := s.deploy.Audit.Audit(ctx, limit, before)
-	if err != nil {
-		s.log.Error("list audit", "err", err)
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	if entries == nil {
-		entries = []store.AuditEntry{}
-	}
-	writeJSON(w, http.StatusOK, entries)
+	return firstNonEmpty(r.PathValue("ref"), r.PathValue("project"), r.PathValue("id"), r.PathValue("container"))
 }

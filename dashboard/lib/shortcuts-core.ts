@@ -6,10 +6,10 @@
 export const GO_SHORTCUTS: { key: string; label: string; href: string }[] = [
   { key: "h", label: "Home", href: "/" },
   { key: "p", label: "Projects", href: "/projects" },
+  { key: "e", label: "Environments", href: "/environments" },
   { key: "s", label: "Servers", href: "/servers" },
-  { key: "d", label: "Databases", href: "/databases" },
-  { key: "j", label: "Jobs", href: "/jobs" },
   { key: "a", label: "Activity", href: "/activity" },
+  { key: "c", label: "Connections", href: "/settings/connections" },
 ];
 
 /** How long "g" waits for the letter after it. */
@@ -35,7 +35,7 @@ export const SHORTCUT_SHEET: { title: string; items: { keys: string[]; label: st
   },
 ];
 
-export const PALETTE_FOOTER = "↑↓ move · ↵ open · esc close · g then h p s d j a go to · ? shortcuts";
+export const PALETTE_FOOTER = "↑↓ move · ↵ open · esc close · g then h p e s a c go to · ? shortcuts";
 
 /** What of a key event the shortcuts read: an event, or a stand-in for one. */
 export interface KeyLike {

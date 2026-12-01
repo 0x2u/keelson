@@ -46,7 +46,7 @@ func rootOrSlash(root string) string {
 const settleTime = 5 * time.Second
 
 // InstallConnected sets this server up to connect out to a dashboard, or with o.Upgrade replaces the program of one that
-// already does. The server serves apps like a directly reached one; the difference is the transport: the agent dials
+// already does. The server serves services like a directly reached one; the difference is the transport: the agent dials
 // the dashboard (no port is opened, no certificate is made) and the dashboard's requests come back over that connection.
 //
 // The order keeps a failure harmless. The dashboard is asked first, and a refused code leaves nothing behind, not even
@@ -102,7 +102,7 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 	if err := mkdir(sys, p.ConfDir(), 0o750, "root", ServiceUser); err != nil {
 		return Connected{}, err
 	}
-	// The agent rewrites its apps file by renaming a new one over it, so it needs write access to the directory.
+	// The agent rewrites its configuration files by renaming new ones over them, so it needs write access to the directory.
 	if err := mkdir(sys, p.ConfigDir(), 0o750, ServiceUser, ServiceUser); err != nil {
 		return Connected{}, err
 	}
@@ -131,10 +131,8 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 		if err := put(sys, p.DeploySecret(), []byte(reg.DeploySecret+"\n"), 0o640, "root", ServiceUser); err != nil {
 			return Connected{}, err
 		}
-		if !fileExists(p.Apps()) {
-			if err := put(sys, p.Apps(), []byte(starterApps), 0o640, ServiceUser, ServiceUser); err != nil {
-				return Connected{}, err
-			}
+		if err := ensureConfig(sys, p); err != nil {
+			return Connected{}, err
 		}
 		// The last of the files: a directory that has it is complete.
 		if err := put(sys, p.Relay(), reg.RelayJSON, 0o640, "root", ServiceUser); err != nil {

@@ -1,0 +1,19 @@
+# The server file of the capture: the script gives the admin address of its stand-in for Caddy.
+# Nothing here reaches the network: a connection is declared, and no notification channel uses it.
+schema: 2
+kind: server
+server: node-a
+
+platform:
+  proxy:
+    type: caddy
+    admin: http://127.0.0.1:@ADMIN_PORT@
+    acme_email: ops@example.com
+  retention: {deployments: 100}
+
+connections:
+  s3/backups: {type: s3, endpoint: https://s3.example.com, region: eu, bucket: backups, access_key_id: AKIAEXAMPLE}
+  telegram/ops: {type: telegram, chat_id: "-1001234567890"}
+
+observed:
+  - {container: legacy-api}

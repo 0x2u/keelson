@@ -1,22 +1,12 @@
 import Link from "next/link";
-import { ChevronRightIcon, CloudIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import { ICONS } from "@/lib/icons";
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { StatusDot } from "@/components/status";
 import { INLINE_LINK, InlineLink, PageSection, TableCard } from "@/components/layout";
 import { EmptyState } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { notificationsHref } from "@/lib/redirects-core";
 import { notificationStatus, type NotificationState, type SettingsCard, type SettingsStatus } from "@/lib/settings-core";
-
-const ICON: Record<SettingsCard["id"], ComponentType<{ className?: string }>> = {
-  security: ICONS.security,
-  backup: ICONS.backup,
-  "api-tokens": ICONS.secret,
-  github: ICONS.source,
-  cloudflare: CloudIcon,
-};
 
 export interface ServerNotifications {
   id: string;
@@ -34,28 +24,24 @@ function StatusLine({ status }: { status: SettingsStatus }) {
   );
 }
 
-function SectionCard({ card }: { card: SettingsCard }) {
-  const Icon = ICON[card.id];
+/** One section of the settings: its name and what it is for, and where it stands. The whole row is the link. */
+function SectionRow({ card }: { card: SettingsCard }) {
   return (
-    <Link
-      href={card.href}
-      data-card={card.id}
-      className="group block min-w-0 rounded-xl focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-    >
-      <Card className="h-full transition-colors group-hover:border-foreground/25">
-        <CardHeader className="gap-2">
-          <CardTitle className="flex items-center gap-2">
-            <Icon aria-hidden className="size-4 text-muted-foreground" />
-            {card.title}
-            <ChevronRightIcon aria-hidden className="ml-auto size-4 text-muted-foreground" />
-          </CardTitle>
-          <CardDescription>{card.description}</CardDescription>
-        </CardHeader>
-        <CardContent>
+    <li data-card={card.id}>
+      <Link
+        href={card.href}
+        className="group flex flex-col gap-1 px-4 py-3 outline-none hover:bg-muted/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset sm:flex-row sm:items-center sm:gap-6"
+      >
+        <div className="min-w-0 sm:flex-1">
+          <p className="text-sm font-medium">{card.title}</p>
+          <p className="text-sm text-muted-foreground">{card.description}</p>
+        </div>
+        <div className="min-w-0 sm:w-72 sm:shrink-0">
           <StatusLine status={card.status} />
-        </CardContent>
-      </Card>
-    </Link>
+        </div>
+        <ChevronRightIcon aria-hidden className="hidden size-4 shrink-0 text-muted-foreground group-hover:text-foreground sm:block" />
+      </Link>
+    </li>
   );
 }
 
@@ -88,15 +74,15 @@ export function SettingsIndex({
         <h2 id="settings-sections" className="sr-only">
           Sections
         </h2>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <ul className="divide-y overflow-hidden rounded-lg border">
           {cards.map((card) => (
-            <SectionCard key={card.id} card={card} />
+            <SectionRow key={card.id} card={card} />
           ))}
-        </div>
+        </ul>
       </section>
 
       <PageSection id="settings-notifications" title="Notifications">
-        <p className="text-sm text-muted-foreground">Where each server reports deployments, apps going down and failing jobs. Set per server.</p>
+        <p className="text-sm text-muted-foreground">Where each server reports deployments, services going down and failing jobs. Set per server.</p>
         {notifications.length === 0 ? (
           <div data-testid="notifications-empty">
             <EmptyState
@@ -118,7 +104,7 @@ export function SettingsIndex({
             <ul className="divide-y" data-testid="notifications">
               {notifications.map((s) => (
                 <li key={s.id} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4" data-server={s.id}>
-                  <InlineLink href={notificationsHref(s.id)} className="text-sm">
+                  <InlineLink href="/settings/notifications" className="text-sm">
                     {s.name}
                   </InlineLink>
                   <StatusLine status={notificationStatus(s.state)} />

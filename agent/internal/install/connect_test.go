@@ -58,7 +58,7 @@ func TestConnectedInstallWritesOnlyWhatAnOutboundServerNeeds(t *testing.T) {
 		t.Errorf("connected: %+v", c)
 	}
 	for path, want := range map[string]os.FileMode{
-		p.Token(): 0o640, p.DeploySecret(): 0o640, p.Relay(): 0o640, p.Apps(): 0o640, p.Binary(): 0o755, p.Unit(): 0o644,
+		p.Token(): 0o640, p.DeploySecret(): 0o640, p.Relay(): 0o640, p.Server(): 0o640, p.Binary(): 0o755, p.Unit(): 0o644,
 		p.ConfDir(): 0o750, p.ConfigDir(): 0o750, p.DataDir(): 0o700,
 	} {
 		if got := mode(t, path); got != want {
@@ -66,7 +66,7 @@ func TestConnectedInstallWritesOnlyWhatAnOutboundServerNeeds(t *testing.T) {
 		}
 	}
 	for path, owner := range map[string]string{
-		p.Token(): "root:keelson", p.DeploySecret(): "root:keelson", p.Relay(): "root:keelson", p.Apps(): "keelson:keelson",
+		p.Token(): "root:keelson", p.DeploySecret(): "root:keelson", p.Relay(): "root:keelson", p.Server(): "keelson:keelson",
 		p.ConfDir(): "root:keelson", p.ConfigDir(): "keelson:keelson", p.DataDir(): "keelson:keelson",
 	} {
 		if r.sys.owners[path] != owner {
@@ -76,8 +76,8 @@ func TestConnectedInstallWritesOnlyWhatAnOutboundServerNeeds(t *testing.T) {
 	if r.read("etc/keelson/token") != testToken+"\n" || r.read("etc/keelson/deploy-secret") != testSecret+"\n" || r.read("etc/keelson/relay.json") != testRelay {
 		t.Error("the files hold what the registration gave")
 	}
-	if r.read("etc/keelson/config/apps.yaml") != starterApps {
-		t.Errorf("apps file: %q", r.read("etc/keelson/config/apps.yaml"))
+	if r.read("etc/keelson/config/server.yaml") != StarterServer || !exists(p.ProjectsDir()) {
+		t.Errorf("starter configuration: %q", r.read("etc/keelson/config/server.yaml"))
 	}
 	// Nothing for a listener: no certificates, no enrolment directory, no install record, no firewall.
 	for _, absent := range []string{p.TLSDir(), p.EnrollDir(), p.Meta(), p.Sudoers()} {
@@ -91,7 +91,7 @@ func TestConnectedInstallWritesOnlyWhatAnOutboundServerNeeds(t *testing.T) {
 
 	unit := r.read("etc/systemd/system/keelson-agent.service")
 	for _, want := range []string{
-		"ExecStart=/usr/local/bin/keelson-agent serve --relay-file /etc/keelson/relay.json --listen= --token-file /etc/keelson/token --deploy-secret-file /etc/keelson/deploy-secret --apps /etc/keelson/config/apps.yaml --data-dir /var/lib/keelson\n",
+		"ExecStart=/usr/local/bin/keelson-agent run --relay-file /etc/keelson/relay.json --listen= --token-file /etc/keelson/token --deploy-secret-file /etc/keelson/deploy-secret --config-dir /etc/keelson/config --data-dir /var/lib/keelson\n",
 		"User=keelson", "NoNewPrivileges=yes", "ProtectSystem=full", "ReadWritePaths=/etc/keelson/config -/etc/keelson/enroll /var/lib/keelson",
 		"\nRestart=always\nRestartPreventExitStatus=78\n", "\nTimeoutStopSec=180\n",
 	} {
@@ -196,7 +196,7 @@ func TestUpgradeKeepsTheConnectedServerAndItsSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := map[string]string{}
-	for _, f := range []string{"etc/keelson/token", "etc/keelson/deploy-secret", "etc/keelson/relay.json", "etc/keelson/config/apps.yaml"} {
+	for _, f := range []string{"etc/keelson/token", "etc/keelson/deploy-secret", "etc/keelson/relay.json", "etc/keelson/config/server.yaml"} {
 		files[f] = r.read(f)
 	}
 	unitBefore := r.read("etc/systemd/system/keelson-agent.service")
@@ -296,7 +296,7 @@ func TestUninstallOfAConnectedServerRemovesItsCredential(t *testing.T) {
 	if !strings.Contains(joined(rep.Removed), "/etc/keelson/relay.json") {
 		t.Errorf("relay.json must be in the report: %v", rep.Removed)
 	}
-	if !exists(p.Token()) || !exists(p.Apps()) || !exists(p.DataDir()) {
+	if !exists(p.Token()) || !exists(p.Server()) || !exists(p.DataDir()) {
 		t.Error("without --purge the apps file, secrets and data stay")
 	}
 

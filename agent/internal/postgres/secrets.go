@@ -12,8 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"github.com/0x2u/keelson/agent/internal/config"
 )
 
 func (m *Manager) stateDir() string { return filepath.Join(m.dir, stateDirName) }
@@ -21,15 +19,10 @@ func (m *Manager) stateDir() string { return filepath.Join(m.dir, stateDirName) 
 // superFile holds the password of the instance's superuser.
 func (m *Manager) superFile() string { return filepath.Join(m.stateDir(), "superuser.pw") }
 
-// roleFile holds the password of a database's role. It is the password_file of the database's entry in the apps file,
-// so the backup and restore code reads it like any other.
-func (m *Manager) roleFile(name string) string {
-	return filepath.Join(m.stateDir(), "roles", name+".pw")
+// roleFile holds the password of a database's role, named by its identifier (see Identifier).
+func (m *Manager) roleFile(identifier string) string {
+	return filepath.Join(m.stateDir(), "roles", identifier+".pw")
 }
-
-// DefaultBackupDir is where the backups of managed databases go unless a request names a directory: the files of a
-// database are then under <data-dir>/backups/<name>/.
-func (m *Manager) defaultBackupDir() string { return filepath.Join(m.dir, "backups") }
 
 // generatePassword returns 32 random bytes in the URL-safe alphabet: nothing in it needs quoting anywhere.
 func generatePassword() (string, error) {
@@ -105,7 +98,7 @@ func (m *Manager) superuserPassword(dataExists bool) (string, error) {
 	return pw, nil
 }
 
-// connectionURL is the URL an app connects with. The password is percent-encoded, so a character such as @, :, / or #
+// connectionURL is the URL a service connects with. The password is percent-encoded, so a character such as @, :, / or #
 // in it (a password the operator chose, not one the agent generated) cannot change which host or database the URL
 // means.
 func connectionURL(host string, port int, user, password, database string) string {
@@ -116,24 +109,4 @@ func connectionURL(host string, port int, user, password, database string) strin
 		Path:   "/" + database,
 	}
 	return u.String()
-}
-
-// appURL is the URL of a database for an app: on the host network the instance is reached on loopback, through the
-// port it is published on; on a Docker network, by the container's name.
-func appURL(app config.App, hostPort int, name, password string) (string, error) {
-	if app.HostNetwork() {
-		if hostPort == 0 {
-			return "", &InstanceError{Msg: "the instance is not published on a loopback port, which an app on the host network needs"}
-		}
-		return connectionURL("127.0.0.1", hostPort, name, password, name), nil
-	}
-	return connectionURL(config.ManagedPostgresContainer, config.ManagedPostgresPort, name, password, name), nil
-}
-
-// mode names how the app reaches the instance.
-func mode(app config.App) string {
-	if app.HostNetwork() {
-		return "host"
-	}
-	return "network"
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import { deriveAddress, type AddressResult } from "@/lib/address-core";
 import type { AgentClient } from "@/lib/agent";
-import type { ProxyView } from "@/lib/agent-types";
+import type { ProxyView } from "@/contract/types";
 import { createRecord, deleteRecord, listRecords, listZones, updateRecord } from "@/lib/cloudflare";
 import { CloudflareError, zoneFor, type CfRecord, type CfZone } from "@/lib/cloudflare-core";
 import { ensureDnsRecord, type DnsApi, type DnsResult } from "@/lib/dns-record-core";
@@ -109,21 +109,21 @@ export const realProbes: Probes = { resolve: resolveHost, cloudflare: cloudflare
 
 const NOT_PROBED: ResolveFacts = { ok: false, reason: "none" };
 
-async function proxyFacts(agent: Pick<AgentClient, "proxy">): Promise<{ facts: ProxyFacts; view: ProxyView | null }> {
+async function proxyFacts(agent: Pick<AgentClient, "get">): Promise<{ facts: ProxyFacts; view: ProxyView | null }> {
   try {
-    const view = await agent.proxy();
-    return view === null ? { facts: { state: "none" }, view: null } : { facts: { state: "ok", view }, view };
+    const view = await agent.get("GET /v2/server/proxy", {});
+    return { facts: { state: "ok", view }, view };
   } catch (err) {
     return { facts: { state: "error", message: err instanceof Error ? err.message : "the agent did not answer" }, view: null };
   }
 }
 
 /**
- * The three checks for a host name on a server. Only a host name the agent declares (its apps' and sites' domains) is
+ * The three checks for a host name on a server. Only a host name the agent declares (its services' and sites' domains) is
  * ever resolved, asked about at Cloudflare or probed, and the probe only connects to the server's own address: anything else
  * is answered without touching the network, whatever was asked for.
  */
-export async function checkDomain(server: Pick<ServerSummary, "url" | "publicIp">, agent: Pick<AgentClient, "proxy">, hostname: string, probes: Probes = realProbes): Promise<DomainStatus> {
+export async function checkDomain(server: Pick<ServerSummary, "url" | "publicIp">, agent: Pick<AgentClient, "get">, hostname: string, probes: Probes = realProbes): Promise<DomainStatus> {
   const host = cleanHostname(hostname);
   const [address, proxy] = await Promise.all([serverAddress(server), proxyFacts(agent)]);
   const expected = expectedOf(address.ok ? address.address : null);

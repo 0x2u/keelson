@@ -6,59 +6,115 @@ The agent is a single static Go binary, `keelson-agent`, that runs on every mana
 
 | Command | Purpose |
 |---|---|
-| `keelson-agent serve [flags]` | Run the HTTP API. Read-only unless `--apps` is set; `--relay-file` also dials out to a dashboard (see [Agents that connect out](./relay.md)). |
+| `keelson-agent run [flags]` | Run the agent: deploy what the configuration describes and serve the [HTTP API](./api.md). `--relay-file` also dials out to a dashboard ([relay](./relay.md)). |
+| `keelson-agent config validate [--config-dir DIR] [--format text\|json\|github] [--strict]` | Check the configuration files offline, with the file and line of each problem. `--strict` makes a warning fail too. `github` prints workflow annotations. |
+| `keelson-agent config show [--config-dir DIR] [--format yaml\|json]` | Print what the configuration makes this server run: every service of every environment, with the environment's changes applied. |
+| `keelson-agent capabilities [--format text\|json]` | What the schema can express and what this agent runs (`I`) or only reserves (`R`), and the connection types. `json` is the body of `GET /v2/capabilities`. |
+| `keelson-agent doctor [flags]` | Look at this machine the way the agent will find it. |
+| `keelson-agent notify-test [--config-dir DIR] [--data-dir DIR]` | Send a test message on every notification channel of the server file ([Notifications](./notifications.md)). |
 | `keelson-agent connect [CONNECTION-STRING]` | Connect a computer to a dashboard as a build machine; no port is opened ([relay](./relay.md)). |
 | `keelson-agent ps [-a]`, `logs [-f] [-n N] NAME`, `stats NAME` | Local CLI over the Docker engine; no token needed. |
-| `keelson-agent deploy --apps FILE APP TAG\|sha256:DIGEST` | Deploy an image to an app, locally. Refuses to run beside a serving agent ([Deployments](./deployments.md)). |
-| `keelson-agent history [-n N] [APP]` | Recent deployments. |
-| `keelson-agent notify-test --apps FILE` | Send a test message on every notification channel ([Notifications](./notifications.md)). |
-| `keelson-agent doctor [--apps FILE] [--data-dir DIR] [--relay-file FILE]` | Look at this machine the way the agent will find it: the Docker engine, the configuration, every file it names (missing, unreadable, a secret readable by all), the data directory and the database schema, the disks, Caddy's admin API and, for a server that connects out, the dashboard. `ok`, `WARN` or `FAIL` for each, with what to do; exit 1 when something failed. It changes nothing and needs no running agent. |
-| `keelson-agent config validate\|split\|dump\|migrate` | Check the files offline, per-project files, a dump of what the configuration makes the agent run, and the schema migration ([Configuration](./configuration.md#checking-a-file-and-editing-it-with-completion), [Schema](../schema.md)). |
 | `keelson-agent install`, `enroll-code`, `uninstall` | Set the agent up on a server, pair it with a dashboard, remove it ([Servers](./servers.md)). |
 | `keelson-agent version` | Print the version. |
 
-`keelson-agent COMMAND -h` lists the flags of a command.
+`keelson-agent COMMAND -h` lists the flags of a command. Deploys, rollbacks and edits go through the API, not the CLI: with the agent running, use the dashboard, [the API](./api.md) or the [GitHub Action](../github-action.md). Changes to the configuration files, by hand or through the API, are picked up without a restart.
 
 ## Running it
 
 ```bash
 openssl rand -hex 32 > token && chmod 600 token
-keelson-agent serve --token-file token            # listens on 127.0.0.1:7070, read-only
-curl -H "Authorization: Bearer $(cat token)" http://127.0.0.1:7070/v1/containers
+openssl rand -hex 32 > deploy-secret && chmod 600 deploy-secret
+mkdir -p config/projects.d && printf 'schema: 2\nkind: server\n' > config/server.yaml
+keelson-agent run --token-file token --deploy-secret-file deploy-secret \
+  --config-dir ./config --data-dir ./data      # listens on 127.0.0.1:7070
+curl -H "Authorization: Bearer $(cat token)" http://127.0.0.1:7070/v2/info
 ```
 
 On a real server, `keelson-agent install` does all of this ([Servers](./servers.md)). To build the binary from source, see [Development](../development.md).
 
-`serve` flags can also be set through `KEELSON_LISTEN`, `KEELSON_TOKEN_FILE` (or `KEELSON_TOKEN`), `KEELSON_DOCKER_SOCKET`, `KEELSON_TLS_CERT`, `KEELSON_TLS_KEY`, `KEELSON_TLS_CLIENT_CA`, `KEELSON_APPS`, `KEELSON_PROJECTS_DIR`, `KEELSON_DATA_DIR`, `KEELSON_ENROLL_DIR`, `KEELSON_RELAY_FILE` and `KEELSON_DEPLOY_SECRET_FILE` (or `KEELSON_DEPLOY_SECRET`).
+### `run` flags
 
-Defaults that limit what the agent accepts:
+Every flag has an environment variable; a flag wins.
 
-- The API token must be at least 32 characters.
+| Flag | Environment | Default | Meaning |
+|---|---|---|---|
+| `--listen` | `KEELSON_LISTEN` | `127.0.0.1:7070` | Address to listen on. `--listen=""` turns the listener off (needs `--relay-file`). |
+| `--token-file` | `KEELSON_TOKEN_FILE` or `KEELSON_TOKEN` | none | The API token for reads, at least 32 characters. A file is preferred: environment variables show in process listings. |
+| `--deploy-secret-file` | `KEELSON_DEPLOY_SECRET_FILE` or `KEELSON_DEPLOY_SECRET` | none | The HMAC secret that signs writes, at least 32 characters and different from the token. |
+| `--config-dir` | `KEELSON_CONFIG_DIR` | `/etc/keelson/config` | Holds `server.yaml` and `projects.d/<project>.yaml` ([Configuration](./configuration.md)). |
+| `--data-dir` | `KEELSON_DATA_DIR` | `/var/lib/keelson` | The agent's database, secrets, versions. |
+| `--docker-socket` | `KEELSON_DOCKER_SOCKET` | `/var/run/docker.sock` | The engine's socket. When it does not exist, the one `$DOCKER_HOST` (`unix://...`) or Docker Desktop names. |
+| `--tls-cert`, `--tls-key` | `KEELSON_TLS_CERT`, `KEELSON_TLS_KEY` | none | Serve TLS; set together. |
+| `--tls-client-ca` | `KEELSON_TLS_CLIENT_CA` | none | CA (PEM) that must have signed client certificates: mutual TLS, TLS 1.3 only. Needs the two above. |
+| `--allow-insecure-http` | none | off | Allow a non-loopback `--listen` without TLS. |
+| `--enroll-dir` | `KEELSON_ENROLL_DIR` | `/etc/keelson/enroll` | Pending enrolment codes. Enrolment is on whenever mutual TLS is, unless this is empty ([Servers](./servers.md#enrolling-the-dashboard-with-a-one-time-code)). |
+| `--relay-file` | `KEELSON_RELAY_FILE` | none | The `relay.json` of a server that connects out: also serve the dashboard over an outbound connection ([relay](./relay.md)). |
+
+Limits that protect the API:
+
 - Plain HTTP is refused on a non-loopback address unless you pass `--allow-insecure-http`.
-- `--tls-client-ca` turns on mutual TLS (TLS 1.3 only).
-- Without `--apps` the agent is read-only: the engine client only issues `GET` requests and the API has no mutating routes.
-
-To enable deployments, jobs, databases and the rest, point `serve` at an apps file with `--apps`. See [Configuration](./configuration.md) and [Deployments](./deployments.md). API authentication (read token, signed requests) is in [API](./api.md).
-
-## Read-only routes
-
-| Route | Description |
-|---|---|
-| `GET /v1/health` | Public. `200` when the Docker engine answers, `503` otherwise. |
-| `GET /v1/info` | Agent version and read-only flag. |
-| `GET /v1/containers?all=` | List containers (running only unless `all=true`). |
-| `GET /v1/containers/{id}` | Container detail and health. The environment is never returned. |
-| `GET /v1/containers/{id}/logs?follow=&tail=&since=` | Server-Sent Events (`log`, then `end` or `error`). `tail` is a line count or `all` (default 100); `since` is a unix time, an RFC 3339 time or a duration such as `10m`. |
-| `GET /v1/containers/{id}/stats?stream=` | Server-Sent Events of CPU, memory, network and PID samples, or one JSON sample with `stream=false`. |
-| `GET /v1/system` | The machine and the engine: load, memory, uptime, the disk holding the engine's data (`/` when the agent cannot read that directory), Docker version and counts. `os` and `arch` (`linux`, `amd64` or `arm64`) are the **engine's** platform, which is what an image must be built for to run on it (on Docker Desktop, that is the VM's, not the Mac's). They are left out when the engine does not say. A part the host does not expose is left out (a Mac has no `/proc`, so its load, memory and uptime are absent). A broken engine is reported as `engine_error` beside the host's numbers. |
-| `GET /v1/system/disk` | The engine's disk accounting (`docker system df`): images, containers' writable layers, volumes and build cache, the unused images and what removing them frees. It is slow on a busy host, so one answer is shared for 30 s. |
-| `POST /v1/enroll` | Public (no token, no client certificate), only when enrolment is on: `{"code": "..."}` returns the credentials for a one-time enrolment code (see [Enrolling the dashboard with a one-time code](./servers.md#enrolling-the-dashboard-with-a-one-time-code)). |
-
-At most 32 log, stats and event streams run at the same time; more get `429`. Every route of the API is listed in [API](./api.md).
-
-## Operational notes
-
 - The listener has a ten-second TLS handshake deadline and a cap of 256 connections, so idle sockets cannot starve the API.
+- At most 32 log, stats and event streams run at the same time; more get `429`.
+- The agent takes an exclusive lock on the data directory: two agents on one directory would not see each other's deployments.
+- A secret file readable by other users is accepted with a warning in the log; `chmod 600` it.
 - On a full disk a signed request answers `507`. The replay table is written before anything runs, so every deploy, rollback and edit fails there. Free space on the server and retry.
-- The systemd unit has `TimeoutStopSec=180` because the agent's own drain can take about 150 seconds.
-- The agent keeps its state in `--data-dir` (`/var/lib/keelson` by default): `agent.db` (deployment history, what serves, previews, replay protection, stats), stored variables, backups and staging directories. [Deployments](./deployments.md#disk-housekeeping) describes the copies it makes of its own database.
+
+The systemd unit `install` writes has `TimeoutStopSec=180` because the agent's own drain (deployments, backups, jobs) can take about 150 seconds after `SIGTERM`.
+
+### The data directory
+
+`--data-dir` holds `agent.db` (deployments and their events, what serves, environments, the audit log, configuration versions, replay protection and idempotency records, availability, stats), a daily copy of it under `snapshots/`, `agent.lock`, the write-only secrets and connection secrets (`secrets/` and `connections/`, files of mode `0600`), backups and staging directories. [Deployments](./deployments.md) describes what is kept and for how long (`platform.retention`).
+
+## Read-only API routes
+
+`GET /v2/health` is public and answers `{"ok": true}`. Every other route, and the deploy secret, are described in [API](./api.md).
+
+## config validate and config show
+
+`config validate` reads `server.yaml` and `projects.d` the way the agent loads them and checks the whole (privileges, certificates, hostnames two projects would answer on). It needs no running agent, no secret and no Docker. A running agent picks up a changed file within seconds; one that is invalid is refused and the agent keeps running the last good version.
+
+```bash
+keelson-agent config validate --config-dir ./config --strict
+keelson-agent config validate --format github      # ::error file=...,line=...::message annotations for a CI job
+keelson-agent config show --format json | jq '.'
+```
+
+`--format json` prints `{"valid": bool, "issues": [{file, line, severity, code, message...}]}`.
+
+## doctor
+
+`doctor` changes nothing and needs no running agent. It prints `ok`, `WARN` or `FAIL` for each of:
+
+- the Docker engine (answers, version, platform),
+- the configuration (the problems with file and line),
+- every connection a project uses (its secrets are set) and the notification channels,
+- the privileges the files ask for against `platform.allow`,
+- the deploy secret (present, long enough, not readable by everybody),
+- the data directory (writable, the database readable and not from a newer schema) and the disk it is on, and the disk of Docker's data,
+- Caddy's admin API, when the server file configures the proxy,
+- for a server that connects out, the way to the dashboard.
+
+It ends with `N ok, N warnings, N failures`. Flags: `--config-dir`, `--data-dir`, `--deploy-secret-file` (default `/etc/keelson/deploy-secret` when it exists), `--relay-file` (default `/etc/keelson/relay.json` when it exists), `--docker-socket`. It writes and removes one empty file in the data directory to prove it is writable.
+
+## ps, logs, stats
+
+Plain views over the local engine, for a person on the server; they need no token and no running agent.
+
+```bash
+keelson-agent ps -a                  # ID NAME IMAGE STATE STATUS
+keelson-agent logs -f -n 200 shop-web
+keelson-agent stats shop-web         # CPU, memory and memory percent, until Ctrl-C
+```
+
+Container names follow the service: `<project>-<service>` in production and `<project>-<service>-<environment>` elsewhere.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success. For `config validate`, warnings do not change that unless `--strict`. |
+| `1` | Failure: an invalid configuration (`config validate`, `config show`), a failed check (`doctor`), a failed channel (`notify-test`), a failed install or uninstall (an uninstall that removed the agent but had a failing step still exits `1`), any other error. |
+| `2` | Usage error, or a configuration directory that cannot be read. |
+| `78` | `run` only: the dashboard will not take this machine back (it was removed there, or another process connected with its credential). The installed unit does not restart on it (`RestartPreventExitStatus=78`). See [relay](./relay.md). |
+
+Errors go to standard error as `error: ...`. `install --host` and `uninstall` print JSON on standard output and progress on standard error.

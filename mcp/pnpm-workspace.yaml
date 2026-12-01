@@ -1,3 +1,5 @@
-# Pinned above the range @modelcontextprotocol/sdk (via express) asks for: body-parser below 2.4.0 has GHSA-27r3-jxmh-p828.
+# Pinned above the range @modelcontextprotocol/sdk asks for: body-parser (via express) below 2.4.0 has GHSA-27r3-jxmh-p828, and
+# cross-spawn 7.0.x has GHSA-ghv9-86vm-4v8m.
 overrides:
   body-parser: ">=2.4.0"
+  cross-spawn: "^7.1.0"

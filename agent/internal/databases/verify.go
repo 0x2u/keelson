@@ -10,7 +10,7 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -40,7 +40,7 @@ type KeyCheck struct {
 // pickBackup returns the backup to work on: the one named, which must be the key of a backup of the database, or else the
 // newest scheduled one (a backup taken before a deployment or a restore is not what the schedule produced). errNoBackup
 // says there is none.
-func (s *Service) pickBackup(ctx context.Context, db config.Database, key string) (string, time.Time, error) {
+func (s *Service) pickBackup(ctx context.Context, db resolved, key string) (string, time.Time, error) {
 	if key != "" {
 		t, ok := ParseKey(db.Name, key)
 		if !ok {
@@ -69,8 +69,8 @@ func (s *Service) pickBackup(ctx context.Context, db config.Database, key string
 // A key that works is recorded as a proof for the database. Which key was tried and what became of it is the answer; a
 // request that cannot be answered at all (an unknown database, an identity that is not an age key, a backup that is not one
 // of this database's) is an error.
-func (s *Service) VerifyKey(ctx context.Context, name, identity, backup string) (KeyCheck, error) {
-	db, err := s.database(name)
+func (s *Service) VerifyKey(ctx context.Context, ref model.Ref, identity, backup string) (KeyCheck, error) {
+	db, err := s.database(ref)
 	if err != nil {
 		return KeyCheck{}, err
 	}
@@ -89,14 +89,14 @@ func (s *Service) VerifyKey(ctx context.Context, name, identity, backup string) 
 	case errors.Is(err, errNoBackup):
 		return KeyCheck{Reason: ReasonNoBackup}, nil
 	case err != nil:
-		s.log.Warn("verify key: could not list the backups", "database", db.Name, "err", err)
+		s.log.Warn("verify key: could not list the backups", "database", db.Ref, "err", err)
 		return KeyCheck{Reason: ReasonFetchFailed}, nil
 	}
 	res := KeyCheck{Backup: key, BackupTime: at}
 	if res.Reason = s.openBackup(ctx, db, key, id); res.Reason != "" {
 		return res, nil
 	}
-	if err := s.store.RecordProof(ctx, store.ProofKey, db.Name, s.now()); err != nil {
+	if err := s.store.RecordProof(ctx, store.ProofKey, db.Ref, s.now()); err != nil {
 		return KeyCheck{}, fmt.Errorf("record the proof: %w", err)
 	}
 	res.OK = true
@@ -104,10 +104,10 @@ func (s *Service) VerifyKey(ctx context.Context, name, identity, backup string) 
 }
 
 // openBackup streams the start of the object through age and says why it did not work, or "" when it did.
-func (s *Service) openBackup(ctx context.Context, db config.Database, key string, id age.Identity) string {
+func (s *Service) openBackup(ctx context.Context, db resolved, key string, id age.Identity) string {
 	dests, err := s.newDests(db.Backups)
 	if err != nil {
-		s.log.Warn("verify key: could not reach the destination", "database", db.Name, "err", err)
+		s.log.Warn("verify key: could not reach the destination", "database", db.Ref, "err", err)
 		return ReasonFetchFailed
 	}
 	var body io.ReadCloser
@@ -117,7 +117,7 @@ func (s *Service) openBackup(ctx context.Context, db config.Database, key string
 		}
 	}
 	if err != nil {
-		s.log.Warn("verify key: could not open the backup", "database", db.Name, "backup", key, "err", err)
+		s.log.Warn("verify key: could not open the backup", "database", db.Ref, "backup", key, "err", err)
 		return ReasonFetchFailed
 	}
 	defer body.Close()
@@ -136,7 +136,7 @@ func (s *Service) openBackup(ctx context.Context, db config.Database, key string
 	case err == nil:
 		return ""
 	case src.err != nil:
-		s.log.Warn("verify key: reading the backup failed", "database", db.Name, "backup", key, "err", src.err)
+		s.log.Warn("verify key: reading the backup failed", "database", db.Ref, "backup", key, "err", src.err)
 		return ReasonFetchFailed
 	}
 	var noMatch *age.NoIdentityMatchError

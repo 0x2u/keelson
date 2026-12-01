@@ -1,11 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { JobRun } from "@/lib/agent-types";
+import type { JobRun } from "@/contract/types";
 import { JobRunList } from "@/components/JobRunList";
 import { LatestRuns } from "@/components/databases/LatestRuns";
 
-const run = (over: Partial<JobRun>): JobRun => ({ id: "r1", job: "backup-shop", trigger: "manual", status: "succeeded", started_at: "2026-01-01T10:00:00Z", finished_at: "2026-01-01T10:01:00Z", ...over });
+const run = (over: Partial<JobRun>): JobRun => ({ id: "r1", project: "shop", service: "db", env: "production", trigger: "manual", status: "succeeded", started_at: "2026-01-01T10:00:00Z", finished_at: "2026-01-01T10:01:00Z", ...over });
 const render = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 
 describe("the list of runs", () => {

@@ -1,21 +1,36 @@
-# The project file of the capture: an app, its managed database, a job and a preview template, all of the project "blog".
-# It is the one file that still has the legacy spelling (a top-level `previews`, `run` for a host job), so that the agent reports
-# deprecations for it and the dashboard's handling of them is pinned to what the agent says.
-apps:
-  - name: blog
-    image: ghcr.io/acme/blog
-    environment: staging
-    domains: [blog.example.com]
-    port: 2368
-    soak: 0s
-    database:
-      password_file: "@WORK@/data/postgres/roles/blog"
-previews:
-  - app: blog
-    domain: "pr-{pr}-blog.example.com"
-    env: {NODE_ENV: staging}
+# The project file of the capture: a container behind a domain, a job, an existing database and a pull-request template,
+# all of the project "blog".
+schema: 2
+project: blog
+environments:
+  production: {server: node-a}
+  previews:
+    from: production
+    per: pull_request
     ttl: 24h
     max: 3
-jobs:
-  - {name: blog-reindex, schedule: "@hourly", container: {app: blog, command: [reindex]}}
-  - {name: blog-prune, schedule: "@weekly", run: [/srv/prune.sh]}
+    routes: [{host: "pr-{pr}.blog.example.com", to: web}]
+services:
+  web:
+    kind: container
+    image: ghcr.io/example/blog
+    run: {port: 2368, soak: 0s}
+    secrets: [SESSION_SECRET]
+  reindex:
+    kind: job
+    schedule: "@hourly"
+    run: {image: ghcr.io/example/blog-tools, command: [reindex]}
+  db:
+    kind: database
+    engine: postgres
+    host: db.internal.example.com
+    database: blog
+    user: blog
+    backups:
+      schedule: "40 3 * * *"
+      keep: 14
+      destinations: [{local: "@WORK@/backups"}]
+secrets: [SESSION_SECRET]
+routes:
+  - {host: blog.example.com, to: web}
+  - {host: www.blog.example.com, redirect: {to: "https://blog.example.com{uri}", code: 308}}

@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { lastBackupAt } from "@/lib/dashboard-backup";
 import { keySource, masterKeyFile } from "@/lib/env";
 import { dashboardBackupItem, STALE_AFTER_DAYS } from "@/lib/readiness-core";
-import { READINESS } from "@/lib/status";
+import { READINESS } from "@/lib/status-core";
 
 export const metadata: Metadata = { title: "Backup" };
 export const dynamic = "force-dynamic";

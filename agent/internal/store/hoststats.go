@@ -46,12 +46,6 @@ func (s *Store) AddHostSample(ctx context.Context, x HostSample) error {
 	return err
 }
 
-// PruneHostStats deletes the samples older than before.
-func (s *Store) PruneHostStats(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM host_stats WHERE ts < ?`, ms(before))
-	return err
-}
-
 // HostHistory returns the host's history from since on, as points of at least step: load, memory used and disk used (the
 // last two in percent of their total), each averaged over its bucket with its peak.
 func (s *Store) HostHistory(ctx context.Context, since time.Time, step time.Duration) ([]HostPoint, error) {

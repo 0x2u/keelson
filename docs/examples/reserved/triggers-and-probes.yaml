@@ -1,0 +1,14 @@
+# EXPECTED: refused at load: heartbeat probe, on.schedule, on.webhook, on.poll, cache, artifacts, tests, report are planned.
+schema: 2
+project: planned
+source: {provider: gitlab, repo: example/planned}
+services:
+  worker:
+    kind: container
+    image: ghcr.io/example/worker
+    run: {health: {heartbeat: {every: 1m}}}
+    on: {schedule: "0 3 * * 1", webhook: {secret: HOOK}, poll: 1m}
+    cache: [{key: "pnpm-{lockhash}", paths: [.pnpm-store]}]
+    artifacts: {paths: ["dist/**"], keep: 14d}
+    tests: {junit: reports/junit.xml}
+    report: [github_status]

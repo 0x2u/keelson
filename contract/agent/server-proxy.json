@@ -1,0 +1,32 @@
+{
+  "admin": "http://127.0.0.1:2019",
+  "generated": "[\n  {\n    \"handle\": [\n      {\n        \"handler\": \"reverse_proxy\",\n        \"upstreams\": [\n          {\n            \"dial\": \"127.0.0.1:49153\"\n          }\n        ]\n      }\n    ],\n    \"match\": [\n      {\n        \"host\": [\n          \"blog.example.com\"\n        ]\n      }\n    ],\n    \"terminal\": true\n  },\n  {\n    \"handle\": [\n      {\n        \"handler\": \"static_response\",\n        \"headers\": {\n          \"Location\": [\n            \"https://blog.example.com{http.request.uri}\"\n          ]\n        },\n        \"status_code\": 308\n      }\n    ],\n    \"match\": [\n      {\n        \"host\": [\n          \"www.blog.example.com\"\n        ]\n      }\n    ],\n    \"terminal\": true\n  }\n]",
+  "in_sync": true,
+  "routes": [
+    {
+      "hosts": [
+        "blog.example.com"
+      ],
+      "kind": "service",
+      "running": true,
+      "service": {
+        "env": "production",
+        "project": "blog",
+        "service": "web"
+      },
+      "target": "127.0.0.1:49153",
+      "updated_at": "2026-01-01T00:00:00Z",
+      "version": "ghcr.io/example/blog:latest"
+    },
+    {
+      "hosts": [
+        "www.blog.example.com"
+      ],
+      "kind": "redirect",
+      "running": true,
+      "target": "308 https://blog.example.com{uri}"
+    }
+  ],
+  "type": "caddy",
+  "unrouted": []
+}

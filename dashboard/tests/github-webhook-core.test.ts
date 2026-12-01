@@ -1,308 +1,356 @@
 import { describe, expect, it } from "vitest";
-import { statusDescription } from "@/lib/github-core";
 import {
   PullRequestPayload,
+  PushPayload,
   WorkflowRunPayload,
-  acceptPreviewRun,
+  acceptPull,
+  acceptPush,
   acceptRun,
-  decideDeploy,
-  decidePreviewDeploy,
-  linkMatchesRun,
+  dashboardOrigin,
+  globMatches,
+  planPull,
+  planPush,
+  planRun,
   previewName,
-  previewPullRequests,
+  pushedPaths,
   signBody,
-  validPullRequest,
+  targetsFor,
+  verifyAnySignature,
   verifySignature,
   webhookUrl,
-  type AcceptedPreviewRun,
-  type AcceptedRun,
+  type AcceptedPush,
+  type RepoTarget,
 } from "@/lib/github-webhook-core";
+import { environment, project, service, snapshot } from "./fixtures";
 
-const SECRET = "s".repeat(64);
 const SHA = "a".repeat(40);
-const OLD = "b".repeat(40);
 
-describe("signature", () => {
-  const body = JSON.stringify({ zen: "Keep it logically awesome." });
+const push = (over: Partial<PushPayload> = {}): PushPayload => ({ ref: "refs/heads/main", after: SHA, repository: { full_name: "Acme/Shop" }, ...over });
+const accepted = (over: Partial<PushPayload> = {}): AcceptedPush => {
+  const d = acceptPush(push(over));
+  if (!d.accepted) throw new Error(d.reason);
+  return d.push;
+};
 
-  it("accepts the HMAC-SHA256 of the raw bytes", () => {
-    expect(verifySignature(SECRET, body, signBody(SECRET, body))).toBe(true);
-    expect(verifySignature(SECRET, Buffer.from(body), signBody(SECRET, body))).toBe(true);
-    // Matches a signature computed independently (openssl dgst -sha256 -hmac), not only our own function.
-    expect(signBody("It's a Secret to Everybody", "Hello, World!")).toBe("sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17");
+describe("the signature", () => {
+  it("is GitHub's: sha256= and the hex HMAC of the raw bytes", () => {
+    expect(signBody("s", "{}")).toBe("sha256=143ca8d517ba1b181025d732b1cf275d90104fca57bb02a565542978aa18c4b6");
+    expect(verifySignature("s", "{}", signBody("s", "{}"))).toBe(true);
   });
 
-  it("refuses a wrong secret, a changed body, and a header without the prefix", () => {
-    expect(verifySignature("x".repeat(64), body, signBody(SECRET, body))).toBe(false);
-    expect(verifySignature(SECRET, body + " ", signBody(SECRET, body))).toBe(false);
-    expect(verifySignature(SECRET, body, signBody(SECRET, body).slice("sha256=".length))).toBe(false);
-    expect(verifySignature(SECRET, body, signBody(SECRET, body).replace("sha256=", "sha1="))).toBe(false);
+  it("refuses another body, another secret and anything malformed, without throwing", () => {
+    const header = signBody("s", "{}");
+    expect(verifySignature("s", "{ }", header)).toBe(false);
+    expect(verifySignature("t", "{}", header)).toBe(false);
+    for (const bad of [null, undefined, "", "sha256=", "sha1=" + "0".repeat(40), "sha256=" + "z".repeat(64), header.slice(0, -2)]) expect(verifySignature("s", "{}", bad)).toBe(false);
   });
 
-  it("refuses a missing, empty, short, long or non-hex header", () => {
-    const good = signBody(SECRET, body);
-    for (const bad of [null, undefined, "", "sha256=", good.slice(0, -2), good + "00", "sha256=" + "z".repeat(64)]) {
-      expect(verifySignature(SECRET, body, bad), String(bad)).toBe(false);
-    }
-  });
-});
-
-function payload(over: { action?: string; run?: Record<string, unknown>; repo?: string } = {}): WorkflowRunPayload {
-  return WorkflowRunPayload.parse({
-    action: over.action ?? "completed",
-    repository: { full_name: over.repo ?? "Acme/Shop" },
-    workflow_run: {
-      id: 4242,
-      run_attempt: 2,
-      name: "Build and push",
-      conclusion: "success",
-      event: "push",
-      head_sha: SHA,
-      head_branch: "main",
-      head_repository: { full_name: "Acme/Shop" },
-      ...over.run,
-    },
-  });
-}
-
-describe("which runs may deploy", () => {
-  it("accepts a successful completed push run of the repository itself", () => {
-    expect(acceptRun(payload())).toEqual({ accepted: true, run: { repo: "Acme/Shop", branch: "main", sha: SHA, workflow: "Build and push", runKey: "acme/shop#4242#2" } });
-    expect(acceptRun(payload({ run: { event: "workflow_dispatch" } })).accepted).toBe(true);
-  });
-
-  it("refuses runs that are not finished successes", () => {
-    expect(acceptRun(payload({ action: "requested" })).accepted).toBe(false);
-    expect(acceptRun(payload({ action: "in_progress" })).accepted).toBe(false);
-    for (const conclusion of ["failure", "cancelled", "skipped", "neutral", null]) {
-      expect(acceptRun(payload({ run: { conclusion } })).accepted, String(conclusion)).toBe(false);
-    }
-  });
-
-  it("refuses pull request runs and fork builds", () => {
-    expect(acceptRun(payload({ run: { event: "pull_request" } }))).toMatchObject({ accepted: false });
-    expect(acceptRun(payload({ run: { event: "pull_request_target" } }))).toMatchObject({ accepted: false });
-    expect(acceptRun(payload({ run: { head_repository: { full_name: "mallory/Shop" } } }))).toMatchObject({ accepted: false, reason: "the run comes from a fork" });
-    expect(acceptRun(payload({ run: { head_repository: null } })).accepted).toBe(false);
-  });
-
-  it("compares the head repository with the repository without regard to case", () => {
-    expect(acceptRun(payload({ repo: "acme/shop" })).accepted).toBe(true);
-  });
-
-  it("refuses a head SHA that is not 40 lowercase hex digits", () => {
-    for (const head_sha of ["abc1234", "A".repeat(40), "g".repeat(40), SHA + "0", ""]) {
-      expect(acceptRun(payload({ run: { head_sha } })).accepted, head_sha).toBe(false);
-    }
-  });
-
-  it("needs a branch and a workflow name", () => {
-    expect(acceptRun(payload({ run: { head_branch: null } })).accepted).toBe(false);
-    expect(acceptRun(payload({ run: { name: null } })).accepted).toBe(false);
-  });
-
-  it("takes the run id and attempt from the payload for the run key, the attempt defaulting to 1", () => {
-    const noAttempt = acceptRun(payload({ run: { run_attempt: undefined } }));
-    expect(noAttempt.accepted && noAttempt.run.runKey).toBe("acme/shop#4242#1");
-    expect(WorkflowRunPayload.safeParse({ ...payload(), workflow_run: { ...payload().workflow_run, id: undefined } }).success).toBe(false);
-  });
-
-  it("rejects a payload that is not shaped like a workflow_run", () => {
-    expect(WorkflowRunPayload.safeParse({}).success).toBe(false);
-    expect(WorkflowRunPayload.safeParse({ action: "completed", repository: {}, workflow_run: {} }).success).toBe(false);
+  it("is believed when any secret signed it", () => {
+    const header = signBody("second", "body");
+    expect(verifyAnySignature(["first", "second"], "body", header)).toBe(true);
+    expect(verifyAnySignature(["first", "third"], "body", header)).toBe(false);
+    expect(verifyAnySignature([], "body", header)).toBe(false);
   });
 });
 
-describe("which links a run feeds", () => {
-  const run: AcceptedRun = { repo: "Acme/Shop", branch: "main", sha: SHA, workflow: "Build and push", runKey: "acme/shop#4242#2" };
-  const link = { repo: "acme/shop", branch: "main", autoDeployWorkflow: "Build and push" };
-
-  it("matches the repository in any case, the branch and the workflow name", () => {
-    expect(linkMatchesRun(link, run)).toBe(true);
+describe("a push", () => {
+  it("is a branch moved to a full commit, with the time of the commit when GitHub gives one", () => {
+    expect(accepted({ head_commit: { timestamp: "2026-11-20T10:00:00Z" } })).toEqual({ repo: "Acme/Shop", kind: "branch", name: "main", sha: SHA, committedAt: "2026-11-20T10:00:00Z", paths: null });
+    expect(accepted({ head_commit: { timestamp: "yesterday" } })).not.toHaveProperty("committedAt");
   });
 
-  it("refuses another branch, another workflow, another repository, and a link with automatic deploys off", () => {
-    expect(linkMatchesRun({ ...link, branch: "staging" }, run)).toBe(false);
-    expect(linkMatchesRun({ ...link, branch: "Main" }, run)).toBe(false);
-    expect(linkMatchesRun({ ...link, autoDeployWorkflow: "Lint" }, run)).toBe(false);
-    expect(linkMatchesRun({ ...link, repo: "acme/other" }, run)).toBe(false);
-    expect(linkMatchesRun({ ...link, autoDeployWorkflow: null }, run)).toBe(false);
-  });
-});
-
-describe("what a deployment may replace", () => {
-  it("deploys a newer commit, and the first deployment of an app that serves nothing", () => {
-    expect(decideDeploy({ sha: SHA, servingRef: `ghcr.io/acme/shop:${OLD}`, comparison: { aheadBy: 3, behindBy: 0 } })).toEqual({ deploy: true });
-    expect(decideDeploy({ sha: SHA, servingRef: null, comparison: null })).toEqual({ deploy: true });
-    expect(decideDeploy({ sha: SHA, servingRef: null, comparison: null, problem: "no_token" })).toEqual({ deploy: true });
+  it("can be a tag", () => {
+    expect(accepted({ ref: "refs/tags/v1.2.0" })).toMatchObject({ kind: "tag", name: "v1.2.0" });
   });
 
-  it("skips, saying the order is unknown, when it cannot place the commit against what is serving", () => {
-    const reason = (args: Parameters<typeof decideDeploy>[0]) => {
-      const out = decideDeploy(args);
-      expect(out.deploy).toBe(false);
-      return out.deploy ? "" : out.reason;
+  it("is ignored when it deletes a ref, is not to a branch or a tag, or names no full commit", () => {
+    const reason = (p: PushPayload) => {
+      const d = acceptPush(p);
+      return d.accepted ? "accepted" : d.reason;
     };
-    expect(reason({ sha: SHA, servingRef: `x:${OLD}`, comparison: null, problem: "no_token" })).toMatch(/ordering unknown.*no GitHub token/);
-    expect(reason({ sha: SHA, servingRef: `x:${OLD}`, comparison: null, problem: "failed" })).toMatch(/ordering unknown.*failed or timed out/);
-    expect(reason({ sha: SHA, servingRef: "ghcr.io/acme/shop:v1", comparison: null })).toMatch(/ordering unknown.*not tagged with a commit/);
-    expect(reason({ sha: SHA, servingRef: "ghcr.io/acme/shop@sha256:" + "0".repeat(64), comparison: null, problem: "no_token" })).toMatch(/ordering unknown/);
+    expect(reason(push({ deleted: true }))).toMatch(/deletes/);
+    expect(reason(push({ after: "0".repeat(40) }))).toMatch(/deletes/);
+    expect(reason(push({ ref: "refs/notes/x" }))).toMatch(/not to a branch or a tag/);
+    expect(reason(push({ ref: "refs/heads/" }))).toMatch(/no branch name/);
+    expect(reason(push({ after: "abc1234" }))).toMatch(/full commit/);
   });
 
-  it("skips a diverged history (ahead and behind), which a force push produces", () => {
-    const out = decideDeploy({ sha: SHA, servingRef: `x:${OLD}`, comparison: { aheadBy: 1, behindBy: 2 } });
-    expect(out).toMatchObject({ deploy: false });
-    expect(!out.deploy && out.reason).toContain("diverged");
+  it("lists the files its commits touched, or says it cannot when GitHub's limit may have cut the list", () => {
+    expect(pushedPaths([{ added: ["a.ts"], modified: ["a.ts", "b.ts"], removed: null }, { removed: ["c.ts"] }])).toEqual(["a.ts", "b.ts", "c.ts"]);
+    expect(pushedPaths(undefined)).toBeNull();
+    expect(pushedPaths([])).toBeNull();
+    expect(pushedPaths(Array.from({ length: 20 }, () => ({ added: ["x"] })))).toBeNull();
   });
 
-  it("skips what is already serving, in full or abbreviated form", () => {
-    expect(decideDeploy({ sha: SHA, servingRef: `x:${SHA}`, comparison: null })).toEqual({ deploy: false, reason: "already serving" });
-    expect(decideDeploy({ sha: SHA, servingRef: `x:${SHA.slice(0, 12)}`, comparison: null })).toMatchObject({ deploy: false });
-  });
-
-  it("skips a commit strictly behind the serving one", () => {
-    expect(decideDeploy({ sha: OLD, servingRef: `x:${SHA}`, comparison: { aheadBy: 0, behindBy: 4 } })).toEqual({
-      deploy: false,
-      reason: "older than what is serving",
-    });
+  it("reads a payload whose commits have a shape it does not know as 'no files said'", () => {
+    const parsed = PushPayload.parse({ ref: "refs/heads/main", after: SHA, repository: { full_name: "a/b" }, commits: "nonsense" });
+    expect(parsed.commits).toBeUndefined();
   });
 });
 
-describe("the payload URL", () => {
-  const base = { publicUrl: null, host: "dash.local:3000", forwardedHost: null, forwardedProto: null, trustProxy: false, secure: false };
-
-  it("prefers the configured public URL", () => {
-    expect(webhookUrl({ ...base, publicUrl: new URL("https://keelson.example.com/ignored") })).toBe("https://keelson.example.com/api/webhooks/github");
+describe("globs", () => {
+  it("match a branch, a tag or a file: * within a segment, ** across segments", () => {
+    expect(globMatches("main", "main")).toBe(true);
+    expect(globMatches("release/*", "release/1.0")).toBe(true);
+    expect(globMatches("release/*", "release/1.0/hotfix")).toBe(false);
+    expect(globMatches("v*", "v1.2.3")).toBe(true);
+    expect(globMatches("src/**", "src/a/b.ts")).toBe(true);
+    expect(globMatches("**/x.ts", "x.ts")).toBe(true);
+    expect(globMatches("**/x.ts", "a/b/x.ts")).toBe(true);
+    expect(globMatches("*.md", "docs/a.md")).toBe(false);
   });
 
-  it("uses the request's host, and the forwarded one only behind a trusted proxy", () => {
-    expect(webhookUrl(base)).toBe("http://dash.local:3000/api/webhooks/github");
-    const forwarded = { ...base, forwardedHost: "keelson.example.com", forwardedProto: "https" };
-    expect(webhookUrl(forwarded)).toBe("http://dash.local:3000/api/webhooks/github");
-    expect(webhookUrl({ ...forwarded, trustProxy: true })).toBe("https://keelson.example.com/api/webhooks/github");
-  });
-
-  it("says https for a secure-cookie dashboard on a real host, but plain http for a loopback host reached directly (curl fails on https there)", () => {
-    const secure = { ...base, secure: true };
-    expect(webhookUrl({ ...secure, host: "dash.local:3000" })).toBe("https://dash.local:3000/api/webhooks/github");
-    for (const host of ["localhost:3100", "127.0.0.1:3000", "[::1]:3000", "localhost"]) {
-      expect(webhookUrl({ ...secure, host }), host).toBe(`http://${host}/api/webhooks/github`);
-    }
-    // A look-alike is not loopback, and a trusted proxy that says https is believed even for a loopback host.
-    expect(webhookUrl({ ...secure, host: "localhost.evil.example" })).toBe("https://localhost.evil.example/api/webhooks/github");
-    expect(webhookUrl({ ...secure, host: "localhost:3000", trustProxy: true, forwardedProto: "https" })).toBe("https://localhost:3000/api/webhooks/github");
-  });
-
-  it("is null without a usable host", () => {
-    expect(webhookUrl({ ...base, host: null })).toBeNull();
-    expect(webhookUrl({ ...base, host: "evil.example/<script>" })).toBeNull();
+  it("treat the rest literally: a dot is a dot", () => {
+    expect(globMatches("a.b", "axb")).toBe(false);
+    expect(globMatches("a+b", "a+b")).toBe(true);
   });
 });
 
-function prPayload(over: { action?: string; run?: Record<string, unknown>; repo?: string } = {}): WorkflowRunPayload {
-  return payload({ ...over, run: { event: "pull_request", head_branch: "feature", pull_requests: [{ number: 12, base: { ref: "main" } }], ...over.run } });
+/** A project of server s1 that names the repository as its source. */
+function declared(over: Parameters<typeof project>[0] = {}, serverName = "vps-1") {
+  const snap = snapshot({
+    server: { id: serverName === "vps-1" ? "s1" : "s2", name: serverName, url: "https://x", transport: "direct", serves: true, canDeploy: true },
+    projects: [
+      project({
+        source: { provider: "github", repo: "acme/shop", branch: "main", hosts: [] },
+        environments: [environment({ name: "production" }), environment({ name: "staging" })],
+        services: [
+          service({ service: "web", env: "production", triggers: { manual: false, push: true, push_branches: [], push_paths: [], pull_request: false } }),
+          service({ service: "web", env: "staging", triggers: { manual: false, push: true, push_branches: ["develop", "release/*"], push_paths: [], pull_request: false } }),
+          service({ service: "worker", env: "production", triggers: { manual: true, push: false, push_branches: [], push_paths: [], pull_request: false } }),
+        ],
+        ...over,
+      }),
+    ],
+  });
+  return snap;
 }
 
-describe("which pull request runs may create a preview", () => {
-  it("accepts a successful completed pull_request run of the repository itself, with its pull requests and the base of each", () => {
-    expect(acceptPreviewRun(prPayload())).toEqual({
-      accepted: true,
-      run: { repo: "Acme/Shop", headBranch: "feature", sha: SHA, workflow: "Build and push", runKey: "acme/shop#4242#2", pullRequests: [{ number: 12, base: "main" }] },
-    });
+describe("which projects a repository concerns", () => {
+  it("are the enabled ones whose source names it, in any letter case, on every server that holds them", () => {
+    const targets = targetsFor([declared(), declared({}, "vps-2"), snapshot({ projects: [project({ name: "other" })] })], "ACME/Shop");
+    expect(targets.map((t) => [t.serverName, t.project])).toEqual([["vps-1", "shop"], ["vps-2", "shop"]]);
+    expect(targetsFor([declared({ enabled: false })], "acme/shop")).toEqual([]);
   });
 
-  it("refuses each way a run falls short, with a reason", () => {
-    const refused = (decision: ReturnType<typeof acceptPreviewRun>) => (decision.accepted ? null : decision.reason);
-    expect(refused(acceptPreviewRun(prPayload({ action: "requested" })))).toBe("the run has not completed");
-    for (const conclusion of ["failure", "cancelled", "skipped", null]) {
-      expect(refused(acceptPreviewRun(prPayload({ run: { conclusion } }))), String(conclusion)).toBe("the run did not succeed");
+  it("carry the services of declared environments only, the templates and the previews that exist", () => {
+    const [t] = targetsFor(
+      [
+        declared({
+          environments: [
+            environment({ name: "production" }),
+            environment({ name: "preview", kind: "template", per: "pull_request" }),
+            environment({ name: "pr-7", kind: "instance", template: "preview" }),
+          ],
+          services: [service({ service: "web" }), service({ service: "web", env: "pr-7" }), service({ service: "off", enabled: false })],
+        }),
+      ],
+      "acme/shop",
+    );
+    expect(t.services.map((s) => `${s.service}@${s.env}`)).toEqual(["web@production"]);
+    expect(t.templates).toEqual(["preview"]);
+    expect(t.previews).toEqual(["pr-7"]);
+    expect(t.branch).toBe("main");
+  });
+});
+
+describe("what a push deploys", () => {
+  const targets = (): RepoTarget[] => targetsFor([declared()], "acme/shop");
+
+  it("is each service whose push trigger matches: its own branches, or the project's source branch", () => {
+    const plan = planPush(targets(), accepted());
+    expect(plan.actions).toMatchObject([{ kind: "deploy", serverId: "s1", project: "shop", service: "web", env: "production", sha: SHA, branch: "main", trigger: "push" }]);
+    expect(plan.skipped).toEqual([{ serverName: "vps-1", project: "shop", service: "web@staging", reason: "main is not one of its branches" }]);
+  });
+
+  it("matches a branch glob, and carries the commit's time", () => {
+    const plan = planPush(targets(), accepted({ ref: "refs/heads/release/2.0", head_commit: { timestamp: "2026-11-20T10:00:00Z" } }));
+    expect(plan.actions).toMatchObject([{ service: "web", env: "staging", branch: "release/2.0", committedAt: "2026-11-20T10:00:00Z" }]);
+  });
+
+  it("never deploys a service without a push trigger, whatever the branch", () => {
+    const plan = planPush(targets(), accepted({ ref: "refs/heads/develop" }));
+    expect(plan.actions.map((a) => a.kind === "deploy" && a.service)).toEqual(["web"]);
+    expect(plan.actions.some((a) => a.kind === "deploy" && a.service === "worker")).toBe(false);
+  });
+
+  it("asks for a changed file to match the paths of the trigger, and deploys when the files are not known", () => {
+    const withPaths = targetsFor(
+      [declared({ services: [service({ service: "web", triggers: { manual: false, push: true, push_branches: [], push_paths: ["web/**", "package.json"], pull_request: false } })] })],
+      "acme/shop",
+    );
+    expect(planPush(withPaths, accepted({ commits: [{ modified: ["docs/readme.md"] }] })).actions).toEqual([]);
+    expect(planPush(withPaths, accepted({ commits: [{ modified: ["docs/readme.md"] }] })).skipped[0]!.reason).toBe("no changed file matches its paths");
+    expect(planPush(withPaths, accepted({ commits: [{ modified: ["web/src/app.ts"] }] })).actions).toHaveLength(1);
+    expect(planPush(withPaths, accepted()).actions).toHaveLength(1);
+  });
+
+  it("says why a push trigger with no branch and a source with none matches nothing", () => {
+    const t = targetsFor([declared({ source: { provider: "github", repo: "acme/shop", hosts: [] } })], "acme/shop");
+    expect(planPush(t, accepted()).skipped[0]!.reason).toMatch(/names no branch/);
+  });
+
+  it("deploys the services whose tag glob matches a tag, and only those", () => {
+    const tagged = targetsFor([declared({ services: [service({ service: "web", triggers: { manual: false, push: false, push_branches: [], push_paths: [], pull_request: false, tag: "v*" } }), service({ service: "api" })] })], "acme/shop");
+    expect(planPush(tagged, accepted({ ref: "refs/tags/v1.0.0" })).actions).toMatchObject([{ kind: "deploy", service: "web", sha: SHA, trigger: "tag" }]);
+    expect(planPush(tagged, accepted({ ref: "refs/tags/v1.0.0" })).actions[0]).not.toHaveProperty("branch");
+    expect(planPush(tagged, accepted({ ref: "refs/tags/nightly" })).skipped[0]!.reason).toBe("the tag nightly does not match v*");
+    expect(planPush(tagged, accepted()).actions).toEqual([]);
+  });
+
+  it("keys each deployment by the commit and the environment, so a redelivery under another id is the same event", () => {
+    const [a] = planPush(targets(), accepted()).actions;
+    expect(a).toMatchObject({ runKey: `acme/shop#push#${SHA}#production` });
+  });
+});
+
+const run = (over: Record<string, unknown> = {}): WorkflowRunPayload =>
+  WorkflowRunPayload.parse({
+    action: "completed",
+    repository: { full_name: "acme/shop" },
+    workflow_run: { id: 77, run_attempt: 2, name: "CI", path: ".github/workflows/ci.yml", conclusion: "success", event: "push", head_sha: SHA, head_branch: "main", head_repository: { full_name: "Acme/Shop" }, ...over },
+  });
+
+describe("a finished CI run", () => {
+  it("can deploy when it succeeded on a branch of the repository itself, and is keyed by its id and attempt", () => {
+    const d = acceptRun(run());
+    expect(d).toEqual({ accepted: true, run: { repo: "acme/shop", branch: "main", sha: SHA, workflows: ["CI", "ci.yml"], runKey: "acme/shop#77#2" } });
+  });
+
+  it.each([
+    [{ conclusion: "failure" }, /did not succeed/],
+    [{ conclusion: null }, /did not succeed/],
+    [{ event: "pull_request" }, /pull request/],
+    [{ event: "pull_request_target" }, /pull request/],
+    [{ head_repository: { full_name: "evil/shop" } }, /fork/],
+    [{ head_repository: null }, /fork/],
+    [{ head_sha: "abc1234" }, /full commit/],
+    [{ head_branch: null }, /not on a branch/],
+    [{ name: null, path: null }, /no workflow/],
+  ])("is ignored when %j", (over, reason) => {
+    const d = acceptRun(run(over));
+    expect(d.accepted).toBe(false);
+    expect(d.accepted ? "" : d.reason).toMatch(reason);
+  });
+
+  it("is ignored until it completes", () => {
+    expect(acceptRun({ ...run(), action: "requested" }).accepted).toBe(false);
+  });
+
+  it("deploys the services whose workflow trigger names it, by display name or file, on the branch of the source", () => {
+    const wf = (workflow: string) => service({ service: "web", triggers: { manual: false, push: false, push_branches: [], push_paths: [], pull_request: false, workflow } });
+    const decision = acceptRun(run());
+    if (!decision.accepted) throw new Error("accepted");
+    for (const name of ["CI", "ci.yml"]) {
+      const t = targetsFor([declared({ services: [wf(name), service({ service: "other" })] })], "acme/shop");
+      expect(planRun(t, decision.run).actions).toMatchObject([{ kind: "deploy", service: "web", sha: SHA, branch: "main", trigger: "workflow", runKey: "acme/shop#77#2#production" }]);
     }
-    // Only pull_request: a push, a manual run, and pull_request_target (which has the base's secrets) never create one.
-    for (const event of ["push", "workflow_dispatch", "pull_request_target", "schedule"]) {
-      expect(refused(acceptPreviewRun(prPayload({ run: { event } }))), event).toBe("only pull_request runs create previews");
-    }
-    expect(refused(acceptPreviewRun(prPayload({ run: { head_repository: { full_name: "mallory/Shop" } } })))).toBe("the run comes from a fork");
-    expect(refused(acceptPreviewRun(prPayload({ run: { head_repository: null } })))).toBe("the run comes from a fork");
-    for (const head_sha of ["abc1234", "A".repeat(40), SHA + "0", ""]) expect(acceptPreviewRun(prPayload({ run: { head_sha } })).accepted, head_sha).toBe(false);
-    expect(refused(acceptPreviewRun(prPayload({ run: { name: null } })))).toBe("the run has no workflow name");
-    for (const pull_requests of [[], undefined, null, [{ number: 0, base: { ref: "main" } }], [{ number: 1_000_000, base: { ref: "main" } }], [{ number: -3 }]]) {
-      expect(refused(acceptPreviewRun(prPayload({ run: { pull_requests } }))), JSON.stringify(pull_requests)).toBe("the run belongs to no pull request");
+    expect(planRun(targetsFor([declared({ services: [wf("release")] })], "acme/shop"), decision.run).actions).toEqual([]);
+    const elsewhere = acceptRun(run({ head_branch: "feature" }));
+    if (!elsewhere.accepted) throw new Error("accepted");
+    const plan = planRun(targetsFor([declared({ services: [wf("CI")] })], "acme/shop"), elsewhere.run);
+    expect(plan.actions).toEqual([]);
+    expect(plan.skipped[0]!.reason).toBe("the run is on feature, the project's source is main");
+  });
+});
+
+const pull = (action: string, over: Record<string, unknown> = {}): PullRequestPayload =>
+  PullRequestPayload.parse({
+    action,
+    repository: { full_name: "acme/shop" },
+    pull_request: { number: 12, head: { sha: SHA, ref: "feature", repo: { full_name: "acme/shop" } }, base: { ref: "main", repo: { full_name: "acme/shop" } }, ...over },
+  });
+
+describe("a pull request", () => {
+  it("opened, reopened or pushed to asks for a preview of its head", () => {
+    for (const action of ["opened", "reopened", "synchronize"]) {
+      expect(acceptPull(pull(action))).toEqual({ accepted: true, pull: { action: "preview", repo: "acme/shop", number: 12, sha: SHA, headBranch: "feature", base: "main" } });
     }
   });
 
-  it("keeps each valid pull request once and drops the invalid ones, a missing base becoming null", () => {
-    const out = acceptPreviewRun(prPayload({ run: { pull_requests: [{ number: 7, base: { ref: "main" } }, { number: 7, base: { ref: "main" } }, { number: 0 }, { number: 8 }] } }));
-    expect(out.accepted && out.run.pullRequests).toEqual([
-      { number: 7, base: "main" },
-      { number: 8, base: null },
+  it("closed asks for the removal of its preview, even when its head is gone", () => {
+    expect(acceptPull(pull("closed", { head: null }))).toEqual({ accepted: true, pull: { action: "remove", repo: "acme/shop", number: 12, base: "main" } });
+  });
+
+  it("is ignored from a fork, with an out-of-range number, with no full commit, no base, or for any other action", () => {
+    const reason = (p: PullRequestPayload) => {
+      const d = acceptPull(p);
+      return d.accepted ? "accepted" : d.reason;
+    };
+    expect(reason(pull("opened", { head: { sha: SHA, ref: "x", repo: { full_name: "evil/shop" } } }))).toMatch(/fork/);
+    expect(reason(pull("opened", { head: { sha: SHA, ref: "x", repo: null } }))).toMatch(/fork/);
+    expect(reason(pull("opened", { number: 0 }))).toMatch(/out of range/);
+    expect(reason(pull("opened", { number: 1_000_000 }))).toMatch(/out of range/);
+    expect(reason(pull("opened", { head: { sha: "abc", ref: "x", repo: { full_name: "acme/shop" } } }))).toMatch(/full commit/);
+    expect(reason(pull("opened", { base: { ref: null, repo: { full_name: "acme/shop" } } }))).toMatch(/base branch/);
+    expect(reason(pull("labeled"))).toMatch(/only opened/);
+  });
+
+  const templated = (over: Parameters<typeof project>[0] = {}, snap = declared) =>
+    targetsFor(
+      [
+        snap({
+          environments: [environment({ name: "production" }), environment({ name: "preview", kind: "template", per: "pull_request" }), environment({ name: "pr-12", kind: "instance", template: "preview" })],
+          services: [service({ service: "web" }), service({ service: "api" })],
+          ...over,
+        }),
+      ],
+      "acme/shop",
+    );
+
+  it("creates the preview in the project's template, deploying every service at the head commit", () => {
+    const d = acceptPull(pull("synchronize"));
+    if (!d.accepted) throw new Error("accepted");
+    const plan = planPull(templated(), d.pull);
+    expect(plan.actions).toEqual([
+      { kind: "preview", serverId: "s1", serverName: "vps-1", project: "shop", template: "preview", name: "pr-12", services: ["api", "web"], sha: SHA, headBranch: "feature", runKey: `acme/shop#pr12#${SHA}` },
     ]);
   });
 
-  it("is refused by the production path whatever it is, and the production path stays as it was", () => {
-    expect(acceptRun(prPayload())).toMatchObject({ accepted: false, reason: "pull request runs never deploy" });
+  it("does nothing for a project without a template, and says why for the cases that are a mistake in the file", () => {
+    const d = acceptPull(pull("opened"));
+    if (!d.accepted) throw new Error("accepted");
+    expect(planPull(targetsFor([declared()], "acme/shop"), d.pull)).toEqual({ actions: [], skipped: [] });
+    const two = templated({
+      environments: [environment({ name: "a", kind: "template", per: "pull_request" }), environment({ name: "b", kind: "template", per: "pull_request" })],
+    });
+    expect(planPull(two, d.pull).skipped[0]!.reason).toMatch(/several environments/);
+    const other = acceptPull(pull("opened", { base: { ref: "develop", repo: { full_name: "acme/shop" } } }));
+    if (!other.accepted) throw new Error("accepted");
+    expect(planPull(templated(), other.pull).skipped[0]!.reason).toBe("the pull request merges into develop, the project's source is main");
+  });
+
+  it("removes the preview where it exists, and nowhere else", () => {
+    const d = acceptPull(pull("closed"));
+    if (!d.accepted) throw new Error("accepted");
+    expect(planPull(templated(), d.pull).actions).toEqual([{ kind: "remove", serverId: "s1", serverName: "vps-1", project: "shop", name: "pr-12" }]);
+    const none = targetsFor([declared({ environments: [environment({ name: "production" }), environment({ name: "preview", kind: "template", per: "pull_request" })] })], "acme/shop");
+    expect(planPull(none, d.pull).actions).toEqual([]);
+  });
+
+  it("names a preview as the agent does", () => {
+    expect(previewName(12)).toBe("pr-12");
   });
 });
 
-describe("which pull requests a link makes a preview for", () => {
-  const run: AcceptedPreviewRun = {
-    repo: "Acme/Shop",
-    headBranch: "feature",
-    sha: SHA,
-    workflow: "Build and push",
-    runKey: "acme/shop#4242#2",
-    pullRequests: [
-      { number: 12, base: "main" },
-      { number: 13, base: "release" },
-      { number: 14, base: null },
-    ],
-  };
-  const link = { repo: "acme/shop", branch: "main", previewsWorkflow: "Build and push" };
+describe("where the dashboard is reached from", () => {
+  const args = { publicUrl: null, host: "keelson.example.com", forwardedHost: null, forwardedProto: null, trustProxy: false, secure: true };
 
-  it("takes the pull requests that merge into the linked branch, for the repository in any case and the same workflow", () => {
-    expect(previewPullRequests(link, run)).toEqual([12]);
-    expect(previewPullRequests({ ...link, branch: "release" }, run)).toEqual([13]);
+  it("is the public URL when set, otherwise the request's own host", () => {
+    expect(dashboardOrigin({ ...args, publicUrl: new URL("https://public.example.com/x") })).toBe("https://public.example.com");
+    expect(dashboardOrigin(args)).toBe("https://keelson.example.com");
+    expect(webhookUrl(args)).toBe("https://keelson.example.com/api/webhooks/github");
   });
 
-  it("takes none when previews are off, or the workflow, the repository or the base branch differ", () => {
-    expect(previewPullRequests({ ...link, previewsWorkflow: null }, run)).toEqual([]);
-    expect(previewPullRequests({ ...link, previewsWorkflow: "Lint" }, run)).toEqual([]);
-    expect(previewPullRequests({ ...link, repo: "acme/other" }, run)).toEqual([]);
-    expect(previewPullRequests({ ...link, branch: "staging" }, run)).toEqual([]);
-    expect(previewPullRequests({ ...link, branch: "Main" }, run)).toEqual([]);
-  });
-});
-
-describe("what a preview may be redeployed over", () => {
-  it("deploys the first time, a newer commit, a diverged one (a force push) and one that cannot be compared", () => {
-    expect(decidePreviewDeploy({ sha: SHA, servingRef: null, comparison: null })).toEqual({ deploy: true });
-    expect(decidePreviewDeploy({ sha: SHA, servingRef: `x:${OLD}`, comparison: { aheadBy: 2, behindBy: 0 } })).toEqual({ deploy: true });
-    expect(decidePreviewDeploy({ sha: SHA, servingRef: `x:${OLD}`, comparison: { aheadBy: 2, behindBy: 1 } })).toEqual({ deploy: true });
-    expect(decidePreviewDeploy({ sha: SHA, servingRef: `x:${OLD}`, comparison: null })).toEqual({ deploy: true });
-    expect(decidePreviewDeploy({ sha: SHA, servingRef: "ghcr.io/acme/shop:v1", comparison: null })).toEqual({ deploy: true });
+  it("trusts a forwarded host only behind a trusted proxy, and reaches loopback directly over http", () => {
+    expect(dashboardOrigin({ ...args, forwardedHost: "evil.example.com" })).toBe("https://keelson.example.com");
+    expect(dashboardOrigin({ ...args, trustProxy: true, forwardedHost: "front.example.com", forwardedProto: "https" })).toBe("https://front.example.com");
+    expect(dashboardOrigin({ ...args, host: "localhost:3000" })).toBe("http://localhost:3000");
   });
 
-  it("skips the commit that serves, and one proven older", () => {
-    expect(decidePreviewDeploy({ sha: SHA, servingRef: `x:${SHA}`, comparison: null })).toEqual({ deploy: false, reason: "already serving" });
-    expect(decidePreviewDeploy({ sha: OLD, servingRef: `x:${SHA}`, comparison: { aheadBy: 0, behindBy: 3 } })).toEqual({ deploy: false, reason: "older than what is serving" });
-  });
-});
-
-describe("pull request events and names", () => {
-  it("reads a pull_request delivery and refuses one without a number", () => {
-    expect(PullRequestPayload.parse({ action: "closed", repository: { full_name: "a/b" }, pull_request: { number: 5, merged: true } }).pull_request.number).toBe(5);
-    expect(PullRequestPayload.safeParse({ action: "closed", repository: { full_name: "a/b" } }).success).toBe(false);
-  });
-
-  it("names a preview as the agent does and bounds the pull request number", () => {
-    expect(previewName("shop", 12)).toBe("shop-pr-12");
-    expect([0, -1, 1.5, 1_000_000, NaN].map(validPullRequest)).toEqual([false, false, false, false, false]);
-    expect([1, 12, 999_999].map(validPullRequest)).toEqual([true, true, true]);
-  });
-
-  it("keeps a status description to one line of at most 140 characters", () => {
-    expect(statusDescription("Preview\n deploy\tfailed")).toBe("Preview deploy failed");
-    const long = statusDescription("x".repeat(500));
-    expect(long).toHaveLength(140);
-    expect(long.endsWith("…")).toBe(true);
+  it("is unknown without a usable host", () => {
+    expect(dashboardOrigin({ ...args, host: null })).toBeNull();
+    expect(dashboardOrigin({ ...args, host: "bad host/x" })).toBeNull();
+    expect(webhookUrl({ ...args, host: null })).toBeNull();
   });
 });

@@ -1,106 +1,69 @@
-import { LoadError } from "@/components/LoadError";
-import { entityMetadata } from "@/lib/metadata";
-import Link from "next/link";
 import type { Metadata } from "next";
-import { CircleCheckIcon, CircleDashedIcon } from "lucide-react";
-import { ICONS } from "@/lib/icons";
-import { agentFor } from "@/lib/agent";
-import { HIDDEN } from "@/lib/agent-types";
-import { load, loadServer } from "@/lib/data";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { LoadError } from "@/components/LoadError";
+import { TableCard } from "@/components/layout";
+import { Section } from "@/components/servers/ledger";
 import { PageHeader } from "@/components/page-header";
-import { notificationsHref } from "@/lib/redirects-core";
+import { ServerConfigEditor } from "@/components/servers/config/ServerConfigEditor";
+import { ServerConfigVersions } from "@/components/servers/config/ServerConfigVersions";
 import { Notice } from "@/components/states";
-import { ConfigEditor } from "@/components/config/ConfigEditor";
-import { ConfigFiles } from "@/components/config/ConfigFiles";
-import { DeprecationsNotice } from "@/components/config/DeprecationsNotice";
-import { configFileRows } from "@/lib/project-config-core";
-import { serverCrumbs } from "@/lib/nav-core";
+import { loadServer } from "@/lib/data";
+import { entityMetadata } from "@/lib/metadata";
+import { serverCrumbs, serverHref } from "@/lib/nav-core";
+import { fileState, versionRows } from "@/lib/project-config-core";
+import { serverConfigFile, serverConfigVersions } from "@/lib/server-config-data";
+import { serverSnapshot } from "@/lib/server-data";
+
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const server = loadServer(id);
-  return entityMetadata("Configuration", server.name);
+  return entityMetadata("Configuration", loadServer(id).name);
 }
 
-export default async function ConfigPage({ params }: { params: Promise<{ id: string }> }) {
+/** The server's own file (server.yaml): its platform, proxy, connections and notification channels, as text, with its versions. */
+export default async function ServerConfigPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const server = loadServer(id);
-  const result = await load(agentFor(server).config());
-  const doc = result.error === undefined ? result.data : null;
-  const files = configFileRows(doc?.files);
+  const [snapshot, file, versions] = await Promise.all([serverSnapshot(id), serverConfigFile(id), serverConfigVersions(id)]);
+  const crumbs = serverCrumbs(server, { label: "Configuration" });
+  const header = <PageHeader breadcrumbs={crumbs} title="Configuration" description="The server's own file: the platform, the proxy, the connections and the notification channels of this server. The projects' files have their own editor, in each project." />;
+
+  if (file.error !== undefined) {
+    return (
+      <>
+        {header}
+        <LoadError title="Could not load the server's file" back={{ href: serverHref(id), label: "Back to the server" }}>
+          {file.error}
+        </LoadError>
+      </>
+    );
+  }
+
+  const doc = file.data;
+  const state = fileState(doc);
+  // A server that does not deploy shows the file and offers no save.
+  const canEdit = snapshot.server.canDeploy;
 
   return (
     <>
-      <PageHeader
-        breadcrumbs={serverCrumbs(server, { label: "Configuration" })}
-        title="Configuration"
-        description={
-          <>
-            The file lives on the agent and is read live, without a restart. A change to an app&apos;s container (variables, command, volumes, ports, health check) takes effect at its next deployment; domains, jobs and notifications apply at once. Secrets show as{" "}
-            <code className="font-mono text-xs">{HIDDEN}</code>: leave one as it is to keep the stored value.
-          </>
-        }
-        actions={
-          doc && (
-            <>
-              {doc.applied_hash === doc.hash ? (
-                <Badge variant="muted">
-                  <CircleCheckIcon aria-hidden />
-                  {files.length > 0 ? "Running this configuration" : "Running this file"}
-                </Badge>
-              ) : (
-                <Badge variant="warning" title="The agent runs a different configuration than the one on disk">
-                  <CircleDashedIcon aria-hidden />
-                  {files.length > 0 ? "Not running this configuration" : "Not running this file"}
-                </Badge>
-              )}
-              <Button asChild variant="outline">
-                <Link href={notificationsHref(id)}>
-                  <ICONS.notification />
-                  Notifications
-                </Link>
-              </Button>
-              <Button asChild variant="outline">
-                <Link href={`/servers/${id}/config/versions`}>
-                  <ICONS.history />
-                  Version history
-                </Link>
-              </Button>
-            </>
-          )
-        }
-      />
-
-      {result.error !== undefined ? (
-        <LoadError title="Could not load the configuration" back={{ href: `/servers/${id}`, label: "Back to the server" }}>
-          {result.error}
-        </LoadError>
-      ) : doc === null ? (
-        <Notice tone="info" title="Configuration is read-only">
-          This agent runs without an apps file, so there is no configuration to edit from the dashboard.
-        </Notice>
-      ) : (
-        <div className="space-y-4">
-          {doc.error !== undefined && (
-            <Notice title="The file on disk is invalid; the agent keeps running the last good configuration">
-              <span className="font-mono text-xs break-words">{doc.error}</span>
-            </Notice>
+      {header}
+      <div className="space-y-8">
+        {state.kind === "refused" && (
+          <Notice tone="warning" title="The file on disk is not in force">
+            {state.error} The agent keeps running the last good version until the file is valid again.
+          </Notice>
+        )}
+        <ServerConfigEditor key={doc.hash} serverId={id} content={doc.content} hash={doc.hash} modifiedAt={doc.modified_at} loadedIssues={doc.issues} canEdit={canEdit} />
+        <Section title="Versions">
+          {versions.error !== undefined ? (
+            <Notice title="Could not load the versions">{versions.error}</Notice>
+          ) : (
+            <TableCard>
+              <ServerConfigVersions serverId={id} versions={versionRows(versions.data, doc.hash)} currentContent={doc.content} baseHash={doc.hash} canEdit={canEdit} />
+            </TableCard>
           )}
-          <DeprecationsNotice issues={doc.deprecations} />
-          {files.length > 0 && <ConfigFiles rows={files} />}
-          <ConfigEditor
-            key={doc.hash}
-            file={files[0]?.path}
-            serverId={id}
-            content={doc.content.replace(/\r\n?/g, "\n")}
-            hash={doc.hash}
-            modifiedAt={doc.modified_at}
-            canEdit={server.canDeploy}
-          />
-        </div>
-      )}
+        </Section>
+      </div>
     </>
   );
 }

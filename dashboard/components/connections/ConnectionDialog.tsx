@@ -1,0 +1,184 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useId, useState, type FormEvent } from "react";
+import { reportOutcome } from "@/components/connections/report";
+import { createConnectionAction, rotateConnectionAction, updateConnectionAction } from "@/app/connections-actions";
+import { ConnectionFields } from "@/components/connections/ConnectionFields";
+import { CheckboxField, FieldShell, SelectField, TextField } from "@/components/forms/fields";
+import { Notice } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { StepUpAction } from "@/components/unlock";
+import type { ConnectionType } from "@/contract/types";
+import { draftOf, emptyDraft, messagesByField, messagesOfRefusal, submission, type Draft } from "@/lib/connection-form-core";
+import { connectionRef, type AssignableServer, type ConnectionRow } from "@/lib/connections-core";
+
+/** What a dialog is opened for: a new connection of one of these types, or the one in `row`. */
+export type ConnectionDialogProps = { onClose: () => void; onDone?: (ref: string) => void } & (
+  | {
+      mode: "create";
+      /** The types that may be added here (the registry's, or those a slot accepts). */
+      types: ConnectionType[];
+      servers: AssignableServer[];
+      initialType?: string;
+      /** Servers ticked at first: the server a picker is opened for. */
+      assignTo?: string[];
+    }
+  | { mode: "edit"; type: ConnectionType; row: ConnectionRow }
+);
+
+const sameFields = (a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean => {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
+};
+
+/**
+ * Adds or edits a connection. The form is generated from the registry's description of the type; a secret already held is
+ * replaced, never shown. Adding can assign the connection to servers at once; each server is pushed in turn and the result says
+ * which one did not take it.
+ */
+export function ConnectionDialog(props: ConnectionDialogProps) {
+  const router = useRouter();
+  const base = useId();
+  const creating = props.mode === "create";
+  const [typeName, setTypeName] = useState(creating ? (props.initialType ?? props.types[0]?.name ?? "") : props.type.name);
+  const type = creating ? props.types.find((t) => t.name === typeName) : props.type;
+  const [draft, setDraft] = useState<Draft>(() => (props.mode === "edit" ? draftOf(props.row, props.type) : emptyDraft()));
+  const [chosen, setChosen] = useState<string[]>(creating ? (props.assignTo ?? []) : []);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [failure, setFailure] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  if (!type) return null;
+  const visible = (field: string): string | undefined => (submitted ? errors[field] : undefined);
+
+  function close(open: boolean) {
+    if (!open && !pending) props.onClose();
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!type) return;
+    setSubmitted(true);
+    setFailure(null);
+    const s = submission(type, draft, creating ? "create" : "edit");
+    if (!s.ok) {
+      setErrors(messagesByField(s.issues));
+      return;
+    }
+    setErrors({});
+    setPending(true);
+    try {
+      const name = creating ? draft.name.trim() : props.mode === "edit" ? props.row.name : "";
+      const ref = connectionRef(type.name, name);
+      let result = creating
+        ? await createConnectionAction({ type: type.name, name, fields: s.fields, secrets: s.secrets, ...(type.scope === "agent" && chosen.length > 0 ? { servers: chosen } : {}) })
+        : undefined;
+      if (props.mode === "edit") {
+        // Plain fields and secrets are two operations: stop at the first that is refused.
+        if (!sameFields(s.fields, props.row.fields)) result = await updateConnectionAction({ type: type.name, name, fields: s.fields });
+        if ((result === undefined || result.ok) && Object.keys(s.secrets).length > 0) result = await rotateConnectionAction({ type: type.name, name, secrets: s.secrets });
+        if (result === undefined) {
+          props.onClose();
+          return;
+        }
+      }
+      if (result?.ok) {
+        reportOutcome(creating ? `Added ${ref}` : `Saved ${ref}`, result.value);
+        props.onDone?.(ref);
+        props.onClose();
+        router.refresh();
+      } else if (result) {
+        setFailure(result.error);
+        setErrors(messagesOfRefusal(result.issues));
+      }
+    } catch {
+      setFailure("The request failed before the dashboard answered. Check the connection and try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const stored = props.mode === "edit" ? props.row.secretNames : [];
+  const problems = submitted ? Object.keys(errors).length : 0;
+
+  return (
+    <Dialog open onOpenChange={close}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <form noValidate onSubmit={(e) => void save(e)} className="grid gap-5">
+          <DialogHeader>
+            <DialogTitle>{creating ? "Add a connection" : `Edit ${connectionRef(type.name, props.mode === "edit" ? props.row.name : "")}`}</DialogTitle>
+            <DialogDescription>
+              {type.summary.charAt(0).toUpperCase() + type.summary.slice(1)}. Secrets are stored encrypted and are never shown again; leave a secret empty to keep it.
+            </DialogDescription>
+          </DialogHeader>
+
+          {failure !== null && (
+            <Notice title="Not saved" action={<StepUpAction error={failure} />}>
+              {failure}
+            </Notice>
+          )}
+          {problems > 0 && failure === null && <Notice title="Not saved yet">{problems === 1 ? "One field needs attention." : `${problems} fields need attention.`}</Notice>}
+
+          {creating && props.types.length > 1 && (
+            <SelectField
+              id={`${base}-type`}
+              label="Type"
+              value={typeName}
+              onChange={(v) => {
+                setTypeName(v);
+                setDraft({ ...emptyDraft(), name: draft.name });
+                setErrors({});
+              }}
+              options={props.types.map((t) => ({ value: t.name, label: t.name }))}
+            />
+          )}
+
+          {creating && (
+            <TextField
+              id={`${base}-name`}
+              label="Name"
+              help={`Written ${type.name}/<name> in files: for example ${type.name}/ops.`}
+              error={visible("name")}
+              value={draft.name}
+              onChange={(v) => setDraft({ ...draft, name: v })}
+              mono
+              autoFocus
+            />
+          )}
+
+          <ConnectionFields key={type.name} type={type} draft={draft} onChange={setDraft} errors={submitted ? errors : {}} stored={stored} idBase={`${base}-f`} />
+
+          {creating && type.scope === "agent" && props.servers.length > 0 && (
+            <FieldShell id={`${base}-servers`} label="Assign to servers" group optional help="The connection is written into each server's file and its secrets are sent to that server, signed. You can assign it later.">
+              <div className="grid gap-2">
+                {props.servers.map((s) => (
+                  <CheckboxField
+                    key={s.id}
+                    id={`${base}-server-${s.id}`}
+                    label={s.name}
+                    help={s.reachable ? undefined : "Does not answer now: it will show as out of date until you push again."}
+                    checked={chosen.includes(s.id)}
+                    onChange={(on) => setChosen(on ? [...chosen, s.id] : chosen.filter((id) => id !== s.id))}
+                  />
+                ))}
+              </div>
+            </FieldShell>
+          )}
+          {creating && type.scope === "dashboard" && <p className="text-xs text-muted-foreground">The dashboard uses this one itself: it is never sent to a server.</p>}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={pending} onClick={() => props.onClose()}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : creating ? "Add connection" : "Save"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

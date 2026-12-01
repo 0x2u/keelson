@@ -92,7 +92,7 @@ describe("creating a token", () => {
   it("requires an expiry of 1 to 365 days, a scope, and a name not used by an active token", async () => {
     for (const days of ["0", "366", "", "abc", "1.5"]) expect((await create({ days })).error, days).toMatch(/expiry/);
     expect((await create({ days: "365" })).created).toBeDefined();
-    expect((await create({ name: "other", scope: "root" })).error).toBe("Choose read or deploy.");
+    expect((await create({ name: "other", scope: "root" })).error).toBe("Choose read, deploy or config.");
     expect((await create()).error).toMatch(/already has this name/);
     expect(tokens.listApiTokens()).toHaveLength(1);
   });

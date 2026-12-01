@@ -143,3 +143,34 @@ func TestImageRepoDigestsReadsTheDigestsAnImageIsKnownBy(t *testing.T) {
 		t.Error("an id that is not an image reference must be refused before any request")
 	}
 }
+
+// A pipeline step runs in the workspace with a CPU cap: both reach the engine, and neither is sent when it is not asked for.
+func TestCreateSendsWorkingDirAndCPUCapOnlyWhenAsked(t *testing.T) {
+	var bodies []map[string]any
+	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		bodies = append(bodies, b)
+		w.WriteHeader(201)
+		io.WriteString(w, `{"Id":"cid"}`)
+	}}
+	a := newAdmin(t, f)
+	if _, err := a.Create(context.Background(), ContainerSpec{Name: "plain", Image: "o/web:v1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Create(context.Background(), ContainerSpec{Name: "capped", Image: "o/web:v1", WorkingDir: "/workspace/server", NanoCPUs: 1_500_000_000}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := bodies[0]["WorkingDir"]; ok {
+		t.Error("no working directory asked: the image's must stay")
+	}
+	if _, ok := bodies[0]["HostConfig"].(map[string]any)["NanoCpus"]; ok {
+		t.Error("no CPU cap asked: none must be sent")
+	}
+	if bodies[1]["WorkingDir"] != "/workspace/server" {
+		t.Errorf("unexpected working dir: %v", bodies[1]["WorkingDir"])
+	}
+	if got := bodies[1]["HostConfig"].(map[string]any)["NanoCpus"]; got != float64(1_500_000_000) {
+		t.Errorf("unexpected CPU cap: %v", got)
+	}
+}

@@ -1,0 +1,8 @@
+{
+  "at": "2026-01-01T00:00:00Z",
+  "content": "# The project file of the capture: a container behind a domain, a job, an existing database and a pull-request template,\n# all of the project \"blog\".\nschema: 2\nproject: blog\nenvironments:\n  production: {server: node-a}\n  previews:\n    from: production\n    per: pull_request\n    ttl: 24h\n    max: 3\n    routes: [{host: \"pr-{pr}.blog.example.com\", to: web}]\nservices:\n  web:\n    kind: container\n    image: ghcr.io/example/blog\n    run: {port: 2368, soak: 0s}\n    secrets: [SESSION_SECRET]\n  reindex:\n    kind: job\n    schedule: \"@hourly\"\n    run: {image: ghcr.io/example/blog-tools, command: [reindex]}\n  db:\n    kind: database\n    engine: postgres\n    host: db.internal.example.com\n    database: blog\n    user: blog\n    backups:\n      schedule: \"40 3 * * *\"\n      keep: 14\n      destinations: [{local: \"/work/backups\"}]\nsecrets: [SESSION_SECRET]\nroutes:\n  - {host: blog.example.com, to: web}\n  - {host: www.blog.example.com, redirect: {to: \"https://blog.example.com{uri}\", code: 308}}\n",
+  "hash": "<hash>",
+  "id": 1,
+  "scope": "blog",
+  "source": "startup"
+}

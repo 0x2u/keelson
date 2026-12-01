@@ -38,7 +38,7 @@ describe("the public address the flow needs", () => {
 });
 
 describe("the manifest", () => {
-  it("asks for exactly the permissions and events the builds need, and derives every address from the public one", () => {
+  it("asks for exactly the permissions and events the triggers need, and derives every address from the public one", () => {
     expect(buildManifest("https://keelson.example.com", "Keelson ab12cd")).toEqual({
       name: "Keelson ab12cd",
       url: "https://keelson.example.com",
@@ -48,7 +48,7 @@ describe("the manifest", () => {
       setup_on_update: true,
       public: false,
       default_permissions: { contents: "read", statuses: "write", pull_requests: "read", metadata: "read", actions: "read" },
-      default_events: ["push", "pull_request"],
+      default_events: ["push", "workflow_run", "pull_request"],
     });
     expect(CALLBACK_PATH).toBe("/api/github/app/callback");
   });

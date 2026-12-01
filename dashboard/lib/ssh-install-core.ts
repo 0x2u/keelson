@@ -55,7 +55,6 @@ export interface ProbeFacts {
   arch: AgentArch | null;
   docker: boolean;
   systemd: boolean;
-  nginx: boolean;
   /** "root", "passwordless", or "password" (sudo needs the user's password) / "none". */
   sudo: "root" | "passwordless" | "password";
   /** The address the server sees this session coming from: the dashboard's, as seen from there. */
@@ -71,7 +70,6 @@ echo "os=$( . /etc/os-release 2>/dev/null; echo "$PRETTY_NAME" )"
 echo "client=\${SSH_CLIENT%% *}"
 echo "docker=$( (command -v docker || ls /usr/bin/docker 2>/dev/null) | head -1 )"
 echo "systemd=$( [ -d /run/systemd/system ] && echo yes )"
-echo "nginx=$( (command -v nginx || ls /usr/sbin/nginx 2>/dev/null) | head -1 )"
 echo "agent=$( [ -x /usr/local/bin/keelson-agent ] && /usr/local/bin/keelson-agent version 2>/dev/null )"
 if [ "$(id -u)" = 0 ]; then echo "sudo=root"; elif sudo -n true 2>/dev/null; then echo "sudo=passwordless"; else echo "sudo=password"; fi
 `;
@@ -90,7 +88,6 @@ export function parseProbe(output: string): ProbeFacts {
     arch: archFromUname(kv.machine ?? ""),
     docker: Boolean(kv.docker),
     systemd: kv.systemd === "yes",
-    nginx: Boolean(kv.nginx),
     sudo,
     clientIp: kv.client ?? "",
     installedAgent: kv.agent || null,
@@ -144,7 +141,6 @@ export interface InstallOptions {
   /** Shown in the dashboard. */
   name: string;
   listenPort: number;
-  nginx: boolean;
   /** Open the agent's port in ufw for the dashboard's address. */
   openFirewall: boolean;
 }
@@ -159,7 +155,7 @@ export function installCommand(dir: string, host: string, clientIp: string, o: I
     "--host", shq(host),
     "--name", shq(o.name),
     "--listen", shq(`0.0.0.0:${o.listenPort}`),
-    ...(o.nginx ? ["--nginx"] : []),
+    "--no-enrolment-code",
     ...(o.openFirewall && clientIp ? ["--allow-from", shq(clientIp)] : []),
   ].join(" ");
   return runAsRoot(dir, args, sudo);
@@ -167,7 +163,7 @@ export function installCommand(dir: string, host: string, clientIp: string, o: I
 
 /**
  * The command that replaces an installed agent with the uploaded binary. It carries nothing else: the installation
- * remembers its own address, port, name and nginx setting, so an upgrade cannot drop one by omission.
+ * remembers its own address, port and name, so an upgrade cannot drop one by omission.
  */
 export function upgradeCommand(dir: string, sudo: SshTarget["sudoPassword"] | "root" | "passwordless"): string {
   return runAsRoot(dir, "install --upgrade", sudo);
@@ -191,7 +187,7 @@ export interface UninstallReport {
   removed: string[];
   /** What was deliberately left, with the reason. */
   kept: string[];
-  /** The apps' containers: an uninstall never stops them. */
+  /** The services' containers: an uninstall never stops them. */
   containers: string[];
   /** Steps that failed after the agent had stopped. */
   problems: string[];
@@ -222,7 +218,7 @@ export function parseUninstallReport(output: string): UninstallReport {
 }
 
 export interface UninstallMode {
-  /** Also delete the apps file, secrets, certificates, history and the account. */
+  /** Also delete the project files, secrets, certificates, history and the account. */
   purge: boolean;
   /** With `purge`, also delete the files in /etc/keelson the installer did not write (otherwise they are kept and listed). */
   purgeOperatorFiles?: boolean;

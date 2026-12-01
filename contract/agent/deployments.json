@@ -1,51 +1,37 @@
-[
-  {
-    "app": "worker",
-    "error": "docker: status 404: manifest for ghcr.io/acme/worker:missing not found: manifest unknown: manifest unknown",
-    "finished_at": "2026-01-01T00:00:00Z",
-    "id": "<id>",
-    "phases": [
-      {
-        "finished_at": "2026-01-01T00:00:00Z",
-        "name": "release",
-        "started_at": "2026-01-01T00:00:00Z",
-        "status": "failed"
-      }
-    ],
-    "ref": "ghcr.io/acme/worker:missing",
-    "serving_ref": "ghcr.io/acme/worker:latest",
-    "started_at": "2026-01-01T00:00:00Z",
-    "status": "failed",
-    "trigger": "api"
-  },
-  {
-    "app": "worker",
-    "finished_at": "2026-01-01T00:00:00Z",
-    "id": "<id>",
-    "phases": [
-      {
-        "finished_at": "2026-01-01T00:00:00Z",
-        "name": "release",
-        "started_at": "2026-01-01T00:00:00Z",
-        "status": "done"
-      },
-      {
-        "finished_at": "2026-01-01T00:00:00Z",
-        "name": "switch",
-        "started_at": "2026-01-01T00:00:00Z",
-        "status": "done"
-      },
-      {
-        "finished_at": "2026-01-01T00:00:00Z",
-        "name": "live",
-        "started_at": "2026-01-01T00:00:00Z",
-        "status": "done"
-      }
-    ],
-    "ref": "ghcr.io/acme/worker:latest",
-    "serving_ref": "ghcr.io/acme/worker:latest",
-    "started_at": "2026-01-01T00:00:00Z",
-    "status": "succeeded",
-    "trigger": "api"
-  }
-]
+{
+  "items": [
+    {
+      "actor": "api",
+      "change_id": "<change-2>",
+      "created_at": "2026-01-01T00:00:00Z",
+      "env": "production",
+      "error": "docker: status 404: manifest for ghcr.io/example/blog:missing not found: manifest unknown: manifest unknown",
+      "finished_at": "2026-01-01T00:00:00Z",
+      "id": "<deployment-2>",
+      "kind": "container",
+      "project": "blog",
+      "service": "web",
+      "serving_version": "ghcr.io/example/blog:latest",
+      "started_at": "2026-01-01T00:00:00Z",
+      "status": "failed",
+      "trigger": "api",
+      "version": "ghcr.io/example/blog:missing"
+    },
+    {
+      "actor": "api",
+      "change_id": "<change-1>",
+      "created_at": "2026-01-01T00:00:00Z",
+      "env": "production",
+      "finished_at": "2026-01-01T00:00:00Z",
+      "id": "<deployment-1>",
+      "kind": "container",
+      "project": "blog",
+      "service": "web",
+      "serving_version": "ghcr.io/example/blog:latest",
+      "started_at": "2026-01-01T00:00:00Z",
+      "status": "succeeded",
+      "trigger": "api",
+      "version": "ghcr.io/example/blog:latest"
+    }
+  ]
+}

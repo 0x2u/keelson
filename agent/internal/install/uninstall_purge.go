@@ -12,11 +12,11 @@ import (
 // installerFiles is every regular file the installer itself writes under /etc/keelson, for a direct install or for a
 // connected one (the enrolment codes in EnrollDir are the agent's and root's own and are treated as the installer's
 // too). A purge deletes these as part of removing the agent; anything else under /etc/keelson was put there by the
-// operator (a database password file, a bot token, an env file the apps file names) and is kept unless
+// operator (a database password file, a bot token, an env file a project file names) and is kept unless
 // --purge-operator-files is given. A test installs for real, both ways, and compares, so this list cannot drift from
 // what install.go and connect.go write.
 func (p Paths) installerFiles() []string {
-	return []string{p.Apps(), p.Token(), p.DeploySecret(), p.Relay(), p.CACert(), p.CAKey(), p.ServerCert(), p.ServerKey(), p.Meta()}
+	return []string{p.Server(), p.Token(), p.DeploySecret(), p.Relay(), p.CACert(), p.CAKey(), p.ServerCert(), p.ServerKey(), p.Meta()}
 }
 
 // operatorFiles lists what is under /etc/keelson and was not written by the installer, sorted.

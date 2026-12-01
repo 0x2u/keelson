@@ -8,7 +8,7 @@ import { ConnectionState, connectionView } from "@/components/ConnectionState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useEventStream, usePageVisible } from "@/components/useEventStream";
-import type { LogLine } from "@/lib/agent-types";
+import type { LogLine } from "@/contract/types";
 import { stripAnsi } from "@/lib/ansi-core";
 import { cn } from "@/lib/utils";
 
@@ -65,7 +65,7 @@ const Row = memo(function Row({ row, pattern, wrap, timestamps }: { row: LogRow;
           {row.time ? row.time.slice(11, 23) : "\u00a0".repeat(12)}
         </span>
       )}
-      <span className={cn(wrap ? "whitespace-pre-wrap break-all" : "whitespace-pre", row.stderr && "text-warning")}>
+      <span className={cn(wrap ? "whitespace-pre-wrap break-all" : "whitespace-pre", row.stderr && "text-warning-text")}>
         {row.stderr && <span className="sr-only">stderr: </span>}
         {parts.map((part, i) =>
           i % 2 === 1 ? (
@@ -81,7 +81,8 @@ const Row = memo(function Row({ row, pattern, wrap, timestamps }: { row: LogRow;
   );
 });
 
-export function LiveLogs({ serverId, container, tail = 300 }: { serverId: string; container: string; tail?: number }) {
+/** The log of a service's container: the tail, then the new lines, through the dashboard's stream proxy. `service` is "project/service@env". */
+export function LiveLogs({ serverId, service, tail = 300 }: { serverId: string; service: string; tail?: number }) {
   const [buffer, setBuffer] = useState<Buffer>(EMPTY);
   const [filter, setFilter] = useState("");
   const [follow, setFollow] = useState(true);
@@ -101,7 +102,7 @@ export function LiveLogs({ serverId, container, tail = 300 }: { serverId: string
   const replaying = useRef(false);
 
   const visible = usePageVisible();
-  const url = `/api/servers/${serverId}/containers/${encodeURIComponent(container)}/logs?follow=true&tail=${tail}`;
+  const url = `/api/servers/${serverId}/services/${encodeURIComponent(service)}/logs?tail=${tail}`;
   const { status, reconnect, reconnecting } = useEventStream(
     url,
     EVENTS,
@@ -203,9 +204,9 @@ export function LiveLogs({ serverId, container, tail = 300 }: { serverId: string
   async function copyAll() {
     try {
       await navigator.clipboard.writeText(shown.map(plainText).join("\n"));
-      toast.success(`Copied ${shown.length} ${shown.length === 1 ? "line" : "lines"}.`);
+      toast.success(`Copied ${shown.length} ${shown.length === 1 ? "line" : "lines"}`);
     } catch {
-      toast.error("Could not copy: the browser refused clipboard access.");
+      toast.error("Could not copy: the browser refused clipboard access");
     }
   }
 
@@ -214,10 +215,10 @@ export function LiveLogs({ serverId, container, tail = 300 }: { serverId: string
     const href = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = href;
-    link.download = `${container}-logs.txt`;
+    link.download = `${service.replace(/[^\w.@-]+/g, "-")}-logs.txt`;
     link.click();
     URL.revokeObjectURL(href);
-    toast.success(`Downloaded ${shown.length} ${shown.length === 1 ? "line" : "lines"} as ${link.download}.`);
+    toast.success(`Downloaded ${shown.length} ${shown.length === 1 ? "line" : "lines"} as ${link.download}`);
   }
 
   const view = connectionView(status, reconnecting, visible);
@@ -249,18 +250,18 @@ export function LiveLogs({ serverId, container, tail = 300 }: { serverId: string
           aria-label="Filter log lines"
           className="h-8 w-full min-w-40 sm:w-64"
         />
-        <Button type="button" size="sm" variant={follow ? "secondary" : "outline"} aria-pressed={follow} onClick={() => (follow ? setFollow(false) : jumpToLatest())}>
+        <Button type="button" size="sm" variant={follow ? "secondary" : "ghost"} aria-pressed={follow} onClick={() => (follow ? setFollow(false) : jumpToLatest())}>
           <ArrowDownIcon />
           <span>Follow</span>
         </Button>
-        <Button type="button" size="sm" variant={wrap ? "secondary" : "outline"} aria-pressed={wrap} onClick={() => setWrap((w) => !w)}>
+        <Button type="button" size="sm" variant={wrap ? "secondary" : "ghost"} aria-pressed={wrap} onClick={() => setWrap((w) => !w)}>
           <WrapTextIcon />
           <span>Wrap</span>
         </Button>
-        <Button type="button" size="sm" variant={timestamps ? "secondary" : "outline"} aria-pressed={timestamps} onClick={() => setTimestamps((t) => !t)}>
+        <Button type="button" size="sm" variant={timestamps ? "secondary" : "ghost"} aria-pressed={timestamps} onClick={() => setTimestamps((t) => !t)}>
           <span>Times</span>
         </Button>
-        <Button type="button" size="sm" variant={paused ? "secondary" : "outline"} aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
+        <Button type="button" size="sm" variant={paused ? "secondary" : "ghost"} aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
           {paused ? <PlayIcon /> : <PauseIcon />}
           <span>{paused ? "Resume" : "Pause"}</span>
         </Button>
@@ -280,17 +281,17 @@ export function LiveLogs({ serverId, container, tail = 300 }: { serverId: string
         </div>
       </div>
 
-      {lost && streamError && <p className="text-sm text-destructive">The agent reported: {streamError}</p>}
+      {lost && streamError && <p className="text-sm text-destructive-text">The agent reported: {streamError}</p>}
 
       <div className="relative">
         <div
           ref={panel}
           role="log"
           aria-live="off"
-          aria-label={`Logs of ${container}`}
+          aria-label={`Logs of ${service}`}
           tabIndex={0}
           onScroll={onScroll}
-          className="h-[60vh] min-h-72 overflow-auto rounded-lg border bg-muted/30 p-3 font-mono text-xs leading-5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="h-[60vh] min-h-72 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           {buffer.dropped > 0 && (
             <p className="mb-2 border-b pb-2 text-muted-foreground">
@@ -311,7 +312,7 @@ export function LiveLogs({ serverId, container, tail = 300 }: { serverId: string
           )}
         </div>
         {!follow && (
-          <Button type="button" size="sm" className="absolute right-4 bottom-4 shadow-md" onClick={jumpToLatest}>
+          <Button type="button" size="sm" variant="outline" className="absolute right-4 bottom-4 bg-background" onClick={jumpToLatest}>
             <ArrowDownIcon />
             Jump to latest
           </Button>

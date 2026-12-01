@@ -1,21 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   commitCi,
-  commitDeployment,
   commitKey,
-  commitOfRef,
-  fullCommitOfRef,
   isBranchName,
   parseCommit,
   parseCommits,
-  parseComparison,
-  parsePullRequest,
   parseRepo,
   parseBranchNames,
   parseRepoNames,
   pickBranch,
   parseRuns,
-  refIsCommit,
   runState,
   type WorkflowRun,
 } from "@/lib/github-core";
@@ -42,42 +36,11 @@ describe("repository names", () => {
   });
 });
 
-describe("matching a deployment to a commit", () => {
-  it("reads the commit from a SHA tag only", () => {
-    expect(commitOfRef(`ghcr.io/o/web:${SHA}`)).toBe(SHA);
-    expect(commitOfRef("ghcr.io/o/web:abc1234")).toBe("abc1234");
-    expect(commitOfRef("ghcr.io/o/web:v1.2.3")).toBeNull();
-    expect(commitOfRef("ghcr.io/o/web:latest")).toBeNull();
-    expect(commitOfRef("localhost:5000/web")).toBeNull();
-    expect(commitOfRef(`ghcr.io/o/web@sha256:${"c".repeat(64)}`)).toBeNull();
-  });
-
-  it("reads a commit a lookup can use only from a full 40-hex tag", () => {
-    expect(fullCommitOfRef(`ghcr.io/o/web:${SHA}`)).toBe(SHA);
-    expect(fullCommitOfRef("ghcr.io/o/web:abc1234")).toBeNull();
-    expect(fullCommitOfRef("ghcr.io/o/web:v1.2.3")).toBeNull();
-    expect(fullCommitOfRef(`ghcr.io/o/web@sha256:${"c".repeat(64)}`)).toBeNull();
-  });
-
+describe("keying a commit", () => {
   it("keys a commit by repository (any letter case) and full hash", () => {
     expect(commitKey("Acme/Shop", SHA)).toBe(commitKey("acme/shop", SHA));
     expect(commitKey("acme/shop", SHA)).not.toBe(commitKey("acme/shop", OTHER));
     expect(commitKey("acme/shop", SHA)).not.toBe(commitKey("acme/other", SHA));
-  });
-
-  it("matches an abbreviated tag to the full commit", () => {
-    expect(refIsCommit("o/web:aaaaaaa", SHA)).toBe(true);
-    expect(refIsCommit("o/web:bbbbbbb", SHA)).toBe(false);
-  });
-
-  it("says what happened to a commit on this app", () => {
-    const ref = `o/web:${SHA}`;
-    expect(commitDeployment(SHA, ref, [])).toBe("serving");
-    expect(commitDeployment(SHA, `o/web:${OTHER}`, [{ ref, status: "running" }])).toBe("deploying");
-    expect(commitDeployment(SHA, `o/web:${OTHER}`, [{ ref, status: "failed" }, { ref, status: "succeeded" }])).toBe("deployed");
-    expect(commitDeployment(SHA, `o/web:${OTHER}`, [{ ref, status: "rolled_back" }])).toBe("failed");
-    expect(commitDeployment(SHA, `o/web:${OTHER}`, [{ ref: `o/web:${OTHER}`, status: "succeeded" }])).toBeNull();
-    expect(commitDeployment(SHA, null, [])).toBeNull();
   });
 });
 
@@ -109,11 +72,6 @@ describe("reading GitHub's answers", () => {
     expect(parseCommits({ message: "Bad credentials" })).toEqual([]);
     expect(parseRuns({ workflow_runs: [{ id: 1, head_sha: "x" }, "no"] })).toEqual([]);
     expect(parseRuns({ message: "Not Found" })).toEqual([]);
-    expect(parseComparison({ ahead_by: "2" })).toBeNull();
-    expect(parsePullRequest({ message: "Not Found" })).toBeNull();
-    expect(parsePullRequest({ state: "open", head: {} })).toBeNull();
-    expect(parsePullRequest({ state: "closed", merged: true, head: { sha: "ABC" } })).toEqual({ open: false, merged: true, headSha: "abc" });
-    expect(parsePullRequest({ state: "open", head: { sha: "a".repeat(40) } })).toEqual({ open: true, merged: false, headSha: "a".repeat(40) });
     expect(parseRepoNames([{ full_name: "o/r" }, { full_name: "../x" }, {}])).toEqual(["o/r"]);
   });
 
@@ -130,7 +88,6 @@ describe("reading GitHub's answers", () => {
       ],
     });
     expect(runs[0]).toMatchObject({ id: 7, name: "CI", number: 12, state: "failure", branch: "main", sha: SHA, startedAt: "2026-01-01T00:00:00Z" });
-    expect(parseComparison({ ahead_by: 3, behind_by: 0 })).toEqual({ aheadBy: 3, behindBy: 0 });
   });
 });
 

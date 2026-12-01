@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/0x2u/keelson/agent/internal/config"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
@@ -21,8 +20,8 @@ func (m *Manager) psql(ctx context.Context, image, superPassword string, args ..
 	ctx, cancel := context.WithTimeout(ctx, psqlTimeout)
 	defer cancel()
 	cmd := []string{
-		"psql", "-h", config.ManagedPostgresContainer, "-p", fmt.Sprint(config.ManagedPostgresPort),
-		"-U", config.ManagedPostgresSuperuser, "-d", "postgres", "--no-password", "-X", "-v", "ON_ERROR_STOP=1",
+		"psql", "-h", Container, "-p", fmt.Sprint(ContainerPort),
+		"-U", Superuser, "-d", "postgres", "--no-password", "-X", "-v", "ON_ERROR_STOP=1",
 	}
 	cmd = append(cmd, args...)
 	var (
@@ -35,7 +34,7 @@ func (m *Manager) psql(ctx context.Context, image, superPassword string, args ..
 		Env:           []string{"PGCONNECT_TIMEOUT=10", "PGPASSWORD=" + superPassword},
 		Labels:        map[string]string{jobLabel: "true", adminLabel: "true"},
 		Cmd:           cmd,
-		NetworkMode:   config.ManagedPostgresNetwork,
+		NetworkMode:   Network,
 		RestartPolicy: "no",
 		StopTimeout:   10,
 	}, func(line string) {

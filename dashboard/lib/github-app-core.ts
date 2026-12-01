@@ -47,9 +47,3 @@ export function signAppJwt(appId: string, privateKey: string | KeyObject, nowSec
   const signature = sign("RSA-SHA256", Buffer.from(`${header}.${payload}`), key);
   return `${header}.${payload}.${b64url(signature)}`;
 }
-
-/** The address of a repository's source at a commit, as the agent downloads it. Null for anything that is not owner/name and a full SHA. */
-export function tarballUrl(repo: string, sha: string): string | null {
-  if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/.test(repo) || !/^[0-9a-f]{40}$/.test(sha)) return null;
-  return `https://api.github.com/repos/${repo}/tarball/${sha}`;
-}

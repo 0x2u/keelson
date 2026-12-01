@@ -33,7 +33,6 @@ const EMPTY: InstallValues = {
   sudoPassword: "",
   name: "",
   agentPort: "7443",
-  nginx: false,
   openFirewall: true,
 };
 
@@ -54,7 +53,7 @@ function Lines({ items, empty }: { items: string[]; empty: string }) {
 function ContainersNotice({ containers, past }: { containers: string[]; past: boolean }) {
   if (containers.length === 0) return null;
   return (
-    <Notice tone="info" title={`${containers.length} container${containers.length === 1 ? "" : "s"} of your apps ${past ? "keep" : "will keep"} running`}>
+    <Notice tone="info" title={`${containers.length} container${containers.length === 1 ? "" : "s"} of your services ${past ? "keep" : "will keep"} running`}>
       <span className="block">The agent only manages them: they are not stopped or removed, and the sites they serve stay up. Nothing deploys or restarts them any more.</span>
       <ul className="mt-2 space-y-0.5 font-mono text-xs">
         {containers.map((c) => (
@@ -229,7 +228,7 @@ export function UninstallWizard({ serverId, serverName, host }: { serverId: stri
           {step === "review" && "What will happen"}
         </CardTitle>
         <CardDescription>
-          {step === "connect" && "Keelson logs in over SSH once, removes the agent, and forgets the login. Your apps' containers are not touched."}
+          {step === "connect" && "Keelson logs in over SSH once, removes the agent, and forgets the login. Your services' containers are not touched."}
           {step === "confirm" && "Nothing has been sent to the server yet: only its public host key was read."}
           {step === "review" && "Nothing has been changed yet."}
         </CardDescription>
@@ -306,8 +305,8 @@ export function UninstallWizard({ serverId, serverName, host }: { serverId: stri
                 </FieldShell>
                 <p className="text-sm text-muted-foreground">
                   {purge
-                    ? "Also deletes the apps file, secrets, certificates, history, the firewall rule and the account. A new install starts from nothing."
-                    : "Keeps the apps file, secrets, certificates and history, so that installing the agent again picks up where this one stopped."}
+                    ? "Also deletes the project files, secrets, certificates, history, the firewall rule and the account. A new install starts from nothing."
+                    : "Keeps the project files, secrets, certificates and history, so that installing the agent again picks up where this one stopped."}
                 </p>
                 {purge && (
                   <CheckboxField
@@ -359,8 +358,8 @@ export function UninstallWizard({ serverId, serverName, host }: { serverId: stri
                 title={`Remove the agent from ${serverName}?`}
                 description={
                   purge
-                    ? "Stops the agent and deletes everything Keelson installed on the server: the apps file, secrets, certificates, history, the firewall rule and the account. A new install starts from nothing. Your apps' containers are not touched."
-                    : "Stops and removes the agent. The apps file, secrets, certificates and history stay, so installing the agent again picks up where this one stopped. Your apps' containers are not touched."
+                    ? "Stops the agent and deletes everything Keelson installed on the server: the project files, secrets, certificates, history, the firewall rule and the account. A new install starts from nothing. Your services' containers are not touched."
+                    : "Stops and removes the agent. The project files, secrets, certificates and history stay, so installing the agent again picks up where this one stopped. Your services' containers are not touched."
                 }
                 confirmLabel="Remove the agent"
                 destructive

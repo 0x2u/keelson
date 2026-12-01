@@ -18,7 +18,7 @@ export function KeelsonMark({ className, title, ...props }: ComponentProps<"svg"
   );
 }
 
-/** The name, in the display face. */
+/** The name, in the interface's own face. */
 export function KeelsonWordmark({ className }: { className?: string }) {
-  return <span className={cn("font-display font-semibold tracking-tight", className)}>Keelson</span>;
+  return <span className={cn("font-semibold tracking-tight", className)}>Keelson</span>;
 }

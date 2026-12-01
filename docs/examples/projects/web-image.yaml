@@ -1,0 +1,16 @@
+# A public image behind a domain, a worker, a redirect-only domain: a first project.
+schema: 2
+project: blog
+services:
+  web:
+    kind: container
+    image: ghcr.io/example/blog
+    run: {port: 3000, health: {path: /healthz}}
+  mailer:                            # a worker is a container with no route
+    kind: container
+    image: ghcr.io/example/blog-mailer
+    secrets: [SMTP_PASSWORD]
+secrets: [SMTP_PASSWORD]
+routes:
+  - {host: blog.example.com, to: web}
+  - {host: www.blog.example.com, redirect: {to: "https://blog.example.com{uri}", code: 308}}

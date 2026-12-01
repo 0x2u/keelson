@@ -27,16 +27,12 @@ export function EmptyState({
     <div
       data-slot="empty-state"
       className={cn(
-        "flex flex-col items-center gap-3 px-6 text-center",
-        compact ? "py-6" : "py-12",
-        bordered && "rounded-xl border border-dashed",
+        "flex flex-col items-center gap-2 px-6 text-center",
+        compact ? "py-6" : "py-10",
+        bordered && "rounded-lg border",
       )}
     >
-      {Icon && (
-        <div className="relative flex size-11 items-center justify-center rounded-xl border bg-muted/60 text-muted-foreground shadow-[0_0_0_6px_color-mix(in_srgb,var(--brand)_5%,transparent)]">
-          <Icon className="size-5" />
-        </div>
-      )}
+      {Icon && <Icon className="size-5 text-muted-foreground" />}
       <div className="space-y-1">
         <p className="text-sm font-medium">{title}</p>
         {children && <p className="mx-auto max-w-sm text-sm text-muted-foreground">{children}</p>}

@@ -1,9 +1,30 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import type { OpScope } from "@/lib/ops/context";
 
 // API tokens, without the database: the format, the hash, what a token may do. See lib/api-tokens.ts for the storage
-// and lib/api-auth.ts for the request check.
+// and lib/api-v1.ts for the request check.
 
-export type ApiScope = "read" | "deploy";
+/** What a token may do: the scopes of an operation (lib/ops/context), each one covering the ones before it. */
+export type ApiScope = OpScope;
+
+/** From the least to the most: a token of a scope may do what the scopes before it may. */
+export const SCOPES = ["read", "deploy", "config"] as const satisfies readonly ApiScope[];
+
+/** What each scope allows, for the page that creates tokens and for the error of a refused call. */
+export const SCOPE_HELP: Record<ApiScope, string> = {
+  read: "Read: everything the dashboard shows (servers, projects, services, deployments, logs, jobs, databases, previews, proxy), and nothing it changes.",
+  deploy: "Deploy: read, plus deploying, rolling back, promoting, approving and cancelling deployments, starting and stopping services, running jobs and backups, and previews. It cannot edit configuration or secrets.",
+  config: "Config: deploy, plus editing the files of the server and of projects, deleting a project, and writing secrets.",
+};
+
+/** The name of each scope for people: what it lets the token do, in a few words. */
+export const SCOPE_LABEL: Record<ApiScope, string> = {
+  read: "Read",
+  deploy: "Read and deploy",
+  config: "Read, deploy and edit configuration",
+};
+
+export const isScope = (value: string): value is ApiScope => (SCOPES as readonly string[]).includes(value);
 
 export const TOKEN_PREFIX = "kst_";
 /** "kst_" and 32 random bytes in base64url: 43 characters. */
@@ -68,12 +89,15 @@ export function tokenStatus(t: Pick<ApiToken, "expiresAt" | "revokedAt">, now: n
 
 export type Refusal = { ok: true } | { ok: false; reason: string };
 
-/** Whether a token may do something needing `scope` (deploy implies read), on `serverId` when the call is about one. */
+/** Whether a token may do something needing `scope` (each scope covers the ones before it), on `serverId` when the call is about one. */
 export function tokenAllows(t: Pick<ApiToken, "scope" | "servers">, scope: ApiScope, serverId?: string): Refusal {
-  if (scope === "deploy" && t.scope !== "deploy") return { ok: false, reason: "this token has the read scope; deploying, rolling back and running jobs need the deploy scope" };
-  if (serverId !== undefined && t.servers !== null && !t.servers.includes(serverId)) return { ok: false, reason: "this token is not allowed on that server" };
+  if (SCOPES.indexOf(t.scope) < SCOPES.indexOf(scope)) return { ok: false, reason: `this token has the ${t.scope} scope; this needs the ${scope} scope` };
+  if (serverId !== undefined && !canSee(t, serverId)) return { ok: false, reason: "this token is not allowed on that server" };
   return { ok: true };
 }
+
+/** Whether a server is among those a token may see: the registry filtered by its server list. */
+export const canSee = (t: Pick<ApiToken, "servers">, serverId: string): boolean => t.servers === null || t.servers.includes(serverId);
 
 export interface NewTokenInput {
   name: string;
@@ -95,7 +119,7 @@ export function validateNewToken(input: NewTokenInput): { ok: true; values: NewT
   const name = input.name.trim();
   if (name.length < 1 || name.length > NAME_MAX) return { ok: false, error: `The name must be between 1 and ${NAME_MAX} characters.` };
   if (/[\u0000-\u001f\u007f]/.test(name)) return { ok: false, error: "The name cannot contain control characters." };
-  if (input.scope !== "read" && input.scope !== "deploy") return { ok: false, error: "Choose read or deploy." };
+  if (!isScope(input.scope)) return { ok: false, error: "Choose read, deploy or config." };
   if (!Number.isInteger(input.days) || input.days < 1 || input.days > MAX_EXPIRY_DAYS) {
     return { ok: false, error: `The expiry must be a whole number of days between 1 and ${MAX_EXPIRY_DAYS}.` };
   }

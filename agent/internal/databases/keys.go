@@ -9,7 +9,6 @@ import (
 const (
 	keyTimeLayout = "20060102T150405Z"
 	keySuffix     = ".dump.age"
-	grantsSuffix  = ".grants.sql.age"
 )
 
 // Why a backup was taken. It is part of the key, so retention counts each kind apart: a deployment's backup must
@@ -40,11 +39,6 @@ func BackupKeyOf(database, kind string, t time.Time) string {
 		stamp += "-" + kind
 	}
 	return database + "/" + database + "-" + stamp + keySuffix
-}
-
-// grantsKey is the object that holds the grants and ownership of the backup stored under dumpKey.
-func grantsKey(dumpKey string) string {
-	return strings.TrimSuffix(dumpKey, keySuffix) + grantsSuffix
 }
 
 // ParseKey returns the time a backup of database was taken, read from its key. It is false for any other key, so a

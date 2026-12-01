@@ -66,7 +66,7 @@ describe("gate", () => {
     expect(gateOf({ canDeploy: true })).toEqual({ state: "allowed", reason: null });
   });
   it("recognises the step-up refusal", () => {
-    expect(isStepUpError(`The app's image decides what runs on the server. ${STEP_UP_MESSAGE}`)).toBe(true);
+    expect(isStepUpError(`The service's image decides what runs on the server. ${STEP_UP_MESSAGE}`)).toBe(true);
     expect(isStepUpError("Nope")).toBe(false);
     expect(isStepUpError(undefined)).toBe(false);
   });

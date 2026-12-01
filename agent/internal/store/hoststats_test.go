@@ -1,11 +1,6 @@
 package store
 
 import (
-	"database/sql"
-	"fmt"
-	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -55,54 +50,5 @@ func TestHostHistoryAveragesBucketsKeepsThePeakAndSkipsWhatWasNotMeasured(t *tes
 	pts, _ = st.HostHistory(ctx, t0.Add(time.Minute), time.Minute)
 	if len(pts) != 1 || pts[0].Load != nil {
 		t.Errorf("since / duplicate instant: %+v", pts)
-	}
-}
-
-func TestPruneHostStatsDeletesOnlyOldSamples(t *testing.T) {
-	st := open(t)
-	for _, d := range []time.Duration{0, time.Hour, 2 * time.Hour} {
-		if err := st.AddHostSample(ctx, HostSample{Time: t0.Add(d), Load: fp(1), DiskTotal: 100, DiskFree: 25}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := st.PruneHostStats(ctx, t0.Add(30*time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	pts, _ := st.HostHistory(ctx, t0, time.Second)
-	if len(pts) != 2 || *pts[0].DiskPct != 75 {
-		t.Errorf("only the first sample goes: %+v", pts)
-	}
-}
-
-// A database from before the host history and the availability record upgrades and gains both tables.
-func TestMigratesADatabaseWrittenBeforeTheHostAndAvailabilityRecords(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "old.db")
-	old, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := slices.IndexFunc(migrations, func(m string) bool { return strings.Contains(m, "CREATE TABLE host_stats") })
-	for _, m := range migrations[:before] {
-		if _, err := old.Exec(m); err != nil {
-			t.Fatal(err)
-		}
-	}
-	old.Exec(fmt.Sprintf("PRAGMA user_version = %d", before))
-	old.Exec(`INSERT INTO stats (ts, series, container, cpu, mem, mem_limit) VALUES (1000, 'web', 'web-a', 5, 10, 100)`)
-	old.Close()
-
-	s, err := Open(path)
-	if err != nil {
-		t.Fatalf("a database from before the host history must upgrade: %v", err)
-	}
-	defer s.Close()
-	if pts, err := s.StatsHistory(ctx, "web-a", time.UnixMilli(0), time.Minute); err != nil || len(pts) != 1 {
-		t.Fatalf("existing stats lost in the upgrade: %+v, %v", pts, err)
-	}
-	if err := s.AddHostSample(ctx, HostSample{Time: t0, Load: fp(1)}); err != nil {
-		t.Errorf("host_stats missing after the upgrade: %v", err)
-	}
-	if err := s.RecordAppState(ctx, "web", false, t0); err != nil {
-		t.Errorf("app_transitions missing after the upgrade: %v", err)
 	}
 }

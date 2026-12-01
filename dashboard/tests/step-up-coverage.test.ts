@@ -65,40 +65,40 @@ const PUBLIC: Record<string, string> = {
  */
 const NO_UNLOCK: Record<string, string> = {
   // day-to-day work: the policy file says deploying, rolling back and running what is configured never need it
-  "actions.ts:deployAction": "deploys a tag or digest of the app's configured image: day-to-day work (step-up-core.ts header)",
-  "actions.ts:rollbackAction": "goes back to a version that already ran: day-to-day work",
-  "actions.ts:runJobAction": "runs a job as configured; the job's definition is what is guarded (jobChange)",
-  "app-run-actions.ts:startAppAction": "clears `enabled` of an app the operator stopped and starts its container: what runs is what was configured, day-to-day work",
-  "app-run-actions.ts:stopAppAction": "sets `enabled: false`: only takes work away, nothing about what runs or where traffic goes changes, and Start undoes it",
-  "container-actions.ts:containerAction": "start or restart of a container that exists: day-to-day work",
-  "projects-actions.ts:promoteAction": "deploys the digest serving in one environment to another: a deployment, day-to-day work",
-  "github-actions.ts:buildAction": "builds and deploys the linked repository's commit: a deployment; the link and the build: block are guarded",
-  "github-actions.ts:deletePreviewAction": "removes a preview environment: only takes something down",
+  "deployment-actions.ts:deployAction": "deploys a tag, digest or branch of what the project's file declares: day-to-day work (step-up-core.ts header); a production gate is the agent's approval",
+  "deployment-actions.ts:rollbackAction": "goes back to a version that already ran: day-to-day work",
+  "deployment-actions.ts:promoteAction": "deploys the digest serving in one environment to another: a deployment, day-to-day work",
+  "deployment-actions.ts:cancelAction": "stops a deployment that is running: only takes work away",
+  "deployment-actions.ts:retryAction": "runs a failed deployment again, as declared: day-to-day work",
+  "deployment-actions.ts:approveAction": "answers the agent's own gate on a deployment of what the file declares: the approval is the guard, the operator is signed in",
+  "deployment-actions.ts:rejectAction": "refuses a deployment waiting for approval: only takes work away",
+  "preview-actions.ts:putPreviewAction": "creates a preview from a template of the project's file, or deploys into one: what runs is what the file says, a deployment",
+  "preview-actions.ts:deletePreviewAction": "takes a preview down: only removes something",
+  "service-actions.ts:serviceAction": "starts, stops or restarts a service's container: it moves what the file declares between running and stopped",
+  "project-config-actions.ts:projectConfigVersionAction": "reads a stored version of the project's file (the restore that puts it back asks for the unlock)",
+  "job-actions.ts:runJobAction": "runs a job as configured; what it does is what its project's file says, and that file's edits are guarded",
+  "database-actions.ts:backupDatabaseAction": "makes one more copy of the database at its configured destinations and changes nothing else",
   // asks for the password again instead
   "api-token-actions.ts:createApiTokenAction": "asks for the password again (confirmPassword); a token can deploy, which is day-to-day work",
   "auth-actions.ts:confirmTotpAction": "finishes the setup that startTotpSetupAction began behind the unlock; proves possession of the new secret",
   "auth-actions.ts:disableTotpAction": "asks for the password again (confirmPassword)",
   "auth-actions.ts:regenerateRecoveryCodesAction": "asks for the password again (confirmPassword)",
   "auth-actions.ts:deletePasskeyAction": "asks for the password again (confirmPassword)",
-  "domain-actions.ts:connectCloudflareAction": "asks for the password again (confirmPassword)",
-  "domain-actions.ts:disconnectCloudflareAction": "asks for the password again (confirmPassword)",
+  "cloudflare-actions.ts:connectCloudflareAction": "asks for the password again (confirmPassword)",
+  "cloudflare-actions.ts:disconnectCloudflareAction": "asks for the password again (confirmPassword)",
   "step-up-actions.ts:unlockAction": "is the unlock: the password and the code are checked inside, and failures are throttled",
   // only read, check or plan; nothing is written or reached that the page does not already show
   "auth-actions.ts:pendingTotpSetupAction": "shows the secret of a setup that startTotpSetupAction (unlock) began",
   "step-up-actions.ts:unlockStatusAction": "reads until when this session is unlocked",
-  "config-actions.ts:validateConfigAction": "a dry run: nothing is written",
+  "server-config-actions.ts:validateServerConfigAction": "a dry run: nothing is written",
   "project-config-actions.ts:validateProjectConfigAction": "a dry run: nothing is written",
-  "project-config-actions.ts:planSplitAction": "a dry run: nothing is written",
-  "project-lifecycle-actions.ts:renameFactsAction": "reads what a rename would touch; renameProjectAction (unlock) writes",
-  "config-version-actions.ts:configVersionAction": "reads a stored version of the configuration",
-  "domain-actions.ts:checkDomainAction": "probes only host names the agent declares, and only the server's own address",
+  "server-config-actions.ts:serverConfigVersionAction": "reads a stored version of the server's file",
   "github-actions.ts:repoBranchesAction": "lists the branches of a repository the GitHub token or App can read",
   "github-connect-actions.ts:refreshInstallationsAction": "asks GitHub again which repositories the App is installed on",
-  "new-project-actions.ts:inspectRepoAction": "reads a repository with the App's token; nothing is applied from here",
-  "readiness-actions.ts:verifyKeyAction": "checks a backup key the operator pastes against a backup: no change",
-  "readiness-actions.ts:startRestoreTestAction": "restores a backup into a scratch database to prove it works: the live data is untouched",
-  "readiness-actions.ts:restoreTestAction": "reads the result of a restore test",
-  "readiness-actions.ts:testAlertAction": "sends a test alert to the destinations already configured",
+  "new-project-actions.ts:inspectRepoAction": "reads a repository through the GitHub connection; nothing is applied from here",
+  "database-actions.ts:verifyKeyAction": "checks a backup key the operator pastes against a backup: no change",
+  "database-actions.ts:restoreTestAction": "restores a backup into a scratch database to prove it works: the live data is untouched",
+  "database-actions.ts:restoreTestStatusAction": "reads the result of a restore test",
   "relay-actions.ts:connectProgressAction": "reads whether a machine has connected since a time: no code, no secret",
   "relay-actions.ts:relayUpdateProgressAction": "reads which version a server's agent runs and when it last connected, to tell whether an update happened: no code, no secret, starts nothing",
   "relay-actions.ts:connectAddressAction": "reads whether the dashboard's own address is loopback, to warn before a code is made: no secret, nothing started",
@@ -109,20 +109,17 @@ const NO_UNLOCK: Record<string, string> = {
   "api-token-actions.ts:revokeApiTokenAction": "revokes a token: only takes access away",
   "auth-actions.ts:revokeSessionAction": "ends a session: only takes access away",
   "auth-actions.ts:revokeOtherSessionsAction": "ends the other sessions: only takes access away",
-  "config-actions.ts:deleteJobAction": "removes a job: a job's definition is what is guarded, removing one only stops it",
-  "project-config-actions.ts:splitProjectAction": "moves entities into a file of their own: the agent applies the plan the hash names, so no content changes",
   "github-actions.ts:disconnectGithubAction": "removes the GitHub token: only takes access away",
-  "github-actions.ts:removeGithubAppAction": "removes the App: builds stop; only takes access away",
-  "github-actions.ts:removeWebhookSecretAction": "removes the secret: webhooks answer 404; only takes access away",
-  "github-actions.ts:unlinkRepoAction": "removes the link: builds of the app stop",
+  "github-actions.ts:removeGithubAppAction": "removes the App, with the webhook secret that came with it: deliveries stop being believed; only takes access away",
+  "github-actions.ts:removeWebhookSecretAction": "removes the secret: deliveries signed with it are refused; only takes access away",
   // dashboard-side settings that start nothing by themselves
-  "github-actions.ts:connectGithubAction": "the personal token is used to read commits and compare them; builds and webhooks use the App",
-  "github-actions.ts:setBuildModesAction": "switches on and off builds of a repository that is already linked (the link is guarded)",
-  "github-actions.ts:setAutoDeployAction": "names the workflow of an already linked repository that deploys on success (the link is guarded)",
-  "github-actions.ts:setPreviewsAction": "switches previews of an already linked repository (the link and the previews: block are guarded)",
-  "apps-domain-actions.ts:saveAppsDomainAction": "a suggestion for new projects' host names; the app that uses one is written behind the unlock",
-  "notifications-actions.ts:saveNotificationsDefaultAction": "stores a template in the dashboard; applying it to a server is guarded (lib/notifications-apply.ts)",
-  "notifications-actions.ts:applyNotificationsDefaultAction": "lib/notifications-apply.ts asks for the unlock itself, with the destinations it would write",
+  "inbox-actions.ts:markAllReadAction": "moves this operator's read cursor in the dashboard's database: nothing on a server or in its configuration changes",
+  "inbox-actions.ts:markReadAction": "marks one notification read: the dashboard's own bookkeeping",
+  "inbox-actions.ts:dismissAction": "puts a setup suggestion away: the dashboard's own bookkeeping",
+  "github-actions.ts:connectGithubAction": "the personal token only reads repositories, commits and CI runs; deliveries are believed by the webhook secret and the App",
+  "connections-actions.ts:testConnectionAction": "a Telegram getMe or a signed test event to the address the connection already holds: nothing is written",
+  "notifications-actions.ts:setThresholdsAction": "the events and thresholds that raise an alert, not where alerts go: the step-up policy says the events that alert never need it (the channels are guarded in setChannelsAction)",
+  "notifications-actions.ts:testNotificationsAction": "writes a test message on channels that are already configured: nothing about what runs or where alerts go changes",
 };
 
 const all = actions();
@@ -130,7 +127,7 @@ const all = actions();
 describe("every server action either asks for the unlock or is reviewed", () => {
   it("finds the actions (the scan itself works)", () => {
     expect(all.length).toBeGreaterThan(60);
-    expect(all.map((a) => a.key)).toContain("config-actions.ts:saveAppAction");
+    expect(all.map((a) => a.key)).toContain("server-config-actions.ts:saveServerConfigAction");
     expect(all.map((a) => a.key)).toContain("new-project-actions.ts:createProjectAction");
   });
 

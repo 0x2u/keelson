@@ -17,8 +17,8 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/0x2u/keelson/agent/internal/config"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -103,10 +103,7 @@ func TestRealDockerThrowawayContainersLeaveNoVolumeBehind(t *testing.T) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pass := filepath.Join(dir, "pw")
-	if err := os.WriteFile(pass, []byte("kv-secret\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	conns := &fakeConns{conns: map[string]fakeConn{"postgres/main": {secret: map[string]string{"password": "kv-secret"}}}}
 	backups := filepath.Join(dir, "backups")
 	if err := os.MkdirAll(backups, 0o755); err != nil {
 		t.Fatal(err)
@@ -115,30 +112,35 @@ func TestRealDockerThrowawayContainersLeaveNoVolumeBehind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, issues := config.Parse([]byte(fmt.Sprintf(`
-databases:
-  - name: shop
+	projects, issues := model.ParseProjects([]byte(fmt.Sprintf(`schema: 2
+project: shop
+services:
+  db:
+    kind: database
+    engine: postgres
     host: %s
     database: shop
     user: shop
-    password_file: %s
     network: %s
     version: 16
-    backup:
+    uses: [{connection: postgres/main}]
+    backups:
       schedule: "0 3 * * *"
       recipients: ["%s"]
-      destination: {local: {dir: %s}}
-`, server, pass, network, id.Recipient(), backups)))
-	if cfg == nil {
-		t.Fatalf("config: %+v", issues)
+      destinations: [{local: %s}]
+`, server, network, id.Recipient(), backups)), "shop.yaml")
+	if projects == nil {
+		t.Fatalf("project: %+v", issues)
 	}
+	instances := (&model.Config{Projects: projects}).Instances()
 	st, err := store.Open(filepath.Join(dir, "a.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
 	eng := &countingEngine{Admin: docker.NewAdmin("/var/run/docker.sock")}
-	svc := New(Options{Config: cfg, Store: st, Engine: eng, DataDir: filepath.Join(dir, "data"), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	svc := New(Options{Store: st, Engine: eng, Connections: conns, DataDir: filepath.Join(dir, "data"), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	svc.Reload(instances, nil)
 	defer svc.Shutdown(time.Minute)
 	ctx := context.Background()
 	if err := svc.ensureImage(ctx, image, nil); err != nil {
@@ -168,14 +170,14 @@ databases:
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if live, err := svc.Live(ctx, "shop"); err != nil || live.ServerVersion == "" || live.SizeBytes == 0 {
+			if live, err := svc.Live(ctx, shopRef); err != nil || live.ServerVersion == "" || live.SizeBytes == 0 {
 				t.Errorf("live: %+v %v", live, err)
 			}
 		}()
 	}
 	wg.Wait()
 	for i := 0; i < 20; i++ {
-		if _, err := svc.Live(ctx, "shop"); err != nil {
+		if _, err := svc.Live(ctx, shopRef); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -188,7 +190,7 @@ databases:
 		svc.mu.Lock()
 		clear(svc.lives)
 		svc.mu.Unlock()
-		if _, err := svc.Live(ctx, "shop"); err != nil {
+		if _, err := svc.Live(ctx, shopRef); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -198,7 +200,7 @@ databases:
 	}
 
 	// A backup: dump, verify, encrypt.
-	if err := svc.Backup(ctx, "shop", func(string) {}); err != nil {
+	if err := svc.Backup(ctx, shopRef, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("dangling volumes after a backup: %d", len(danglingVolumes(t)))
@@ -207,17 +209,17 @@ databases:
 	}
 
 	// A restore into a new database: verify, create, restore, count the rows.
-	list, err := svc.Backups(ctx, "shop")
+	list, err := svc.Backups(ctx, shopRef)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("backups: %+v %v", list, err)
 	}
-	started, err := svc.Restore(ctx, RestoreRequest{Database: "shop", Backup: list[0].Key, Identity: id.String(), Target: "shop_copy"})
+	started, err := svc.Restore(ctx, RestoreRequest{Database: shopRef, Backup: list[0].Key, Identity: id.String(), Target: "shop_copy"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Minute)
 	for {
-		runs, err := svc.Restores(ctx, "shop", 1)
+		runs, err := svc.Restores(ctx, shopRef, 1)
 		if err != nil {
 			t.Fatal(err)
 		}

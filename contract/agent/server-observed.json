@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "adoptable": false,
+      "container": "legacy-api",
+      "created": "2026-01-01T00:00:00Z",
+      "image": "",
+      "ports": [],
+      "reason": "the server file lists it and the engine has no container of that name",
+      "state": "missing",
+      "status": "",
+      "volumes": []
+    }
+  ]
+}

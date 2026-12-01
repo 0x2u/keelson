@@ -1,308 +1,259 @@
 import Link from "next/link";
-import { ArrowUpRightIcon } from "lucide-react";
-import { ICONS } from "@/lib/icons";
-import { ConfigActionLink } from "@/components/config/ConfigActionLink";
-import { AttentionRow } from "@/components/home/HomeView";
-import { AddAppButton, type AddAppTarget } from "@/components/projects/AddAppButton";
-import { ImageRef } from "@/components/image-ref";
+import { Fact, Facts, Ledger, LedgerRow, Section, TEXT_LINK } from "@/components/servers/ledger";
+import { InlineLink } from "@/components/layout";
 import { RelativeTime } from "@/components/relative-time";
-import { EmptyState, Notice } from "@/components/states";
-import { ContainerBadge, DeploymentBadge, ServerStatusBadge, StatusBadge } from "@/components/status";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { DefinitionItem, DefinitionList, InlineLink, TableCard } from "@/components/layout";
+import { Notice } from "@/components/states";
+import { DeploymentBadge, ServiceStateBadge, StatusBadge } from "@/components/status";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { attentionItems, summarize } from "@/lib/attention-core";
-import { appStopped } from "@/lib/agent-types";
-import { PLACEMENTS } from "@/lib/status";
-import { duration } from "@/lib/format";
-import { triggerLabel } from "@/lib/labels-core";
-import { serverListHref } from "@/lib/nav-core";
-import { relayStatus } from "@/lib/relay";
-import { hubPlacements } from "@/lib/project-hub";
-import { groupProjects } from "@/lib/projects-core";
-import { getServer } from "@/lib/servers";
-import { serverApps, serverDeployments, serverInfo, serverSnapshot, serverSystem } from "@/lib/server-data";
-import { ReadinessRow } from "@/components/readiness/ReadinessList";
-import { readinessInput } from "@/lib/readiness";
-import { forServer, readinessSummary, serverReadiness } from "@/lib/readiness-core";
+import { refKey } from "@/lib/agent-core";
+import { agentUpdate, offersUpdate } from "@/lib/agent-binaries-core";
+import { databasesHref } from "@/lib/database-view-core";
+import type { ServiceView } from "@/contract/types";
+import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import { formatBytes, shortRef } from "@/lib/format";
+import { jobsHref } from "@/lib/job-view-core";
+import { activityHref, deploymentHref, serverHref, serverTabHref, serviceHref } from "@/lib/nav-core";
+import { syncView } from "@/lib/proxy-view-core";
+import { buildView, platformFacts, storageRows } from "@/lib/server-overview-core";
+import { serverServices, serviceTitle } from "@/lib/server-containers-core";
 
+// The sections of a server's overview, each reading the fleet cache's snapshot: nothing here asks an agent.
 
-/** Whether the agent answered at all: a part that fails then is the same news as the rest and is said once, not per section. */
-async function answers(id: string): Promise<boolean> {
-  return (await serverInfo(id)).error === undefined;
-}
+/** How many services the overview lists before it points to the full page. */
+const SHOWN = 6;
 
-/**
- * What a machine that connects out is, on its own page, instead of the verdict a server gets: whether it is connected now,
- * when it was last seen, what it builds for, and where its builds are chosen and configured.
- */
-export async function MachineSection({ serverId }: { serverId: string }) {
-  const status = relayStatus(serverId);
-  const system = status.connected ? await serverSystem(serverId) : null;
-  const platform = system?.data?.os !== undefined && system.data.arch !== undefined ? `${system.data.os}/${system.data.arch}` : null;
-  return (
-    <Card data-testid="machine-status">
-      <CardHeader className="flex items-center gap-3">
-        <ServerStatusBadge reachable={status.connected} machine />
-        <CardTitle>A computer that connects to Keelson</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        <DefinitionList className="sm:grid-cols-1 lg:grid-cols-1 gap-y-1">
-          <DefinitionItem label="Last seen">
-            {status.connected ? "now" : status.lastSeen === null ? "never since this dashboard started" : <RelativeTime at={status.lastSeen} />}
-          </DefinitionItem>
-          {platform !== null && (
-            <DefinitionItem label="Builds for">
-              <span className="font-mono">{platform}</span>
-            </DefinitionItem>
-          )}
-        </DefinitionList>
-        {!status.connected && (
-          <p className="text-muted-foreground">
-            Its agent is not running or cannot reach this dashboard. Run <span className="font-mono">keelson-agent connect</span> again on the computer: it reconnects by itself and keeps retrying.
-          </p>
-        )}
-        <p className="text-muted-foreground">
-          This server does not serve traffic: nothing can reach what it runs, so it is not offered as a place to deploy. It can still build images: choose it under <em>Build on</em> in an app&apos;s
-          Source page and the image is sent to the app&apos;s own server.
-        </p>
-      </CardContent>
-    </Card>
-  );
-}
-
-/**
- * The first thing on a server's page: is it fine, and if not, what and where. The same verdict and items the home page
- * and the sidebar use (the attention model), filtered to this server.
- */
-export async function StatusSection({ serverId }: { serverId: string }) {
-  const snapshot = await serverSnapshot(serverId);
-  if (!snapshot.reachable) {
-    if (getServer(serverId)?.transport === "relay") {
-      return (
-        <Notice title="The server is not connected">
-          {snapshot.reason}. Its agent opens the connection itself and retries by itself: check on the server that the agent is running (<span className="font-mono">systemctl status keelson-agent</span>) and
-          that it can reach this dashboard over HTTPS.
-        </Notice>
-      );
-    }
+/** Is the server fine? Only an agent that does not answer says so here: it blocks everything below. A problem of a service shows on its own row. */
+export function StatusSection({ snapshot }: { snapshot: ServerSnapshot }) {
+  if (snapshot.reach === "down") {
     return (
-      <Notice title="The agent cannot be reached">
-        {snapshot.reason}. Check that the agent is running on the server, that the URL in the settings is the one this dashboard can reach, and that the API
-        token matches the agent&apos;s token file.{" "}
-        <InlineLink href={`/servers/${serverId}/settings`}>Open settings</InlineLink>
+      <Notice title="The agent does not answer">
+        {snapshot.error ?? "No answer."} {snapshot.lastSeen === null ? "This dashboard has never had an answer from it." : <>It last answered <RelativeTime at={snapshot.lastSeen} />.</>} See{" "}
+        <InlineLink href={`${serverHref(snapshot.server.id)}/settings`}>the server&apos;s settings</InlineLink> for its address and credentials.
       </Notice>
     );
   }
-  const items = attentionItems([snapshot]).map((i) => ({ ...i, actions: i.actions.filter((a) => a.href !== `/servers/${serverId}`) }));
-  const verdict = summarize(items);
-  return (
-    <TableCard data-testid="server-status">
-      <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-        <ServerStatusBadge reachable attention={verdict} />
-        {verdict.count === 0 && <span className="text-sm text-muted-foreground">Nothing on this server needs a look.</span>}
-      </div>
-      {items.length > 0 && (
-        <ul className="divide-y border-t" data-testid="server-attention">
-          {items.map((item) => (
-            <AttentionRow key={item.id} item={item} showServer={false} />
-          ))}
-        </ul>
-      )}
-    </TableCard>
-  );
+  if (snapshot.reach === "loading") return <p className="text-sm text-muted-foreground">Waiting for the agent: this dashboard has not heard from this server yet.</p>;
+  return null;
 }
 
-/**
- * What this server must have before it can be trusted, beyond running: an alert channel that has been seen to deliver, and an
- * agent of the version this dashboard carries. The checks of its databases and apps are on their project's Readiness tab.
- * Nothing for an agent that is down (the status above says so).
- */
-export async function ReadinessSection({ serverId }: { serverId: string }) {
-  const snapshot = await serverSnapshot(serverId);
-  if (!snapshot.reachable) return null;
-  const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
-  // Only the server's own items: its databases and apps are left out of the input, so their facts are not read here.
-  const input = await readinessInput({ server: snapshot.server, reachable: true, version: (await serverInfo(serverId)).data?.version, apps: [], databases: [] });
-  const items = forServer(serverReadiness(input, now), serverId);
-  if (items.length === 0) return null;
-  return (
-    <TableCard title="Readiness" description={readinessSummary(items).text} data-testid="server-readiness">
-      <ul className="divide-y">
-        {items.map((item) => (
-          <ReadinessRow key={item.id} item={item} showServer={false} />
-        ))}
-      </ul>
-    </TableCard>
-  );
-}
+const firstLine = (text: string | undefined): string => text?.split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
 
-/** The apps of the server with what runs and what was last deployed. Hidden for an agent with no apps file, and when the agent is down. */
-export async function AppsSection({ serverId, canDeploy, machine = false }: { serverId: string; canDeploy: boolean; machine?: boolean }) {
-  const result = await serverApps(serverId);
-  if (result.error !== undefined) {
-    if (!(await answers(serverId))) return null;
-    return <Notice title="Apps could not be listed">{result.error}</Notice>;
+/** The one-line cause under a service that is not fine: what the agent said, or what changed since it started. Nothing for a service that is. */
+export function serviceCause(s: ServiceView): string | null {
+  switch (s.state) {
+    case "down":
+    case "degraded":
+    case "blocked":
+      return firstLine(s.state_reason) || null;
+    case "stale":
+      return `${s.stale.map((r) => r.name).join(", ")} changed after it started: deploy again`;
+    case "unknown":
+      return s.last_deployment ? firstLine(s.state_reason) || "Its state is not known" : "Configured, never deployed";
+    default:
+      return null;
   }
-  if (result.data === null) return null;
-  const apps = result.data;
-  // One "Add app": it asks which project the app belongs to (an existing one, or a new one), then opens the form.
-  const projects = machine ? [] : groupProjects((await hubPlacements()).placements).map((p) => p.name);
-  const target: AddAppTarget = { kind: "project", serverId, serverName: getServer(serverId)?.name ?? serverId, canDeploy, projects };
+}
+
+/** The services the projects' files place on this server, each with its state and, when it is not fine, why. Nothing when none is placed here. */
+export function ServicesSection({ snapshot }: { snapshot: ServerSnapshot }) {
+  const id = snapshot.server.id;
+  const services = serverServices(snapshot.projects);
+  if (services.length === 0) return null;
+  const jobs = services.filter((s) => s.kind === "job").length;
+  const databases = services.filter((s) => s.kind === "database").length;
+  const action = (
+    <>
+      {jobs > 0 && (
+        <Link href={jobsHref(id)} className={TEXT_LINK}>
+          {jobs} {jobs === 1 ? "job" : "jobs"}
+        </Link>
+      )}
+      {databases > 0 && (
+        <Link href={databasesHref(id)} className={TEXT_LINK}>
+          {databases} {databases === 1 ? "database" : "databases"}
+        </Link>
+      )}
+      <Link href={`${serverHref(id)}/containers`} className={TEXT_LINK}>
+        All containers
+      </Link>
+    </>
+  );
   return (
-    <TableCard
-      title="Apps"
+    <Section title="Services here" action={action}>
+      <Ledger>
+        {services.slice(0, SHOWN).map((s) => {
+          const cause = serviceCause(s);
+          return (
+            <LedgerRow key={refKey(s)} className="justify-between">
+              <span className="min-w-0">
+                <Link href={serviceHref(s)} className={`${TEXT_LINK} block truncate`}>
+                  {serviceTitle(s)}
+                </Link>
+                {cause && <span className="block truncate text-xs text-muted-foreground" title={cause}>{cause}</span>}
+              </span>
+              <span className="flex items-center gap-4">
+                <ServiceStateBadge state={s.state} />
+                <span className="hidden w-20 text-right font-mono text-xs text-muted-foreground tabular sm:inline">{s.version ? shortRef(s.version) : "Not deployed"}</span>
+              </span>
+            </LedgerRow>
+          );
+        })}
+        {services.length > SHOWN && <LedgerRow className="text-xs text-muted-foreground">{services.length - SHOWN} more on the containers page.</LedgerRow>}
+      </Ledger>
+    </Section>
+  );
+}
+
+/** The three latest deployments of this server, newest first, with the way to all of them. */
+export function DeploymentsSection({ snapshot }: { snapshot: ServerSnapshot }) {
+  const latest = snapshot.deployments.slice(0, 3);
+  if (latest.length === 0) return null;
+  return (
+    <Section
+      title="Latest deployments"
       action={
-        /* A server that does not serve traffic runs no app: there is none to add by hand. */
-        !machine ? <AddAppButton target={target} variant="outline" size="sm" /> : undefined
+        <Link href={activityHref({ server: snapshot.server.id })} className={TEXT_LINK}>
+          All activity
+        </Link>
       }
     >
-        {apps.length === 0 ? (
-          <EmptyState icon={ICONS.app} title="No apps yet">
-            {machine
-              ? "This server does not serve traffic, so no app runs on it."
-              : "Use Add app to create one: from a ready-made image (such as traefik/whoami) or from a GitHub repository. Nothing to write by hand."}
-          </EmptyState>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>App</TableHead>
-                <TableHead className="hidden md:table-cell">Image</TableHead>
-                <TableHead>Container</TableHead>
-                <TableHead>Last deployment</TableHead>
-                <TableHead>
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {apps.map((a) => (
-                <TableRow key={a.name}>
-                  <TableCell>
-                    <InlineLink href={`/servers/${serverId}/apps/${encodeURIComponent(a.name)}`}>{a.name}</InlineLink>
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell">{a.container ? <ImageRef value={a.container.image} className="max-w-64" /> : "–"}</TableCell>
-                  <TableCell>
-                    {appStopped(a) ? <StatusBadge view={PLACEMENTS.stopped} /> : a.container ? <ContainerBadge state={a.container.state.status} health={a.container.state.health} /> : <span className="text-muted-foreground">Not deployed</span>}
-                  </TableCell>
-                  <TableCell>
-                    {a.last_deployment ? (
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <DeploymentBadge status={a.last_deployment.status} trigger={a.last_deployment.trigger} image={a.last_deployment.ref} />
-                        <RelativeTime at={a.last_deployment.started_at} className="text-muted-foreground" />
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">Never</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <ConfigActionLink href={`/servers/${serverId}/config/apps/${encodeURIComponent(a.name)}`} enabled={canDeploy} variant="ghost" size="xs" aria-label={`Edit app ${a.name}`}>
-                      Edit
-                    </ConfigActionLink>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-    </TableCard>
+      <Ledger>
+        {latest.map((d) => (
+          <LedgerRow key={d.id} className="justify-between">
+            <span className="flex min-w-0 items-baseline gap-3">
+              <Link href={deploymentHref(d.id)} className={`${TEXT_LINK} truncate`}>
+                {serviceTitle(d)}
+              </Link>
+              <span className="font-mono text-xs text-muted-foreground">{shortRef(d.version)}</span>
+            </span>
+            <span className="flex items-center gap-4">
+              <DeploymentBadge status={d.status} trigger={d.trigger} version={d.version} waitingFor={d.waiting_for} />
+              <span className="w-24 text-right text-muted-foreground">
+                <RelativeTime at={d.started_at ?? d.created_at} />
+              </span>
+            </span>
+          </LedgerRow>
+        ))}
+      </Ledger>
+    </Section>
   );
 }
 
-/**
- * How many jobs and databases the server has and how many need a look, each a link to the global list narrowed to this
- * server (they used to be tabs of the server). Nothing for an agent that is down, or has no apps file.
- */
-export async function ScheduledSection({ serverId }: { serverId: string }) {
-  const snapshot = await serverSnapshot(serverId);
-  if (!snapshot.reachable) return null;
-  const items = attentionItems([snapshot]);
-  const lists = [
-    { kind: "jobs" as const, label: "Jobs", icon: ICONS.job, count: snapshot.jobs?.length, absent: snapshot.jobs === null, look: items.filter((i) => i.kind === "job").length },
-    { kind: "databases" as const, label: "Databases", icon: ICONS.database, count: snapshot.databases?.length, absent: snapshot.databases === null, look: items.filter((i) => i.kind === "backup").length },
-  ].filter((l) => !l.absent);
-  if (lists.length === 0) return null;
+/** The build queue: one line unless it is busy; builds are shared by the deployments that build and by other servers' pipelines. */
+export function BuildSection({ snapshot }: { snapshot: ServerSnapshot }) {
+  if (!snapshot.system) return null;
+  const build = buildView(snapshot.system.build);
+  const busy = build.running > 0 || build.queued > 0;
   return (
-    <div className="grid gap-3 sm:grid-cols-2" data-testid="server-lists">
-      {lists.map(({ kind, label, icon: Icon, count, look }) => (
-        <Link
-          key={kind}
-          href={serverListHref(kind, serverId)}
-          className="rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          aria-label={`${label} on this server${count === undefined ? "" : `: ${count}`}`}
-        >
-          <Card className="flex-row items-center gap-3 px-5 py-4 transition-colors hover:bg-muted/50">
-            <Icon aria-hidden className="size-5 text-muted-foreground" />
-            <span className="text-sm font-medium">{label}</span>
-            {count !== undefined && <span className="tabular text-sm text-muted-foreground">{count}</span>}
-            {look > 0 && <Badge variant="warning">{look} need a look</Badge>}
-            <ArrowUpRightIcon aria-hidden className="ml-auto size-4 text-muted-foreground" />
-          </Card>
+    <Section title="Build queue">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <StatusBadge view={{ tone: build.tone, label: build.text }} />
+        <span className="text-muted-foreground tabular">
+          {build.parallel} at once, {build.queueCapacity} may wait
+        </span>
+      </div>
+      {busy && (
+        <Facts>
+          {build.limits.map((l) => (
+            <Fact key={l.label} label={l.label}>
+              <span className="tabular">{l.value}</span>
+            </Fact>
+          ))}
+        </Facts>
+      )}
+    </Section>
+  );
+}
+
+/** What the agent keeps, by kind, and for how long: nothing is kept forever. */
+export function StorageSection({ snapshot }: { snapshot: ServerSnapshot }) {
+  if (!snapshot.system) return null;
+  const { storage } = snapshot.system;
+  return (
+    <Section title="Storage and retention">
+      <div className="overflow-hidden rounded-lg border bg-card [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Kept</TableHead>
+              <TableHead className="text-right">Size</TableHead>
+              <TableHead>For</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {storageRows(storage).map((r) => (
+              <TableRow key={r.label}>
+                <TableCell>{r.label}</TableCell>
+                <TableCell className="text-right tabular">{r.bytes === undefined ? <span className="text-muted-foreground">in the database</span> : formatBytes(r.bytes)}</TableCell>
+                <TableCell className="min-w-40 whitespace-normal text-muted-foreground">{r.retention}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {storage.tables.length > 0 && (
+          <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+            Largest tables of the agent&apos;s database: {storage.tables.slice(0, 3).map((t) => `${t.name} ${formatBytes(t.bytes)}`).join(", ")}.
+          </p>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+/** The machine, the engine and the agent: what it runs on, and whether its agent can be updated from this dashboard. */
+export function PlatformSection({ snapshot, bundledVersion, machine }: { snapshot: ServerSnapshot; bundledVersion: string | null; machine: boolean }) {
+  if (!snapshot.system || !snapshot.info) return null;
+  const update = machine ? "unknown" : agentUpdate(snapshot.info.version, bundledVersion);
+  return (
+    <Section
+      title="Platform"
+      action={
+        offersUpdate(update) ? (
+          <Link href={`${serverHref(snapshot.server.id)}/update`} className={TEXT_LINK}>
+            Agent update available
+          </Link>
+        ) : update === "newer" ? (
+          <span className="text-muted-foreground">Agent newer than this dashboard</span>
+        ) : undefined
+      }
+    >
+      <Facts>
+        {platformFacts(snapshot.system, snapshot.info).map((f) => (
+          <Fact key={f.label} label={f.label}>
+            <span className="font-mono text-xs">{f.value}</span>
+          </Fact>
+        ))}
+        <Fact label="Running since">
+          <RelativeTime at={snapshot.info.started_at} />
+        </Fact>
+      </Facts>
+    </Section>
+  );
+}
+
+/** The proxy in one line: whether it serves what the agent generates, and how many routes it holds. The Proxy tab has the rest. */
+export function ProxySection({ snapshot }: { snapshot: ServerSnapshot }) {
+  const proxy = snapshot.proxy;
+  if (!proxy) return null;
+  const sync = syncView(proxy);
+  const down = proxy.routes.filter((r) => !r.running).length;
+  return (
+    <Section
+      title="Proxy"
+      action={
+        <Link href={serverTabHref(snapshot.server.id, "proxy")} className={TEXT_LINK}>
+          Open the proxy
         </Link>
-      ))}
-    </div>
-  );
-}
-
-/** The last deployments to this server, newest first. */
-export async function DeploymentsSection({ serverId }: { serverId: string }) {
-  const result = await serverDeployments(serverId);
-  if (result.error !== undefined) {
-    if (!(await answers(serverId))) return null;
-    return <Notice title="Deployments could not be listed">{result.error}</Notice>;
-  }
-  const list = result.data;
-  return (
-    <TableCard title="Recent deployments">
-        {list.length === 0 ? (
-          <EmptyState icon={ICONS.deploy} title="No deployments yet">
-            Deployments to this server are listed here, newest first.
-          </EmptyState>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>App</TableHead>
-                <TableHead className="hidden sm:table-cell">Ref</TableHead>
-                <TableHead>Result</TableHead>
-                <TableHead className="hidden md:table-cell">Trigger</TableHead>
-                <TableHead>When</TableHead>
-                <TableHead>
-                  <span className="sr-only">Details</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {list.map((d) => (
-                <TableRow key={d.id}>
-                  <TableCell className="font-medium">{d.app}</TableCell>
-                  <TableCell className="hidden sm:table-cell">
-                    <ImageRef value={d.ref} className="max-w-64" />
-                  </TableCell>
-                  <TableCell>
-                    <DeploymentBadge status={d.status} trigger={d.trigger} image={d.ref} />
-                  </TableCell>
-                  <TableCell className="hidden text-muted-foreground md:table-cell">{triggerLabel(d.trigger)}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <RelativeTime at={d.started_at} />
-                    <span className="ml-1 hidden tabular lg:inline">· {duration(d.started_at, d.finished_at)}</span>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button asChild variant="ghost" size="xs">
-                      <Link href={`/servers/${serverId}/deployments/${d.id}`} aria-label={`Details of the deployment of ${d.app}`}>
-                        Details
-                        <ArrowUpRightIcon />
-                      </Link>
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-    </TableCard>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <StatusBadge view={sync.status ?? { tone: "muted", label: "Not readable" }} />
+        <span className="text-muted-foreground tabular">
+          {proxy.routes.length} {proxy.routes.length === 1 ? "route" : "routes"}
+          {down > 0 && `, ${down} not running`}
+          {proxy.unrouted.length > 0 && `, ${proxy.unrouted.length} service${proxy.unrouted.length === 1 ? "" : "s"} without a route`}
+        </span>
+      </div>
+    </Section>
   );
 }

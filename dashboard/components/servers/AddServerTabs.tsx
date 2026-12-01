@@ -26,14 +26,14 @@ function When({ children }: { children: string }) {
 export function AddServerTabs({ prefill, enrol }: { prefill?: InstallPrefill; enrol?: string }) {
   const prefilled = prefill !== undefined && Object.values(prefill).some((v) => v !== undefined);
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-8">
       <ConnectServer />
       <Collapsible asChild defaultOpen={enrol !== undefined || prefilled}>
         <section data-testid="add-server-advanced" className="space-y-6">
           <CollapsibleTrigger asChild>
-            <button type="button" className={`group flex w-full items-center justify-between gap-4 rounded-xl border bg-card px-6 py-4 text-left shadow-xs ${FOCUS_RING}`}>
-              <span className="space-y-1.5">
-                <span className="block leading-none font-semibold">Advanced</span>
+            <button type="button" className={`group flex w-full items-center justify-between gap-4 rounded-lg border px-5 py-3 text-left ${FOCUS_RING}`}>
+              <span className="space-y-1">
+                <span className="block text-sm font-medium">Advanced</span>
                 <span className="block text-sm text-muted-foreground">Reach the agent from this dashboard (SSH, a code, an address), run it yourself, or connect a computer that builds.</span>
               </span>
               <ChevronDownIcon aria-hidden className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-180" />

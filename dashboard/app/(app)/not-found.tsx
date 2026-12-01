@@ -15,7 +15,7 @@ export default function NotFound() {
           </Button>
         }
       >
-        This server, app or job does not exist, or it has been removed.
+        This server, project or job does not exist, or it has been removed.
       </EmptyState>
     </div>
   );

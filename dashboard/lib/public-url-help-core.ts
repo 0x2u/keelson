@@ -14,8 +14,8 @@ export const INSTALL_DIR = "/opt/keelson";
 export const PUBLIC_URL_HOW =
   `Serve the dashboard at an https domain: run the installer again with --domain keelson.example.com (the name must point at this machine, ports 80 and 443 open), or, when your own proxy already serves it, add KEELSON_PUBLIC_URL=https://keelson.example.com to ${INSTALL_DIR}/dashboard.env and run docker compose up -d in ${INSTALL_DIR}.`;
 
-/** The page that says how to give a server a proxy and serve apps on a domain (the section is at the top of the page). */
-export const PROXY_DOCS_URL = "https://github.com/0x2u/keelson/blob/main/docs/reference/proxy.md#serve-apps-on-a-domain";
+/** The page that says how to give a server a proxy and serve services on a domain (the section is at the top of the page). */
+export const PROXY_DOCS_URL = "https://github.com/0x2u/keelson/blob/main/docs/reference/proxy.md#serve-services-on-a-domain";
 
 /** The command that prints the first-run setup token, run in the installer's folder. */
 export const SETUP_TOKEN_COMMAND = `cd ${INSTALL_DIR} && docker compose logs dashboard | grep "setup token"`;

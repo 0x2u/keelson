@@ -21,7 +21,7 @@ export function RelayUpdate({ serverId, serverName }: { serverId: string; server
       <CardHeader>
         <CardTitle>Update {serverName} from the server</CardTitle>
         <CardDescription>
-          Run one command on the server. It downloads the agent this dashboard carries, replaces the one that runs, restarts it and keeps its settings, apps and secrets. Running containers are not touched, and the server connects again by itself.
+          Run one command on the server. It downloads the agent this dashboard carries, replaces the one that runs, restarts it and keeps its settings, projects and secrets. Running containers are not touched, and the server connects again by itself.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -95,19 +95,19 @@ export function RelayUninstall({ serverName }: { serverName: string }) {
       <CardHeader>
         <CardTitle>Uninstall the agent of {serverName}</CardTitle>
         <CardDescription>
-          Run this on the server. The apps it started keep running; nothing deploys or restarts them any more. Add <span className="font-mono">--dry-run</span> to see what it would do.
+          Run this on the server. The services it started keep running; nothing deploys or restarts them any more. Add <span className="font-mono">--dry-run</span> to see what it would do.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="space-y-2">
           <p className="text-sm font-medium">Remove the agent, keep its settings and data</p>
           <CodeBlock value="sudo keelson-agent uninstall" label="Copy the command" />
-          <p className="text-xs text-muted-foreground">The apps file, secrets and history stay on the server.</p>
+          <p className="text-xs text-muted-foreground">The project files, secrets and history stay on the server.</p>
         </div>
         <div className="space-y-2">
           <p className="text-sm font-medium">Remove the agent and everything it keeps</p>
           <CodeBlock value="sudo keelson-agent uninstall --purge" label="Copy the command" />
-          <p className="text-xs text-muted-foreground">Also deletes the apps file, secrets, data and the service account. This cannot be undone.</p>
+          <p className="text-xs text-muted-foreground">Also deletes the project files, secrets, data and the service account. This cannot be undone.</p>
         </div>
         <p className="text-sm text-muted-foreground">The command does not tell this dashboard: afterwards, remove the server from its Settings page.</p>
       </CardContent>

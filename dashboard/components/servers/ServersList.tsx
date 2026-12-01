@@ -1,206 +1,110 @@
 import Link from "next/link";
-import { ICONS } from "@/lib/icons";
+import { InlineLink } from "@/components/layout";
 import { RelativeTime } from "@/components/relative-time";
-import { EmptyState } from "@/components/states";
-import { DeploymentBadge, ServerStatusBadge } from "@/components/status";
-import { Badge } from "@/components/ui/badge";
+import { ServerStatusBadge } from "@/components/status";
 import { Button } from "@/components/ui/button";
-import { InlineLink, TableCard } from "@/components/layout";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatBytes } from "@/lib/format";
+import { serverHref } from "@/lib/nav-core";
 import type { ServerRow } from "@/lib/servers-view-core";
-
-const DISK_TEXT = { success: "text-muted-foreground", warning: "text-warning-text", danger: "text-destructive-text", info: "text-muted-foreground", muted: "text-muted-foreground" } as const;
 
 /** Stands where a number would be when the server did not answer: unknown, never zero. */
 const cantTell = <span className="text-muted-foreground">Can&apos;t tell</span>;
 
-function Status({ row }: { row: ServerRow }) {
-  if (!row.reachable) {
-    return (
-      <div className="space-y-1">
-        <ServerStatusBadge reachable={false} machine={row.machine} />
-        <p className="max-w-56 truncate text-xs text-muted-foreground" title={row.reason}>
-          {row.relay ? "Its agent is not running or not connected" : (row.reason ?? "no answer")}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {row.lastSeen === null ? (
-            row.relay ? "Never connected" : "Never answered this dashboard"
-          ) : (
-            <>
-              {row.relay ? "Last seen" : "Last answered"} <RelativeTime at={row.lastSeen} />
-            </>
-          )}
-        </p>
-      </div>
-    );
-  }
+/** name | state | agent | services | last answer; below `md` the state goes under the name and the rest folds away. */
+const COLUMNS = "md:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_7rem_5rem_8rem]";
+
+/** The state as a word; under it why the agent does not answer, or how many services are down. */
+function State({ row }: { row: ServerRow }) {
+  const down = row.servicesDown ?? 0;
   return (
-    <div className="space-y-1">
-      <ServerStatusBadge reachable machine={row.machine} attention={row.verdict} />
-      {row.headline && (
-        <p className="max-w-56 truncate text-xs text-muted-foreground" title={row.headline}>
-          {row.headline}
+    <div className="min-w-0 space-y-0.5">
+      <ServerStatusBadge reach={row.reach} machine={row.machine} />
+      {row.reach === "down" && (
+        <p className="truncate text-xs text-muted-foreground" title={row.reason}>
+          {row.relay ? "Its agent is not running or not connected" : (row.reason ?? "No answer")}
+        </p>
+      )}
+      {row.reach === "up" && down > 0 && (
+        <p className="truncate text-xs text-muted-foreground">
+          {down} {down === 1 ? "service" : "services"} down
         </p>
       )}
     </div>
   );
 }
 
-/** Every server, the ones that need a look first: whether it answers, its agent, what runs on it, the last deployment and the disk. */
+/** When the agent last answered this dashboard: now for a server that answers, else when it last did. */
+function LastAnswer({ row }: { row: ServerRow }) {
+  if (row.reach === "up") return <span className="text-muted-foreground">Answering now</span>;
+  if (row.lastSeen === null) return <span className="text-muted-foreground">{row.relay ? "Never connected" : "Never answered"}</span>;
+  return (
+    <span className="text-muted-foreground">
+      {row.relay ? "Last seen" : "Last answered"} <RelativeTime at={row.lastSeen} />
+    </span>
+  );
+}
+
+/** Every server in one divided list, the ones that need a look first: its name, state, agent version, how many services it runs and when it last answered. */
 export function ServersList({ rows }: { rows: ServerRow[] }) {
   if (rows.length === 0) {
     return (
-      <EmptyState
-        bordered
-        icon={ICONS.server}
-        title="No servers yet"
-        action={
-          <Button asChild size="sm">
-            <Link href="/servers/new">Add server</Link>
-          </Button>
-        }
-      >
-        Run one command on a server: its Keelson agent installs itself and connects out to this dashboard.
-      </EmptyState>
+      <div data-slot="empty-state" className="space-y-3 text-sm">
+        <p className="max-w-prose text-muted-foreground">No servers yet. Run one command on a server: its Keelson agent installs itself and connects out to this dashboard.</p>
+        <Button asChild size="sm">
+          <Link href="/servers/new">Add server</Link>
+        </Button>
+      </div>
     );
   }
   return (
-    <TableCard>
-      <Table data-testid="servers">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Server</TableHead>
-            <TableHead className="hidden sm:table-cell">Status</TableHead>
-            <TableHead className="hidden lg:table-cell">Agent</TableHead>
-            <TableHead className="hidden md:table-cell">Apps</TableHead>
-            <TableHead className="hidden md:table-cell">Containers</TableHead>
-            <TableHead className="hidden lg:table-cell">Last deployment</TableHead>
-            <TableHead className="hidden xl:table-cell">Disk</TableHead>
-            <TableHead className="hidden xl:table-cell">Memory</TableHead>
-            <TableHead className="hidden xl:table-cell">Load</TableHead>
-            <TableHead>
-              <span className="sr-only">Open</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => (
-            <TableRow key={row.id} data-server={row.id}>
-              <TableCell className="w-full max-w-0 sm:w-auto sm:max-w-56">
-                <InlineLink href={`/servers/${row.id}`} className="block truncate">
-                  {row.name}
-                </InlineLink>
-                {row.relay ? (
-                  <p className="truncate text-xs text-muted-foreground">{row.machine ? "Connects to Keelson · builds images" : "Connects to Keelson"}</p>
-                ) : (
-                  <p className="truncate font-mono text-xs text-muted-foreground" title={row.url}>
-                    {row.url}
-                  </p>
-                )}
-                {/* On a phone the status goes under the name; from sm up it has a column of its own. */}
-                <div className="mt-1.5 sm:hidden">
-                  <Status row={row} />
-                </div>
-              </TableCell>
-              <TableCell className="hidden sm:table-cell">
-                <Status row={row} />
-              </TableCell>
-              <TableCell className="hidden text-muted-foreground lg:table-cell">
-                {row.version !== undefined ? (
-                  <div className="space-y-1">
-                    <span className="tabular">{row.version}</span>
-                    {row.readOnly && (
-                      <Badge variant="muted" className="ml-2">
-                        Read-only
-                      </Badge>
-                    )}
-                    {row.newerThanDashboard && <p className="text-xs">Newer than this dashboard</p>}
-                    {row.updateAvailable && (
-                      <p>
-                        <InlineLink href={`/servers/${row.id}/update`} className="text-xs text-info">
-                          Update available
-                        </InlineLink>
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  cantTell
-                )}
-              </TableCell>
-              <TableCell className="hidden tabular md:table-cell">
-                {row.apps === undefined ? cantTell : row.apps === null ? <span className="text-muted-foreground">Read-only</span> : row.apps}
-              </TableCell>
-              <TableCell className="hidden tabular md:table-cell">
-                {row.containers ? (
-                  <>
-                    {row.containers.running}
-                    <span className="text-muted-foreground"> of {row.containers.total} running</span>
-                  </>
-                ) : (
-                  cantTell
-                )}
-              </TableCell>
-              <TableCell className="hidden lg:table-cell">
-                {row.apps === null ? (
-                  <span className="text-muted-foreground">–</span>
-                ) : row.lastDeployment === undefined ? (
-                  cantTell
-                ) : row.lastDeployment === null ? (
-                  <span className="text-muted-foreground">Never</span>
-                ) : (
-                  <InlineLink href={`/servers/${row.id}/deployments/${row.lastDeployment.id}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 font-normal">
-                    <DeploymentBadge status={row.lastDeployment.status} trigger={row.lastDeployment.trigger} />
-                    <span className="text-xs text-muted-foreground">
-                      {row.lastDeployment.app} · <RelativeTime at={row.lastDeployment.at} />
-                    </span>
-                  </InlineLink>
-                )}
-              </TableCell>
-              <TableCell className="hidden tabular xl:table-cell">
-                {row.disk ? (
-                  <span className={DISK_TEXT[row.disk.tone]}>
-                    {formatBytes(row.disk.free)} <span className="text-muted-foreground">free of {formatBytes(row.disk.total)}</span>
-                  </span>
-                ) : row.reachable ? (
-                  <span className="text-muted-foreground">Not reported</span>
-                ) : (
-                  cantTell
-                )}
-              </TableCell>
-              <TableCell className="hidden tabular xl:table-cell">
-                {row.memory ? (
-                  <span className={DISK_TEXT[row.memory.tone]} title={`${formatBytes(row.memory.used)} of ${formatBytes(row.memory.total)} in use`}>
-                    {row.memory.percent}% <span className="text-muted-foreground">used</span>
-                  </span>
-                ) : row.reachable ? (
-                  <span className="text-muted-foreground">—</span>
-                ) : (
-                  cantTell
-                )}
-              </TableCell>
-              <TableCell className="hidden tabular xl:table-cell">
-                {row.load ? (
-                  <span className={DISK_TEXT[row.load.tone]} title={`1-minute load ${row.load.one.toFixed(2)} on ${row.load.cpus} CPU${row.load.cpus === 1 ? "" : "s"}`}>
-                    {row.load.perCpu.toFixed(2)} <span className="text-muted-foreground">per CPU</span>
-                  </span>
-                ) : row.reachable ? (
-                  <span className="text-muted-foreground">—</span>
-                ) : (
-                  cantTell
-                )}
-              </TableCell>
-              <TableCell className="text-right">
-                <Button asChild variant="ghost" size="xs">
-                  <Link href={`/servers/${row.id}`} aria-label={`Open ${row.name}`}>
-                    Open
-                  </Link>
-                </Button>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableCard>
+    <div data-testid="servers" className="overflow-hidden rounded-lg border bg-card text-sm">
+      <div aria-hidden className={`hidden gap-x-4 border-b px-4 py-2 text-xs text-muted-foreground md:grid ${COLUMNS}`}>
+        <span>Server</span>
+        <span>State</span>
+        <span>Agent</span>
+        <span className="pr-3 text-right">Services</span>
+        <span>Last answer</span>
+      </div>
+      <ul className="divide-y">
+        {rows.map((row) => (
+          <li key={row.id} data-server={row.id} className={`grid min-h-12 items-center gap-x-4 gap-y-1.5 px-4 py-2.5 ${COLUMNS}`}>
+            <div className="min-w-0">
+              <InlineLink href={serverHref(row.id)} className="block truncate" aria-label={`Open ${row.name}`}>
+                {row.name}
+              </InlineLink>
+              {row.relay ? (
+                <p className="truncate text-xs text-muted-foreground">{row.machine ? "Connects to Keelson · builds images" : "Connects to Keelson"}</p>
+              ) : (
+                <p className="truncate font-mono text-xs text-muted-foreground" title={row.url}>
+                  {row.url}
+                </p>
+              )}
+            </div>
+            <State row={row} />
+            <div className="hidden min-w-0 md:block">
+              {row.version !== undefined ? (
+                <>
+                  <span className="font-mono text-xs tabular">{row.version}</span>
+                  {row.readOnly && <span className="text-xs text-muted-foreground"> · Read-only</span>}
+                  {row.newerThanDashboard && <p className="text-xs text-muted-foreground">Newer than this dashboard</p>}
+                  {row.updateAvailable && (
+                    <p>
+                      <InlineLink href={`/servers/${row.id}/update`} className="text-xs">
+                        Update available
+                      </InlineLink>
+                    </p>
+                  )}
+                </>
+              ) : (
+                cantTell
+              )}
+            </div>
+            <div className="hidden pr-3 text-right tabular md:block">{row.machine ? <span className="text-muted-foreground">–</span> : row.services === undefined ? cantTell : row.services}</div>
+            <div className="hidden md:block">
+              <LastAnswer row={row} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

@@ -1,0 +1,220 @@
+package model
+
+import (
+	"slices"
+	"time"
+)
+
+// What a key left out of a server file means. Every method accepts a nil server and a server without the section.
+
+// Defaults of the platform.
+const (
+	// DefaultProxyAdmin is where Caddy's admin API listens.
+	DefaultProxyAdmin = "http://127.0.0.1:2019"
+
+	DefaultPostgresVersion = 16
+	DefaultPostgresPort    = 5442
+	DefaultPostgresMemory  = 512 << 20
+
+	DefaultBuildsParallel = 1
+	DefaultBuildsQueue    = 20
+
+	// Retention: nothing is kept forever.
+	DefaultRetentionDeployments = 200
+	DefaultRetentionLogs        = 30 * 24 * time.Hour
+	DefaultRetentionArtifacts   = 14 * 24 * time.Hour
+	DefaultRetentionStats       = 24 * time.Hour
+
+	DefaultDiskPercent = 85
+	// DefaultMemoryPercent is a share in use, like the disk's: 90 raises memory.low when 10% of the memory is left.
+	DefaultMemoryPercent = 90
+	DefaultCertWarnDays  = 14
+	DefaultCooldown      = 5 * time.Minute
+)
+
+func (s *Server) platform() *Platform {
+	if s == nil || s.Platform == nil {
+		return &Platform{}
+	}
+	return s.Platform
+}
+
+// Allows says the server grants a privilege (Platform.Allow) to the files of projects.
+func (s *Server) Allows(privilege string) bool { return slices.Contains(s.platform().Allow, privilege) }
+
+// ProxyAdmin is the address of Caddy's admin API.
+func (s *Server) ProxyAdmin() string {
+	if px := s.platform().Proxy; px != nil && px.Admin != "" {
+		return px.Admin
+	}
+	return DefaultProxyAdmin
+}
+
+// PostgresSettings are the settings of the platform's PostgreSQL with every default filled in.
+type PostgresSettings struct {
+	Version int
+	Port    int
+	Memory  Size
+}
+
+// PostgresSettings returns the settings of the platform's PostgreSQL.
+func (s *Server) PostgresSettings() PostgresSettings {
+	out := PostgresSettings{Version: DefaultPostgresVersion, Port: DefaultPostgresPort, Memory: DefaultPostgresMemory}
+	if pg := s.platform().Postgres; pg != nil {
+		if pg.Version != nil {
+			out.Version = *pg.Version
+		}
+		if pg.Port != nil {
+			out.Port = *pg.Port
+		}
+		if pg.Memory != nil {
+			out.Memory = *pg.Memory
+		}
+	}
+	return out
+}
+
+// BuildQueue is how many builds run at once on the server, and how many may wait before one is refused.
+func (s *Server) BuildQueue() (parallel, queue int) {
+	parallel, queue = DefaultBuildsParallel, DefaultBuildsQueue
+	if b := s.platform().Builds; b != nil {
+		if b.Parallel != nil {
+			parallel = *b.Parallel
+		}
+		if b.Queue != nil {
+			queue = *b.Queue
+		}
+	}
+	return parallel, queue
+}
+
+// BuildCeilings are the limits of the builds this server accepts for other servers, every default filled in. A request
+// above a ceiling is refused, never clamped.
+type BuildCeilings struct {
+	// Memory is the ceiling in bytes; 0 is none.
+	Memory      int64
+	CPUs        float64
+	Timeout     time.Duration
+	MaxSource   int64
+	SourceHosts []string
+	HostNetwork bool
+	KeepImages  int
+}
+
+// BuildCeilings returns the limits of the builds of this server.
+func (s *Server) BuildCeilings() BuildCeilings {
+	out := BuildCeilings{CPUs: MaxBuildCPUs, Timeout: MaxBuildTimeout, MaxSource: MaxBuildMaxSource, SourceHosts: DefaultSourceHosts(), KeepImages: DefaultKeepImages}
+	l := s.platform().BuildLimits
+	if l == nil {
+		return out
+	}
+	if l.Memory != nil {
+		out.Memory = l.Memory.Bytes()
+	}
+	if l.CPUs != nil {
+		out.CPUs = *l.CPUs
+	}
+	if l.Timeout != nil {
+		out.Timeout = l.Timeout.Std()
+	}
+	if l.MaxSource != nil {
+		out.MaxSource = l.MaxSource.Bytes()
+	}
+	if len(l.SourceHosts) > 0 {
+		out.SourceHosts = slices.Clone(l.SourceHosts)
+	}
+	out.HostNetwork = l.HostNetwork
+	if l.KeepImages != nil {
+		out.KeepImages = *l.KeepImages
+	}
+	return out
+}
+
+// RetentionPolicy is what the server keeps, every default filled in: the newest deployments of each service, and how long
+// the logs, the build artifacts and the stats stay.
+type RetentionPolicy struct {
+	Deployments int
+	Logs        time.Duration
+	Artifacts   time.Duration
+	Stats       time.Duration
+}
+
+// RetentionPolicy returns what the server keeps.
+func (s *Server) RetentionPolicy() RetentionPolicy {
+	out := RetentionPolicy{Deployments: DefaultRetentionDeployments, Logs: DefaultRetentionLogs, Artifacts: DefaultRetentionArtifacts, Stats: DefaultRetentionStats}
+	r := s.platform().Retention
+	if r == nil {
+		return out
+	}
+	if r.Deployments != nil {
+		out.Deployments = *r.Deployments
+	}
+	if r.Logs != nil {
+		out.Logs = r.Logs.Std()
+	}
+	if r.Artifacts != nil {
+		out.Artifacts = r.Artifacts.Std()
+	}
+	if r.Stats != nil {
+		out.Stats = r.Stats.Std()
+	}
+	return out
+}
+
+// defaultEvents is what is sent when a server's notifications name no events: everything that needs attention, without
+// the success of every routine deployment.
+var defaultEvents = []string{
+	"deployment.failed", "deployment.rolled_back", "deployment.rollback_failed", "deployment.pending_approval",
+	"service.down", "service.recovered", "job.failed", "job.recovered",
+	"certificate.expiring", "certificate.renewed", "proxy.drifted",
+}
+
+// DefaultEvents lists the events sent when none is chosen.
+func DefaultEvents() []string { return slices.Clone(defaultEvents) }
+
+// EventList is what the server sends: its events, else DefaultEvents. An empty `events: []` sends nothing.
+func (n *ServerNotifications) EventList() []string {
+	if n == nil || n.Events == nil {
+		return DefaultEvents()
+	}
+	return slices.Clone(n.Events)
+}
+
+func (n *ServerNotifications) thresholds() *Thresholds {
+	if n == nil || n.Thresholds == nil {
+		return &Thresholds{}
+	}
+	return n.Thresholds
+}
+
+// DiskAlertPercent is the share of a filesystem in use from which disk.high is raised.
+func (n *ServerNotifications) DiskAlertPercent() int {
+	if t := n.thresholds(); t.DiskPercent != nil {
+		return *t.DiskPercent
+	}
+	return DefaultDiskPercent
+}
+
+// MemoryAlertPercent is the share of memory in use from which memory.low is raised.
+func (n *ServerNotifications) MemoryAlertPercent() int {
+	if t := n.thresholds(); t.MemoryPercent != nil {
+		return *t.MemoryPercent
+	}
+	return DefaultMemoryPercent
+}
+
+// CertWarnDaysBefore is how many days before a certificate expires certificate.expiring is raised.
+func (n *ServerNotifications) CertWarnDaysBefore() int {
+	if t := n.thresholds(); t.CertWarnDays != nil {
+		return *t.CertWarnDays
+	}
+	return DefaultCertWarnDays
+}
+
+// CooldownFor is the time a service that went down must wait before a new service.down is sent for it.
+func (n *ServerNotifications) CooldownFor() time.Duration {
+	if n == nil || n.Cooldown == nil {
+		return DefaultCooldown
+	}
+	return n.Cooldown.Std()
+}

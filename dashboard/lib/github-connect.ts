@@ -15,7 +15,7 @@ import {
   type FailureCode,
   type PublicBase,
 } from "@/lib/github-connect-core";
-import { saveGithubApp, saveWebhookSecret } from "@/lib/integrations";
+import { saveGithubApp } from "@/lib/integrations";
 import { clientInfo, currentSession, hasSession } from "@/lib/session";
 
 /** The address GitHub calls back (KEELSON_PUBLIC_URL), or why the flow is unavailable. */
@@ -166,11 +166,9 @@ export async function handleGithubAppCallback(request: Request, deps: ConnectDep
     return fail("github_error");
   }
 
-  const replaced = Boolean(db().prepare("SELECT 1 AS x FROM integrations WHERE provider IN ('github-app', 'github-webhook')").get());
-  saveGithubApp({ appId: String(app.id), slug: app.slug, privateKey: app.pem, name: app.name, owner: app.owner ?? null });
-  saveWebhookSecret(app.webhook_secret);
+  const { replaced } = saveGithubApp({ appId: String(app.id), slug: app.slug, privateKey: app.pem, webhookSecret: app.webhook_secret, name: app.name, owner: app.owner ?? null });
   installationTokens.clear();
   invalidateInstalledRepos();
-  audit("github_app_created", `App ${app.id} (${app.slug})${app.owner ? ` owned by ${app.owner.login}` : ""}${replaced ? ", replacing the previous App and webhook secret" : ""}`, ip);
+  audit("github_app_created", `App ${app.id} (${app.slug})${app.owner ? ` owned by ${app.owner.login}` : ""}${replaced ? ", replacing the previous App and its webhook secret" : ""}`, ip);
   return redirect(installUrl(app.slug));
 }

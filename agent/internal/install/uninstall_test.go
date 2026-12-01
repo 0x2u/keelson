@@ -15,7 +15,7 @@ func (r *rig) uninstall(purge, dry bool) (UninstallReport, error) {
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 
-func (r *rig) writeNginx(rel, content string) string {
+func (r *rig) writeFile(rel, content string) string {
 	r.t.Helper()
 	path := filepath.Join(r.root, rel)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -50,7 +50,7 @@ func TestUninstallStopsTheAgentButKeepsWhatDescribesWhatItRan(t *testing.T) {
 			t.Errorf("%s must be removed", gone)
 		}
 	}
-	for _, kept := range []string{p.Apps(), p.Token(), p.CAKey(), p.DataDir(), p.Meta()} {
+	for _, kept := range []string{p.Server(), p.Token(), p.CAKey(), p.DataDir(), p.Meta()} {
 		if !exists(kept) {
 			t.Errorf("%s must be kept", kept)
 		}
@@ -110,16 +110,16 @@ func TestPurgeRemovesWhatTheInstallAddedAndTheAccount(t *testing.T) {
 	r := newRig(t)
 	r.sys.ufw = true
 	r.opts.AllowFrom = "198.51.100.7"
-	r.opts.WithNginx = true
 	r.install()
 	p := Paths{r.root}
-	r.writeNginx("etc/nginx/keelson/upstreams.conf", "upstream keelson_web {\n    server 127.0.0.1:3000;\n}\n")
+	// What an older installer left: the agent's sudoers rule.
+	r.writeFile("etc/sudoers.d/keelson", "keelson ALL=(root) NOPASSWD: /usr/bin/systemctl reload nginx\n")
 
 	rep, err := r.uninstall(true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, gone := range []string{p.ConfDir(), p.DataDir(), p.Sudoers(), p.NginxDir(), p.Unit(), p.Binary()} {
+	for _, gone := range []string{p.ConfDir(), p.DataDir(), p.Sudoers(), p.Unit(), p.Binary()} {
 		if exists(gone) {
 			t.Errorf("%s must be purged", gone)
 		}
@@ -129,41 +129,6 @@ func TestPurgeRemovesWhatTheInstallAddedAndTheAccount(t *testing.T) {
 	}
 	if len(rep.Problems) != 0 {
 		t.Errorf("problems: %v", rep.Problems)
-	}
-}
-
-func TestPurgeKeepsTheNginxUpstreamsWhileNginxStillUsesThem(t *testing.T) {
-	r := newRig(t)
-	r.opts.WithNginx = true
-	r.install()
-	p := Paths{r.root}
-	upstreams := r.writeNginx("etc/nginx/keelson/upstreams.conf", "upstream keelson_shop {\n    server 127.0.0.1:3001;\n}\n")
-	site := r.writeNginx("etc/nginx/sites-available/shop", "server {\n  location / { proxy_pass http://keelson_shop; }\n}\n")
-	if err := os.MkdirAll(filepath.Join(r.root, "etc/nginx/sites-enabled"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(site, filepath.Join(r.root, "etc/nginx/sites-enabled/shop")); err != nil {
-		t.Fatal(err)
-	}
-	// The include line itself is not a use of an upstream.
-	r.writeNginx("etc/nginx/nginx.conf", "http {\n  include /etc/nginx/keelson/*.conf;\n}\n")
-
-	rep, err := r.uninstall(true, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !exists(upstreams) {
-		t.Fatal("deleting the upstreams would make the next nginx reload fail with the site down")
-	}
-	if !strings.Contains(joined(rep.Kept), "/etc/nginx/keelson") || !strings.Contains(joined(rep.Kept), "sites-") {
-		t.Errorf("the reason must name the configuration that uses it: %v", rep.Kept)
-	}
-	// What the removed account owned goes to root, so its number cannot later belong to someone else.
-	if r.sys.owners[p.NginxDir()] != "root:root" || r.sys.owners[upstreams] != "root:root" {
-		t.Errorf("the kept directory must be handed to root: %v", r.sys.owners)
-	}
-	if exists(p.ConfDir()) || len(r.sys.removed) != 1 {
-		t.Error("the rest of the purge still happens")
 	}
 }
 

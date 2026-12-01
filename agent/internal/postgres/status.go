@@ -2,12 +2,14 @@ package postgres
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
-// Status is what GET /v1/postgres says about the instance. It holds no secret.
+// Status is what GET /server/postgres says about the instance. It holds no secret.
 type Status struct {
 	// Exists is false until the first managed database is created (or the container is lost).
 	Exists bool `json:"exists"`
@@ -26,37 +28,38 @@ type Status struct {
 	SizeBytes     int64  `json:"size_bytes"`
 	Volume        string `json:"volume"`
 	Network       string `json:"network"`
-	// Host and Port are what an app on a Docker network connects to.
+	// Host and Port are what a service on a Docker network connects to.
 	Host string `json:"host"`
-	// Port is the loopback port the instance is published on, the one an app on the host network connects to; 0
+	// Port is the loopback port the instance is published on, the one a service on the host network connects to; 0
 	// when the container is not published.
 	Port        int   `json:"port"`
 	MemoryBytes int64 `json:"memory_bytes"`
-	// SettingsCurrent is false when the postgres section of the apps file asks for another image, port or memory than
-	// the container was created with: settings only apply to a new container.
+	// SettingsCurrent is false when platform.postgres asks for another image, port or memory than the container was
+	// created with: settings only apply to a new container.
 	SettingsCurrent bool `json:"settings_current"`
-	// Databases are the databases the agent created.
+	// Databases are the managed databases the projects declare.
 	Databases []StatusDatabase `json:"databases"`
 }
 
 // StatusDatabase is a managed database in the status.
 type StatusDatabase struct {
-	Name   string `json:"name"`
-	App    string `json:"app"`
-	EnvKey string `json:"env_key"`
+	model.Ref
+	// Name is the name of its database and its role on the instance (see Identifier); empty when the reference has no
+	// valid one.
+	Name string `json:"name"`
 }
 
 // Status describes the instance. It never starts anything.
 func (m *Manager) Status(ctx context.Context) (Status, error) {
-	cfg := m.cfg.Config()
-	set := cfg.PostgresSettings()
+	st0 := m.current()
+	set := m.settings()
 	st := Status{
-		State: "missing", Container: config.ManagedPostgresContainer, Volume: config.ManagedPostgresVolume,
-		Network: config.ManagedPostgresNetwork, Host: config.ManagedPostgresContainer, SettingsCurrent: true,
-		Databases: []StatusDatabase{}, Image: set.Image(), Major: set.Version, MemoryBytes: set.MemoryBytes(),
+		State: "missing", Container: Container, Volume: Volume, Network: Network, Host: Container, SettingsCurrent: true,
+		Databases: []StatusDatabase{}, Image: imageOf(set), Major: set.Version, MemoryBytes: set.Memory.Bytes(),
 	}
-	for _, d := range cfg.ManagedDatabases() {
-		st.Databases = append(st.Databases, StatusDatabase{Name: d.Name, App: d.App, EnvKey: d.EnvKey})
+	for _, ref := range st0.managed {
+		id, _ := Identifier(ref)
+		st.Databases = append(st.Databases, StatusDatabase{Ref: ref, Name: id})
 	}
 	d, err := m.inspect(ctx)
 	if err != nil {
@@ -110,22 +113,15 @@ func (m *Manager) live(ctx context.Context, image string) (string, int64) {
 
 // majorOf reads the major version from "postgres:16-alpine".
 func majorOf(image string) int {
-	_, tag, _ := cutLast(image, ":")
-	n := 0
-	for _, c := range tag {
-		if c < '0' || c > '9' {
-			break
-		}
-		n = n*10 + int(c-'0')
+	i := strings.LastIndex(image, ":")
+	if i < 0 {
+		return 0
 	}
+	digits := image[i+1:]
+	end := 0
+	for end < len(digits) && digits[end] >= '0' && digits[end] <= '9' {
+		end++
+	}
+	n, _ := strconv.Atoi(digits[:end])
 	return n
-}
-
-func cutLast(s, sep string) (before, after string, ok bool) {
-	for i := len(s) - len(sep); i >= 0; i-- {
-		if s[i:i+len(sep)] == sep {
-			return s[:i], s[i+len(sep):], true
-		}
-	}
-	return s, "", false
 }

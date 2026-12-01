@@ -15,7 +15,7 @@ export function WhatThisDoes({ ssh }: { ssh?: boolean }) {
           root-equivalent on the host, so treat anyone who controls this dashboard as having root on the server.
         </li>
         <li>Creates TLS certificates for mutual TLS between this dashboard and the agent.</li>
-        <li>Optionally opens the agent port in the firewall for this dashboard&apos;s address, and optionally prepares nginx.</li>
+        <li>Optionally opens the agent port in the firewall for this dashboard&apos;s address.</li>
       </ul>
       <p className="text-muted-foreground">
         To remove it later, run <code className="font-mono text-xs">sudo keelson-agent uninstall --purge</code> on the server.

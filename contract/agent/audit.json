@@ -1,0 +1,44 @@
+{
+  "items": [
+    {
+      "action": "job.run",
+      "at": "2026-01-01T00:00:00Z",
+      "detail": "blog/reindex@production",
+      "id": 4,
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/v2/services/blog/reindex@production/runs",
+      "status": 202
+    },
+    {
+      "action": "deploy",
+      "at": "2026-01-01T00:00:00Z",
+      "detail": "blog/web@production <deployment-2>",
+      "id": 3,
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/v2/services/blog/web@production/deployments",
+      "status": 202
+    },
+    {
+      "action": "deploy",
+      "at": "2026-01-01T00:00:00Z",
+      "detail": "blog/web@production <deployment-1>",
+      "id": 2,
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/v2/services/blog/web@production/deployments",
+      "status": 202
+    },
+    {
+      "action": "secrets.set",
+      "at": "2026-01-01T00:00:00Z",
+      "detail": "project:blog",
+      "id": 1,
+      "ip": "127.0.0.1",
+      "method": "PUT",
+      "path": "/v2/secrets",
+      "status": 200
+    }
+  ]
+}

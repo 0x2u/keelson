@@ -19,7 +19,7 @@ import { mcpConfig } from "@/lib/mcp-config";
 const dir = mkdtempSync(path.join(tmpdir(), "keelson-api-tokens-"));
 process.env.KEELSON_DASHBOARD_DATA_DIR = dir;
 
-const { db, SCHEMA_VERSION, openDatabase } = await import("@/lib/db");
+const { db } = await import("@/lib/db");
 const tokens = await import("@/lib/api-tokens");
 const store = await import("@/lib/auth/store");
 
@@ -185,41 +185,10 @@ describe("the MCP configuration", () => {
 describe("the audit trail", () => {
   it("keeps who did it next to what, and nothing for the operator's own lines", () => {
     store.audit("login", "password", "1.1.1.1");
-    store.audit("api_deploy", "server=prod app=shop outcome=accepted", "2.2.2.2", "token:ci");
+    store.audit("api_deploy", "server=prod service=shop outcome=accepted", "2.2.2.2", "token:ci");
     expect(store.recentAudit(5).map((e) => [e.event, e.actor])).toEqual([
       ["api_deploy", "token:ci"],
       ["login", null],
     ]);
-  });
-});
-
-describe("the schema upgrade", () => {
-  it("adds the tokens table and the audit actor to the version before them (8), keeping the audit rows", async () => {
-    const { DatabaseSync } = await import("node:sqlite");
-    const file = path.join(dir, "before-tokens.db");
-    const old = new DatabaseSync(file);
-    old.exec(`
-      CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, event TEXT NOT NULL, detail TEXT, ip TEXT);
-      INSERT INTO audit_log (at, event, detail, ip) VALUES (5, 'login', 'password', '1.1.1.1');
-      -- later migrations add columns to servers and to app_repos
-      CREATE TABLE servers (id TEXT PRIMARY KEY);
-      CREATE TABLE app_repos (server_id TEXT, app TEXT);
-      CREATE TABLE sessions (id TEXT PRIMARY KEY); -- a later migration adds the step-up column to it
-      PRAGMA user_version = 8;
-    `);
-    old.close();
-
-    const upgraded = openDatabase(file);
-    try {
-      expect(upgraded.prepare("SELECT event, detail, ip, actor FROM audit_log").all()).toEqual([{ event: "login", detail: "password", ip: "1.1.1.1", actor: null }]);
-      expect((upgraded.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(SCHEMA_VERSION);
-      const insert = upgraded.prepare("INSERT INTO api_tokens (id, name, token_hash, prefix, scope, created_at, expires_at) VALUES (?, ?, ?, 'kst_abcd', ?, 1, 2)");
-      insert.run("1", "a", "h1", "read");
-      expect(() => insert.run("2", "b", "h1", "read")).toThrow(); // the hash is unique
-      expect(() => insert.run("3", "c", "h3", "admin")).toThrow(); // the scope is read or deploy
-      expect(() => upgraded.exec("INSERT INTO api_tokens (id, name, token_hash, prefix, scope, created_at) VALUES ('4', 'd', 'h4', 'kst_abcd', 'read', 1)")).toThrow(); // an expiry is required
-    } finally {
-      upgraded.close();
-    }
   });
 });

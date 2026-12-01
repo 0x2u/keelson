@@ -16,7 +16,7 @@ export function PublicAddressCard({ serverId, current }: { serverId: string; cur
   const [state, action, pending] = useActionState<PublicIpState, FormData>(savePublicIpAction.bind(null, serverId), {});
   return (
     <Card className="max-w-2xl">
-      <form action={action}>
+      <form action={action} className="flex flex-col gap-5">
         <CardHeader>
           <CardTitle>Public address</CardTitle>
           <CardDescription>

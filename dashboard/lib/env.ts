@@ -29,7 +29,7 @@ export function keySource(): "environment" | "file" {
 function holdsEncryptedData(): boolean {
   const row = db()
     .prepare(
-      `SELECT (SELECT COUNT(*) FROM key_check) + (SELECT COUNT(*) FROM servers) + (SELECT COUNT(*) FROM integrations)
+      `SELECT (SELECT COUNT(*) FROM key_check) + (SELECT COUNT(*) FROM servers) + (SELECT COUNT(*) FROM connections WHERE secrets_enc IS NOT NULL)
          + (SELECT COUNT(*) FROM auth_factor WHERE totp_secret_enc IS NOT NULL) AS n`,
     )
     .get() as { n: number };

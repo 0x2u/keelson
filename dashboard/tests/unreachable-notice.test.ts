@@ -9,6 +9,6 @@ const html = (what: string, n: number) =>
 describe("the notice about servers that did not answer", () => {
   it("agrees with its subject whatever it is, singular or plural", () => {
     expect(html("The project", 1)).toContain("The project: the part on that server is missing from this view until it answers");
-    expect(html("Apps", 2)).toContain("Apps: the part on those servers is missing from this view until they answer");
+    expect(html("Services", 2)).toContain("Services: the part on those servers is missing from this view until they answer");
   });
 });

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { JobRun } from "@/lib/agent-types";
+import type { JobRun } from "@/contract/types";
 import { anyRunning, highlightedRun, latestRun, parseRowCounts, runAnchor } from "@/lib/run-core";
 
-const run = (id: string, started_at: string, status: JobRun["status"] = "succeeded"): JobRun => ({ id, job: "j", trigger: "manual", status, started_at });
+const run = (id: string, started_at: string, status: JobRun["status"] = "succeeded"): JobRun => ({ id, project: "shop", service: "backup", env: "production", trigger: "manual", status, started_at });
 
 describe("run-core", () => {
   it("anchors a run by id, the same fragment the toast links to", () => {

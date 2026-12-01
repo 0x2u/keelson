@@ -29,7 +29,6 @@ const EMPTY: InstallValues = {
   sudoPassword: "",
   name: "",
   agentPort: "7443",
-  nginx: false,
   openFirewall: true,
 };
 
@@ -74,8 +73,8 @@ function UpgradeNotes() {
       <p className="font-medium">What this does</p>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
         <li>Uploads the agent this dashboard carries and checks its checksum on the server.</li>
-        <li>Replaces the installed agent and restarts it. Apps keep running: the containers are not touched.</li>
-        <li>Keeps the agent&apos;s address, port, secrets, certificate authority, apps file, jobs and nginx setting.</li>
+        <li>Replaces the installed agent and restarts it. Services keep running: the containers are not touched.</li>
+        <li>Keeps the agent&apos;s address, port, secrets, certificate authority, project files, and jobs.</li>
         <li>If the new version does not start, the previous one is put back.</li>
         <li>Issues a new client certificate for this dashboard and stores it.</li>
       </ul>
@@ -92,7 +91,7 @@ function UpgradeSuccess({ serverId, version }: { serverId: string; version: stri
           <CardTitle role="status">Agent updated</CardTitle>
         </div>
         <CardDescription>
-          The agent now runs version <span className="font-mono">{version}</span> and answers over mutual TLS. Its apps and jobs were not interrupted.
+          The agent now runs version <span className="font-mono">{version}</span> and answers over mutual TLS. Its services and jobs were not interrupted.
         </CardDescription>
       </CardHeader>
       <CardFooter>
@@ -214,7 +213,7 @@ export function SshInstallWizard({ upgrade, prefill }: { upgrade?: UpgradeTarget
             {step === "install" && (failed ? (upgrade ? "The update did not finish" : "The install did not finish") : upgrade ? "Updating the agent" : "Installing the agent")}
           </CardTitle>
           <CardDescription>
-            {step === "connect" && (upgrade ? "Keelson logs in over SSH once, replaces the agent, and forgets the login. Its settings, apps and secrets are kept." : "Keelson logs in over SSH once, installs the agent, and forgets the login.")}
+            {step === "connect" && (upgrade ? "Keelson logs in over SSH once, replaces the agent, and forgets the login. Its settings, projects and secrets are kept." : "Keelson logs in over SSH once, installs the agent, and forgets the login.")}
             {step === "confirm" && "Nothing has been sent to the server yet: only its public host key was read."}
             {step === "install" && !result && "This takes about half a minute."}
           </CardDescription>
@@ -235,13 +234,6 @@ export function SshInstallWizard({ upgrade, prefill }: { upgrade?: UpgradeTarget
                   <CollapsibleTrigger className="text-sm font-medium underline-offset-4 hover:underline">Advanced options</CollapsibleTrigger>
                   <CollapsibleContent className="mt-4 space-y-4">
                     <TextField id="agent-port" label="Agent port" inputMode="numeric" value={values.agentPort} onChange={(v) => set("agentPort", v)} error={errors.agentPort} help="Where the agent listens for this dashboard (mutual TLS)." className="max-w-40" />
-                    <CheckboxField
-                      id="opt-nginx"
-                      label="Prepare for nginx on this server"
-                      checked={values.nginx}
-                      onChange={(v) => set("nginx", v)}
-                      help="Lets the agent switch traffic through nginx with no downtime: a directory for the upstream file and the right to test and reload nginx, nothing else."
-                    />
                     <CheckboxField
                       id="opt-firewall"
                       label="Open the agent port in the firewall (ufw) for this dashboard"

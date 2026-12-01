@@ -1,148 +1,134 @@
-import { DomainsCard } from "@/components/domains/DomainsCard";
-import type { ProxyView } from "@/lib/agent-types";
-import type { Loaded } from "@/lib/data";
-import { hostsOf } from "@/lib/domain-status-core";
-import { ImageRef } from "@/components/image-ref";
-import { cloudflareSummary } from "@/lib/integrations";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { PROXY_DOCS_URL } from "@/lib/public-url-help-core";
-import { FormCard, TableCard } from "@/components/layout";
-import { ICONS } from "@/lib/icons";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EmptyState, Notice } from "@/components/states";
-import { RelativeTime } from "@/components/relative-time";
+import Link from "next/link";
+import { ChevronDownIcon } from "lucide-react";
+import { InlineLink, TableCard } from "@/components/layout";
+import { Section, TEXT_LINK } from "@/components/servers/ledger";
 import { StatusBadge } from "@/components/status";
-import { PROXY_STATES } from "@/lib/status";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { Capability, ProxyView } from "@/contract/types";
+import { serviceHref } from "@/lib/nav-core";
+import { routeDns, routeRows, routesDown, syncView } from "@/lib/proxy-view-core";
+import { serviceTitle } from "@/lib/server-containers-core";
 
-const LABEL = { caddy: "Caddy", nginx: "nginx" } as const;
+/** One host of a route, as the proxy answers to it: a name, an address or a wildcard, so plain text rather than a link. */
+function Host({ name }: { name: string }) {
+  return <span className="block font-mono text-xs break-all">{name}</span>;
+}
 
-/** What the reverse proxy exposes: each domain, where it goes, the version behind it, and what the agent generates for it. */
-export async function ProxyOverview({ serverId, proxy }: { serverId: string; proxy: Promise<Loaded<ProxyView | null>> }) {
-  const result = await proxy;
-  if (result.error !== undefined) return <Notice title="The proxy could not be read">{result.error}</Notice>;
-  if (result.data === null) {
-    return (
-      <EmptyState
-        bordered
-        icon={ICONS.domain}
-        title="No reverse proxy yet"
-        action={
-          <Button asChild variant="outline" size="sm">
-            <a href={PROXY_DOCS_URL} target="_blank" rel="noreferrer">
-              How to serve apps on a domain
-            </a>
-          </Button>
-        }
-      >
-        This server&apos;s configuration has no proxy yet. Add a <code className="font-mono text-xs">proxy</code> section and an app with a
-        domain to serve it on that name. Without one, containers publish their own ports.
-      </EmptyState>
-    );
-  }
-  const p = result.data;
+/**
+ * The reverse proxy of a server: whether the live configuration is the one the agent generates (and, when it is not, that
+ * somebody changed the proxy by hand), where each host goes, the services that declare a port and have no route yet, and the
+ * generated configuration itself. DNS records for routes are a reserved capability: they are shown as Planned.
+ */
+export function ProxyOverview({ proxy, capabilities }: { proxy: ProxyView; capabilities: readonly Capability[] | undefined }) {
+  const sync = syncView(proxy);
+  const rows = routeRows(proxy);
+  const down = routesDown(proxy);
+  const dns = routeDns(capabilities);
 
   return (
-    <div className="space-y-6">
-      {p.in_sync === false && (
-        <Notice tone="warning" title={`${LABEL[p.type]} does not serve what the agent generates`}>
-          {p.live_error ? `${p.live_error}. ` : ""}
-          {p.type === "nginx"
-            ? "The upstreams file differs from the one below: it was edited by hand, or a reload is pending. The agent rewrites it at the next deployment."
-            : "Caddy's routes differ from the ones below. The agent loads them again at the next deployment."}
-        </Notice>
-      )}
-      {p.in_sync === undefined && p.live_error && (
-        <Notice tone="warning" title={`${LABEL[p.type]} could not be read`}>
-          {p.live_error}
-        </Notice>
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="text-sm font-medium capitalize">{proxy.type}</span>
+        {sync.status ? <StatusBadge view={sync.status} /> : <StatusBadge view={{ tone: "muted", label: "Not readable" }} />}
+        <span className="font-mono text-xs text-muted-foreground">{proxy.admin}</span>
+        <span className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
+          DNS records for routes <StatusBadge view={dns} />
+        </span>
+      </div>
+      {sync.note && (
+        <p className="max-w-prose text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">{proxy.in_sync === false ? "Out of sync." : "The live configuration is unknown."}</span> {sync.note}
+        </p>
       )}
 
-      <TableCard
-        title={
-          <span className="flex flex-wrap items-center gap-2">
-            Routes
-            <Badge variant="muted">{LABEL[p.type]}</Badge>
-            {p.in_sync === true && <StatusBadge view={PROXY_STATES.inSync} />}
-          </span>
-        }
-        description={
-          <>
-            {p.type === "nginx" ? "Upstreams file" : "Admin API"}: <span className="font-mono text-xs">{p.where}</span>
-          </>
-        }
-      >
-          {p.routes.length === 0 ? (
-            <EmptyState icon={ICONS.domain} title="No routes yet">
-              A route appears when an app behind the proxy has been deployed.
-            </EmptyState>
-          ) : (
+      <Section title={`Routes${down > 0 ? ` · ${down} not running` : ""}`}>
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No route yet. A service gets a route when its project&apos;s file gives it a host and its first deployment succeeds.</p>
+        ) : (
+          <TableCard>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>App or site, and domains</TableHead>
-                  <TableHead>Upstream</TableHead>
-                  <TableHead className="hidden md:table-cell">Serving</TableHead>
-                  <TableHead className="hidden sm:table-cell">Container</TableHead>
-                  <TableHead className="text-right">Since</TableHead>
+                  <TableHead>Hosts</TableHead>
+                  <TableHead>Goes to</TableHead>
+                  <TableHead className="hidden sm:table-cell">Version</TableHead>
+                  <TableHead>State</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {p.routes.map((r) => {
-                  const site = r.kind === "site";
-                  return (
-                    <TableRow key={site ? `site:${r.domains.join(",")}` : r.app}>
-                      <TableCell>
-                        <div className="font-medium">{site ? r.domains[0] ?? "site" : r.app}</div>
-                        <div className="font-mono text-xs text-muted-foreground">
-                          {site
-                            ? `${r.site_kind ?? "site"}${r.domains.length > 1 ? `, also ${r.domains.slice(1).join(", ")}` : ""}`
-                            : r.domains.length > 0
-                              ? r.domains.join(", ")
-                              : r.upstream_name
-                                ? `via ${r.upstream_name}`
-                                : "no domain"}
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">{site ? r.target || r.upstream : r.upstream}</TableCell>
-                      <TableCell className="hidden md:table-cell">
-                        {site || !r.ref ? null : <ImageRef value={r.ref} className="max-w-64" />}
-                      </TableCell>
-                      <TableCell className="hidden sm:table-cell">
-                        {site ? (
-                          <StatusBadge view={PROXY_STATES.site} />
-                        ) : (
-                          <StatusBadge view={r.running ? PROXY_STATES.routeRunning : PROXY_STATES.routeDown} />
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right text-muted-foreground">{site ? "" : <RelativeTime at={r.updated_at} />}</TableCell>
-                    </TableRow>
-                  );
-                })}
+                {rows.map((r) => (
+                  <TableRow key={r.key}>
+                    <TableCell>
+                      {r.hosts.map((h) => (
+                        <Host key={h} name={h} />
+                      ))}
+                    </TableCell>
+                    <TableCell>
+                      {r.service ? (
+                        <Link href={serviceHref(r.service)} className={TEXT_LINK}>
+                          {serviceTitle(r.service)}
+                        </Link>
+                      ) : (
+                        <span className="font-mono text-xs break-all">{r.target}</span>
+                      )}
+                      <p className="text-xs text-muted-foreground">{r.kind}</p>
+                    </TableCell>
+                    <TableCell className="hidden font-mono text-xs sm:table-cell">{r.version ?? <span className="font-sans text-muted-foreground">-</span>}</TableCell>
+                    <TableCell>
+                      <StatusBadge view={r.running} />
+                    </TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
-          )}
-      </TableCard>
+          </TableCard>
+        )}
+      </Section>
 
-      {p.unrouted.length > 0 && (
-        <Notice tone="info" title={p.unrouted.length === 1 ? "One app has no route" : `${p.unrouted.length} apps have no route`}>
-          {p.unrouted.map((u) => `${u.app}${u.domains.length > 0 ? ` (${u.domains.join(", ")})` : ""}: ${u.reason}`).join(" · ")}
-        </Notice>
+      {proxy.unrouted.length > 0 && (
+        <Section title="Services without a route">
+          <TableCard>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Service</TableHead>
+                  <TableHead>Why</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {proxy.unrouted.map((u) => (
+                  <TableRow key={`${u.project}/${u.service}@${u.env}`}>
+                    <TableCell>
+                      <InlineLink href={serviceHref(u)}>{serviceTitle(u)}</InlineLink>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{u.reason}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableCard>
+        </Section>
       )}
 
-      <DomainsCard serverId={serverId} hosts={hostsOf(p)} cloudflare={cloudflareSummary() !== null} />
-
-      <FormCard
-        title="Generated configuration"
-        description={
-          <>
-            What the agent writes for the routes above ({p.type === "nginx" ? "include it from the http block and point proxy_pass at these upstreams" : "the routes of the keelson server"}).
-            Read-only: it changes with deployments.
-          </>
-        }
-      >
-        <pre tabIndex={0} aria-label="Generated configuration" className="max-h-96 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">{p.generated}</pre>
-      </FormCard>
+      <TableCard>
+        <details className="group" data-testid="proxy-generated">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+            <span className="text-sm font-medium">Generated configuration</span>
+            <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+          </summary>
+          <p className="px-4 pb-3 text-sm text-muted-foreground">What the agent loads into the proxy. The paths of certificate keys are replaced by the certificate&apos;s name.</p>
+          <pre className="max-h-96 overflow-auto border-t bg-muted/40 p-4 font-mono text-xs">{prettyJson(proxy.generated)}</pre>
+        </details>
+      </TableCard>
     </div>
   );
+}
+
+/** The configuration as indented JSON when it parses; as it came when it does not. */
+function prettyJson(text: string): string {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
 }

@@ -4,7 +4,6 @@ import { ArrowDownIcon, ArrowUpIcon, CircleAlertIcon, EyeIcon, EyeOffIcon, SaveI
 import { ICONS } from "@/lib/icons";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { IssuesList } from "@/components/config/IssuesList";
 import { describeField, FieldShell, TextField } from "@/components/forms/fields";
 import { Notice } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
@@ -12,12 +11,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { HIDDEN, type ConfigIssue } from "@/lib/agent-types";
+import { ProjectIssues } from "@/components/projects/ProjectIssues";
+import type { Issue } from "@/contract/types";
 import { cn } from "@/lib/utils";
+
+/** What a write-only field holds while the agent keeps its value: shown as "Set", sent back to keep it. */
+export const HIDDEN = "<hidden>";
 
 // ---- Validation and shaping helpers -----------------------------------------------------------------------------------
 
-/** Names of apps and jobs: they end up in URLs, container names and the YAML keys. */
+/** Names of services and jobs: they end up in URLs, container names and the YAML keys. */
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 export const NAME_HINT = "Lowercase letters, digits, - and _; start with a letter or digit; up to 63 characters.";
@@ -76,10 +79,10 @@ export function listRequiredError(values: string[], what: string): string | unde
 // ---- What the agent reported about one entity -------------------------------------------------------------------------
 
 /**
- * The agent's error issues that name a field of one entity, keyed by the field: `apps[web].env` under entity
- * `apps[web]` is key `env`. Used to mark the field or section the agent is complaining about.
+ * The agent's error issues that name a field of one entity, keyed by the field: `services[web].env` under entity
+ * `services[web]` is key `env`. Used to mark the field or section the agent is complaining about.
  */
-export function fieldIssues(issues: ConfigIssue[], entity: string): Record<string, string> {
+export function fieldIssues(issues: Issue[], entity: string): Record<string, string> {
   const byField: Record<string, string> = {};
   for (const issue of issues) {
     if (issue.severity !== "error" || !issue.path.startsWith(`${entity}.`)) continue;
@@ -181,11 +184,11 @@ export function FormFooter({ pending, saveLabel, cancelHref }: { pending: boolea
 }
 
 /** What went wrong with a save, above the form: the agent's issues when it sent any, otherwise the message. */
-export function SaveProblems({ issues, message }: { issues: ConfigIssue[]; message?: string }) {
+export function SaveProblems({ issues, message }: { issues: Issue[]; message?: string }) {
   if (issues.length === 0 && !message) return null;
   return (
     <Notice title="The agent did not accept this configuration">
-      {issues.length > 0 ? <IssuesList issues={issues} /> : message}
+      {issues.length > 0 ? <ProjectIssues issues={issues} /> : message}
     </Notice>
   );
 }

@@ -5,8 +5,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/0x2u/keelson/agent/internal/config"
 )
 
 // linkRig collects what the watcher says, from any goroutine (the alert fires on a timer).
@@ -65,7 +63,7 @@ func TestALinkThatStaysDownIsAnnouncedOnceAndItsReturnToo(t *testing.T) {
 	r.w.Disconnected("no data for 45s")
 
 	ev := r.waitFor(t, 1)
-	if ev[0].Type != config.EventDashboardUnreachable || ev[0].Severity != SeverityWarning {
+	if ev[0].Type != EventDashboardUnreachable || ev[0].Severity != SeverityWarning {
 		t.Fatalf("%+v", ev[0])
 	}
 	if !strings.Contains(ev[0].Message, "no data for 45s") {
@@ -78,7 +76,7 @@ func TestALinkThatStaysDownIsAnnouncedOnceAndItsReturnToo(t *testing.T) {
 
 	r.w.Connected()
 	ev = r.waitFor(t, 2)
-	if ev[1].Type != config.EventDashboardRecovered || !strings.Contains(ev[1].Message, "down for") {
+	if ev[1].Type != EventDashboardRecovered || !strings.Contains(ev[1].Message, "down for") {
 		t.Errorf("%+v", ev[1])
 	}
 }
@@ -93,13 +91,13 @@ func TestALinkThatBreaksAgainIsAnnouncedAgain(t *testing.T) {
 	// the second outage is a new incident, so unreachable and recovered are said twice
 	r.w.Disconnected("connection refused")
 	ev := r.waitFor(t, 1)
-	if ev[0].Type != config.EventDashboardUnreachable {
+	if ev[0].Type != EventDashboardUnreachable {
 		t.Fatalf("%+v", ev[0])
 	}
 }
 
 func TestANilWatcherDoesNothing(t *testing.T) {
-	var w *LinkWatcher // an agent with no apps file has no notifications
+	var w *LinkWatcher // a caller with no watcher
 	w.Connected()
 	w.Disconnected("connection refused")
 	w.Stop()

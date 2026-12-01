@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
-import { DAY_MS, generateToken, hashToken, sameHash, tokenPrefix, tokenStatus, type ApiToken, type NewTokenValues, type TokenStatus } from "@/lib/api-tokens-core";
+import { DAY_MS, generateToken, hashToken, sameHash, tokenPrefix, tokenStatus, type ApiScope, type ApiToken, type NewTokenValues, type TokenStatus } from "@/lib/api-tokens-core";
 
 /** last_used_at is written at most this often per token, so reads do not become writes. */
 const TOUCH_EVERY_MS = 60 * 1000;
@@ -11,7 +11,7 @@ interface Row {
   name: string;
   token_hash: string;
   prefix: string;
-  scope: "read" | "deploy";
+  scope: ApiScope;
   servers: string | null;
   created_at: number;
   expires_at: number;

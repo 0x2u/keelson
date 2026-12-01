@@ -1,65 +1,38 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { StatusDot } from "@/components/status";
+import { usePathname, useSearchParams } from "next/navigation";
+import { FOCUS_RING } from "@/components/layout";
 import { activeProjectTab, type ProjectTabView } from "@/lib/nav-core";
 import { cn } from "@/lib/utils";
 
-/** The tabs of a project: the same bar as a server's (the current tab marked, a dot where something needs a look, sideways scroll with fades on a narrow screen). */
+/**
+ * The tab bar of a project: quiet text links (each tab is a page), the one the path is on underlined, a small count, a dot where something needs a look.
+ * `?server=` (which server's copy of the project is shown) follows the operator from tab to tab.
+ */
 export function ProjectTabs({ project, tabs }: { project: string; tabs: ProjectTabView[] }) {
-  const pathname = usePathname();
-  const active = activeProjectTab(pathname, project);
-  const scroller = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
-
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const measure = () => setEdges({ left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 });
-    const current = el.querySelector<HTMLElement>('[aria-current="page"]');
-    if (current) {
-      const target = current.offsetLeft - (el.clientWidth - current.offsetWidth) / 2;
-      el.scrollLeft = Math.max(0, target);
-    }
-    measure();
-    el.addEventListener("scroll", measure, { passive: true });
-    window.addEventListener("resize", measure);
-    return () => {
-      el.removeEventListener("scroll", measure);
-      window.removeEventListener("resize", measure);
-    };
-  }, [active, tabs.length]);
-
+  const active = activeProjectTab(usePathname(), project);
+  const server = useSearchParams().get("server");
+  const query = server ? `?server=${encodeURIComponent(server)}` : "";
   return (
-    <div className="relative mb-6">
-      <div aria-hidden className="absolute inset-x-0 bottom-0 h-px bg-border" />
-      <nav ref={scroller} aria-label="Project sections" className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {tabs.map((tab) => (
-          <Link
-            key={tab.id}
-            href={tab.href}
-            scroll={false}
-            aria-current={tab.id === active ? "page" : undefined}
-            className={cn(
-              "relative flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
-              tab.id === active ? "border-brand-text text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {tab.label}
-            {tab.count !== undefined && <span className="tabular text-xs font-normal text-muted-foreground">{tab.count}</span>}
-            {tab.attention && (
-              <>
-                <StatusDot tone="warning" />
-                <span className="sr-only">Needs attention</span>
-              </>
-            )}
-          </Link>
-        ))}
-      </nav>
-      {edges.left && <div aria-hidden data-edge="left" className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-background to-transparent" />}
-      {edges.right && <div aria-hidden data-edge="right" className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent" />}
-    </div>
+    <nav aria-label="Project" className="mb-8 flex gap-5 overflow-x-auto border-b">
+      {tabs.map((t) => (
+        <Link
+          key={t.id}
+          href={`${t.href}${query}`}
+          aria-current={t.id === active ? "page" : undefined}
+          className={cn("-mb-px flex items-center gap-1.5 rounded-sm border-b-2 py-2 text-sm whitespace-nowrap", FOCUS_RING, t.id === active ? "border-brand font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+        >
+          {t.label}
+          {t.count !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{t.count}</span>}
+          {t.attention && (
+            <>
+              <span aria-hidden className="size-1.5 rounded-full bg-warning" />
+              <span className="sr-only">needs a look</span>
+            </>
+          )}
+        </Link>
+      ))}
+    </nav>
   );
 }

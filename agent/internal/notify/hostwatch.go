@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
 )
 
@@ -15,6 +14,9 @@ const (
 	engineThreshold = 3 // observations in a row, so a restart of the engine (an upgrade) stays quiet
 	engineTimeout   = 10 * time.Second
 	hostEvery       = time.Minute
+	// AlertHysteresis is how many points away from its threshold a disk or the memory must move before its alert ends,
+	// so that a value hovering around the threshold does not alert every minute.
+	AlertHysteresis = 5
 )
 
 // EngineProbe asks the container engine whether it answers. It returns the directory where the engine keeps its
@@ -22,7 +24,7 @@ const (
 type EngineProbe func(ctx context.Context) (rootDir string, err error)
 
 // EngineWatcher turns an engine that stops answering into engine.down and engine.recovered. Nothing else the agent
-// does works without the engine, and nothing else says so: the app watcher only fails to observe.
+// does works without the engine, and nothing else says so: the service watcher only fails to observe.
 type EngineWatcher struct {
 	probe     EngineProbe
 	emit      func(Event)
@@ -58,9 +60,9 @@ func (w *EngineWatcher) Check(ctx context.Context) {
 		if w.bad >= w.threshold && !w.down {
 			w.down, w.since = true, w.now()
 			w.emit(Event{
-				Type: config.EventEngineDown, Severity: SeverityCritical,
+				Type: EventEngineDown, Severity: SeverityCritical,
 				Title:   "The Docker engine does not answer",
-				Message: fmt.Sprintf("%d probes in a row failed. Apps keep running but nothing can be deployed, restarted or watched until it is back.", w.bad),
+				Message: fmt.Sprintf("%d probes in a row failed. Services keep running but nothing can be deployed, restarted or watched until it is back.", w.bad),
 			})
 		}
 		return
@@ -72,7 +74,7 @@ func (w *EngineWatcher) Check(ctx context.Context) {
 	if w.down {
 		w.down = false
 		w.emit(Event{
-			Type: config.EventEngineRecovered, Severity: SeverityInfo,
+			Type: EventEngineRecovered, Severity: SeverityInfo,
 			Title:   "The Docker engine answers again",
 			Message: fmt.Sprintf("It did not answer for %s.", w.now().Sub(w.since).Round(time.Second)),
 		})
@@ -97,14 +99,15 @@ func (w *EngineWatcher) Run(ctx context.Context) {
 type HostReader func(diskPaths ...string) sysinfo.Host
 
 // HostMonitor raises disk.high and memory.low. Each alert has hysteresis: it ends (and disk.recovered is sent) only
-// AlertHysteresis points away from the threshold, so a value hovering around it does not alert every minute.
+// AlertHysteresis points away from the threshold.
 type HostMonitor struct {
-	read        HostReader
-	paths       func() []string
-	emit        func(Event)
-	diskPercent int
-	memPercent  int
-	log         *slog.Logger
+	read  HostReader
+	paths func() []string
+	emit  func(Event)
+	// thresholds returns the shares, in percent, of a filesystem and of the memory in use from which the alerts are
+	// raised. It is asked at every check, so that a reload of the configuration takes effect without a restart.
+	thresholds func() (disk, memory int)
+	log        *slog.Logger
 
 	diskHigh map[uint64]bool // by filesystem
 	memLow   bool
@@ -112,15 +115,16 @@ type HostMonitor struct {
 
 // NewHostMonitor returns a monitor. paths lists what to measure on each check: the filesystems holding the engine's
 // data and the agent's data, which are often the same one (it is then measured once).
-func NewHostMonitor(read HostReader, paths func() []string, emit func(Event), diskPercent, memPercent int, log *slog.Logger) *HostMonitor {
+func NewHostMonitor(read HostReader, paths func() []string, emit func(Event), thresholds func() (disk, memory int), log *slog.Logger) *HostMonitor {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &HostMonitor{read: read, paths: paths, emit: emit, diskPercent: diskPercent, memPercent: memPercent, log: log, diskHigh: map[uint64]bool{}}
+	return &HostMonitor{read: read, paths: paths, emit: emit, thresholds: thresholds, log: log, diskHigh: map[uint64]bool{}}
 }
 
 // Check makes one pass.
 func (m *HostMonitor) Check() {
+	disk, memory := m.thresholds()
 	seen := map[uint64]bool{}
 	for _, p := range m.paths() {
 		d := m.read(p).Disk
@@ -128,44 +132,46 @@ func (m *HostMonitor) Check() {
 			continue // not measurable here, or the same filesystem as a path already measured
 		}
 		seen[d.Dev] = true
-		m.checkDisk(p, d)
+		m.checkDisk(p, d, disk)
 	}
 	if mem := m.read().Memory; mem != nil && mem.Total > 0 {
-		m.checkMemory(mem)
+		m.checkMemory(mem, memory)
 	}
 }
 
-func (m *HostMonitor) checkDisk(path string, d *sysinfo.Disk) {
+func (m *HostMonitor) checkDisk(path string, d *sysinfo.Disk, threshold int) {
 	used := float64(d.Total-min(d.Free, d.Total)) / float64(d.Total) * 100
 	switch high := m.diskHigh[d.Dev]; {
-	case !high && used >= float64(m.diskPercent):
+	case !high && used >= float64(threshold):
 		m.diskHigh[d.Dev] = true
 		m.emit(Event{
-			Type: config.EventDiskHigh, Severity: SeverityWarning,
+			Type: EventDiskHigh, Severity: SeverityWarning,
 			Title:   fmt.Sprintf("The disk of %s is %.0f%% full", path, used),
-			Message: fmt.Sprintf("%s free of %s. Alert threshold: %d%%. Old images, build cache and logs are the usual suspects.", bytesText(d.Free), bytesText(d.Total), m.diskPercent),
+			Message: fmt.Sprintf("%s free of %s. Alert threshold: %d%%. Old images, build cache and logs are the usual suspects.", bytesText(d.Free), bytesText(d.Total), threshold),
 		})
-	case high && used <= float64(m.diskPercent-config.AlertHysteresis):
+	case high && used <= float64(threshold-AlertHysteresis):
 		m.diskHigh[d.Dev] = false
 		m.emit(Event{
-			Type: config.EventDiskRecovered, Severity: SeverityInfo,
+			Type: EventDiskRecovered, Severity: SeverityInfo,
 			Title:   fmt.Sprintf("The disk of %s is down to %.0f%%", path, used),
 			Message: fmt.Sprintf("%s free of %s.", bytesText(d.Free), bytesText(d.Total)),
 		})
 	}
 }
 
-func (m *HostMonitor) checkMemory(mem *sysinfo.Memory) {
-	avail := float64(min(mem.Available, mem.Total)) / float64(mem.Total) * 100
+// checkMemory compares the share of memory in use (what the kernel could not give back without killing something: the
+// total less what is available) with the threshold, like a disk.
+func (m *HostMonitor) checkMemory(mem *sysinfo.Memory, threshold int) {
+	used := float64(mem.Total-min(mem.Available, mem.Total)) / float64(mem.Total) * 100
 	switch {
-	case !m.memLow && avail < float64(m.memPercent):
+	case !m.memLow && used >= float64(threshold):
 		m.memLow = true
 		m.emit(Event{
-			Type: config.EventMemoryLow, Severity: SeverityWarning,
-			Title:   fmt.Sprintf("Memory is low: %.0f%% available", avail),
-			Message: fmt.Sprintf("%s available of %s. Alert threshold: %d%%. The kernel may start killing containers.", bytesText(mem.Available), bytesText(mem.Total), m.memPercent),
+			Type: EventMemoryLow, Severity: SeverityWarning,
+			Title:   fmt.Sprintf("Memory is low: %.0f%% in use", used),
+			Message: fmt.Sprintf("%s available of %s. Alert threshold: %d%% in use. The kernel may start killing containers.", bytesText(mem.Available), bytesText(mem.Total), threshold),
 		})
-	case m.memLow && avail >= float64(m.memPercent+config.AlertHysteresis):
+	case m.memLow && used <= float64(threshold-AlertHysteresis):
 		m.memLow = false // armed again, without a message of its own
 	}
 }

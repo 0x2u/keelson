@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { availabilityView, formatIncident, formatUptime, parseAvailabilityRange } from "@/lib/availability-core";
-import type { AppAvailability } from "@/lib/agent-types";
+import type { Availability } from "@/contract/types";
 
-const base: AppAvailability = {
-  app: "web",
-  range: "7d",
+const base: Availability = {
   from: "2026-10-13T10:00:00Z",
   to: "2026-10-20T10:00:00Z",
   since: "2026-10-13T10:00:00Z",
@@ -31,7 +29,7 @@ describe("formatUptime", () => {
     expect(formatUptime(99.95, 100)).toBe("99.95%");
     expect(formatUptime(90, 3600)).toBe("90%");
   });
-  it("never says 100% when the app was down", () => {
+  it("never says 100% when the service was down", () => {
     expect(formatUptime(99.9996, 1)).toBe("99.99%");
     expect(formatUptime(100, 1)).toBe("99.99%");
   });
@@ -49,7 +47,7 @@ describe("formatIncident", () => {
 });
 
 describe("availabilityView", () => {
-  it("has nothing to say about an app that was not judged", () => {
+  it("has nothing to say about a service that was not judged", () => {
     expect(availabilityView({ ...base, since: null, uptime_percent: null })).toEqual({ kind: "none" });
   });
   it("says so when it only just started", () => {

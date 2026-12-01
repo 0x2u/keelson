@@ -16,7 +16,7 @@ import { FieldShell, TextField, describeField } from "@/components/forms/fields"
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS, NAME_MAX, type ApiScope, type TokenStatus } from "@/lib/api-tokens-core";
+import { DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS, NAME_MAX, SCOPES, SCOPE_HELP, SCOPE_LABEL, type ApiScope, type TokenStatus } from "@/lib/api-tokens-core";
 import { mcpConfig } from "@/lib/mcp-config";
 import { toastCopy } from "@/lib/toast-core";
 
@@ -45,11 +45,6 @@ const STATUS = {
   expired: { label: "Expired", tone: "muted" },
   revoked: { label: "Revoked", tone: "danger" },
 } as const;
-
-const SCOPE_HELP: Record<ApiScope, string> = {
-  read: "Read: everything the dashboard shows (servers, apps, deployments, logs, jobs, databases, previews, proxy), and nothing it changes.",
-  deploy: "Deploy: read, plus deploying an app, rolling it back and running a job. It cannot edit configuration, restore a database or manage secrets.",
-};
 
 export function ApiTokensSection({ tokens, servers, origin }: { tokens: ApiTokenView[]; servers: ServerOption[]; origin: string | null }) {
   const [created, setCreated] = useState<CreatedToken | null>(null);
@@ -100,7 +95,7 @@ export function ApiTokensSection({ tokens, servers, origin }: { tokens: ApiToken
                       <div className="font-mono text-xs text-muted-foreground">{t.prefix}…</div>
                     </TableCell>
                     <TableCell>
-                      <Badge variant={t.scope === "deploy" ? "warning" : "info"}>{t.scope}</Badge>
+                      <Badge variant={t.scope === "read" ? "info" : "warning"}>{SCOPE_LABEL[t.scope]}</Badge>
                     </TableCell>
                     <TableCell className="max-w-48 text-muted-foreground">
                       {t.servers === null ? "All servers" : t.servers.map((id) => names.get(id) ?? "removed server").join(", ")}
@@ -261,18 +256,18 @@ function CreateForm({ servers, onCreated }: { servers: ServerOption[]; onCreated
       />
 
       <FieldShell id={`${id}-scope`} label="Scope" group>
-        {(["read", "deploy"] as const).map((value) => (
+        {SCOPES.map((value) => (
           <label key={value} className="flex items-start gap-2 text-sm">
             <input type="radio" name="scope" value={value} checked={scope === value} onChange={() => setScope(value)} className="mt-1 size-4 accent-primary" />
             <span>
-              <span className="font-medium capitalize">{value}</span>
+              <span className="font-medium">{SCOPE_LABEL[value]}</span>
               <span className="block text-muted-foreground">{SCOPE_HELP[value]}</span>
             </span>
           </label>
         ))}
-        {scope === "deploy" && (
+        {scope !== "read" && (
           <p role="note" className="rounded-md border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning">
-            Anyone holding this token can deploy to, roll back and run jobs on the servers below. Give it only to something you trust, and keep it short-lived.
+            Anyone holding this token can change what runs on the servers below{scope === "config" ? ", including their configuration and secrets" : ""}. Give it only to something you trust, and keep it short-lived.
           </p>
         )}
       </FieldShell>

@@ -1,17 +1,17 @@
-/** What decides whether a server runs apps: how it is reached, and whether one that connects out was installed as a full agent. */
+/** What decides whether a server runs services: how it is reached, and whether one that connects out was installed as a full agent. */
 export interface ServerKind {
   transport: "direct" | "relay";
   serves: boolean;
 }
 
-/** Where apps run: every direct server, and a server that connects out and serves. One that does not serve (a laptop) has nothing to deploy to. */
-export function canRunApps(server: ServerKind): boolean {
+/** Where services run: every direct server, and a server that connects out and serves. One that does not serve (a laptop) has nothing to deploy to. */
+export function canRunServices(server: ServerKind): boolean {
   return server.transport === "direct" || server.serves;
 }
 
-/** The servers an app can be created on, promoted to or deployed to: every one that can run apps. */
+/** The servers a project can be created on, promoted to or deployed to: every one that can run services. */
 export function runTargets<T extends ServerKind>(servers: readonly T[]): T[] {
-  return servers.filter(canRunApps);
+  return servers.filter(canRunServices);
 }
 
 export type BuildPlatform = "linux/amd64" | "linux/arm64";

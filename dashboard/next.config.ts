@@ -6,6 +6,9 @@ const config: NextConfig = {
   // undici carries the per-server TLS options and ssh2 loads optional native modules at run time: keep both out of the bundle.
   serverExternalPackages: ["undici", "ssh2"],
   poweredByHeader: false,
+  // The types and the table of endpoints of the agent API are generated into ../contract and reached through the symlink
+  // dashboard/contract: Turbopack only crosses a symlink to a directory it has been told about.
+  experimental: { turbopackAdditionalRoots: { contract: { path: "../contract" } } },
   // `next dev` prints the arguments of every server action it runs. Some actions take secrets (a variable's value, a
   // password, a private key): never let them reach a log, even in development.
   logging: { serverFunctions: false },

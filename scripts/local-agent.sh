@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs a Keelson agent on this machine for the dashboard's "local" server: the address and token of that entry in the
-# import file, read-only (no apps file, so it only reads containers, logs and stats). Stop it with Ctrl+C.
+# import file, read-only (no project file and no deploy secret, so it only reads containers, logs and stats). Stop it with Ctrl+C.
 #
 #   scripts/local-agent.sh [FILE] [NAME]      # defaults: dashboard/servers.local.json, "local"
 set -eu
@@ -27,5 +27,11 @@ export KEELSON_TOKEN
 
 mkdir -p "$root/dist"
 (cd "$root/agent" && go build -o "$root/dist/local-agent" ./cmd/keelson-agent)
+
+# An empty configuration and a scratch data directory: the agent has no project and no deploy secret, so it only reads what
+# Docker already runs (containers, logs, stats) and refuses every write. Both directories go away when it stops.
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT INT TERM
+mkdir -p "$scratch/config" "$scratch/data"
 echo "agent for \"$name\" listening on $listen (read-only)" >&2
-exec "$root/dist/local-agent" serve --listen "$listen"
+"$root/dist/local-agent" run --listen "$listen" --config-dir "$scratch/config" --data-dir "$scratch/data" --enroll-dir ""

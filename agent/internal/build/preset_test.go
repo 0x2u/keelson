@@ -7,20 +7,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files of testdata/presets")
 
-// presetBuild parses a build block the way the apps file does, so the options carry the defaults the agent applies.
-func presetBuild(t testing.TB, build string, app string) (*config.Build, config.App) {
+// presetBuild parses a build block the way a project file does. The service declares port 3000, which it returns.
+func presetBuild(t testing.TB, build string) (*model.Build, int) {
 	t.Helper()
-	doc := "proxy: {}\napps:\n  - name: web\n    image: ghcr.io/o/web\n    domains: [web.example.com]\n    port: 3000\n" + app + "    build:\n" + build
-	c, issues := config.Parse([]byte(doc))
-	if c == nil {
+	doc := "schema: 2\nproject: shop\nservices:\n  web:\n    kind: container\n    image: ghcr.io/o/web\n    run: {port: 3000}\n    build:\n" + build
+	ps, issues := model.ParseProjects([]byte(doc), "shop.yaml")
+	if len(ps) != 1 || len(issues) > 0 {
 		t.Fatalf("%+v\n%s", issues, doc)
 	}
-	return c.Apps[0].Build, c.Apps[0]
+	c := ps[0].Services["web"].Spec.(*model.Container)
+	return c.Build, c.Run.Port.Container
 }
 
 func root(names ...string) map[string]bool {
@@ -35,7 +36,6 @@ func TestPresetDockerfilesMatchTheGoldenFiles(t *testing.T) {
 	cases := []struct {
 		name   string
 		build  string
-		app    string
 		root   []string
 		args   map[string]string
 		health string
@@ -57,12 +57,12 @@ func TestPresetDockerfilesMatchTheGoldenFiles(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			b, app := presetBuild(t, c.build, "")
-			files, err := presetFiles(presetInput{Build: b, Port: app.ContainerPort, HealthPath: c.health, Args: argNames(c.args), Root: root(c.root...)})
+			b, port := presetBuild(t, c.build)
+			files, err := presetFiles(presetInput{Build: b, Port: port, HealthPath: c.health, Args: argNames(c.args), Root: root(c.root...)})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(files) != 2 || files[0].Name != config.PresetDockerfile || files[1].Name != ".dockerignore" {
+			if len(files) != 2 || files[0].Name != model.PresetDockerfile || files[1].Name != ".dockerignore" {
 				t.Fatalf("files: %+v", files)
 			}
 			golden := filepath.Join("testdata", "presets", c.name+".Dockerfile")
@@ -97,7 +97,7 @@ func TestPresetPickTheirPackageManagerFromTheLockfile(t *testing.T) {
 		{[]string{"package.json"}, "npm install", "npm run build"},
 	}
 	for _, c := range cases {
-		b, _ := presetBuild(t, "      preset: vite\n", "")
+		b, _ := presetBuild(t, "      preset: vite\n")
 		files, err := presetFiles(presetInput{Build: b, Root: root(c.root...)})
 		if err != nil {
 			t.Fatal(err)
@@ -113,19 +113,19 @@ func TestPresetPickTheirPackageManagerFromTheLockfile(t *testing.T) {
 
 func TestPresetNeedsAPackageJSON(t *testing.T) {
 	for _, p := range []string{"nextjs", "node", "vite"} {
-		b, _ := presetBuild(t, "      preset: "+p+"\n", "")
+		b, _ := presetBuild(t, "      preset: "+p+"\n")
 		if _, err := presetFiles(presetInput{Build: b, Root: root("Dockerfile", "src")}); err == nil || !strings.Contains(err.Error(), "package.json") {
 			t.Errorf("%s: %v", p, err)
 		}
 	}
-	b, _ := presetBuild(t, "      preset: static\n", "")
+	b, _ := presetBuild(t, "      preset: static\n")
 	if _, err := presetFiles(presetInput{Build: b, Root: root("index.html")}); err != nil {
 		t.Errorf("a static site needs no package.json: %v", err)
 	}
 }
 
 func TestPresetDockerignoreIsAddedOnlyWhenTheRepositoryHasNone(t *testing.T) {
-	b, _ := presetBuild(t, "      preset: node\n", "")
+	b, _ := presetBuild(t, "      preset: node\n")
 	files, err := presetFiles(presetInput{Build: b, Root: root("package.json")})
 	if err != nil || len(files) != 2 || files[1].Name != ".dockerignore" {
 		t.Fatalf("%+v %v", files, err)
@@ -136,7 +136,7 @@ func TestPresetDockerignoreIsAddedOnlyWhenTheRepositoryHasNone(t *testing.T) {
 		}
 	}
 	files, err = presetFiles(presetInput{Build: b, Root: root("package.json", ".dockerignore")})
-	if err != nil || len(files) != 1 || files[0].Name != config.PresetDockerfile {
+	if err != nil || len(files) != 1 || files[0].Name != model.PresetDockerfile {
 		t.Fatalf("the repository's own .dockerignore stays: %+v %v", files, err)
 	}
 }
@@ -155,7 +155,7 @@ func TestGeneratedDockerfileHasOnlyTheInstructionsWeWrite(t *testing.T) {
 		"EXPOSE": true, "HEALTHCHECK": true, "STOPSIGNAL": true, "ENTRYPOINT": true, "CMD": true}
 	for _, preset := range []string{"nextjs", "node", "vite", "static"} {
 		for _, h := range hostile {
-			b := &config.Build{Preset: preset, Install: h, BuildCommand: h, Start: h, Node: "22", OutputDir: "dist", Context: "."}
+			b := &model.Build{Preset: preset, Install: h, BuildCommand: h, Start: h, Node: "22", OutputDir: "dist", Context: "."}
 			files, err := presetFiles(presetInput{Build: b, Port: 3000, Root: root("package.json", "package-lock.json")})
 			if err != nil {
 				t.Fatal(err)
@@ -182,7 +182,7 @@ func TestGeneratedDockerfileHasOnlyTheInstructionsWeWrite(t *testing.T) {
 
 func TestPresetUserIsNeverRoot(t *testing.T) {
 	for preset, user := range map[string]string{"nextjs": "node", "node": "node", "vite": "nginx", "static": "nginx"} {
-		b, _ := presetBuild(t, "      preset: "+preset+"\n", "")
+		b, _ := presetBuild(t, "      preset: "+preset+"\n")
 		files, err := presetFiles(presetInput{Build: b, Port: 3000, Root: root("package.json", "package-lock.json")})
 		if err != nil {
 			t.Fatal(err)
@@ -198,7 +198,7 @@ func TestPresetUserIsNeverRoot(t *testing.T) {
 }
 
 func TestPresetPortAndHealthPath(t *testing.T) {
-	b, _ := presetBuild(t, "      preset: node\n", "")
+	b, _ := presetBuild(t, "      preset: node\n")
 	files, _ := presetFiles(presetInput{Build: b, Port: 4321, HealthPath: "/healthz?probe=1&x=2", Root: root("package.json")})
 	text := string(files[0].Data)
 	for _, want := range []string{"PORT=4321", "EXPOSE 4321", `HEALTH_PATH="/healthz?probe=1&x=2"`} {
@@ -214,7 +214,7 @@ func TestPresetPortAndHealthPath(t *testing.T) {
 }
 
 func TestPresetDeclaresTheBuildArgs(t *testing.T) {
-	b, _ := presetBuild(t, "      preset: nextjs\n", "")
+	b, _ := presetBuild(t, "      preset: nextjs\n")
 	files, _ := presetFiles(presetInput{Build: b, Args: argNames(map[string]string{"Z_LAST": "1", "A_FIRST": "2"}), Root: root("package.json")})
 	text := string(files[0].Data)
 	a, z, run := strings.Index(text, "ARG A_FIRST\n"), strings.Index(text, "ARG Z_LAST\n"), strings.Index(text, `RUN ["sh","-c","npm run build"]`)

@@ -17,7 +17,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // certRig is a watcher over one name whose certificate the test moves in time.
@@ -65,7 +65,7 @@ func TestACertificateIsAnnouncedOnceWhenItEntersTheWindowAndAgainAtEachStep(t *t
 		t.Fatalf("the window is announced once, not at every check: %+v", r.types())
 	}
 	e := r.events[0]
-	if e.Type != config.EventCertificateExpiring || e.Severity != SeverityWarning || !strings.Contains(e.Title, "expires in 13 days") {
+	if e.Type != EventCertificateExpiring || e.Severity != SeverityWarning || !strings.Contains(e.Title, "expires in 13 days") {
 		t.Errorf("unexpected event: %+v", e)
 	}
 	r.at(6) // the 7-day step
@@ -95,14 +95,14 @@ func TestARenewedCertificateIsAnnouncedAndTheWindowStartsOver(t *testing.T) {
 	r := newCertRig(t, 14)
 	r.at(5)
 	r.at(89)
-	if len(r.events) != 2 || r.events[1].Type != config.EventCertificateRenewed {
+	if len(r.events) != 2 || r.events[1].Type != EventCertificateRenewed {
 		t.Fatalf("%+v", r.types())
 	}
 	if !strings.Contains(r.events[1].Message, "89 days") {
 		t.Errorf("the message says how long it now runs: %q", r.events[1].Message)
 	}
 	r.at(13)
-	if n := len(r.events); n != 3 || r.events[2].Type != config.EventCertificateExpiring {
+	if n := len(r.events); n != 3 || r.events[2].Type != EventCertificateExpiring {
 		t.Errorf("a renewed certificate that expires again warns again: %+v", r.types())
 	}
 }
@@ -136,29 +136,32 @@ func TestTheWarningWindowFollowsTheConfiguredNumberOfDays(t *testing.T) {
 	}
 }
 
-func TestTheNamesWatchedAreTheDomainsOfTheProxiedAppsAndTheSites(t *testing.T) {
-	c, issues := config.Parse([]byte(`proxy:
-  sites:
-    - {hosts: [docs.example.com], redirect: {to: "https://example.com"}}
-apps:
-  - {name: shop, image: o/shop, port: 3000, domains: [shop.example.com, www.shop.example.com]}
-  - {name: worker, image: o/worker}
-`))
-	if c == nil {
-		t.Fatalf("%+v", issues)
-	}
-	got := CertNames(c)
+func TestTheNamesWatchedAreTheHostsOfTheRoutesServedHere(t *testing.T) {
+	cfg := loadConfig(t, "", `project: shop
+environments:
+  production: {}
+  staging:
+    server: node-b
+    routes: [{host: staging.shop.example.com, to: web}]
+services:
+  web: {kind: container, image: nginx, run: {port: 80}}
+  worker: {kind: container, image: nginx}
+routes:
+  - {host: shop.example.com, to: web}
+  - {hosts: [www.shop.example.com, "*.shop.example.com"], redirect: {to: "https://shop.example.com{uri}", code: 308}}
+`, `project: docs
+services:
+  web: {kind: container, image: nginx, run: {port: 80}}
+routes:
+  - {host: docs.example.com, to: web}
+`)
+	got := CertNames(cfg)
 	want := []string{"docs.example.com", "shop.example.com", "www.shop.example.com"}
-	if len(got) != len(want) {
-		t.Fatalf("got %v, want %v", got, want)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("got %v, want %v: another server's environment and a wildcard name no certificate of this proxy", got, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("got %v, want %v", got, want)
-		}
-	}
-	if CertNames(&config.Config{}) != nil {
-		t.Error("a server with no proxy watches no certificate")
+	if CertNames(&model.Config{}) != nil || CertNames(nil) != nil {
+		t.Error("a server with no route watches no certificate")
 	}
 }
 

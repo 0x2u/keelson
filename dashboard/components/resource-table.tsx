@@ -47,7 +47,7 @@ export function ResourceHeadCell({ from, className, children }: { from?: ColumnF
   return (
     <th
       scope="col"
-      className={cn("sticky top-14 z-10 h-10 bg-card px-2 text-left align-middle font-medium whitespace-nowrap", from && HEAD_FROM[from], className)}
+      className={cn("sticky top-14 z-10 h-9 bg-card px-2 text-left align-middle text-xs font-medium whitespace-nowrap text-muted-foreground", from && HEAD_FROM[from], className)}
     >
       {children}
     </th>
@@ -58,15 +58,14 @@ export function ResourceBody({ children }: { children: ReactNode }) {
   return <tbody className="max-sm:block [&_tr:last-child]:border-0">{children}</tbody>;
 }
 
-/** One row. `state` marks a row that needs a look (`data-state` is also what tests and styles read). */
-export function ResourceRow({ state, problem, className, ...props }: ComponentProps<"tr"> & { state?: string; problem?: boolean }) {
+/** One row. `state` is the row's state (`data-state` is what tests read); the row itself stays quiet, its state word carries the colour. */
+export function ResourceRow({ state, className, ...props }: ComponentProps<"tr"> & { state?: string }) {
   return (
     <tr
       data-slot="resource-row"
       data-state={state}
       className={cn(
         "border-b transition-colors hover:bg-muted/50 max-sm:flex max-sm:flex-col max-sm:gap-1.5 max-sm:py-3",
-        problem && "bg-destructive/5 hover:bg-destructive/10",
         className,
       )}
       {...props}
@@ -90,7 +89,7 @@ export function ResourceCell({
     <td
       data-label={label}
       className={cn(
-        "p-2 align-middle max-sm:items-baseline max-sm:gap-x-2 max-sm:px-4 max-sm:py-0 max-sm:whitespace-normal",
+        "px-2 py-2.5 align-middle max-sm:items-baseline max-sm:gap-x-2 max-sm:px-4 max-sm:py-0 max-sm:whitespace-normal",
         from ? FROM[from] : "max-sm:flex",
         label && STACKED_LABEL,
         className,

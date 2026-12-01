@@ -1,44 +1,45 @@
 import "server-only";
-import { agentFor } from "@/lib/agent";
-import { loadDnsSetup } from "@/lib/domains";
-import { serverHealth, type ServerFailure } from "@/lib/fleet";
-import type { ProjectServer } from "@/lib/new-project-wizard-core";
-import { reviewContext, suggestHostPort } from "@/lib/repo-detect-core";
-import { statsOf } from "@/lib/server-stats";
-import { runTargets } from "@/lib/machine-core";
-import { getCredentials, listServers } from "@/lib/servers";
+import { fleetSnapshots } from "@/lib/fleet-cache";
+import { githubRepos } from "@/lib/github";
+import { listInstalledRepos } from "@/lib/github-app";
+import { githubAppSummary, githubConnection } from "@/lib/integrations";
+import type { PickableRepo, WizardServer } from "@/lib/new-project-wizard-core";
 
-/** The servers a project can go to, with what the form needs of each, and the ones left out with why. */
-export async function loadProjectServers(): Promise<{ servers: ProjectServer[]; skipped: ServerFailure[] }> {
-  const online = new Map((await serverHealth()).map((s) => [s.id, s]));
-  const results = await Promise.all(
-    runTargets(listServers()).map(async (summary): Promise<{ ok: ProjectServer } | { skip: ServerFailure }> => {
-      const skip = (reason: string) => ({ skip: { id: summary.id, name: summary.name, reason } });
-      const health = online.get(summary.id);
-      if (!health?.reachable) return skip(health?.reason ?? "the agent does not answer");
-      if (!summary.canDeploy) return skip("it is read-only here: add its deploy access in the server's settings");
-      const creds = getCredentials(summary.id);
-      if (!creds) return skip("it is no longer registered");
-      const agent = agentFor(creds);
-      try {
-        const doc = await agent.config();
-        if (doc === null) return skip("its configuration is read-only");
-        if (doc.error) return skip("its configuration is currently invalid");
-        const context = reviewContext(doc.model);
-        const [dns, envSupported, databaseSupported, stats] = await Promise.all([
-          loadDnsSetup(creds, context.proxy === "caddy"),
-          agent.supportsEnv().catch(() => true),
-          agent.postgres().then((p) => p !== null, () => false),
-          statsOf([summary.id]),
-        ]);
-        return { ok: { id: summary.id, name: summary.name, context, hostPort: suggestHostPort(doc.model.apps ?? []), dns, envSupported, databaseSupported, appsDomain: summary.appsDomain, stats: stats[summary.id] ?? { online: true } } };
-      } catch (err) {
-        return skip(err instanceof Error ? err.message : "its configuration could not be read");
-      }
-    }),
-  );
-  return {
-    servers: results.flatMap((r) => ("ok" in r ? [r.ok] : [])),
-    skipped: results.flatMap((r) => ("skip" in r ? [r.skip] : [])),
-  };
+/** The servers a project can go to, with the projects each holds, and the ones that cannot take it, with why. */
+export async function loadWizardServers(): Promise<WizardServer[]> {
+  const snapshots = await fleetSnapshots();
+  return snapshots
+    .filter((s) => s.server.serves)
+    .map((s): WizardServer => {
+      const base = { id: s.server.id, name: s.server.name, projects: s.projects.map((p) => p.name) };
+      if (s.reach !== "up") return { ...base, unusable: s.error ?? "the agent does not answer" };
+      if (!s.server.canDeploy) return { ...base, unusable: "it is read-only here: add its deploy access in the server's settings" };
+      return base;
+    });
 }
+
+/**
+ * The repositories a project can be made from: those the GitHub App is installed on (with their default branch and whether
+ * they are private), then those only a connected token can see. Whatever cannot be listed is left out: the wizard then takes
+ * the name typed.
+ */
+export async function loadRepos(): Promise<PickableRepo[]> {
+  const out = new Map<string, PickableRepo>();
+  if (githubAppSummary() !== null) {
+    try {
+      for (const r of await listInstalledRepos()) out.set(r.fullName.toLowerCase(), { fullName: r.fullName, defaultBranch: r.defaultBranch, private: r.private });
+    } catch {
+      // The App's list is not available now: the token's, if any, still is.
+    }
+  }
+  const connection = githubConnection();
+  if (connection) {
+    try {
+      for (const name of await githubRepos(connection.token)) if (!out.has(name.toLowerCase())) out.set(name.toLowerCase(), { fullName: name, defaultBranch: "", private: false });
+    } catch {
+      // The token's list is not available now.
+    }
+  }
+  return [...out.values()];
+}
+

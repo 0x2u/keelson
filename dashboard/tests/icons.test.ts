@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ICONS } from "@/lib/icons";
 
 /** Concepts that intentionally share an icon. */
-const ALIASES: Record<string, string> = { deploy: "app" };
+const ALIASES: Record<string, string> = { deploy: "service" };
 
 describe("ICONS", () => {
   it("gives every concept its own icon except the documented aliases", () => {
@@ -16,7 +16,7 @@ describe("ICONS", () => {
         expect(ALIASES[concept], `${concept} duplicates ${first}`).toBe(first);
       } else seen.set(icon, concept);
     }
-    expect(ICONS.app).toBe(ICONS.deploy);
+    expect(ICONS.service).toBe(ICONS.deploy);
   });
 
   it("renders every icon as an svg", () => {

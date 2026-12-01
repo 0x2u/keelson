@@ -7,6 +7,8 @@ import (
 	"os/user"
 	"strconv"
 	"strings"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // System is everything the installer does to the machine besides writing files. A fake stands in for it in tests.
@@ -18,8 +20,6 @@ type System interface {
 	Chown(path, owner, group string) error
 	Systemctl(args ...string) error
 	LookPath(name string) (string, error)
-	// ValidateSudoers checks a sudoers drop-in with visudo.
-	ValidateSudoers(path string) error
 	UfwActive() bool
 	UfwAllow(from string, port int) error
 	UfwDelete(from string, port int) error
@@ -27,7 +27,7 @@ type System interface {
 	// comment this installer gives its own, which is how a rule it added is told from one the operator wrote.
 	UfwRule(from string, port int) (exists, ours bool)
 	RemoveUser(name string) error
-	// ManagedContainers lists the containers the agent started (labelled keelson.app) with their state, "name: status".
+	// ManagedContainers lists the containers the agent started (labelled keelson.managed) with their state, "name: status".
 	// It reads the engine and changes nothing; an engine that cannot be reached gives an error.
 	ManagedContainers() ([]string, error)
 	// DockerProbe asks the engine at the socket whether it answers and who may use the socket. It changes nothing.
@@ -98,13 +98,6 @@ func (hostSystem) LookPath(name string) (string, error) {
 	return "", fmt.Errorf("%s not found", name)
 }
 
-func (hostSystem) ValidateSudoers(path string) error {
-	if _, err := exec.LookPath("visudo"); err != nil {
-		return nil // nothing to check with; the file is a single plain rule
-	}
-	return run("visudo", "-cf", path)
-}
-
 func (hostSystem) UfwActive() bool {
 	out, err := exec.Command("ufw", "status").CombinedOutput()
 	return err == nil && strings.Contains(string(out), "Status: active")
@@ -157,7 +150,7 @@ func (s hostSystem) ManagedContainers() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := exec.Command(docker, "ps", "-a", "--filter", "label=keelson.app", "--format", "{{.Names}}: {{.Status}}").Output()
+	out, err := exec.Command(docker, "ps", "-a", "--filter", "label="+model.LabelManaged, "--format", "{{.Names}}: {{.Status}}").Output()
 	if err != nil {
 		return nil, err
 	}

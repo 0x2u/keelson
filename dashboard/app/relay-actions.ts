@@ -99,7 +99,7 @@ export async function relayUpdateProgressAction(serverId: string, since: number,
   let running: string | null = null;
   if (server && server.transport === "relay") {
     try {
-      running = (await agentFor(server).info()).version.trim() || null;
+      running = (await agentFor(server).get("GET /v2/info", {})).version.trim() || null;
     } catch {
       // it restarts during the update: no answer is a state, not a failure
     }

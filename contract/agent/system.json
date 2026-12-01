@@ -1,19 +1,22 @@
 {
   "arch": "amd64",
   "build": {
-    "enabled": true,
     "limits": {
-      "cpus": 4,
-      "host_network": true,
+      "cpus": 256,
+      "host_network": false,
       "keep_images": 3,
-      "max_source": 536870912,
-      "memory": 4294967296,
+      "max_source_bytes": 8589934592,
+      "memory_bytes": 0,
       "source_hosts": [
         "api.github.com",
         "codeload.github.com"
       ],
-      "timeout_seconds": 1800
-    }
+      "timeout_seconds": 3600
+    },
+    "parallel": 1,
+    "queue_capacity": 20,
+    "queued": 0,
+    "running": 0
   },
   "engine": {
     "containers": 1,
@@ -48,5 +51,112 @@
     "uptime_seconds": 3600
   },
   "os": "linux",
+  "storage": {
+    "artifacts_bytes": 0,
+    "database_bytes": 200704,
+    "retention": {
+      "artifacts_seconds": 1209600,
+      "deployments": 100,
+      "logs_seconds": 2592000,
+      "stats_seconds": 86400
+    },
+    "tables": [
+      {
+        "bytes": 28672,
+        "name": "deployments",
+        "rows": 2
+      },
+      {
+        "bytes": 16384,
+        "name": "environments",
+        "rows": 0
+      },
+      {
+        "bytes": 16384,
+        "name": "stats",
+        "rows": 0
+      },
+      {
+        "bytes": 12288,
+        "name": "deployment_events",
+        "rows": 9
+      },
+      {
+        "bytes": 12288,
+        "name": "idempotency",
+        "rows": 0
+      },
+      {
+        "bytes": 12288,
+        "name": "job_runs",
+        "rows": 1
+      },
+      {
+        "bytes": 12288,
+        "name": "restore_tests",
+        "rows": 0
+      },
+      {
+        "bytes": 8192,
+        "name": "approvals",
+        "rows": 0
+      },
+      {
+        "bytes": 8192,
+        "name": "config_versions",
+        "rows": 2
+      },
+      {
+        "bytes": 8192,
+        "name": "deployment_steps",
+        "rows": 16
+      },
+      {
+        "bytes": 8192,
+        "name": "enrolments",
+        "rows": 0
+      },
+      {
+        "bytes": 8192,
+        "name": "proofs",
+        "rows": 0
+      },
+      {
+        "bytes": 8192,
+        "name": "seen_requests",
+        "rows": 4
+      },
+      {
+        "bytes": 8192,
+        "name": "server_events",
+        "rows": 7
+      },
+      {
+        "bytes": 8192,
+        "name": "service_state",
+        "rows": 1
+      },
+      {
+        "bytes": 8192,
+        "name": "transitions",
+        "rows": 0
+      },
+      {
+        "bytes": 8192,
+        "name": "versions",
+        "rows": 0
+      },
+      {
+        "bytes": 4096,
+        "name": "audit_log",
+        "rows": 4
+      },
+      {
+        "bytes": 4096,
+        "name": "host_stats",
+        "rows": 1
+      }
+    ]
+  },
   "time": "2026-01-01T00:00:00Z"
 }

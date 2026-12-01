@@ -15,13 +15,14 @@ const (
 	SourceRestore = "restore" // an older version put back
 )
 
-// keepConfigVersions bounds the history. The newest are kept.
+// keepConfigVersions bounds the history of each file. The newest are kept.
 const keepConfigVersions = 100
 
-// ConfigVersion is one state of the apps file. Content is the raw file, secrets included: it never leaves
-// the agent unredacted.
+// ConfigVersion is one state of a configuration file. Content is the raw file: it never leaves the agent unredacted.
 type ConfigVersion struct {
-	ID      int64     `json:"id"`
+	ID int64 `json:"id"`
+	// Scope names the file: empty for the server's, the project's name for a project's.
+	Scope   string    `json:"scope,omitempty"`
 	At      time.Time `json:"at"`
 	Hash    string    `json:"hash"`
 	Source  string    `json:"source"`
@@ -30,11 +31,11 @@ type ConfigVersion struct {
 	Content string    `json:"-"`
 }
 
-// AddConfigVersion records a state of the file and trims the history to the newest versions.
+// AddConfigVersion records a state of a file and trims the history of that file to the newest versions.
 func (s *Store) AddConfigVersion(ctx context.Context, v ConfigVersion) (int64, error) {
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO config_versions (at, hash, source, actor, comment, content) VALUES (?,?,?,?,?,?)`,
-		ms(v.At), v.Hash, v.Source, v.Actor, v.Comment, v.Content)
+		`INSERT INTO config_versions (scope, at, hash, source, actor, comment, content) VALUES (?,?,?,?,?,?,?)`,
+		v.Scope, ms(v.At), v.Hash, v.Source, v.Actor, v.Comment, v.Content)
 	if err != nil {
 		return 0, err
 	}
@@ -43,26 +44,29 @@ func (s *Store) AddConfigVersion(ctx context.Context, v ConfigVersion) (int64, e
 		return 0, err
 	}
 	_, err = s.db.ExecContext(ctx,
-		`DELETE FROM config_versions WHERE id NOT IN (SELECT id FROM config_versions ORDER BY id DESC LIMIT ?)`, keepConfigVersions)
+		`DELETE FROM config_versions WHERE scope = ?1 AND id NOT IN (SELECT id FROM config_versions WHERE scope = ?1 ORDER BY id DESC LIMIT ?2)`,
+		v.Scope, keepConfigVersions)
 	return id, err
 }
 
 func scanConfigVersion(r scanner) (ConfigVersion, error) {
 	var v ConfigVersion
 	var at int64
-	if err := r.Scan(&v.ID, &at, &v.Hash, &v.Source, &v.Actor, &v.Comment, &v.Content); err != nil {
+	if err := r.Scan(&v.ID, &v.Scope, &at, &v.Hash, &v.Source, &v.Actor, &v.Comment, &v.Content); err != nil {
 		return ConfigVersion{}, err
 	}
 	v.At = time.UnixMilli(at).UTC()
 	return v, nil
 }
 
-const configVersionColumns = `id, at, hash, source, actor, comment, content`
+const configVersionColumns = `id, scope, at, hash, source, actor, comment, content`
 
-// ConfigVersions lists the history, newest first. Content is not loaded.
-func (s *Store) ConfigVersions(ctx context.Context, limit int) ([]ConfigVersion, error) {
+// ConfigVersions lists the history of a file, newest first. Content is not loaded. before, when above zero, returns only
+// versions with a smaller id: the cursor of the next page is the ID of the last version of this one.
+func (s *Store) ConfigVersions(ctx context.Context, scope string, limit int, before int64) ([]ConfigVersion, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, at, hash, source, actor, comment, '' FROM config_versions ORDER BY id DESC LIMIT ?`, limit)
+		`SELECT id, scope, at, hash, source, actor, comment, '' FROM config_versions WHERE scope = ? AND (? <= 0 OR id < ?) ORDER BY id DESC LIMIT ?`,
+		scope, before, before, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -87,9 +91,9 @@ func (s *Store) ConfigVersion(ctx context.Context, id int64) (ConfigVersion, err
 	return v, err
 }
 
-// LatestConfigVersion returns the newest version, or ErrNotFound when there is none yet.
-func (s *Store) LatestConfigVersion(ctx context.Context) (ConfigVersion, error) {
-	v, err := scanConfigVersion(s.db.QueryRowContext(ctx, `SELECT `+configVersionColumns+` FROM config_versions ORDER BY id DESC LIMIT 1`))
+// LatestConfigVersion returns the newest version of a file, or ErrNotFound when there is none yet.
+func (s *Store) LatestConfigVersion(ctx context.Context, scope string) (ConfigVersion, error) {
+	v, err := scanConfigVersion(s.db.QueryRowContext(ctx, `SELECT `+configVersionColumns+` FROM config_versions WHERE scope = ? ORDER BY id DESC LIMIT 1`, scope))
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConfigVersion{}, ErrNotFound
 	}

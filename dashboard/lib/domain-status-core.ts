@@ -6,7 +6,7 @@
 
 import { cleanHostname, isCloudflareAddress, isHostname, recordType, sameIp, type AddressSource, type ServerAddress } from "@/lib/address-core";
 import type { CfRecord } from "@/lib/cloudflare-core";
-import type { ProxyRoute, ProxyView } from "@/lib/agent-types";
+import type { ProxyRoute, ProxyView } from "@/contract/types";
 
 export type CheckState = "ok" | "pending" | "failed" | "skipped";
 
@@ -51,7 +51,7 @@ export type ResolveFacts = { ok: true; addresses: string[] } | { ok: false; reas
 
 export type CloudflareFacts = { state: "off" } | { state: "error"; message: string } | { state: "no_zone" } | { state: "ok"; zone: string; records: CfRecord[] };
 
-export type ProxyFacts = { state: "ok"; view: ProxyView } | { state: "none" } | { state: "error"; message: string };
+export type ProxyFacts = { state: "ok"; view: ProxyView } | { state: "error"; message: string };
 
 /** What the TLS connection to the server's address, with the host name as SNI, found. */
 export type CertProbe =
@@ -93,37 +93,35 @@ export interface StatusFacts {
 
 // ---- the SSRF guard ----
 
-/** Every host name the agent's proxy declares: its routes (apps and sites) and the apps waiting for their first route. */
+/** Every host name the agent's proxy declares: the hosts of its routes. A service waiting for its first route has none to probe. */
 export function declaredHostnames(view: ProxyView | null): Set<string> {
   const out = new Set<string>();
   if (view === null) return out;
-  for (const route of view.routes) for (const d of route.domains) out.add(cleanHostname(d));
-  for (const u of view.unrouted) for (const d of u.domains) out.add(cleanHostname(d));
+  for (const route of view.routes) for (const d of route.hosts) out.add(cleanHostname(d));
   return out;
 }
 
 export interface HostEntry {
   hostname: string;
-  /** What serves it: an app's name, or "site". */
+  /** What serves it: a service's name, or "site". */
   label: string;
 }
 
-/** The host names of the proxy view, each once, in the order the agent lists them; only one app's when `app` is given. Apps waiting for a route are included. */
-export function hostsOf(view: ProxyView | null, app?: string): HostEntry[] {
+/** The host names of the proxy view, each once, in the order the agent lists them; only one service's when `service` is given (`project/service@env`). */
+export function hostsOf(view: ProxyView | null, service?: string): HostEntry[] {
   if (view === null) return [];
   const seen = new Set<string>();
   const out: HostEntry[] = [];
-  const add = (domains: string[], label: string) => {
-    for (const d of domains) {
+  for (const r of view.routes) {
+    const owner = r.service === undefined ? undefined : `${r.service.project}/${r.service.service}@${r.service.env}`;
+    if (service !== undefined && owner !== service) continue;
+    for (const d of r.hosts) {
       const hostname = cleanHostname(d);
-      if (!seen.has(hostname)) {
-        seen.add(hostname);
-        out.push({ hostname, label });
-      }
+      if (seen.has(hostname)) continue;
+      seen.add(hostname);
+      out.push({ hostname, label: owner ?? r.kind });
     }
-  };
-  for (const r of view.routes) if (app === undefined || r.app === app) add(r.domains, r.kind === "site" ? "site" : r.app);
-  for (const u of view.unrouted) if (app === undefined || u.app === app) add(u.domains, u.app);
+  }
   return out;
 }
 
@@ -136,7 +134,7 @@ export type ProbeTarget = { ok: true; hostname: string; ip: string } | { ok: fal
 export function probeTarget(hostname: string, declared: ReadonlySet<string>, expected: ExpectedAddress | null): ProbeTarget {
   const host = cleanHostname(hostname);
   if (!isHostname(host)) return { ok: false, reason: "That is not a host name (IP addresses are never probed)." };
-  if (!declared.has(host)) return { ok: false, reason: `${host} is not declared on this server's agent: only hosts of its apps and sites are checked.` };
+  if (!declared.has(host)) return { ok: false, reason: `${host} is not declared on this server's agent: only hosts of its services and sites are checked.` };
   if (expected === null) return { ok: false, reason: "The server's public address is not known." };
   return { ok: true, hostname: host, ip: expected.ip };
 }
@@ -209,35 +207,32 @@ export function evaluateDns(hostname: string, expected: ExpectedAddress | null, 
 // ---- the proxy ----
 
 function routeOf(hostname: string, view: ProxyView): ProxyRoute | undefined {
-  return view.routes.find((r) => r.domains.some((d) => cleanHostname(d) === hostname));
+  return view.routes.find((r) => r.hosts.some((d) => cleanHostname(d) === hostname));
 }
 
 export function evaluateProxy(hostname: string, proxy: ProxyFacts): Check {
   if (proxy.state === "error") return { state: "failed", detail: `The agent could not be asked about its proxy: ${proxy.message}`, next: "Check that the agent is online." };
-  if (proxy.state === "none") {
-    return { state: "failed", detail: "This agent has no reverse proxy, so no domain is served.", next: "Add a proxy section to the agent's apps file." };
-  }
   const view = proxy.view;
   const route = routeOf(hostname, view);
-  const kind = view.type === "caddy" ? "Caddy" : "nginx";
   if (!route) {
-    const waiting = view.unrouted.find((u) => u.domains.some((d) => cleanHostname(d) === hostname));
-    if (waiting) {
-      return { state: "pending", detail: `${waiting.app} declares ${hostname} but has no route yet: ${waiting.reason}.`, next: "The route appears when the app's first deployment succeeds." };
+    // The proxy view does not say which host a service without a route declared: while one waits for its first deployment, the name may be its own.
+    if (view.unrouted.length > 0) {
+      const waiting = view.unrouted.map((u) => `${u.service} (${u.reason})`).join(", ");
+      return { state: "pending", detail: `${hostname} has no route yet; waiting: ${waiting}.`, next: "The route appears when the service's first deployment succeeds." };
     }
-    return { state: "failed", detail: `${hostname} is not declared by any app or site of this agent.`, next: "Add it to the app's domains in the agent's configuration." };
+    return { state: "failed", detail: `${hostname} is not declared by any service of this server.`, next: "Add it to the service's routes in its project's file." };
   }
-  const what = route.kind === "site" ? `the ${route.site_kind ?? "proxy"} site` : `app ${route.app}`;
-  if (route.kind === "app" && !route.running) {
-    return { state: "failed", detail: `${kind} routes ${hostname} to ${what}, but its container is not running.`, next: "Look at the app's page and its logs, or deploy it again." };
+  const what = route.service ? `service ${route.service.service}` : `the ${route.kind} route`;
+  if (route.kind === "service" && !route.running) {
+    return { state: "failed", detail: `Caddy routes ${hostname} to ${what}, but it is not running.`, next: "Look at the service's page and its logs, or deploy it again." };
   }
   if (view.in_sync === false) {
-    return { state: "failed", detail: `${kind} does not serve what the agent generates${view.live_error ? ` (${view.live_error})` : ""}.`, next: "The agent loads its routes again at the next deployment; check the Proxy tab." };
+    return { state: "failed", detail: `Caddy does not serve what the agent generates${view.live_error ? ` (${view.live_error})` : ""}.`, next: "The agent loads its routes again at the next deployment; check the Proxy tab." };
   }
   if (view.in_sync === undefined && view.live_error) {
-    return { state: "failed", detail: `${kind} could not be read: ${view.live_error}.`, next: "Check that the proxy is running and its admin API is reachable by the agent." };
+    return { state: "failed", detail: `Caddy could not be read: ${view.live_error}.`, next: "Check that the proxy is running and its admin API is reachable by the agent." };
   }
-  return { state: "ok", detail: `${kind} routes ${hostname} to ${what}.` };
+  return { state: "ok", detail: `Caddy routes ${hostname} to ${what}.` };
 }
 
 // ---- HTTPS ----
@@ -285,7 +280,7 @@ export function evaluateHttps(f: { hostname: string; expected: ExpectedAddress |
       return {
         state: "pending",
         detail: `The proxy answers on 443 but has no certificate for ${hostname} yet.`,
-        next: "Caddy obtains one by itself (ACME, HTTP-01 on port 80) once the name leads to this server and the app is deployed. Check again in a minute.",
+        next: "Caddy obtains one by itself (ACME, HTTP-01 on port 80) once the name leads to this server and the service is deployed. Check again in a minute.",
       };
     default:
       break;
@@ -333,7 +328,7 @@ export function evaluateHttps(f: { hostname: string; expected: ExpectedAddress |
   }
   const answered = `GET https://${hostname}/ answered ${get.status}${get.location ? ` (redirect to ${get.location})` : ""}`;
   if (get.status >= 500) {
-    return { state: "failed", detail: `The certificate (${cert.issuer}, ${expires}) is fine, but ${answered}.`, next: "The proxy gets no good answer from the app: look at the app's container and its logs." };
+    return { state: "failed", detail: `The certificate (${cert.issuer}, ${expires}) is fine, but ${answered}.`, next: "The proxy gets no good answer from the service: look at the service's container and its logs." };
   }
   if (expiring) return { state: "ok", warn: true, detail: `Valid certificate from ${cert.issuer}, but only ${expires}. ${answered}.`, next: RENEW_HINT };
   return { state: "ok", detail: `Valid certificate from ${cert.issuer}, ${expires}. ${answered}.` };

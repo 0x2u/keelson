@@ -1,12 +1,12 @@
-import type { AuditEntry as AgentAuditEntry, ConfigVersion } from "@/lib/agent-types";
+import type { AuditEntry as AgentAuditEntry } from "@/contract/types";
 import type { AuditEntry as DashboardAuditEntry } from "@/lib/auth/store";
 import { humanise } from "@/lib/labels-core";
-import { notificationsHref } from "@/lib/redirects-core";
-import type { Tone } from "@/lib/status";
+import { deploymentHref, projectHref, serverTabHref, serviceHref } from "@/lib/nav-core";
+import type { Tone } from "@/lib/status-core";
 
-// One humaniser for every audit line the dashboard shows: the agent's (per server) and the dashboard's own (sign-ins, tokens,
-// integrations). Both turn a code into a sentence and a target, and say what kind of thing it was, so the Audit page, the
-// Security page and the Activity feed read the same.
+// One humaniser for every audit line the dashboard shows: the agent's (per server, GET /v2/audit) and the dashboard's own
+// (sign-ins, tokens, connections, and the operations it ran). Both turn a code into a sentence and a target, and say what
+// kind of thing it was, so the Activity feed and the Security page read the same.
 
 /** What an entry is about, for the Activity feed's filter. */
 export type ActivityKind = "deployment" | "job" | "backup" | "change" | "security";
@@ -24,7 +24,7 @@ export interface Humanised {
   label: string;
   tone: Tone;
   kind: ActivityKind;
-  /** One line a person can read, without the actor: "Deployed web". */
+  /** One line a person can read, without the actor: "Deployed shop/web". */
   sentence: string;
   /** False for a code nobody named here: the label is the code, made readable. */
   known: boolean;
@@ -47,59 +47,47 @@ function action(label: string, tone: Tone, kind: ActivityKind, done: string, fai
   return { label, tone, kind, done: (n) => named(done, n), failed: (n) => named(failed, n) };
 }
 
-/** Every action code the agent writes (agent/internal/api/audit.go, deploy/previews.go and api/enroll.go): a test keeps this complete. */
+/** Every action code the agent writes (agent/internal/api/audit.go, `service.<action>` and enroll.go): a test keeps this complete. */
 export const AGENT_ACTIONS: Record<string, AgentAction> = {
   deploy: action("Deployment", "info", "deployment", "Deployed", "Could not deploy"),
   rollback: action("Rollback", "info", "deployment", "Rolled back", "Could not roll back"),
-  build: action("Build", "info", "deployment", "Built and deployed", "Could not build"),
-  "image.export": action("Image sent", "info", "deployment", "Gave an image to another server", "Could not give an image to another server"),
-  "image.import": action("Image received", "info", "deployment", "Received an image from another server", "Could not receive an image from another server"),
-  "job.run": action("Job run", "muted", "job", "Ran job", "Could not run job"),
-  "config.update": action("Configuration edited", "warning", "change", "Edited the configuration file", "Could not edit the configuration file"),
-  "config.restore": {
-    label: "Configuration restored",
-    tone: "warning",
-    kind: "change",
-    done: (n) => (n === "" ? "Restored a configuration version" : `Restored configuration ${n}`),
-    failed: (n) => (n === "" ? "Could not restore a configuration version" : `Could not restore configuration ${n}`),
-  },
-  "app.save": action("App saved", "warning", "change", "Saved app", "Could not save app"),
-  "app.delete": action("App deleted", "warning", "change", "Deleted app", "Could not delete app"),
-  "job.save": action("Job saved", "warning", "change", "Saved job", "Could not save job"),
-  "job.delete": action("Job deleted", "warning", "change", "Deleted job", "Could not delete job"),
-  "notifications.save": { label: "Notifications saved", tone: "warning", kind: "change", done: () => "Saved the notification settings", failed: () => "Could not save the notification settings" },
-  "database.save": action("Database saved", "warning", "change", "Saved database", "Could not save database"),
-  "database.delete": action("Database deleted", "warning", "change", "Deleted database", "Could not delete database"),
-  "database.restore": action("Database restore", "warning", "backup", "Restored database", "Could not restore database"),
-  "postgres.create": action("Managed database created", "warning", "change", "Created the managed database", "Could not create the managed database"),
-  "postgres.drop": action("Managed database dropped", "warning", "change", "Dropped the managed database", "Could not drop the managed database"),
-  "postgres.password": action("Database password rotated", "warning", "security", "Rotated the password of the managed database", "Could not rotate the password of the managed database"),
-  "project.save": action("Project file saved", "warning", "change", "Saved the configuration file of project", "Could not save the configuration file of project"),
-  "project.delete": action("Project file deleted", "warning", "change", "Deleted the configuration file of project", "Could not delete the configuration file of project"),
-  "project.split": action("Project file created", "warning", "change", "Gave its own file to project", "Could not give its own file to project"),
+  promote: action("Promotion", "info", "deployment", "Promoted", "Could not promote"),
+  "deployment.cancel": action("Deployment cancelled", "warning", "deployment", "Cancelled deployment", "Could not cancel deployment"),
+  "deployment.approve": action("Deployment approved", "info", "deployment", "Approved deployment", "Could not approve deployment"),
+  "deployment.reject": action("Deployment rejected", "warning", "deployment", "Rejected deployment", "Could not reject deployment"),
+  "deployment.retry": action("Deployment retried", "info", "deployment", "Retried deployment", "Could not retry deployment"),
   "preview.deploy": action("Preview deployed", "info", "deployment", "Deployed preview", "Could not deploy preview"),
   "preview.remove": action("Preview removed", "muted", "change", "Removed preview", "Could not remove preview"),
-  "preview.save": action("Previews saved", "warning", "change", "Saved the previews of", "Could not save the previews of"),
-  "preview.delete": action("Previews deleted", "warning", "change", "Deleted the previews of", "Could not delete the previews of"),
-  "preview.evict": action("Preview evicted", "muted", "change", "Evicted preview", "Could not evict preview"),
-  "preview.expire": action("Preview expired", "muted", "change", "Removed expired preview", "Could not remove expired preview"),
-  enroll: action("Dashboard enrolment", "warning", "security", "Enrolled a dashboard with this agent", "Refused a dashboard's enrolment"),
-  "container.start": action("Container started", "info", "change", "Started container", "Could not start container"),
-  "env.set": action("Variables set", "warning", "change", "Set the environment variables of", "Could not set the environment variables of"),
-  "env.unset": action("Variables removed", "warning", "change", "Removed environment variables of", "Could not remove environment variables of"),
-  "env.delete": action("Variables deleted", "warning", "change", "Deleted every environment variable of", "Could not delete the environment variables of"),
-  "build_vars.set": action("Build variables set", "warning", "change", "Set the build variables of", "Could not set the build variables of"),
-  "build_vars.remove": action("Build variables removed", "warning", "change", "Removed build variables of", "Could not remove build variables of"),
-  "database.verify_key": action("Key proof", "info", "backup", "Checked the backup key of", "Could not check the backup key of"),
-  "database.restore_test": action("Restore test", "info", "backup", "Tested a restore of", "Could not test a restore of"),
+  "artifact.export": action("Image sent", "info", "deployment", "Gave an image to another server", "Could not give an image to another server"),
+  "artifact.import": action("Image received", "info", "deployment", "Received an image from another server", "Could not receive an image from another server"),
+  "service.action": action("Service action", "info", "change", "Acted on service", "Could not act on service"),
+  "service.start": action("Service started", "info", "change", "Started service", "Could not start service"),
+  "service.stop": action("Service stopped", "warning", "change", "Stopped service", "Could not stop service"),
+  "service.restart": action("Service restarted", "info", "change", "Restarted service", "Could not restart service"),
+  "project.save": action("Project file saved", "warning", "change", "Saved the file of project", "Could not save the file of project"),
+  "project.edit": action("Project file edited", "warning", "change", "Edited the file of project", "Could not edit the file of project"),
+  "project.restore": action("Project file restored", "warning", "change", "Restored a version of the file of project", "Could not restore a version of the file of project"),
+  "project.delete": action("Project deleted", "warning", "change", "Deleted project", "Could not delete project"),
+  "server.save": action("Server file saved", "warning", "change", "Saved the server file", "Could not save the server file"),
+  "server.edit": action("Server file edited", "warning", "change", "Edited the server file", "Could not edit the server file"),
+  "server.restore": action("Server file restored", "warning", "change", "Restored a version of the server file", "Could not restore a version of the server file"),
+  "secrets.set": action("Secrets set", "warning", "change", "Set secrets of", "Could not set secrets of"),
+  "secrets.unset": action("Secrets removed", "warning", "change", "Removed secrets of", "Could not remove secrets of"),
+  "secrets.delete": action("Secrets deleted", "warning", "change", "Deleted every secret of", "Could not delete the secrets of"),
+  "connection.set": action("Connection set", "warning", "change", "Gave the server connection", "Could not give the server connection"),
+  "connection.delete": action("Connection removed", "warning", "change", "Removed connection", "Could not remove connection"),
+  "connection.test": action("Connection tested", "info", "change", "Tested connection", "Could not test connection"),
+  "observed.adopt": action("Container adopted", "warning", "change", "Adopted container", "Could not adopt container"),
   "notifications.test": { label: "Test alert", tone: "info", kind: "change", done: () => "Sent a test alert", failed: () => "Could not send a test alert" },
-  "container.restart": action("Container restarted", "info", "change", "Restarted container", "Could not restart container"),
+  "job.run": action("Job run", "muted", "job", "Ran job", "Could not run job"),
+  "database.backup": action("Backup", "info", "backup", "Backed up", "Could not back up"),
+  "database.restore": action("Database restore", "warning", "backup", "Restored", "Could not restore"),
+  "database.restore_test": action("Restore test", "info", "backup", "Tested a restore of", "Could not test a restore of"),
+  "database.verify_key": action("Key proof", "info", "backup", "Checked the backup key of", "Could not check the backup key of"),
+  "database.clone": action("Database clone", "warning", "backup", "Cloned", "Could not clone"),
+  "database.rotate_password": action("Database password rotated", "warning", "security", "Rotated the password of", "Could not rotate the password of"),
+  enroll: action("Dashboard enrolment", "warning", "security", "Enrolled a dashboard with this agent", "Refused a dashboard's enrolment"),
 };
-
-/** Codes may arrive with an underscore (container_start) or a dot (container.start): both name the same action. */
-function agentActionOf(code: string): AgentAction | undefined {
-  return AGENT_ACTIONS[code] ?? AGENT_ACTIONS[code.replace("_", ".")];
-}
 
 export interface AuditOutcome {
   ok: boolean;
@@ -117,109 +105,96 @@ export function auditOutcome(status: number): AuditOutcome {
 }
 
 export interface AuditTarget {
-  /** The app, job, database or container the request was about; empty when it is the configuration as a whole. */
+  /** What the request was about: "shop/web@staging", "shop", "deployment d1", "telegram/ops"; empty when there is nothing to name. */
   text: string;
   href?: string;
   /** What else the entry says, in words. */
   note?: string;
-  /** The configuration version the change created, in the version history. */
-  versionHref?: string;
-  /** What the target is, when the request path says. */
-  kind?: "app" | "job" | "database" | "container" | "preview" | "version" | "project";
+  /** The project, service and environment it concerns, for the feed's filters. */
+  project?: string;
+  service?: string;
+  env?: string;
 }
 
-/** The pieces of a request path that name a target. */
-const PATHS: { pattern: RegExp; kind: NonNullable<AuditTarget["kind"]> }[] = [
-  { pattern: /^\/v1\/apps\/([^/]+)\//, kind: "app" },
-  { pattern: /^\/v1\/config\/apps\/([^/]+)$/, kind: "app" },
-  { pattern: /^\/v1\/jobs\/([^/]+)\//, kind: "job" },
-  { pattern: /^\/v1\/config\/jobs\/([^/]+)$/, kind: "job" },
-  { pattern: /^\/v1\/config\/databases\/([^/]+)$/, kind: "database" },
-  { pattern: /^\/v1\/databases\/([^/]+)\//, kind: "database" },
-  { pattern: /^\/v1\/containers\/([^/]+)\//, kind: "container" },
-  { pattern: /^\/v1\/previews\/([^/]+)\/(\d+)$/, kind: "preview" },
-  { pattern: /^\/v1\/config\/versions\/(\d+)\/restore$/, kind: "version" },
-  { pattern: /^\/v1\/config\/previews\/([^/]+)$/, kind: "app" },
-  { pattern: /^\/v1\/projects\/([^/]+)\/(?:config|split)$/, kind: "project" },
-];
+/** "project/service@env" as the agent writes a reference in a path and in a detail. */
+const REF = /^([^/\s@]+)\/([^/\s@]+)@([^/\s:]+)/;
 
-/** "hash 1a2b3c" (a configuration change), or "shop hash 1a2b3c" (a project's file: the name comes first). */
-const HASH_DETAIL = /^(?:[a-z0-9][a-z0-9_-]* )?hash ([0-9a-f]{6,64})$/;
+const refText = (project: string, service: string, env: string): string => `${project}/${service}${env === "production" ? "" : `@${env}`}`;
+
+/** The detail of an entry without the reference it starts with: "shop/web@prod: note" is the note "note", "shop/web@prod into x" is "into x". */
+function afterRef(detail: string, ref: string): string | undefined {
+  const rest = detail.startsWith(ref) ? detail.slice(ref.length).replace(/^:?\s*/, "") : detail;
+  return rest === "" ? undefined : rest;
+}
 
 /**
- * What an audit entry was about. The agent's detail is not always a name: a configuration change carries the hash of the
- * file it wrote, so the name is read from the request path, and the hash is turned into the version it created when the
- * version list is at hand.
+ * What an audit entry was about. The agent writes no structured target: the request path names it (a project, a service by
+ * its reference, a deployment, a connection) and the detail adds what the handler noted. An entry about nothing nameable
+ * (the server's own file, an enrolment) has an empty target.
  */
-export function auditTarget(entry: Pick<AgentAuditEntry, "path" | "action" | "detail">, serverId: string, versions: ConfigVersion[] = []): AuditTarget {
-  const hash = HASH_DETAIL.exec(entry.detail ?? "")?.[1];
-  let name = "";
-  let kind: AuditTarget["kind"];
-  for (const p of PATHS) {
-    const m = p.pattern.exec(entry.path);
-    if (m) {
-      name = decodeURIComponent(m[1]);
-      kind = p.kind;
-      if (p.kind === "preview") name = `${name} #${m[2]}`;
-      break;
-    }
+export function auditTarget(entry: Pick<AgentAuditEntry, "path" | "action" | "detail">, serverId: string): AuditTarget {
+  const path = entry.path.replace(/^\/v2/, "");
+  const detail = entry.detail ?? "";
+
+  const service = /^\/services\/([^/]+)\/([^/@]+)@([^/]+)/.exec(path);
+  if (service) {
+    const [, project, name, env] = service;
+    const ref = `${project}/${name}@${env}`;
+    return { text: refText(project, name, env), href: serviceHref({ project, service: name, env }), note: afterRef(detail, ref), project, service: name, env };
   }
 
-  const base = `/servers/${serverId}`;
-  let href: string | undefined;
-  switch (kind) {
-    case "app":
-      href = `${base}/apps/${encodeURIComponent(name)}`;
-      break;
-    case "job":
-      href = `${base}/jobs/${encodeURIComponent(name)}`;
-      break;
-    case "database":
-      href = `${base}/databases/${encodeURIComponent(name)}`;
-      break;
-    case "container":
-      href = `${base}/containers/${encodeURIComponent(name)}`;
-      break;
-    case "project":
-      href = `/projects/${encodeURIComponent(name)}/config#config-${serverId}`;
-      break;
+  const environment = /^\/projects\/([^/]+)\/environments\/([^/]+)/.exec(path);
+  if (environment) {
+    // The detail is "shop/@pr-12": the project, then the environment the preview made.
+    const [, project, pr] = environment;
+    const env = /\/@(.+)$/.exec(detail)?.[1] ?? `pr-${pr}`;
+    return { text: `${project}@${env}`, href: entry.action === "preview.remove" ? undefined : projectHref(project), project, env };
   }
-  // Deleting something leaves no page to open.
-  if (entry.action.endsWith(".delete") || entry.action.endsWith(".remove")) href = undefined;
 
-  if (hash !== undefined) {
-    const version = versions.find((v) => v.hash.startsWith(hash));
-    const short = hash.slice(0, 12);
-    const subject = entry.action.startsWith("config.") || entry.action === "notifications.save" ? "configuration file" : entry.action.startsWith("project.") ? "project file" : "apps file";
-    const note = `${subject} changed (version ${version ? version.id : short})`;
-    const from = kind === "version" ? `version ${name}` : name;
-    const notifications = entry.action === "notifications.save";
+  const project = /^\/projects\/([^/]+)/.exec(path);
+  if (project) {
+    const name = decodeURIComponent(project[1]);
+    return { text: name, href: entry.action === "project.delete" ? undefined : projectHref(name), project: name };
+  }
+
+  const deployment = /^\/deployments\/([^/]+)/.exec(path);
+  if (deployment) {
+    const id = decodeURIComponent(deployment[1]);
+    const ref = REF.exec(detail);
+    // "shop/web@staging d1" from a retry, "d1: the comment" from a decision.
+    const note = detail.includes(": ") ? detail.slice(detail.indexOf(": ") + 2) : undefined;
     return {
-      text: notifications ? "notifications" : from,
-      href: notifications ? notificationsHref(serverId) : kind === "version" ? undefined : href,
-      note,
-      versionHref: version ? `${base}/config/versions#version-${version.id}` : undefined,
-      kind,
+      text: `deployment ${id}`,
+      href: deploymentHref(id),
+      ...(note ? { note } : {}),
+      ...(ref ? { project: ref[1], service: ref[2], env: ref[3] } : {}),
     };
   }
-  if (kind === "version") return { text: `version ${name}`, href: `${base}/config/versions#version-${name}`, kind };
-  if (kind === "preview") {
-    // The agent's own removals say "shop-pr-12: expired 5m ago"; a deployment says "shop-pr-12 tag=x": drop the instance name.
-    const detail = entry.detail ?? "";
-    const instance = detail.split(" ")[0] ?? "";
-    const rest = instance === "" ? "" : detail.slice(instance.length).replace(/^:/, "").trim();
-    return { text: name, href, note: rest || undefined, kind };
+
+  const connection = /^\/connections\/([^/]+)\/([^/]+)/.exec(path);
+  if (connection) return { text: `${decodeURIComponent(connection[1])}/${decodeURIComponent(connection[2])}`, href: entry.action === "connection.delete" ? undefined : "/settings/connections" };
+
+  if (path.startsWith("/secrets")) {
+    // The detail is the scope: "server", "project:shop", "env:shop/@staging".
+    const scope = detail === "" ? "the server" : detail;
+    const owner = /^(?:project|env):([^/@]+)/.exec(detail)?.[1];
+    return { text: scope, ...(owner ? { project: owner } : {}) };
   }
-  if (kind === undefined) {
-    const detail = entry.detail ?? "";
-    if (entry.action === "enroll") return { text: "", note: detail.replace(/^code \S+ /, "") || undefined };
-    if (entry.action === "config.update" || entry.action === "config.restore") return { text: "", note: detail || undefined };
-    if (entry.action === "notifications.save") return { text: "", href: notificationsHref(serverId), note: "notifications" };
-    return { text: detail.split(" ")[0] ?? "" };
+
+  const observed = /^\/server\/observed\/([^/]+)\/adopt$/.exec(path);
+  if (observed) {
+    // "web-1 -> shop/web@production": the container, then the service that took it.
+    const to = REF.exec(detail.split(" -> ")[1] ?? "");
+    return { text: decodeURIComponent(observed[1]), href: serverTabHref(serverId, "observed"), ...(to ? { project: to[1], service: to[2], env: to[3] } : {}) };
   }
-  // "web sha=abc123" (a build): the app is the name, the rest is a note.
-  const extra = entry.detail && entry.detail !== name ? entry.detail.replace(name, "").trim() : "";
-  return { text: name, href, note: extra || undefined, kind };
+
+  if (entry.action === "enroll") return { text: "", note: detail.replace(/^code \S+ /, "") || undefined };
+  if (path.startsWith("/artifacts/")) {
+    // "shop/web@production sha256:…": the service, then the version.
+    const ref = REF.exec(detail);
+    return ref ? { text: refText(ref[1], ref[2], ref[3]), href: serviceHref({ project: ref[1], service: ref[2], env: ref[3] }), project: ref[1], service: ref[2], env: ref[3] } : { text: "" };
+  }
+  return { text: "" };
 }
 
 export interface AgentAuditLine extends Humanised {
@@ -227,10 +202,10 @@ export interface AgentAuditLine extends Humanised {
   outcome: AuditOutcome;
 }
 
-/** One agent audit entry in words: the badge label, the sentence ("Deployed web"), the target to link, and what came of it. */
-export function describeAgentAudit(entry: Pick<AgentAuditEntry, "action" | "path" | "detail" | "status">, serverId: string, versions: ConfigVersion[] = []): AgentAuditLine {
-  const known = agentActionOf(entry.action);
-  const target = auditTarget(entry, serverId, versions);
+/** One agent audit entry in words: the badge label, the sentence ("Deployed shop/web"), the target to link, and what came of it. */
+export function describeAgentAudit(entry: Pick<AgentAuditEntry, "action" | "path" | "detail" | "status">, serverId: string): AgentAuditLine {
+  const known = AGENT_ACTIONS[entry.action];
+  const target = auditTarget(entry, serverId);
   const outcome = auditOutcome(entry.status);
   if (!known) {
     const label = humanise(entry.action);
@@ -249,7 +224,7 @@ interface DashboardEvent {
   kind: ActivityKind;
   /** The sentence; `detail` is what the dashboard recorded (never a secret). */
   sentence: (detail: string) => string;
-  /** Whether the Activity feed lists it: sign-outs, webhook deliveries and what another line already says are left out. */
+  /** Whether the Activity feed lists it: sign-outs, and what the agent's own audit log already says, are left out. */
   feed: boolean;
 }
 
@@ -258,9 +233,38 @@ function event(label: string, tone: Tone, kind: ActivityKind, sentence: string |
 }
 const withDetail = (text: string) => (d: string) => (d === "" ? text : `${text}: ${d}`);
 
+/** The reason an operation failed, written at the end of its detail: "shop/web@staging (busy: another deployment is running)". */
+const REASON = / \(([a-z_]+): (.*)\)$/s;
+
 /**
- * Every event code the dashboard records. A test scans the source for `audit(` and `record(` calls, so a new code cannot
- * be added without a sentence here.
+ * An operation of lib/ops, as `audited` writes it: "<server>: <subject> [what came of it]". The sentence names the server last
+ * ("Approved deployment d1 on vps-1"); a failure's reason closes it.
+ */
+function opsSentence(verb: string, detail: string, onServer: boolean): string {
+  const split = onServer ? /^(.+?): (.*)$/s.exec(detail) : null;
+  const server = split?.[1];
+  const rest = split?.[2] ?? detail;
+  const reason = REASON.exec(rest);
+  const subject = reason ? rest.slice(0, reason.index) : rest;
+  return `${verb}${subject === "" ? "" : ` ${subject}`}${server ? ` on ${server}` : ""}${reason ? `: ${reason[2]}` : ""}`;
+}
+
+/**
+ * An operation and its failure, as two events. The operation that worked is also in the agent's audit log (the call reached
+ * it), so the feed lists the agent's line, which names who asked; `mirrored: false` is for what only the dashboard knows. A
+ * failure is always listed: it may never have reached an agent.
+ */
+function operation(code: string, label: string, kind: ActivityKind, done: string, failed: string, opts: { mirrored?: boolean; onServer?: boolean } = {}): Record<string, DashboardEvent> {
+  const { mirrored = true, onServer = true } = opts;
+  return {
+    [code]: event(label, "info", kind, (d) => opsSentence(done, d, onServer), !mirrored),
+    [`${code}_failed`]: event(`${label} failed`, "danger", kind, (d) => opsSentence(failed, d, onServer)),
+  };
+}
+
+/**
+ * Every event code the dashboard records. A test scans the source for `audit(` and `record(` calls, so a new code cannot be
+ * added without a sentence here.
  */
 export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   login: event("Signed in", "success", "security", (d) => (d === "" ? "Signed in" : `Signed in (${d.replace(/\+/g, " + ")})`)),
@@ -284,34 +288,46 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   api_token_created: event("API token created", "info", "security", (d) => (d === "" ? "Created an API token" : `Created API token ${d}`)),
   api_token_revoked: event("API token revoked", "warning", "security", (d) => (d === "" ? "Revoked an API token" : `Revoked API token ${d}`)),
   api_denied: event("API call refused", "danger", "security", (d) => (d === "" ? "An API call was refused" : `An API call was refused: ${d}`)),
-  // An accepted call is a deployment or a run of its own, named after the token by the agent's audit log: only what the agent never saw is listed here.
-  api_deploy: event("Deploy by API token", "info", "deployment", (d) => apiSentence("deploy", d), true),
-  api_rollback: event("Rollback by API token", "warning", "deployment", (d) => apiSentence("roll back", d), true),
-  api_build: event("Build by API token", "info", "deployment", (d) => apiSentence("build", d), true),
-  api_job_run: event("Job run by API token", "info", "job", (d) => apiSentence("run", d), true),
-  app_stop: event("App stopped", "warning", "change", withDetail("Stopped an app (enabled: false)"), false),
-  app_stop_failed: event("App stop failed", "danger", "change", (d) => withDetail("Could not stop an app")(d)),
-  app_start: event("App started", "info", "change", withDetail("Started an app that was stopped"), false),
-  app_start_failed: event("App start failed", "danger", "change", (d) => withDetail("Could not start an app")(d)),
-  container_start: event("Container started", "info", "change", withDetail("Started a container"), false),
-  container_start_failed: event("Container start failed", "danger", "change", (d) => withDetail("Could not start a container")(d)),
-  container_restart: event("Container restarted", "warning", "change", withDetail("Restarted a container"), false),
-  container_restart_failed: event("Container restart failed", "danger", "change", (d) => withDetail("Could not restart a container")(d)),
-  // Managed variables: the detail lists names, never values. The agent writes its own entry for each, so none is in the feed twice.
-  env_set: event("Variables set", "warning", "change", withDetail("Set environment variables"), false),
-  env_set_failed: event("Setting variables failed", "danger", "change", withDetail("Could not set environment variables")),
-  env_unset: event("Variables removed", "warning", "change", withDetail("Removed environment variables"), false),
-  env_build: event("Build-time flag changed", "warning", "change", withDetail("Changed what is available at build time"), false),
-  env_delete: event("Variables deleted", "warning", "change", withDetail("Deleted every environment variable of a scope"), false),
-  env_delete_failed: event("Deleting variables failed", "danger", "change", withDetail("Could not delete environment variables")),
-  // Build variables kept on a builder for an app it builds for another server: the detail lists names, never values.
-  build_vars_set: event("Build variables set", "warning", "change", withDetail("Set build variables"), false),
-  build_vars_unset: event("Build variables removed", "warning", "change", withDetail("Removed build variables"), false),
-  build_vars_delete: event("Build variables deleted", "warning", "change", withDetail("Deleted every build variable of an app"), false),
-  build_vars_failed: event("Build variables failed", "danger", "change", withDetail("Could not change build variables")),
+  dashboard_backup: event("Dashboard copy downloaded", "info", "security", (d) => (d === "" ? "Downloaded a copy of the dashboard's database" : `Downloaded a copy of the dashboard's database (${d})`)),
+  dashboard_update_requested: event("Dashboard update requested", "warning", "security", (d) => (d === "" ? "Requested an update of the dashboard" : `Requested an update of the dashboard (${d})`)),
+
+  // What an operator, or an API token, asked a server for (lib/ops): the agent's audit log says it too when it got through.
+  ...operation("deployment_deploy", "Deploy", "deployment", "Deployed", "Could not deploy"),
+  ...operation("deployment_rollback", "Rollback", "deployment", "Rolled back", "Could not roll back"),
+  ...operation("deployment_promote", "Promotion", "deployment", "Promoted", "Could not promote"),
+  ...operation("deployment_cancel", "Deployment cancelled", "deployment", "Cancelled", "Could not cancel"),
+  ...operation("deployment_approve", "Deployment approved", "deployment", "Approved", "Could not approve"),
+  ...operation("deployment_reject", "Deployment rejected", "deployment", "Rejected", "Could not reject"),
+  ...operation("deployment_retry", "Deployment retried", "deployment", "Retried", "Could not retry"),
+  ...operation("service_start", "Service started", "change", "Started", "Could not start"),
+  ...operation("service_stop", "Service stopped", "change", "Stopped", "Could not stop"),
+  ...operation("service_restart", "Service restarted", "change", "Restarted", "Could not restart"),
+  ...operation("preview_put", "Preview deployed", "deployment", "Deployed preview", "Could not deploy preview"),
+  ...operation("preview_delete", "Preview removed", "change", "Removed preview", "Could not remove preview"),
+  ...operation("config_put", "Project file saved", "change", "Saved the file of project", "Could not save the file of project"),
+  ...operation("config_patch", "Project file edited", "change", "Edited the file of project", "Could not edit the file of project"),
+  ...operation("config_restore", "Project file restored", "change", "Restored the file of project", "Could not restore the file of project"),
+  ...operation("project_delete", "Project deleted", "change", "Deleted project", "Could not delete project"),
+  ...operation("secrets_set", "Secrets set", "change", "Set secrets of", "Could not set secrets of"),
+  ...operation("secrets_delete", "Secrets deleted", "change", "Deleted every secret of", "Could not delete the secrets of"),
+  ...operation("notifications_channels", "Notification channels changed", "change", "Changed", "Could not change"),
+  ...operation("notifications_thresholds", "Alert rules changed", "change", "Changed", "Could not change"),
+  ...operation("notifications_test", "Test alert", "change", "Sent a", "Could not send a"),
+
+  // The connections library lives in the dashboard: only the push to a server reaches an agent, which then lists it as its own.
+  ...operation("connection_create", "Connection created", "change", "Created connection", "Could not create connection", { mirrored: false, onServer: false }),
+  ...operation("connection_update", "Connection edited", "change", "Edited connection", "Could not edit connection", { mirrored: false, onServer: false }),
+  ...operation("connection_rotate", "Connection secret replaced", "change", "Replaced a secret of connection", "Could not replace a secret of connection", { mirrored: false, onServer: false }),
+  ...operation("connection_assign", "Connection assigned", "change", "Assigned connection", "Could not assign connection", { mirrored: false, onServer: false }),
+  ...operation("connection_unassign", "Connection unassigned", "change", "Removed from a server connection", "Could not remove from a server connection", { mirrored: false, onServer: false }),
+  ...operation("connection_push", "Connection pushed", "change", "Pushed connection", "Could not push connection", { mirrored: false, onServer: false }),
+  ...operation("connection_delete", "Connection deleted", "change", "Deleted connection", "Could not delete connection", { mirrored: false, onServer: false }),
+  ...operation("connection_test", "Connection tested", "change", "Tested connection", "Could not test connection", { mirrored: false, onServer: false }),
+
   server_enrol: event("Server added", "info", "change", (d) => (d === "" ? "Added a server" : `Added server ${d}`)),
   relay_enrol: event("Build machine connected", "info", "change", (d) => (d === "" ? "A machine connected to this dashboard" : `Machine ${d} connected to this dashboard`)),
   relay_enrol_server: event("Server connected", "info", "change", (d) => (d === "" ? "A server connected to this dashboard" : `Server ${d} connected to this dashboard`)),
+  relay_code_created: event("Machine code created", "info", "change", "Made a code for a machine that connects to this dashboard"),
   agent_uninstalled: event("Agent uninstalled", "warning", "change", (d) => (d === "" ? "Uninstalled an agent" : `Uninstalled the agent of ${d}`)),
   github_connected: event("GitHub connected", "info", "change", (d) => (d === "" ? "Connected GitHub" : `Connected GitHub as ${d}`)),
   github_disconnected: event("GitHub disconnected", "warning", "change", "Disconnected GitHub"),
@@ -321,94 +337,40 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   github_app_created: event("GitHub App created", "info", "change", (d) => (d === "" ? "Created a GitHub App" : `Created ${d}`)),
   github_app_connect_failed: event("GitHub App setup failed", "danger", "change", (d) => (d === "" ? "Creating the GitHub App failed" : `Creating the GitHub App failed: ${d}`)),
   github_app_callback_refused: event("GitHub callback refused", "danger", "security", (d) => (d === "" ? "Refused a GitHub callback" : `Refused a GitHub callback (${d})`)),
-  dashboard_backup: event("Dashboard copy downloaded", "info", "security", (d) => (d === "" ? "Downloaded a copy of the dashboard's database" : `Downloaded a copy of the dashboard's database (${d})`)),
-  dashboard_update_requested: event("Dashboard update requested", "warning", "security", (d) => (d === "" ? "Requested an update of the dashboard" : `Requested an update of the dashboard (${d})`)),
-  notifications_default_saved: event("Notification default saved", "info", "change", "Saved the default notification settings"),
-  notifications_default_applied: event("Notification default applied", "warning", "change", (d) => (d === "" ? "Applied the default notification settings to servers" : `Applied the default notification settings: ${d}`)),
   webhook_delivery: event("Webhook delivery", "muted", "change", withDetail("Handled a GitHub webhook"), false),
   webhook_secret_removed: event("Webhook secret removed", "warning", "security", "Removed the GitHub webhook secret"),
-  repo_linked: event("Repository linked", "info", "change", (d) => (d === "" ? "Linked a repository" : `Linked ${d}`)),
-  repo_unlinked: event("Repository unlinked", "warning", "change", (d) => (d === "" ? "Unlinked a repository" : `Unlinked ${d}`)),
-  build_modes: event("Build settings changed", "info", "change", (d) => (d === "" ? "Changed build settings" : `Changed build settings of ${d}`)),
-  auto_deploy_on: event("Auto-deploy on", "info", "change", (d) => (d === "" ? "Turned auto-deploy on" : `Turned auto-deploy on for ${d}`)),
-  auto_deploy_off: event("Auto-deploy off", "warning", "change", (d) => (d === "" ? "Turned auto-deploy off" : `Turned auto-deploy off for ${d}`)),
-  previews_on: event("Previews on", "info", "change", (d) => (d === "" ? "Turned previews on" : `Turned previews on for ${d}`)),
-  previews_off: event("Previews off", "warning", "change", (d) => (d === "" ? "Turned previews off" : `Turned previews off for ${d}`)),
-  preview_removed: event("Preview removed", "warning", "change", (d) => (d === "" ? "Removed a preview" : `Removed preview ${d}`)),
-  app_created_from_repo: event("App created", "info", "change", (d) => (d === "" ? "Created an app from a repository" : `Created app ${d}`)),
-  app_created_from_image: event("App created", "info", "change", (d) => (d === "" ? "Created an app from an image" : `Created app ${d}`)),
-  first_deploy_started: event("First deployment started", "info", "deployment", (d) => (d === "" ? "Started a first deployment" : `Started a first deployment: ${d}`)),
-  apps_domain_set: event("Apps domain set", "info", "change", (d) => (d === "" ? "Set a server's apps domain" : `Set the apps domain: ${d}`)),
-  server_public_ip_set: event("Public address set", "info", "change", (d) => (d === "" ? "Set a server's public address" : `Set the public address: ${d}`)),
-  database_created: event("Database created", "info", "change", (d) => (d === "" ? "Created a database for a new app" : `Created a database: ${d}`)),
-  first_build_started: event("First build started", "info", "change", (d) => (d === "" ? "Started a first build" : `Started a first build: ${d}`)),
-  build_started: event("Build started", "info", "change", (d) => (d === "" ? "Started a build" : `Started a build: ${d}`)),
-  build_transferred: event("Image sent and deployed", "info", "deployment", (d) => (d === "" ? "Sent a built image to its server and deployed it" : `Sent a built image to its server and deployed it: ${d}`)),
-  build_transfer_failed: event("Image transfer failed", "warning", "deployment", (d) => (d === "" ? "A built image did not reach its server" : `A built image did not reach its server: ${d}`)),
-  relay_code_created: event("Machine code created", "info", "change", "Made a code for a machine that connects to this dashboard"),
-  build_server_set: event("Build server changed", "info", "change", (d) => (d === "" ? "Changed where an app is built" : `Changed where an app is built: ${d}`)),
   cloudflare_connected: event("Cloudflare connected", "info", "change", (d) => (d === "" ? "Connected Cloudflare" : `Connected Cloudflare (${d.replace(/, token \S+$/, "")})`)),
+  dns_record_created: event("DNS record created", "info", "change", (d) => (d === "" ? "Created a DNS record" : `Created a DNS record: ${d}`)),
+  dns_record_replaced: event("DNS record replaced", "warning", "change", (d) => (d === "" ? "Replaced a DNS record" : `Replaced a DNS record: ${d}`)),
+  server_public_ip_set: event("Server address set", "info", "change", (d) => (d === "" ? "Set a server's public address" : `Set the public address of ${d}`)),
+  services_domain_set: event("Services domain set", "info", "change", (d) => (d === "" ? "Set a server's services domain" : `Set the services domain of ${d}`)),
   cloudflare_disconnected: event("Cloudflare disconnected", "warning", "change", "Disconnected Cloudflare"),
-  dns_record_created: event("DNS record created", "info", "change", (d) => (d === "" ? "Created a DNS record" : `Created DNS record ${d}`)),
-  dns_record_replaced: event("DNS record replaced", "warning", "change", (d) => (d === "" ? "Replaced a DNS record" : `Replaced DNS record ${d}`)),
 };
-
-const API_DETAIL = /^server=(.*?) (app|job)=(\S+)(?: ref=(\S+))? outcome=(.*)$/;
-
-/** What an API call recorded: the app or job, the server, and what came of it ("accepted deployment_id=…", "refused (409): …"). */
-export function parseApiCall(detail: string): { server: string; subject: string; ref?: string; outcome: string; accepted: boolean } | null {
-  const m = API_DETAIL.exec(detail);
-  if (!m) return null;
-  const outcome = m[5];
-  return { server: m[1], subject: m[3], ref: m[4], outcome, accepted: outcome.startsWith("accepted") };
-}
-
-function apiSentence(verb: string, detail: string): string {
-  const call = parseApiCall(detail);
-  if (!call) return `Could not ${verb}`;
-  const what = call.accepted ? `${verb === "deploy" ? "Deployed" : verb === "roll back" ? "Rolled back" : verb === "build" ? "Started a build of" : "Ran job"} ${call.subject}` : `Could not ${verb} ${call.subject}`;
-  return call.accepted ? what : `${what}: ${call.outcome}`;
-}
 
 export interface DashboardAuditLine extends Humanised {
   /** In the Activity feed. */
   feed: boolean;
-  /** An API call that was accepted: its deployment or run has a row of its own. */
-  accepted: boolean;
 }
 
 /** One dashboard audit entry in words. Never prints the raw code, except for a code it does not know, made readable. */
 export function describeDashboardAudit(entry: Pick<DashboardAuditEntry, "event" | "detail">): DashboardAuditLine {
   const detail = entry.detail ?? "";
   const known = DASHBOARD_EVENTS[entry.event];
-  const api = entry.event.startsWith("api_") && entry.event !== "api_denied" && !entry.event.startsWith("api_token") ? parseApiCall(detail) : null;
-  const accepted = api?.accepted ?? false;
   if (!known) {
     const label = humanise(entry.event);
-    return { label, tone: "muted", kind: "change", sentence: detail === "" ? label : `${label}: ${detail}`, known: false, feed: false, accepted: false };
+    return { label, tone: "muted", kind: "change", sentence: detail === "" ? label : `${label}: ${detail}`, known: false, feed: false };
   }
-  return {
-    label: known.label,
-    tone: api !== null && !accepted ? "danger" : known.tone,
-    kind: known.kind,
-    sentence: known.sentence(detail),
-    known: true,
-    // An accepted API call is the deployment or run itself, listed by the agent's side: not twice.
-    feed: known.feed && !accepted,
-    accepted,
-  };
+  return { label: known.label, tone: known.tone, kind: known.kind, sentence: known.sentence(detail), known: true, feed: known.feed };
 }
 
-const INTEGRATION_EVENT = /^(github_|webhook_|repo_|build_modes|build_started|build_transfer|build_server_|auto_deploy_|previews_|preview_removed|cloudflare_|dns_|app_created_from_repo|first_build_started)/;
+const INTEGRATION_EVENT = /^(github_|webhook_|cloudflare_)/;
 
 /** The settings page where a dashboard event can be looked into; none for what has no page of its own. */
 export function dashboardAuditHref(event: string): string | undefined {
   if (event === "api_denied" || event.startsWith("api_token")) return "/settings/api-tokens";
-  if (event.startsWith("api_")) return undefined;
-  if (INTEGRATION_EVENT.test(event)) return "/settings/integrations";
+  if (event.startsWith("connection_")) return "/settings/connections";
+  if (INTEGRATION_EVENT.test(event)) return "/settings/connections";
   if (event === "dashboard_backup") return "/settings/backup";
-  if (event.startsWith("notifications_default_")) return "/settings/notifications";
   if (event === "server_enrol" || event === "relay_enrol" || event === "relay_enrol_server" || event === "agent_uninstalled") return "/servers";
-  if (event.startsWith("container_")) return undefined;
   return DASHBOARD_EVENTS[event]?.kind === "security" ? "/settings/security" : undefined;
 }

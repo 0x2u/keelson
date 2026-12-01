@@ -1,0 +1,152 @@
+package api
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"time"
+
+	"github.com/0x2u/keelson/agent/internal/apitypes"
+	"github.com/0x2u/keelson/agent/internal/confmgr"
+	"github.com/0x2u/keelson/agent/internal/databases"
+	"github.com/0x2u/keelson/agent/internal/deploy"
+	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/jobs"
+	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/notify"
+	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/secrets"
+	"github.com/0x2u/keelson/agent/internal/store"
+	"github.com/0x2u/keelson/agent/internal/sysinfo"
+)
+
+// MinTokenLength is the minimum accepted length of the bearer token and of the deploy secret.
+const MinTokenLength = 32
+
+// Deps is everything the API is made of. Token, DeploySecret, Store, Config and Secrets are required; the other parts
+// switch their endpoints off when they are nil: an endpoint whose part is missing answers CodeUnavailable. The concrete
+// types of the agent's packages satisfy the interfaces, which exist so that tests can replace them.
+type Deps struct {
+	// Token authenticates reads; DeploySecret signs writes (see Sign). Both are at least MinTokenLength long and differ.
+	Token        string
+	DeploySecret string
+
+	// Version is the agent's release, reported by /v2/info and /v2/metrics.
+	Version string
+	// Logger defaults to slog.Default().
+	Logger *slog.Logger
+	// StartedAt is when the agent started; the zero value means "now", at New.
+	StartedAt time.Time
+	// MaxStreams caps the concurrent log, stats and deployment-event streams; 32 when zero. The server's own event stream
+	// counts too.
+	MaxStreams int
+	// Now is the clock; time.Now when nil. Tests replace it.
+	Now func() time.Time
+	// Host reads the machine's load, memory and disk; nil reads /proc and statfs.
+	Host func(diskPaths ...string) sysinfo.Host
+	// DataDir is the agent's data directory: its size is part of /v2/system (versions of static and files services).
+	DataDir string
+
+	// RequireClientCert says the listener is configured for mutual TLS (ServerTLSConfig): every request but the redemption
+	// of an enrolment code must carry a client certificate the TLS layer verified.
+	RequireClientCert bool
+	// Enroller enables POST /v2/enroll, the one route that needs neither the certificate nor the token; nil answers it
+	// 404. It needs RequireClientCert.
+	Enroller Enroller
+
+	Store   *store.Store
+	Config  *confmgr.Manager
+	Secrets *secrets.Store
+
+	// Engine runs deployments and reads the state of services. Nil makes the agent read-only: ServerInfo.ReadOnly is
+	// true and every write is refused with CodeForbidden.
+	Engine Engine
+	// Docker reads containers: the logs and stats of services, the disk accounting, the engine's identity.
+	Docker Docker
+	// Jobs schedules and runs jobs (and the backups of databases, which are jobs); Databases backs databases up and
+	// restores them; Postgres is the shared instance. Nil for none.
+	Jobs      Jobs
+	Databases Databases
+	Postgres  Postgres
+	// Notifier gives the history of notifications and sends the test (*notify.Service); nil for none.
+	Notifier Notifier
+	// Builds reports the build queue (*build.Builder); nil when the agent cannot build.
+	Builds interface{ QueueLength() int }
+
+	// OnConnectionsChanged is called, after the answer's state is written, when the secret half of a connection was
+	// written or deleted: the agent reloads what follows connections (notifications, jobs, the registries).
+	OnConnectionsChanged func()
+	// ProbeConnection tests a connection without changing anything (notify's Telegram getMe, for one). Nil, or a type
+	// it does not know, answers ProbeUnsupported.
+	ProbeConnection func(ctx context.Context, connection string) apitypes.ConnectionTestResult
+	// RemoveVolume deletes a Docker volume by name: what DELETE /v2/projects/{project}?volumes=delete asks. Nil answers
+	// CodeUnavailable to that policy ("keep" never needs it).
+	RemoveVolume func(ctx context.Context, name string) error
+	// Clone replaces the data of the database service target with a copy of another's (POST .../clone): it takes the
+	// safety backup, then restores; it returns the id of the run that records it. Nil answers CodeUnavailable.
+	Clone func(ctx context.Context, target model.Ref, req apitypes.CloneRequest) (runID string, err error)
+}
+
+// Engine is the part of *deploy.Engine the API drives.
+type Engine interface {
+	Deploy(ctx context.Context, ref model.Ref, req deploy.Request) (id string, done <-chan struct{}, err error)
+	Cancel(ctx context.Context, id, who string) error
+	Approve(ctx context.Context, id, who string) error
+	Reject(ctx context.Context, id, who string) error
+	Retry(ctx context.Context, id, actor string) (newID string, done <-chan struct{}, err error)
+	Rollback(ctx context.Context, ref model.Ref, actor string) (id string, done <-chan struct{}, err error)
+	Promote(ctx context.Context, from model.Ref, toEnv, actor string) (id string, done <-chan struct{}, err error)
+	StartService(ctx context.Context, ref model.Ref) error
+	StopService(ctx context.Context, ref model.Ref) error
+	RestartService(ctx context.Context, ref model.Ref) error
+	Status(ctx context.Context) ([]deploy.ServiceStatus, error)
+	StatusOf(ctx context.Context, ref model.Ref) (deploy.ServiceStatus, error)
+	PutPreview(ctx context.Context, project, template string, pr int, req deploy.Request) (deploy.PreviewResult, error)
+	RemovePreview(ctx context.Context, project, template string, pr int) error
+	Observed(ctx context.Context) ([]deploy.ObservedContainer, error)
+	Adopt(ctx context.Context, container, project, service string) (deploy.AdoptSuggestion, error)
+	View(ctx context.Context) (*deploy.ProxyView, error)
+	ExportVersion(ctx context.Context, ref model.Ref, version string, w io.Writer) error
+	ImportVersion(ctx context.Context, ref model.Ref, version string, r io.Reader, sha256sum string) error
+}
+
+// Docker is the part of the engine client the API needs.
+type Docker interface {
+	Info(ctx context.Context) (*docker.EngineInfo, error)
+	DiskUsage(ctx context.Context) (*docker.DiskUsage, error)
+	ListByLabel(ctx context.Context, label string) ([]docker.Container, error)
+	ListContainers(ctx context.Context, all bool) ([]docker.Container, error)
+	Inspect(ctx context.Context, id string) (*docker.Detail, error)
+	Logs(ctx context.Context, id string, opt docker.LogOptions, fn func(docker.LogLine) error) error
+	Stats(ctx context.Context, id string, fn func(docker.Stats) error) error
+}
+
+// Jobs is *jobs.Scheduler.
+type Jobs interface {
+	Jobs(ctx context.Context) ([]jobs.Status, error)
+	Run(ctx context.Context, ref model.Ref, trigger string) (string, <-chan struct{}, error)
+	Runs(ctx context.Context, ref model.Ref, cursor string, limit int) (store.Page[store.JobRun], error)
+}
+
+// Databases is *databases.Service.
+type Databases interface {
+	Backups(ctx context.Context, ref model.Ref) ([]databases.Backup, error)
+	Live(ctx context.Context, ref model.Ref) (databases.Live, error)
+	Databases(ctx context.Context) ([]databases.View, error)
+	Restore(ctx context.Context, req databases.RestoreRequest) (databases.RestoreStarted, error)
+	StartRestoreTest(ctx context.Context, req databases.RestoreTestRequest) (store.RestoreTest, error)
+	RestoreTests(ctx context.Context, ref model.Ref, limit int) ([]store.RestoreTest, error)
+	VerifyKey(ctx context.Context, ref model.Ref, identity, backup string) (databases.KeyCheck, error)
+}
+
+// Postgres is *postgres.Manager.
+type Postgres interface {
+	Status(ctx context.Context) (postgres.Status, error)
+	RotatePassword(ctx context.Context, ref model.Ref) error
+}
+
+// Notifier is *notify.Service.
+type Notifier interface {
+	Events(limit int) []notify.Record
+	Test(ctx context.Context) ([]notify.ChannelResult, error)
+}

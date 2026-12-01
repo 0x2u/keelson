@@ -14,7 +14,7 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -33,7 +33,7 @@ func ValidTarget(name string) bool { return targetPattern.MatchString(name) }
 // RestoreRequest asks for one backup to be restored. Identity is the age secret key that can read it: it is held in
 // memory for the run and is never logged, stored, written to disk or passed to a container.
 type RestoreRequest struct {
-	Database string
+	Database model.Ref
 	Backup   string
 	Identity string
 	// Target is the database to restore into; empty means a new "<database>_restore_<YYYYMMDD>".
@@ -59,14 +59,18 @@ type restoreJob struct {
 
 // Restore checks a request and starts the restore in the background. It refuses before any run exists when the
 // request is wrong: an unknown backup, a key that is not an age key, a target that is not a plain name, the live
-// database without overwrite and its name as confirmation, or a restore already running for this database.
+// database without overwrite and its name as confirmation, or a restore already running for this database. The run is
+// recorded in the store under the database's reference with the Trigger TriggerRestore.
 func (s *Service) Restore(ctx context.Context, req RestoreRequest) (RestoreStarted, error) {
 	db, err := s.database(req.Database)
 	if err != nil {
 		return RestoreStarted{}, err
 	}
+	if db, err = s.connect(db); err != nil {
+		return RestoreStarted{}, err
+	}
 	if db.Backups == nil {
-		return RestoreStarted{}, &RequestError{fmt.Sprintf("database %s has no backup section: there is nothing to restore from", db.Name)}
+		return RestoreStarted{}, &RequestError{fmt.Sprintf("database %s has no backup section: there is nothing to restore from", db.Ref)}
 	}
 	if _, ok := ParseKey(db.Name, req.Backup); !ok {
 		return RestoreStarted{}, &RequestError{"backup is not the key of a backup of this database"}
@@ -95,24 +99,24 @@ func (s *Service) Restore(ctx context.Context, req RestoreRequest) (RestoreStart
 	case s.closed:
 		s.mu.Unlock()
 		return RestoreStarted{}, ErrShuttingDown
-	case s.restoring[db.Name]:
+	case s.restoring[db.Ref]:
 		s.mu.Unlock()
 		return RestoreStarted{}, ErrRestoreBusy
-	case s.testing[db.Name]:
+	case s.testing[db.Ref]:
 		s.mu.Unlock()
 		return RestoreStarted{}, ErrTestBusy
-	case s.backups[db.Name] > 0:
+	case s.backups[db.Ref] > 0:
 		s.mu.Unlock()
-		return RestoreStarted{}, fmt.Errorf("restore of %s refused: %w", db.Name, ErrBackupBusy)
+		return RestoreStarted{}, fmt.Errorf("restore of %s refused: %w", db.Ref, ErrBackupBusy)
 	}
-	s.restoring[db.Name] = true
+	s.restoring[db.Ref] = true
 	s.wg.Add(1)
 	s.mu.Unlock()
 
 	runID := store.NewID()
 	startedAt := s.now()
-	if err := s.store.CreateJobRun(ctx, store.JobRun{ID: runID, Job: restoreJobName(db.Name), Trigger: "manual", Status: store.JobRunning, StartedAt: startedAt}); err != nil {
-		s.endRestore(db.Name)
+	if err := s.store.CreateJobRun(ctx, store.JobRun{ID: runID, Ref: db.Ref, Trigger: TriggerRestore, Status: store.JobRunning, StartedAt: startedAt}); err != nil {
+		s.endRestore(db.Ref)
 		s.wg.Done()
 		return RestoreStarted{}, err
 	}
@@ -143,9 +147,9 @@ func identWithSuffix(database, suffix string) string {
 	return base + suffix
 }
 
-func (s *Service) endRestore(name string) {
+func (s *Service) endRestore(ref model.Ref) {
 	s.mu.Lock()
-	delete(s.restoring, name)
+	delete(s.restoring, ref)
 	s.mu.Unlock()
 }
 
@@ -171,10 +175,11 @@ func (o *output) String() string {
 }
 
 // runRestore runs a restore to its end and records how it went. A restore is not cancelled by a configuration
-// reload: it works with the definition it started with. It is cancelled when the agent shuts down.
-func (s *Service) runRestore(runID string, db config.Database, job restoreJob) {
+// reload: it works with the definition it started with. It is cancelled when the agent shuts down. Its run is not
+// pruned here: the runs of a database's backups share its reference and the scheduler prunes them all.
+func (s *Service) runRestore(runID string, db resolved, job restoreJob) {
 	defer s.wg.Done()
-	defer s.endRestore(db.Name)
+	defer s.endRestore(db.Ref)
 	ctx, cancel := context.WithTimeout(s.ctx, restoreTimeout)
 	defer cancel()
 
@@ -191,33 +196,27 @@ func (s *Service) runRestore(runID string, db config.Database, job restoreJob) {
 	}
 	bg := context.Background()
 	if ferr := s.store.FinishJobRun(bg, runID, status, detail, out.String(), s.now()); ferr != nil {
-		s.log.Error("record restore run", "database", db.Name, "run", runID, "err", ferr)
+		s.log.Error("record restore run", "database", db.Ref, "run", runID, "err", ferr)
 	}
-	if perr := s.store.PruneJobRuns(bg, restoreJobName(db.Name), keepRestoreRuns); perr != nil {
-		s.log.Warn("prune restore runs", "database", db.Name, "err", perr)
-	}
-	s.log.Info("restore finished", "database", db.Name, "run", runID, "backup", job.key, "target", job.target, "status", status, "detail", detail)
+	s.log.Info("restore finished", "database", db.Ref, "run", runID, "backup", job.key, "target", job.target, "status", status, "detail", detail)
 }
 
 // stagedDump is a backup fetched, decrypted and checked, waiting in a private staging directory for pg_restore.
 type stagedDump struct {
-	dir, image, password string
-	entries              int
+	dir, image string
+	entries    int
 }
 
 // stageDump brings a backup to the point where it can be restored: the client image is there, the object is fetched from
 // the first destination that has it, decrypted with the identity and read to its end with pg_restore. Nothing on the
 // server is touched. The caller removes the staging directory with the returned function once it is done with the dump;
 // on an error it is removed here and the function is nil.
-func (s *Service) stageDump(ctx context.Context, db config.Database, key string, identity age.Identity, out func(string)) (d stagedDump, cleanup func(), err error) {
+func (s *Service) stageDump(ctx context.Context, db resolved, key string, identity age.Identity, out func(string)) (d stagedDump, cleanup func(), err error) {
 	dests, err := s.newDests(db.Backups)
 	if err != nil {
 		return d, nil, err
 	}
-	if d.password, err = readPassword(db); err != nil {
-		return d, nil, err
-	}
-	if d.image, err = s.clientImage(ctx, db, d.password); err != nil {
+	if d.image, err = s.clientImage(ctx, db); err != nil {
 		return d, nil, err
 	}
 	if err := s.ensureImage(ctx, d.image, out); err != nil {
@@ -253,7 +252,7 @@ func (s *Service) stageDump(ctx context.Context, db config.Database, key string,
 	out("the backup is fetched and decrypted")
 
 	// Nothing is created or dropped before the dump is known to be readable.
-	if d.entries, err = s.verifyDump(ctx, db, d.password, d.image, d.dir); err != nil {
+	if d.entries, err = s.verifyDump(ctx, db, d.image, d.dir); err != nil {
 		return d, nil, err
 	}
 	out(fmt.Sprintf("the dump is verified: %d objects", d.entries))
@@ -261,23 +260,23 @@ func (s *Service) stageDump(ctx context.Context, db config.Database, key string,
 }
 
 // createDatabase creates an empty database on the server.
-func (s *Service) createDatabase(ctx context.Context, db config.Database, d stagedDump, name string) error {
+func (s *Service) createDatabase(ctx context.Context, db resolved, d stagedDump, name string) error {
 	create := append([]string{"psql"}, conn(db, "postgres")...)
 	create = append(create, "-X", "-v", "ON_ERROR_STOP=1", "-c", `CREATE DATABASE "`+name+`"`)
-	_, err := s.pg(ctx, db, d.password, d.image, nil, create)
+	_, err := s.pg(ctx, db, d.image, nil, create)
 	return err
 }
 
 // dropDatabase removes a database if it exists.
-func (s *Service) dropDatabase(ctx context.Context, db config.Database, password, image, name string) error {
+func (s *Service) dropDatabase(ctx context.Context, db resolved, image, name string) error {
 	drop := append([]string{"psql"}, conn(db, "postgres")...)
 	drop = append(drop, "-X", "-v", "ON_ERROR_STOP=1", "-c", `DROP DATABASE IF EXISTS "`+name+`"`)
-	_, err := s.pg(ctx, db, password, image, nil, drop)
+	_, err := s.pg(ctx, db, image, nil, drop)
 	return err
 }
 
 // pgRestore loads the staged dump into target. Into the live database it replaces what is there, in one transaction.
-func (s *Service) pgRestore(ctx context.Context, db config.Database, d stagedDump, target string, live bool) ([]string, error) {
+func (s *Service) pgRestore(ctx context.Context, db resolved, d stagedDump, target string, live bool) ([]string, error) {
 	restore := append([]string{"pg_restore"}, conn(db, target)...)
 	restore = append(restore, "--exit-on-error", "--no-owner", "--no-privileges")
 	if live {
@@ -285,10 +284,10 @@ func (s *Service) pgRestore(ctx context.Context, db config.Database, d stagedDum
 		restore = append(restore, "--clean", "--if-exists", "--single-transaction")
 	}
 	restore = append(restore, "/in/dump")
-	return s.pg(ctx, db, d.password, d.image, []string{d.dir + ":/in:ro"}, restore)
+	return s.pg(ctx, db, d.image, []string{d.dir + ":/in:ro"}, restore)
 }
 
-func (s *Service) restore(ctx context.Context, db config.Database, job restoreJob, out func(string)) error {
+func (s *Service) restore(ctx context.Context, db resolved, job restoreJob, out func(string)) error {
 	out(fmt.Sprintf("restoring %s into %s on %s:%d", job.key, job.target, db.Host, db.Port))
 	d, cleanup, err := s.stageDump(ctx, db, job.key, job.identity, out)
 	if err != nil {
@@ -328,18 +327,18 @@ func (s *Service) restore(ctx context.Context, db config.Database, job restoreJo
 		return fmt.Errorf("pg_restore: %w", err)
 	}
 	out(fmt.Sprintf("restored %s into %s", job.key, job.target))
-	out(s.rowCounts(ctx, db, d.password, d.image, job.target))
+	out(s.rowCounts(ctx, db, d.image, job.target))
 	return nil
 }
 
 // rowCounts is the last line of a restore: the rows of each table of the public schema, to compare with the source.
 // It never fails the restore, which has already succeeded.
-func (s *Service) rowCounts(ctx context.Context, db config.Database, password, image, target string) string {
+func (s *Service) rowCounts(ctx context.Context, db resolved, image, target string) string {
 	query := `select case when table_schema = 'public' then table_name else table_schema || '.' || table_name end || '|' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text || '|' || count(*) over () ` +
 		`from information_schema.tables where table_schema not in ('pg_catalog', 'information_schema', 'pg_toast') and table_type = 'BASE TABLE' order by table_schema, table_name limit ` + strconv.Itoa(maxRowCountTables)
 	cmd := append([]string{"psql"}, conn(db, target)...)
 	cmd = append(cmd, "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", query)
-	lines, err := s.pg(ctx, db, password, image, nil, cmd)
+	lines, err := s.pg(ctx, db, image, nil, cmd)
 	if err != nil {
 		return "row counts unavailable: " + err.Error()
 	}

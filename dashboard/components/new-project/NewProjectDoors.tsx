@@ -1,78 +1,71 @@
-import { BoxIcon, GitBranchIcon, PlugIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { OptionList } from "@/components/new-project/OptionList";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { newProjectHref } from "@/lib/nav-core";
+import { INLINE_LINK } from "@/components/layout";
+import { wizardHref, type Option } from "@/lib/new-project-wizard-core";
+import { cn } from "@/lib/utils";
 
-function Door({ icon: Icon, title, description, children, footer, first }: { icon: typeof BoxIcon; title: string; description: string; children?: ReactNode; footer: ReactNode; first?: boolean }) {
+/** One way in: what it is, a line on what it needs, and the one action that starts it. */
+function Door({ title, description, children, action }: { title: string; description: string; children?: ReactNode; action: ReactNode }) {
   return (
-    <Card className={first ? "order-first min-w-0" : "min-w-0"}>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Icon aria-hidden className="size-5 text-muted-foreground" />
-          {title}
-        </CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      {children && <CardContent className="space-y-2 text-sm text-muted-foreground">{children}</CardContent>}
-      <CardFooter className="mt-auto">{footer}</CardFooter>
-    </Card>
+    <li className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-8">
+      <div className="min-w-0 space-y-1.5">
+        <h2 className="text-sm font-medium">{title}</h2>
+        <p className="text-sm text-muted-foreground">{description}</p>
+        {children && <div className="space-y-2 text-sm text-muted-foreground">{children}</div>}
+      </div>
+      <div className="shrink-0">{action}</div>
+    </li>
   );
 }
 
 /**
- * The two ways to a project: a repository (GitHub builds on push) and a ready-made image. Both are always shown: the
- * repository door says what GitHub gives and where to set it up when it is not connected, and the image door never needs it.
+ * The three ways to a project: a repository (Keelson reads it and proposes the file), a public image behind a domain, and a
+ * project file that already exists. All end in the same place, the file, which is shown and edited before anything is written.
  */
-export function NewProjectDoors({ githubConnected, server }: { githubConnected: boolean; server?: string }) {
+export function NewProjectDoors({ githubConnected, server, providers }: { githubConnected: boolean; server?: string; providers: Option[] }) {
+  const query = server ? { server } : {};
   return (
-    <div className="grid max-w-3xl gap-4 md:grid-cols-2" data-testid="doors">
+    <ul className="max-w-3xl divide-y rounded-lg border" data-testid="doors">
       <Door
-        icon={GitBranchIcon}
         title="From a repository"
-        description="Pick a repository on GitHub: Keelson builds it on your server and deploys it."
-        footer={
-          githubConnected ? (
-            <Button asChild>
-              <Link href={newProjectHref({ door: "repository", ...(server ? { server } : {}) })}>Choose a repository</Link>
-            </Button>
-          ) : (
-            <Button asChild variant="outline">
-              <Link href="/settings/integrations">
-                <PlugIcon />
-                Set up GitHub
-              </Link>
-            </Button>
-          )
-        }
-      >
-        {githubConnected ? (
-          <p>Pushes to a branch deploy by themselves, and each pull request can get a preview.</p>
-        ) : (
-          <>
-            <p>
-              GitHub gives you <span className="font-medium text-foreground">deploy on push</span> and <span className="font-medium text-foreground">previews of pull requests</span>, with no CI to write.
-            </p>
-            <p>GitHub is not connected yet. Connecting needs the dashboard to have an https address; Integrations says how.</p>
-          </>
-        )}
-      </Door>
-      <Door
-        first={!githubConnected}
-        icon={BoxIcon}
-        title="From an image"
-        description="Run a ready-made image from Docker Hub or another registry, such as traefik/whoami:v1.10.3."
-        footer={
-          <Button asChild variant={githubConnected ? "outline" : "default"}>
-            <Link href={newProjectHref({ door: "image", ...(server ? { server } : {}) })}>Use an image</Link>
+        description="Keelson reads the repository, tells what it is and proposes the project file: a Dockerfile, a Next.js or Vite app, an API, a Discord or Telegram bot, a browser extension, a static site or a compose file."
+        action={
+          <Button asChild>
+            <Link href={wizardHref({ door: "repository", ...query })}>Choose a repository</Link>
           </Button>
         }
       >
-        <p>
-          <span className="font-medium text-foreground">No GitHub needed.</span> Name it, choose the tag, the server and the port, and Keelson deploys it. You can add a domain and variables, now or later.
-        </p>
+        {!githubConnected && (
+          <p>
+            GitHub is not connected: public repositories read, private ones need a connection in{" "}
+            <Link href="/settings/connections" className={cn(INLINE_LINK, "text-foreground")}>
+              Settings
+            </Link>
+            .
+          </p>
+        )}
+        <OptionList label="Where the code can come from" options={providers} />
       </Door>
-    </div>
+      <Door
+        title="From an image"
+        description="Run a public image, such as traefik/whoami:v1.10.3, behind a domain. No repository and no GitHub needed: name the image, its port and the domain."
+        action={
+          <Button asChild variant="outline">
+            <Link href={wizardHref({ door: "image", ...query })}>Use an image</Link>
+          </Button>
+        }
+      />
+      <Door
+        title="Import a project file"
+        description="Paste a keelson project file you already have. It is checked line by line as you paste it, and created as it is."
+        action={
+          <Button asChild variant="outline">
+            <Link href={wizardHref({ door: "import", ...query })}>Import a file</Link>
+          </Button>
+        }
+      />
+    </ul>
   );
 }

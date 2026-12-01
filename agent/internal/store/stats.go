@@ -3,14 +3,19 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // StatSample is the resource usage of one container at one sampling cycle.
 type StatSample struct {
 	// Time is the cycle's instant: containers sampled in one cycle share it, which is how they are summed.
-	Time      time.Time
-	Series    string
+	Time time.Time
+	// Ref is the service the container belongs to, zero for a container the agent does not manage: the history of a
+	// service follows it across deployments, each of which is a new container.
+	model.Ref
 	Container string
 	// CPUPercent is relative to one core.
 	CPUPercent float64
@@ -38,46 +43,52 @@ func (s *Store) AddStats(ctx context.Context, samples []StatSample) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO stats (ts, series, container, cpu, mem, mem_limit) VALUES (?,?,?,?,?,?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO stats (ts, container, project, service, env, cpu, mem, mem_limit) VALUES (?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 	for _, x := range samples {
-		if _, err := stmt.ExecContext(ctx, ms(x.Time), x.Series, x.Container, x.CPUPercent, int64(x.MemUsage), int64(x.MemLimit)); err != nil {
+		if _, err := stmt.ExecContext(ctx, ms(x.Time), x.Container, x.Project, x.Service, x.Env, x.CPUPercent, int64(x.MemUsage), int64(x.MemLimit)); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-// PruneStats deletes the samples older than before: the history is a ring buffer in time.
-func (s *Store) PruneStats(ctx context.Context, before time.Time) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM stats WHERE ts < ?`, ms(before))
-	return err
-}
-
-// StatsHistory returns the history of the series a container belongs to, from since on, as points of at least step.
-// A container that has no samples has no history (nil). Containers of one series sampled in the same cycle are summed
-// (the two versions of an app during a switch), then each bucket of step is averaged, keeping its peak.
+// StatsHistory returns the history of the service a container belongs to (of the container itself when the agent does not
+// manage it), from since on, as points of at least step. A container that has no samples has no history (nil). Containers
+// of one service sampled in the same cycle are summed (the two versions of a service during a switch), then each bucket
+// of step is averaged, keeping its peak.
 func (s *Store) StatsHistory(ctx context.Context, container string, since time.Time, step time.Duration) ([]StatPoint, error) {
-	var series string
-	err := s.db.QueryRowContext(ctx, `SELECT series FROM stats WHERE container = ? ORDER BY ts DESC LIMIT 1`, container).Scan(&series)
-	if err == sql.ErrNoRows {
+	var ref model.Ref
+	err := s.db.QueryRowContext(ctx, `SELECT project, service, env FROM stats WHERE container = ? ORDER BY ts DESC LIMIT 1`, container).
+		Scan(&ref.Project, &ref.Service, &ref.Env)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	stepMs := step.Milliseconds()
-	if stepMs < 1 {
-		stepMs = 1
+	if ref == (model.Ref{}) {
+		return s.statsHistory(ctx, `container = ? AND project = ''`, []any{container}, since, step)
 	}
+	return s.ServiceStatsHistory(ctx, ref, since, step)
+}
+
+// ServiceStatsHistory returns the history of a service (see StatsHistory); nil when it has no samples.
+func (s *Store) ServiceStatsHistory(ctx context.Context, ref model.Ref, since time.Time, step time.Duration) ([]StatPoint, error) {
+	return s.statsHistory(ctx, `project = ? AND service = ? AND env = ?`, []any{ref.Project, ref.Service, ref.Env}, since, step)
+}
+
+// statsHistory buckets the samples that match where.
+func (s *Store) statsHistory(ctx context.Context, where string, whereArgs []any, since time.Time, step time.Duration) ([]StatPoint, error) {
+	stepMs := max(step.Milliseconds(), 1)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT (ts / ?1) * ?1 AS bucket, AVG(cpu), MAX(cpu), AVG(mem), MAX(mem), MAX(lim) FROM (
+		SELECT (ts / ?) * ? AS bucket, AVG(cpu), MAX(cpu), AVG(mem), MAX(mem), MAX(lim) FROM (
 			SELECT ts, SUM(cpu) AS cpu, SUM(mem) AS mem, MAX(mem_limit) AS lim
-			FROM stats WHERE series = ?2 AND ts >= ?3 GROUP BY ts
-		) GROUP BY bucket ORDER BY bucket`, stepMs, series, ms(since))
+			FROM stats WHERE `+where+` AND ts >= ? GROUP BY ts
+		) GROUP BY bucket ORDER BY bucket`, append(append([]any{stepMs, stepMs}, whereArgs...), ms(since))...)
 	if err != nil {
 		return nil, err
 	}

@@ -1,14 +1,18 @@
 /**
- * Pure rules of the GitHub webhook: checking GitHub's signature, deciding whether a finished workflow run should
- * deploy, and whether a deployment would put an older commit over a newer one. No database, no network.
+ * Pure rules of the GitHub webhook: checking GitHub's signature, reading a delivery, and deciding from what the servers
+ * declare which services it deploys and which previews it creates or removes. No database, no network.
+ *
+ * What a repository deploys is not stored here: the project file says it (`source.repo`, and `on:` on the services), the
+ * agent publishes it, and the fleet cache holds it. A delivery is matched to projects by repository, and to services by
+ * the triggers they declare: `push` (branches, paths), `tag`, `workflow` and `pull_request` (a template environment).
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import type { Comparison } from "@/lib/github-core";
-import { commitOfRef, refIsCommit } from "@/lib/github-core";
+import type { ProjectView, ServiceView } from "@/contract/types";
+import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 
-/** The largest delivery accepted. GitHub's own limit is 25 MB, but a workflow_run payload is a few tens of KB. */
+/** The largest delivery accepted. GitHub's own limit is 25 MB, but the three events read here are a few tens of KB. */
 export const MAX_BODY_BYTES = 1024 * 1024;
 
 export const WEBHOOK_PATH = "/api/webhooks/github";
@@ -26,9 +30,103 @@ export function verifySignature(secret: string, body: Uint8Array | string, heade
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-const SHA = /^[0-9a-f]{40}$/;
+/** Whether any of the secrets signed this body: every one is tried (no early exit), so the time says nothing about which matched. */
+export function verifyAnySignature(secrets: readonly string[], body: Uint8Array | string, header: string | null | undefined): boolean {
+  let any = false;
+  for (const secret of secrets) any = verifySignature(secret, body, header) || any;
+  return any;
+}
 
+// ---- What a delivery was --------------------------------------------------------------------------------------------------
+
+/**
+ * What a delivery did to a service. `pending`: claimed, being handled right now. `unknown`: kept for rows of an agent that
+ * did not answer in time, which the schema allows.
+ */
+export type DeliveryOutcome = "pending" | "deployed" | "skipped" | "failed" | "unknown";
+
+const SHA = /^[0-9a-f]{40}$/;
+const ZERO_SHA = /^0{40}$/;
 const Repo = z.object({ full_name: z.string() });
+
+/** The largest pull request number the agent accepts. */
+export const MAX_PULL_REQUEST = 999999;
+
+/** Whether a string is an instant the agent will accept (RFC 3339, as GitHub writes commit timestamps). */
+export function isInstant(value: string | null | undefined): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+/** The name of the preview of a pull request, as the agent names it. */
+export const previewName = (pr: number): string => `pr-${pr}`;
+
+// ---- Push -----------------------------------------------------------------------------------------------------------------
+
+export const PushPayload = z.object({
+  ref: z.string(),
+  after: z.string(),
+  deleted: z.boolean().nullish(),
+  repository: Repo,
+  /** GitHub sends the time of the pushed commit here; it is what the lead time of a change is measured from. */
+  head_commit: z.object({ timestamp: z.string().nullish() }).nullish(),
+  /** The files each commit touched (at most the first 20 commits). Only `on.push.paths` reads them, so a shape GitHub changes must not refuse the delivery: it reads as "not said". */
+  commits: z
+    .array(z.object({ added: z.array(z.string()).nullish(), modified: z.array(z.string()).nullish(), removed: z.array(z.string()).nullish() }))
+    .nullish()
+    .catch(undefined),
+});
+export type PushPayload = z.infer<typeof PushPayload>;
+
+/** A branch or a tag moved to a commit. */
+export interface AcceptedPush {
+  repo: string;
+  /** "branch" for refs/heads/*, "tag" for refs/tags/*. */
+  kind: "branch" | "tag";
+  /** The branch or tag name, without its prefix. */
+  name: string;
+  sha: string;
+  /** When the commit was made (RFC 3339), when the payload said. */
+  committedAt?: string;
+  /** Every file the push touched; null when the payload does not say (no commits listed, or GitHub's limit of 20 was reached so more may have been left out). */
+  paths: string[] | null;
+}
+
+export type PushDecision = { accepted: true; push: AcceptedPush } | { accepted: false; reason: string };
+
+const BRANCH_REF = "refs/heads/";
+const TAG_REF = "refs/tags/";
+
+/** GitHub lists at most this many commits of a push in the payload; a push that lists them all may have had more. */
+const PUSH_COMMIT_LIMIT = 20;
+
+/** The files a push touched (added, modified or removed by any listed commit), or null when the payload cannot say which. */
+export function pushedPaths(commits: PushPayload["commits"]): string[] | null {
+  if (!commits || commits.length === 0 || commits.length >= PUSH_COMMIT_LIMIT) return null;
+  return [...new Set(commits.flatMap((c) => [...(c.added ?? []), ...(c.modified ?? []), ...(c.removed ?? [])]))];
+}
+
+/** Whether a push can deploy at all: it moves a branch or a tag (not deleting it) to a full commit. The reason is safe to show to the caller. */
+export function acceptPush(payload: PushPayload): PushDecision {
+  const kind = payload.ref.startsWith(BRANCH_REF) ? "branch" : payload.ref.startsWith(TAG_REF) ? "tag" : null;
+  if (kind === null) return { accepted: false, reason: "the push is not to a branch or a tag" };
+  const name = payload.ref.slice(kind === "branch" ? BRANCH_REF.length : TAG_REF.length);
+  if (name === "") return { accepted: false, reason: "the push has no branch name" };
+  if (payload.deleted === true || ZERO_SHA.test(payload.after)) return { accepted: false, reason: "the push deletes the ref" };
+  if (!SHA.test(payload.after)) return { accepted: false, reason: "the push has no full commit SHA" };
+  return {
+    accepted: true,
+    push: {
+      repo: payload.repository.full_name,
+      kind,
+      name,
+      sha: payload.after,
+      ...(isInstant(payload.head_commit?.timestamp) ? { committedAt: payload.head_commit.timestamp } : {}),
+      paths: pushedPaths(payload.commits),
+    },
+  };
+}
+
+// ---- Workflow run ---------------------------------------------------------------------------------------------------------
 
 /** The part of a `workflow_run` delivery the decision needs. */
 export const WorkflowRunPayload = z.object({
@@ -38,15 +136,14 @@ export const WorkflowRunPayload = z.object({
     id: z.number().int(),
     run_attempt: z.number().int().positive().nullish(),
     name: z.string().nullish(),
+    /** The workflow's file ("ci.yml"), which a project file may name instead of the display name. */
+    path: z.string().nullish(),
     conclusion: z.string().nullish(),
     event: z.string(),
     head_sha: z.string(),
     head_branch: z.string().nullish(),
     head_repository: Repo.nullish(),
-    /** GitHub sends the commit the run was for here; its timestamp is what the lead time of a change is measured from. */
     head_commit: z.object({ timestamp: z.string().nullish() }).nullish(),
-    // The pull requests the run belongs to. GitHub leaves it empty for runs from forks.
-    pull_requests: z.array(z.object({ number: z.number().int(), base: z.object({ ref: z.string() }).nullish() })).nullish(),
   }),
 });
 export type WorkflowRunPayload = z.infer<typeof WorkflowRunPayload>;
@@ -56,10 +153,10 @@ export interface AcceptedRun {
   repo: string;
   branch: string;
   sha: string;
-  workflow: string;
-  /** When the commit was made (RFC 3339), when the payload said; the agent records it for the lead time of a change. */
+  /** The workflow's display name and its file name, either of which a trigger may name. */
+  workflows: string[];
   committedAt?: string;
-  /** Identifies the run itself (repository, run id, attempt), taken from the signed body: every delivery of that run shares it. */
+  /** Identifies the run itself (repository, run id, attempt): every delivery of that run shares it. */
   runKey: string;
 }
 
@@ -67,42 +164,36 @@ export type RunDecision = { accepted: true; run: AcceptedRun } | { accepted: fal
 
 const PULL_REQUEST_EVENTS: Record<string, true> = { pull_request: true, pull_request_target: true };
 
-/**
- * Whether a run can trigger a deployment at all, whatever is linked: it completed with success, did not come from a
- * pull request or a fork, and names a full commit SHA. The reason is safe to show to the caller.
- */
+/** Whether a run can trigger a deployment at all: it completed with success, did not come from a pull request or a fork, and names a full commit. */
 export function acceptRun(payload: WorkflowRunPayload): RunDecision {
   const run = payload.workflow_run;
   if (payload.action !== "completed") return { accepted: false, reason: "the run has not completed" };
   if (run.conclusion !== "success") return { accepted: false, reason: "the run did not succeed" };
   if (Object.hasOwn(PULL_REQUEST_EVENTS, run.event)) return { accepted: false, reason: "pull request runs never deploy" };
-  if (run.head_repository?.full_name.toLowerCase() !== payload.repository.full_name.toLowerCase()) {
-    return { accepted: false, reason: "the run comes from a fork" };
-  }
+  if (run.head_repository?.full_name.toLowerCase() !== payload.repository.full_name.toLowerCase()) return { accepted: false, reason: "the run comes from a fork" };
   if (!SHA.test(run.head_sha)) return { accepted: false, reason: "the run has no full commit SHA" };
   if (!run.head_branch) return { accepted: false, reason: "the run is not on a branch" };
-  if (!run.name) return { accepted: false, reason: "the run has no workflow name" };
+  const file = run.path?.split("/").pop();
+  const workflows = [run.name, file].filter((w): w is string => typeof w === "string" && w !== "");
+  if (workflows.length === 0) return { accepted: false, reason: "the run names no workflow" };
   return {
     accepted: true,
     run: {
       repo: payload.repository.full_name,
       branch: run.head_branch,
       sha: run.head_sha,
-      workflow: run.name,
-      ...(isInstant(run.head_commit?.timestamp) ? { committedAt: run.head_commit?.timestamp } : {}),
+      workflows,
+      ...(isInstant(run.head_commit?.timestamp) ? { committedAt: run.head_commit.timestamp } : {}),
       runKey: `${payload.repository.full_name.toLowerCase()}#${run.id}#${run.run_attempt ?? 1}`,
     },
   };
 }
 
-/** Present on a delivery of a GitHub App installation: the one thing that says the App, not only the repository's webhook, sent it. */
-const Installation = z.object({ id: z.number().int() });
+// ---- Pull request ---------------------------------------------------------------------------------------------------------
 
-/** The part of a `pull_request` delivery the removal of a preview, and a build of its head, need. */
 export const PullRequestPayload = z.object({
   action: z.string(),
   repository: Repo,
-  installation: Installation.nullish(),
   pull_request: z.object({
     number: z.number().int(),
     head: z.object({ sha: z.string().nullish(), ref: z.string().nullish(), repo: Repo.nullish() }).nullish(),
@@ -111,167 +202,256 @@ export const PullRequestPayload = z.object({
 });
 export type PullRequestPayload = z.infer<typeof PullRequestPayload>;
 
-/** The largest pull request number the agent accepts. */
-export const MAX_PULL_REQUEST = 999999;
+export const validPullRequest = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= MAX_PULL_REQUEST;
 
-export function validPullRequest(n: number): boolean {
-  return Number.isInteger(n) && n >= 1 && n <= MAX_PULL_REQUEST;
-}
+/** What a pull request event asks for: a preview of its head, or the removal of the preview. */
+export type AcceptedPull =
+  | { action: "preview"; repo: string; number: number; sha: string; headBranch: string | null; base: string }
+  | { action: "remove"; repo: string; number: number; base: string | null };
 
-/** The name of the preview of a pull request of an app, as the agent names it. */
-export function previewName(app: string, pr: number): string {
-  return `${app}-pr-${pr}`;
-}
+export type PullDecision = { accepted: true; pull: AcceptedPull } | { accepted: false; reason: string };
 
-/** A finished, successful run of a workflow on a pull request of the repository itself: the thing that can create a preview. */
-export interface AcceptedPreviewRun {
-  repo: string;
-  /** The pull request's branch, as the run reports it. */
-  headBranch: string | null;
-  sha: string;
-  workflow: string;
-  runKey: string;
-  /** The pull requests the run belongs to (valid numbers only), with the branch each merges into. */
-  pullRequests: { number: number; base: string | null }[];
-}
-
-export type PreviewRunDecision = { accepted: true; run: AcceptedPreviewRun } | { accepted: false; reason: string };
+const PREVIEW_ACTIONS: Record<string, true> = { opened: true, reopened: true, synchronize: true };
 
 /**
- * Whether a run can create a preview at all, whatever is linked: it completed with success, came from a `pull_request`
- * event (never `pull_request_target`, which runs with the base's secrets), from a branch of the repository itself (no
- * forks), names a full commit SHA, and belongs to at least one pull request. The reason is safe to show to the caller.
+ * Whether a pull request event does anything: opened, reopened or pushed to creates (or renews) a preview, closed removes it.
+ * A head in another repository (a fork) never builds: its code is not the repository's. The reason is safe to show.
  */
-export function acceptPreviewRun(payload: WorkflowRunPayload): PreviewRunDecision {
-  const run = payload.workflow_run;
-  if (payload.action !== "completed") return { accepted: false, reason: "the run has not completed" };
-  if (run.conclusion !== "success") return { accepted: false, reason: "the run did not succeed" };
-  if (run.event !== "pull_request") return { accepted: false, reason: "only pull_request runs create previews" };
-  if (run.head_repository?.full_name.toLowerCase() !== payload.repository.full_name.toLowerCase()) {
-    return { accepted: false, reason: "the run comes from a fork" };
+export function acceptPull(payload: PullRequestPayload): PullDecision {
+  const { pull_request: pull } = payload;
+  if (!validPullRequest(pull.number)) return { accepted: false, reason: "the pull request number is out of range" };
+  const repo = payload.repository.full_name;
+  if (payload.action === "closed") return { accepted: true, pull: { action: "remove", repo, number: pull.number, base: pull.base?.ref ?? null } };
+  if (!Object.hasOwn(PREVIEW_ACTIONS, payload.action)) return { accepted: false, reason: "only opened, reopened, updated and closed pull requests matter" };
+  const lower = repo.toLowerCase();
+  const head = pull.head?.repo?.full_name.toLowerCase();
+  const baseRepo = pull.base?.repo?.full_name.toLowerCase() ?? lower;
+  if (head === undefined || head !== lower || baseRepo !== lower) return { accepted: false, reason: "the pull request comes from a fork" };
+  const sha = pull.head?.sha;
+  if (!sha || !SHA.test(sha)) return { accepted: false, reason: "the pull request has no full commit SHA" };
+  if (!pull.base?.ref) return { accepted: false, reason: "the pull request has no base branch" };
+  return { accepted: true, pull: { action: "preview", repo, number: pull.number, sha, headBranch: pull.head?.ref ?? null, base: pull.base.ref } };
+}
+
+// ---- Globs ----------------------------------------------------------------------------------------------------------------
+
+const escapeRegExp = (text: string): string => text.replace(/[.+^${}()|[\]\\?]/g, "\\$&");
+
+/**
+ * A glob as a regular expression: `*` is any run of characters inside one path segment, `**` any run across segments. A `**`
+ * followed by a slash also stands for no directory at all, so that `**` + `/x.ts` matches `x.ts` as well as `a/b/x.ts`.
+ * Everything else is literal.
+ */
+function globRegExp(glob: string): RegExp {
+  let out = "";
+  for (let i = 0; i < glob.length; i++) {
+    if (glob.startsWith("**/", i)) {
+      out += "(?:.*/)?";
+      i += 2;
+    } else if (glob.startsWith("**", i)) {
+      out += ".*";
+      i += 1;
+    } else if (glob[i] === "*") out += "[^/]*";
+    else out += escapeRegExp(glob[i]);
   }
-  if (!SHA.test(run.head_sha)) return { accepted: false, reason: "the run has no full commit SHA" };
-  if (!run.name) return { accepted: false, reason: "the run has no workflow name" };
-  const seen = new Set<number>();
-  const pullRequests: AcceptedPreviewRun["pullRequests"] = [];
-  for (const pr of run.pull_requests ?? []) {
-    if (!validPullRequest(pr.number) || seen.has(pr.number)) continue;
-    seen.add(pr.number);
-    pullRequests.push({ number: pr.number, base: pr.base?.ref ?? null });
-  }
-  if (pullRequests.length === 0) return { accepted: false, reason: "the run belongs to no pull request" };
+  return new RegExp(`^${out}$`);
+}
+
+/** Whether a name (a branch, a tag, a changed file) matches a glob of a trigger. */
+export const globMatches = (glob: string, name: string): boolean => globRegExp(glob).test(name);
+
+// ---- Which projects and services a delivery concerns ------------------------------------------------------------------------
+
+/** One project of one server whose file names the repository as its source. */
+export interface RepoTarget {
+  serverId: string;
+  serverName: string;
+  project: string;
+  /** source.branch: the branch a trigger without branches means. */
+  branch: string | undefined;
+  /** The services that apply to the server, in declared environments (a preview's own are not listed: a preview follows its template). */
+  services: ServiceView[];
+  /** The names of the environments that generate one environment per pull request. */
+  templates: string[];
+  /** The names of the previews that exist (`pr-<n>`). */
+  previews: string[];
+}
+
+const sameRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+function targetOf(snapshot: ServerSnapshot, p: ProjectView): RepoTarget {
+  const kind = new Map(p.environments.map((e) => [e.name, e.kind]));
   return {
-    accepted: true,
-    run: {
-      repo: payload.repository.full_name,
-      headBranch: run.head_branch ?? null,
-      sha: run.head_sha,
-      workflow: run.name,
-      ...(isInstant(run.head_commit?.timestamp) ? { committedAt: run.head_commit?.timestamp } : {}),
-      runKey: `${payload.repository.full_name.toLowerCase()}#${run.id}#${run.run_attempt ?? 1}`,
-      pullRequests,
-    },
+    serverId: snapshot.server.id,
+    serverName: snapshot.server.name,
+    project: p.name,
+    branch: p.source?.branch || undefined,
+    services: p.services.filter((s) => s.enabled && kind.get(s.env) === "declared"),
+    templates: p.environments.filter((e) => e.kind === "template" && e.enabled).map((e) => e.name),
+    previews: p.environments.filter((e) => e.kind === "instance").map((e) => e.name),
   };
 }
 
-/** What an app's link says about previews. */
-export interface PreviewLink {
-  repo: string;
-  /** The branch pull requests must merge into. */
-  branch: string;
-  /** The workflow whose success on a pull request creates its preview; null when previews are off. */
-  previewsWorkflow: string | null;
-}
-
 /**
- * The pull requests of an accepted run that this link makes a preview for: previews are on, same repository (any
- * case), same workflow name, and the pull request merges into the linked branch.
+ * The index from a repository to what declares it: every enabled project of every server whose `source.repo` is this
+ * repository (any letter case). Rebuilt from the snapshots at each delivery: the cache is the index, so there is nothing to
+ * keep in step.
  */
-export function previewPullRequests(link: PreviewLink, run: AcceptedPreviewRun): number[] {
-  if (link.previewsWorkflow === null || link.previewsWorkflow !== run.workflow || link.repo.toLowerCase() !== run.repo.toLowerCase()) return [];
-  return run.pullRequests.filter((pr) => pr.base === link.branch).map((pr) => pr.number);
+export function targetsFor(snapshots: readonly ServerSnapshot[], repo: string): RepoTarget[] {
+  return snapshots.flatMap((snapshot) => snapshot.projects.filter((p) => p.enabled && p.source?.repo && sameRepo(p.source.repo, repo)).map((p) => targetOf(snapshot, p)));
 }
 
-/**
- * Whether to deploy `sha` to a preview that serves `servingRef`. A preview follows its pull request, which is
- * force-pushed as a matter of course, so unlike an app only a commit GitHub proves older (a run that finished late)
- * or the one already serving is skipped; with no comparison the commit deploys.
- */
-export function decidePreviewDeploy(args: { sha: string; servingRef: string | null; comparison: Comparison | null }): DeployDecision {
-  if (args.servingRef !== null && refIsCommit(args.servingRef, args.sha)) return { deploy: false, reason: "already serving" };
-  const { comparison } = args;
-  if (comparison && comparison.aheadBy === 0 && comparison.behindBy > 0) return { deploy: false, reason: "older than what is serving" };
-  return { deploy: true };
+/** One deployment a delivery asks for. */
+export interface DeployAction {
+  kind: "deploy";
+  serverId: string;
+  serverName: string;
+  project: string;
+  service: string;
+  env: string;
+  sha: string;
+  /** Absent for a tag. */
+  branch?: string;
+  trigger: "push" | "tag" | "workflow";
+  committedAt?: string;
+  /** The key that makes a second delivery of the same event the same deployment: the run key of the event. */
+  runKey: string;
 }
 
-/** What an app's link says about automatic deploys. */
-export interface AutoDeployLink {
-  repo: string;
-  branch: string;
-  /** The workflow whose success deploys; null when automatic deploys are off. */
-  autoDeployWorkflow: string | null;
+/** A preview a delivery asks to create or renew. */
+export interface PreviewAction {
+  kind: "preview";
+  serverId: string;
+  serverName: string;
+  project: string;
+  template: string;
+  /** `pr-<n>`. */
+  name: string;
+  /** Every service of the project, each deployed at this commit: a pull request environment deploys all its services together. */
+  services: string[];
+  sha: string;
+  headBranch: string | null;
+  runKey: string;
 }
 
-/** Whether an accepted run is the one this link waits for: same repository (any case), same branch, same workflow name. */
-export function linkMatchesRun(link: AutoDeployLink, run: AcceptedRun): boolean {
-  return link.autoDeployWorkflow !== null && link.repo.toLowerCase() === run.repo.toLowerCase() && link.branch === run.branch && link.autoDeployWorkflow === run.workflow;
+/** A preview a delivery asks to remove. It has no event key: closing, reopening and closing again are three removals, each its own delivery. */
+export interface RemoveAction {
+  kind: "remove";
+  serverId: string;
+  serverName: string;
+  project: string;
+  name: string;
 }
 
-export type DeployDecision = { deploy: true } | { deploy: false; reason: string };
+export type Action = DeployAction | PreviewAction | RemoveAction;
 
-/** Why GitHub's compare gave no answer, when it was not available for the decision. */
-export type ComparisonProblem = "no_token" | "failed";
+/** Something the delivery matched that does nothing, and why: shown in the answer, so a missed deploy is explained. */
+export interface Skipped {
+  serverName: string;
+  project: string;
+  service?: string;
+  reason: string;
+}
 
-/**
- * Whether to deploy `sha` given what the app serves. `comparison` is GitHub's view of `sha` against the serving
- * commit (`aheadBy`: how many commits the new one has over the serving one, `behindBy` the opposite); null when it
- * was not asked or could not be answered, and `problem` says which.
- *
- * A run that finishes late must not roll the app back, so the order is never assumed: when the app serves anything
- * (a commit, a tag, a digest) and the new commit cannot be placed against it (no token, the serving image is not
- * tagged with a commit, the compare failed or timed out) or the histories diverged, the run is skipped with the
- * reason. The one exception is an app that serves nothing yet: its first deployment has nothing to be older than.
- */
-export function decideDeploy(args: { sha: string; servingRef: string | null; comparison: Comparison | null; problem?: ComparisonProblem }): DeployDecision {
-  if (args.servingRef === null) return { deploy: true };
-  if (refIsCommit(args.servingRef, args.sha)) return { deploy: false, reason: "already serving" };
-  const { comparison } = args;
-  if (comparison) {
-    if (comparison.aheadBy > 0 && comparison.behindBy > 0) {
-      return { deploy: false, reason: "the history diverged from what is serving (a force push?), so which is newer is unknown" };
+export interface Plan {
+  actions: Action[];
+  skipped: Skipped[];
+}
+
+/** The branches a service's push trigger means: its own list, or the project's source branch. */
+const branchesOf = (s: ServiceView, target: RepoTarget): string[] => (s.triggers.push_branches.length > 0 ? s.triggers.push_branches : target.branch ? [target.branch] : []);
+
+function deployBase(target: RepoTarget, s: ServiceView): Pick<DeployAction, "kind" | "serverId" | "serverName" | "project" | "service" | "env"> {
+  return { kind: "deploy", serverId: target.serverId, serverName: target.serverName, project: s.project, service: s.service, env: s.env };
+}
+
+/** What a push does: the services whose `push` trigger matches the branch and, when it lists paths, a changed file; or whose `tag` glob matches the tag. */
+export function planPush(targets: readonly RepoTarget[], push: AcceptedPush): Plan {
+  const plan: Plan = { actions: [], skipped: [] };
+  const runKey = `${push.repo.toLowerCase()}#push#${push.sha}`;
+  for (const target of targets) {
+    for (const s of target.services) {
+      const t = s.triggers;
+      const skip = (reason: string): void => void plan.skipped.push({ serverName: target.serverName, project: target.project, service: `${s.service}@${s.env}`, reason });
+      if (push.kind === "tag") {
+        if (!t.tag) continue;
+        if (!globMatches(t.tag, push.name)) skip(`the tag ${push.name} does not match ${t.tag}`);
+        else plan.actions.push({ ...deployBase(target, s), sha: push.sha, trigger: "tag", ...(push.committedAt ? { committedAt: push.committedAt } : {}), runKey: `${runKey}#${s.env}` });
+        continue;
+      }
+      if (!t.push) continue;
+      const branches = branchesOf(s, target);
+      if (!branches.some((b) => globMatches(b, push.name))) {
+        skip(branches.length === 0 ? "its push trigger names no branch and the project's source has none" : `${push.name} is not one of its branches`);
+      } else if (t.push_paths.length > 0 && push.paths !== null && !push.paths.some((path) => t.push_paths.some((glob) => globMatches(glob, path)))) {
+        // A push whose files are not known deploys: a deployment too many costs minutes, a missed one is a release nobody noticed was not made.
+        skip("no changed file matches its paths");
+      } else {
+        plan.actions.push({ ...deployBase(target, s), sha: push.sha, branch: push.name, trigger: "push", ...(push.committedAt ? { committedAt: push.committedAt } : {}), runKey: `${runKey}#${s.env}` });
+      }
     }
-    if (comparison.aheadBy === 0 && comparison.behindBy > 0) return { deploy: false, reason: "older than what is serving" };
-    return { deploy: true };
   }
-  let why: string;
-  if (commitOfRef(args.servingRef) === null) why = "the serving image is not tagged with a commit; deploy this commit once from the dashboard to start automatic deploys";
-  else if (args.problem === "no_token") why = "no GitHub token is connected to compare the commits";
-  else why = "GitHub's comparison of the commits failed or timed out";
-  return { deploy: false, reason: `ordering unknown, skipped: ${why}` };
+  return plan;
 }
 
-/**
- * What a delivery did to an app. `pending`: claimed, being handled right now. `unknown`: the deploy request got no
- * answer in time, so the deployment may have started; it blocks a second deployment of the same commit until the
- * app can be read again.
- */
-export type DeliveryOutcome = "pending" | "deployed" | "skipped" | "failed" | "unknown";
-
-/** What a closed pull request did to one preview: removed, or why not. */
-export interface RemovalResult {
-  server: string;
-  app: string;
-  outcome: "removed" | "skipped" | "failed" | "unknown";
-  detail: string;
+/** What a finished CI run does: the services whose `workflow` trigger names it, on the branch the project's source says. */
+export function planRun(targets: readonly RepoTarget[], run: AcceptedRun): Plan {
+  const plan: Plan = { actions: [], skipped: [] };
+  for (const target of targets) {
+    for (const s of target.services) {
+      const wanted = s.triggers.workflow;
+      if (!wanted || !run.workflows.includes(wanted)) continue;
+      if (target.branch !== undefined && target.branch !== run.branch) {
+        plan.skipped.push({ serverName: target.serverName, project: target.project, service: `${s.service}@${s.env}`, reason: `the run is on ${run.branch}, the project's source is ${target.branch}` });
+        continue;
+      }
+      plan.actions.push({ ...deployBase(target, s), sha: run.sha, branch: run.branch, trigger: "workflow", ...(run.committedAt ? { committedAt: run.committedAt } : {}), runKey: `${run.runKey}#${s.env}` });
+    }
+  }
+  return plan;
 }
 
-export interface DeliveryResult {
-  server: string;
-  app: string;
-  outcome: DeliveryOutcome;
-  detail: string;
-  deployment_id?: string;
+/** What a pull request does: creates or renews the preview in the project's template environment, or removes it. */
+export function planPull(targets: readonly RepoTarget[], pull: AcceptedPull): Plan {
+  const plan: Plan = { actions: [], skipped: [] };
+  const name = previewName(pull.number);
+  for (const target of targets) {
+    const skip = (reason: string): void => void plan.skipped.push({ serverName: target.serverName, project: target.project, reason });
+    if (pull.action === "remove") {
+      if (target.previews.includes(name)) plan.actions.push({ kind: "remove", serverId: target.serverId, serverName: target.serverName, project: target.project, name });
+      continue;
+    }
+    if (target.templates.length === 0) continue;
+    if (target.templates.length > 1) {
+      skip("it has several environments that generate previews, so the pull request cannot say which one it is for");
+      continue;
+    }
+    if (target.branch !== undefined && target.branch !== pull.base) {
+      skip(`the pull request merges into ${pull.base}, the project's source is ${target.branch}`);
+      continue;
+    }
+    const services = [...new Set(target.services.map((s) => s.service))].sort();
+    if (services.length === 0) {
+      skip("it has no service to deploy in a preview");
+      continue;
+    }
+    plan.actions.push({
+      kind: "preview",
+      serverId: target.serverId,
+      serverName: target.serverName,
+      project: target.project,
+      template: target.templates[0],
+      name,
+      services,
+      sha: pull.sha,
+      headBranch: pull.headBranch,
+      runKey: `${pull.repo.toLowerCase()}#pr${pull.number}#${pull.sha}`,
+    });
+  }
+  return plan;
 }
+
+// ---- Where the dashboard is reached from ---------------------------------------------------------------------------------
 
 export interface OriginArgs {
   publicUrl: URL | null;
@@ -304,126 +484,4 @@ export function dashboardOrigin(args: OriginArgs): string | null {
 export function webhookUrl(args: OriginArgs): string | null {
   const origin = dashboardOrigin(args);
   return origin === null ? null : new URL(WEBHOOK_PATH, origin).toString();
-}
-
-/** The part of a `push` delivery a build needs. */
-export const PushPayload = z.object({
-  ref: z.string(),
-  after: z.string(),
-  deleted: z.boolean().nullish(),
-  repository: Repo,
-  installation: Installation.nullish(),
-  /** GitHub sends the time of the pushed commit here; it is what the lead time of a change is measured from. */
-  head_commit: z.object({ timestamp: z.string().nullish() }).nullish(),
-});
-export type PushPayload = z.infer<typeof PushPayload>;
-
-/** A push of a commit to a branch of a repository the GitHub App is installed on: the thing that can start a build. */
-export interface AcceptedPush {
-  repo: string;
-  branch: string;
-  sha: string;
-  /** When the commit was made (RFC 3339), when the payload said; the agent records it for the lead time of a change. */
-  committedAt?: string;
-  /** `<repo>#push#<sha>`: every delivery of this push, and a redelivery under a new id, shares it. */
-  runKey: string;
-}
-
-export type PushDecision = { accepted: true; push: AcceptedPush } | { accepted: false; reason: string };
-
-const BRANCH_REF = "refs/heads/";
-
-/** Whether a string is an instant the agent will accept (RFC 3339, as GitHub writes commit timestamps). */
-export function isInstant(value: string | null | undefined): value is string {
-  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(value) && !Number.isNaN(Date.parse(value));
-}
-
-/**
- * Whether a push can start a build at all, whatever is linked: it updates a branch (not a tag), does not delete it,
- * names a full commit SHA, and came through an App installation. The reason is safe to show to the caller.
- */
-export function acceptPush(payload: PushPayload): PushDecision {
-  if (!payload.ref.startsWith(BRANCH_REF) || payload.ref.length === BRANCH_REF.length) return { accepted: false, reason: "the push is not to a branch" };
-  if (payload.deleted === true || /^0{40}$/.test(payload.after)) return { accepted: false, reason: "the push deletes the branch" };
-  if (!SHA.test(payload.after)) return { accepted: false, reason: "the push has no full commit SHA" };
-  if (!payload.installation) return { accepted: false, reason: "the push did not come through the GitHub App" };
-  return {
-    accepted: true,
-    push: {
-      repo: payload.repository.full_name,
-      branch: payload.ref.slice(BRANCH_REF.length),
-      sha: payload.after,
-      ...(isInstant(payload.head_commit?.timestamp) ? { committedAt: payload.head_commit?.timestamp } : {}),
-      runKey: `${payload.repository.full_name.toLowerCase()}#push#${payload.after}`,
-    },
-  };
-}
-
-/** A pull request opened or updated from a branch of the repository itself, through the GitHub App: the thing that can start a preview build. */
-export interface AcceptedPullBuild {
-  repo: string;
-  number: number;
-  sha: string;
-  headBranch: string | null;
-  /** The branch the pull request merges into. */
-  base: string;
-  /** `<repo>#pr<n>#<sha>`. */
-  runKey: string;
-}
-
-export type PullBuildDecision = { accepted: true; pull: AcceptedPullBuild } | { accepted: false; reason: string };
-
-const BUILD_ACTIONS: Record<string, true> = { opened: true, reopened: true, synchronize: true };
-
-/**
- * Whether a pull request event can start a preview build at all, whatever is linked: opened, reopened or pushed to,
- * with a head commit in the repository itself (a fork, or a head repository that no longer exists, never builds),
- * through an App installation. The reason is safe to show to the caller.
- */
-export function acceptPullBuild(payload: PullRequestPayload): PullBuildDecision {
-  const { pull_request: pull } = payload;
-  if (!Object.hasOwn(BUILD_ACTIONS, payload.action)) return { accepted: false, reason: "only opened, reopened and updated pull requests are built" };
-  if (!validPullRequest(pull.number)) return { accepted: false, reason: "the pull request number is out of range" };
-  if (!payload.installation) return { accepted: false, reason: "the pull request did not come through the GitHub App" };
-  const repo = payload.repository.full_name.toLowerCase();
-  const head = pull.head?.repo?.full_name.toLowerCase();
-  const baseRepo = pull.base?.repo?.full_name.toLowerCase() ?? repo;
-  if (head === undefined || head !== repo || baseRepo !== repo) return { accepted: false, reason: "the pull request comes from a fork" };
-  const sha = pull.head?.sha;
-  if (!sha || !SHA.test(sha)) return { accepted: false, reason: "the pull request has no full commit SHA" };
-  if (!pull.base?.ref) return { accepted: false, reason: "the pull request has no base branch" };
-  return {
-    accepted: true,
-    pull: {
-      repo: payload.repository.full_name,
-      number: pull.number,
-      sha,
-      headBranch: pull.head?.ref ?? null,
-      base: pull.base.ref,
-      runKey: `${repo}#pr${pull.number}#${sha}`,
-    },
-  };
-}
-
-/** What an app's link says about builds from the GitHub App. */
-export interface BuildLink {
-  repo: string;
-  branch: string;
-  buildOnPush: boolean;
-  buildPreviews: boolean;
-}
-
-/** Whether a push is the one this link builds: the mode is on, same repository (any case), same branch. */
-export function linkBuildsPush(link: BuildLink, push: AcceptedPush): boolean {
-  return link.buildOnPush && link.repo.toLowerCase() === push.repo.toLowerCase() && link.branch === push.branch;
-}
-
-/** Whether a pull request is one this link builds a preview for: the mode is on, same repository (any case), merging into the linked branch. */
-export function linkBuildsPull(link: BuildLink, pull: AcceptedPullBuild): boolean {
-  return link.buildPreviews && link.repo.toLowerCase() === pull.repo.toLowerCase() && link.branch === pull.base;
-}
-
-/** Whether a run key belongs to a build started by the GitHub App (a push or a pull request), not to a CI workflow run (`<repo>#<run id>#<attempt>`). */
-export function isBuildRunKey(runKey: string | null): boolean {
-  return runKey !== null && /#(push|pr[0-9]+)#[0-9a-f]{40}$/.test(runKey);
 }

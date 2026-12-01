@@ -1,0 +1,61 @@
+{
+  "actor": "api",
+  "change_id": "<change-2>",
+  "created_at": "2026-01-01T00:00:00Z",
+  "detail": {
+    "image": "ghcr.io/example/blog:missing",
+    "inputs": "<hash>"
+  },
+  "env": "production",
+  "error": "docker: status 404: manifest for ghcr.io/example/blog:missing not found: manifest unknown: manifest unknown",
+  "finished_at": "2026-01-01T00:00:00Z",
+  "id": "<deployment-2>",
+  "kind": "container",
+  "project": "blog",
+  "service": "web",
+  "serving_version": "ghcr.io/example/blog:latest",
+  "started_at": "2026-01-01T00:00:00Z",
+  "status": "failed",
+  "steps": [
+    {
+      "detail": "nothing to download",
+      "finished_at": "2026-01-01T00:00:00Z",
+      "name": "source",
+      "status": "skipped"
+    },
+    {
+      "finished_at": "2026-01-01T00:00:00Z",
+      "name": "before_build",
+      "status": "skipped"
+    },
+    {
+      "detail": "docker: status 404: manifest for ghcr.io/example/blog:missing not found: manifest unknown: manifest unknown",
+      "finished_at": "2026-01-01T00:00:00Z",
+      "name": "build",
+      "started_at": "2026-01-01T00:00:00Z",
+      "status": "failed"
+    },
+    {
+      "name": "before_activate",
+      "status": "skipped"
+    },
+    {
+      "name": "activate",
+      "status": "skipped"
+    },
+    {
+      "name": "verify",
+      "status": "skipped"
+    },
+    {
+      "name": "after_activate",
+      "status": "skipped"
+    },
+    {
+      "name": "live",
+      "status": "skipped"
+    }
+  ],
+  "trigger": "api",
+  "version": "ghcr.io/example/blog:missing"
+}

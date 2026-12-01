@@ -40,7 +40,7 @@ const CLIENT_SECRET = "client-secret-from-github";
 
 beforeEach(() => {
   resetStepUp();
-  for (const table of ["integrations", "audit_log", "github_app_states", "login_failures"]) db().exec(`DELETE FROM ${table}`);
+  for (const table of ["connections", "audit_log", "github_app_states", "login_failures"]) db().exec(`DELETE FROM ${table}`);
   session = { id: "session-1" };
   process.env.KEELSON_PUBLIC_URL = ORIGIN;
   delete process.env.KEELSON_INSECURE_COOKIES;
@@ -149,7 +149,7 @@ describe("starting the flow", () => {
       setup_on_update: true,
       public: false,
       default_permissions: { contents: "read", statuses: "write", pull_requests: "read", metadata: "read" },
-      default_events: ["push", "pull_request"],
+      default_events: ["push", "workflow_run", "pull_request"],
     });
     expect(stateRows()).toHaveLength(1);
     const [line] = store.recentAudit(5);
@@ -213,10 +213,8 @@ describe("replacing an existing App", () => {
     expect(store.recentAudit(1)[0]!.detail).toContain("replacing");
   });
 
-  it("applies also when only a webhook secret exists, and not when nothing exists", async () => {
-    integrations.saveWebhookSecret("old-secret");
-    expect((await start()).error).toMatch(/Confirm/);
-    db().exec("DELETE FROM integrations");
+  it("does not ask for a confirmation for a webhook secret alone: it is not the App's, and nothing is replaced", async () => {
+    integrations.regenerateWebhookSecret();
     expect((await start()).start).toBeDefined();
   });
 
@@ -226,12 +224,12 @@ describe("replacing an existing App", () => {
     expect((await start({ confirmReplace: "on", password: PASSWORD })).error).toMatch(/Too many/);
   });
 
-  it("does not touch the stored App or secret by itself", async () => {
+  it("does not touch the stored App or the manual secret by itself", async () => {
     existing();
-    integrations.saveWebhookSecret("old-secret");
+    const manual = integrations.regenerateWebhookSecret();
     await start({ confirmReplace: "on", password: PASSWORD });
     expect(integrations.githubAppCredentials()).toEqual({ appId: "1", privateKey: PEM });
-    expect(integrations.webhookSecret()).toBe("old-secret");
+    expect(integrations.webhookSecrets()).toEqual([manual]);
   });
 });
 
@@ -249,9 +247,9 @@ describe("the callback", () => {
 
     expect(integrations.githubAppSummary()).toMatchObject({ appId: "4242", slug: "keelson-test", name: "Keelson test", owner: { login: "me", type: "User" } });
     expect(integrations.githubAppCredentials()).toEqual({ appId: "4242", privateKey: PEM });
-    expect(integrations.webhookSecret()).toBe(SECRET);
+    expect(integrations.webhookSecrets()).toEqual([SECRET]);
     expect(integrations.webhookSecretSince()).not.toBeNull();
-    const raw = JSON.stringify(db().prepare("SELECT * FROM integrations").all());
+    const raw = JSON.stringify(db().prepare("SELECT * FROM connections").all());
     for (const secret of [PEM.slice(40, 120), SECRET, CLIENT_SECRET, "Iv1.abc"]) expect(raw).not.toContain(secret);
     expect(stateRows()).toEqual([]);
   });
@@ -268,14 +266,14 @@ describe("the callback", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("replaces the previous App and the manual webhook secret, and says so in the audit", async () => {
-    integrations.saveGithubApp({ appId: "1", slug: "old-app", privateKey: PEM });
-    integrations.saveWebhookSecret("manual-secret");
+  it("replaces the previous App with the webhook secret that came with it, keeps the manual secret, and says so in the audit", async () => {
+    integrations.saveGithubApp({ appId: "1", slug: "old-app", privateKey: PEM, webhookSecret: "old-app-secret" });
+    const manual = integrations.regenerateWebhookSecret();
     stubConversion();
     const out = await start({ confirmReplace: "on", password: PASSWORD });
     await callback(`code=abcdef1234567890&state=${stateOf(out.start!.action)}`);
     expect(integrations.githubAppSummary()?.appId).toBe("4242");
-    expect(integrations.webhookSecret()).toBe(SECRET);
+    expect(integrations.webhookSecrets().sort()).toEqual([manual, SECRET].sort());
     expect(store.recentAudit(1)[0]!.detail).toContain("replacing");
   });
 
@@ -378,33 +376,5 @@ describe("refreshing", () => {
   it("needs a session", async () => {
     session = null;
     await expect(refreshInstallationsAction()).rejects.toBeInstanceOf(Error);
-  });
-});
-
-describe("the schema upgrade", () => {
-  it("adds the states table to a database at the version before it, leaving the rest alone", async () => {
-    const { DatabaseSync } = await import("node:sqlite");
-    const { openDatabase, SCHEMA_VERSION } = await import("@/lib/db");
-    const file = path.join(dir, "before-states.db");
-    const old = new DatabaseSync(file);
-    old.exec(`
-      CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, event TEXT NOT NULL, detail TEXT, ip TEXT);
-      INSERT INTO audit_log (at, event, detail, ip) VALUES (5, 'login', 'password', '1.1.1.1');
-      -- later migrations add columns to servers and to app_repos
-      CREATE TABLE servers (id TEXT PRIMARY KEY);
-      CREATE TABLE app_repos (server_id TEXT, app TEXT);
-      CREATE TABLE sessions (id TEXT PRIMARY KEY); -- a later migration adds the step-up column to it
-      PRAGMA user_version = 9;
-    `);
-    old.close();
-    const upgraded = openDatabase(file);
-    try {
-      expect((upgraded.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(SCHEMA_VERSION);
-      expect(upgraded.prepare("SELECT event FROM audit_log").all()).toEqual([{ event: "login" }]);
-      upgraded.prepare("INSERT INTO github_app_states (hash, session_id, created_at, expires_at) VALUES ('h', 's', 1, 2)").run();
-      expect(() => upgraded.prepare("INSERT INTO github_app_states (hash, session_id, created_at, expires_at) VALUES ('h', 's2', 1, 2)").run()).toThrow();
-    } finally {
-      upgraded.close();
-    }
   });
 });

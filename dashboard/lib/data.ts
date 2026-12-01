@@ -1,6 +1,6 @@
 import "server-only";
 import { notFound } from "next/navigation";
-import { AgentError } from "@/lib/agent";
+import { AgentError } from "@/lib/agent-core";
 import { getCredentials, type ServerCredentials } from "@/lib/servers";
 
 /** The server for a route parameter, or a 404. Credentials stay on the server. */

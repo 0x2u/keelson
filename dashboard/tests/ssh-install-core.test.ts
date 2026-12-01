@@ -37,18 +37,18 @@ describe("fingerprintOf", () => {
 });
 
 describe("parseProbe", () => {
-  const out = ["uid=1000", "machine=x86_64", "os=Debian GNU/Linux 13 (trixie)", "client=203.0.113.10", "docker=/usr/bin/docker", "systemd=yes", "nginx=/usr/sbin/nginx", "agent=", "sudo=passwordless"].join("\n");
+  const out = ["uid=1000", "machine=x86_64", "os=Debian GNU/Linux 13 (trixie)", "client=203.0.113.10", "docker=/usr/bin/docker", "systemd=yes", "agent=", "sudo=passwordless"].join("\n");
 
   it("reads what the server reported", () => {
     expect(parseProbe(out)).toEqual({
-      isRoot: false, os: "Debian GNU/Linux 13 (trixie)", machine: "x86_64", arch: "amd64", docker: true, systemd: true, nginx: true,
+      isRoot: false, os: "Debian GNU/Linux 13 (trixie)", machine: "x86_64", arch: "amd64", docker: true, systemd: true,
       sudo: "passwordless", clientIp: "203.0.113.10", installedAgent: null,
     });
   });
 
   it("treats missing facts as absent and unknown sudo as needing a password", () => {
     const p = parseProbe("uid=1000\nmachine=riscv64\nsudo=weird\n");
-    expect(p).toMatchObject({ docker: false, systemd: false, nginx: false, arch: null, sudo: "password", installedAgent: null });
+    expect(p).toMatchObject({ docker: false, systemd: false, arch: null, sudo: "password", installedAgent: null });
     expect(parseProbe("uid=0\nsudo=root\nagent=0.1.0\n")).toMatchObject({ isRoot: true, sudo: "root", installedAgent: "0.1.0" });
   });
 });
@@ -78,20 +78,19 @@ describe("parseBundle", () => {
 });
 
 describe("installCommand", () => {
-  const o = { name: "my vps", listenPort: 7443, nginx: true, openFirewall: true };
+  const o = { name: "my vps", listenPort: 7443, openFirewall: true };
 
   it("builds the command for each way of getting root, with every value quoted", () => {
     expect(installCommand("/tmp/d", "1.2.3.4", "9.9.9.9", o, "root")).toBe(
-      "'/tmp/d'/keelson-agent install --host '1.2.3.4' --name 'my vps' --listen '0.0.0.0:7443' --nginx --allow-from '9.9.9.9'",
+      "'/tmp/d'/keelson-agent install --host '1.2.3.4' --name 'my vps' --listen '0.0.0.0:7443' --no-enrolment-code --allow-from '9.9.9.9'",
     );
     expect(installCommand("/tmp/d", "h", "9.9.9.9", o, "passwordless")).toMatch(/^sudo -n '\/tmp\/d'\/keelson-agent install /);
     expect(installCommand("/tmp/d", "h", "9.9.9.9", o, "secret")).toMatch(/^sudo -S -p '' /);
   });
 
   it("never puts a password in the command line, skips what was not asked, and neutralises hostile names", () => {
-    const cmd = installCommand("/tmp/d", "h", "", { ...o, nginx: false, openFirewall: false, name: "x'; reboot #" }, "hunter2");
+    const cmd = installCommand("/tmp/d", "h", "", { ...o, openFirewall: false, name: "x'; reboot #" }, "hunter2");
     expect(cmd).not.toContain("hunter2");
-    expect(cmd).not.toContain("--nginx");
     expect(cmd).not.toContain("--allow-from");
     expect(cmd).toContain(`'x'\\''; reboot #'`);
   });
@@ -123,7 +122,7 @@ describe("parseUninstallReport", () => {
     dry_run: false,
     purge: true,
     removed: ["/usr/local/bin/keelson-agent"],
-    kept: ["/etc/nginx/keelson: nginx still uses its upstreams"],
+    kept: ["/etc/keelson/config: your projects stay"],
     containers: ["web-1: Up 3 hours"],
     problems: [],
   });
@@ -135,7 +134,7 @@ describe("parseUninstallReport", () => {
       dryRun: false,
       purge: true,
       removed: ["/usr/local/bin/keelson-agent"],
-      kept: ["/etc/nginx/keelson: nginx still uses its upstreams"],
+      kept: ["/etc/keelson/config: your projects stay"],
       containers: ["web-1: Up 3 hours"],
       problems: [],
     });

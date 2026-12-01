@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { ICONS } from "@/lib/icons";
-import type { StatsHistory as History } from "@/lib/agent-types";
+import type { StatsHistory as History } from "@/contract/types";
 import type { Loaded } from "@/lib/data";
 import { formatBytes } from "@/lib/format";
 import { RANGES, coverage, niceMax, rangeSeconds, shape, type Coverage, type Range } from "@/lib/history-core";
 import { cn } from "@/lib/utils";
-import { FOCUS_RING, FormCard } from "@/components/layout";
+import { FOCUS_RING } from "@/components/layout";
+import { Section } from "@/components/servers/ledger";
 import { EmptyState, Notice } from "@/components/states";
 import { RelativeTime } from "@/components/relative-time";
 
@@ -13,6 +14,7 @@ const WIDTH = 600;
 const HEIGHT = 120;
 
 function ago(seconds: number): string {
+  if (seconds >= 86400) return `${Math.round(seconds / 86400)} d ago`;
   return seconds >= 3600 ? `${Math.round(seconds / 3600)} h ago` : `${Math.round(seconds / 60)} min ago`;
 }
 
@@ -50,7 +52,7 @@ export function Chart<P extends { time: string }>({
           average {format(avg)} · peak {format(peak)}
         </span>
       </figcaption>
-      <div className="relative text-primary">
+      <div className="relative text-foreground">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
           preserveAspectRatio="none"
@@ -59,21 +61,21 @@ export function Chart<P extends { time: string }>({
           className="h-32 w-full overflow-visible"
         >
           {[0, 0.5, 1].map((f) => (
-            <line key={f} x1="0" x2={WIDTH} y1={HEIGHT * f} y2={HEIGHT * f} stroke="currentColor" opacity="0.12" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+            <line key={f} x1="0" x2={WIDTH} y1={HEIGHT * f} y2={HEIGHT * f} stroke="currentColor" opacity="0.10" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
           ))}
           {runs(s.area).map((a, i) => (
-            <polygon key={`a${i}`} points={a} fill="currentColor" opacity="0.12" />
+            <polygon key={`a${i}`} points={a} fill="currentColor" opacity="0.06" />
           ))}
           {runs(s.peak).map((p, i) => (
-            <polyline key={`p${i}`} points={p} fill="none" stroke="currentColor" opacity="0.35" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+            <polyline key={`p${i}`} points={p} fill="none" stroke="currentColor" opacity="0.3" strokeWidth="1" vectorEffect="non-scaling-stroke" />
           ))}
           {runs(s.line).map((l, i) => (
             <polyline key={`l${i}`} points={l} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           ))}
         </svg>
-        <span className="pointer-events-none absolute top-0 left-0 -translate-y-1/2 bg-card pr-1 text-[10px] text-muted-foreground tabular">{format(max)}</span>
+        <span className="pointer-events-none absolute top-0 left-0 -translate-y-1/2 bg-background pr-1 text-xs text-muted-foreground tabular">{format(max)}</span>
       </div>
-      <div className="flex justify-between text-[10px] text-muted-foreground">
+      <div className="flex justify-between text-xs text-muted-foreground">
         <span>{ago(rangeSeconds(range))}</span>
         <span>now</span>
       </div>
@@ -81,7 +83,7 @@ export function Chart<P extends { time: string }>({
   );
 }
 
-/** The switch of a card between ranges (1 h / 6 h / 24 h by default): links, so the range lives in the URL. */
+/** The switch of a card between ranges (24 h / 7 d / 30 d by default): links, so the range lives in the URL. */
 export function RangeNav<R extends string = Range>({ label, href, range, ranges = RANGES as unknown as readonly R[] }: { label: string; href: (r: R) => string; range: R; ranges?: readonly R[] }) {
   return (
     <nav aria-label={label} className="flex gap-1">
@@ -91,7 +93,7 @@ export function RangeNav<R extends string = Range>({ label, href, range, ranges 
           href={href(r)}
           scroll={false}
           aria-current={r === range ? "true" : undefined}
-          className={cn("rounded-md px-2.5 py-1 text-sm", FOCUS_RING, r === range ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/60")}
+          className={cn("rounded-sm px-2 py-0.5 text-sm tabular", FOCUS_RING, r === range ? "font-medium underline underline-offset-4" : "text-muted-foreground hover:text-foreground")}
         >
           {r}
         </Link>
@@ -119,8 +121,8 @@ export function CoverageNote({ coverage: c }: { coverage: Coverage }) {
   return null;
 }
 
-/** CPU and memory over the last hour, six hours or day, from what the agent recorded: the app's, across its deployments. */
-export async function StatsHistory({ href, range, history, title = "History" }: { href: (r: Range) => string; range: Range; history: Promise<Loaded<History | null>>; title?: string }) {
+/** CPU and memory of a service over a day, a week or a month, from what the agent recorded: across its deployments. */
+export async function StatsHistory({ href, range, history, title = "History" }: { href: (r: Range) => string; range: Range; history: Promise<Loaded<History>>; title?: string }) {
   const result = await history;
   const to = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
   const from = to - rangeSeconds(range) * 1000;
@@ -128,16 +130,10 @@ export async function StatsHistory({ href, range, history, title = "History" }: 
   let body;
   if (result.error !== undefined) {
     body = <Notice title="The history could not be read">{result.error}</Notice>;
-  } else if (result.data === null) {
-    body = (
-      <EmptyState icon={ICONS.history} title="This agent records no history">
-        The agent keeps it once deployments are enabled (it uses the agent&apos;s database), in a version that has the feature.
-      </EmptyState>
-    );
   } else if (result.data.points.length === 0) {
     body = (
       <EmptyState icon={ICONS.history} title="No samples yet">
-        The agent samples every running container every 30 seconds and keeps a day. A container that has just started shows up after its first sample.
+        The agent samples every running container every 30 seconds. A service that has just started shows up after its first sample.
       </EmptyState>
     );
   } else {
@@ -177,8 +173,9 @@ export async function StatsHistory({ href, range, history, title = "History" }: 
   }
 
   return (
-    <FormCard title={title} description="CPU is in percent of one core. The pale line is the peak inside each point." action={<RangeNav label="History range" href={href} range={range} />}>
+    <Section title={title} action={<RangeNav label="History range" href={href} range={range} />}>
+      <p className="max-w-prose text-sm text-muted-foreground">CPU is in percent of one core. The pale line is the peak inside each point.</p>
       {body}
-    </FormCard>
+    </Section>
   );
 }

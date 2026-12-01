@@ -1,6 +1,5 @@
 "use client";
 
-import { ICONS } from "@/lib/icons";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { deleteServerAction } from "@/app/actions";
@@ -8,7 +7,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { toastCopy } from "@/lib/toast-core";
 
-/** How the agent reaches this dashboard: it is reached at an address (direct), it connects out and runs apps (server), or it connects out and serves no traffic (machine). */
+/** How the agent reaches this dashboard: it is reached at an address (direct), it connects out and runs services (server), or it connects out and serves no traffic (machine). */
 export type ServerLink = "direct" | "server" | "machine";
 
 /** Forgetting a server only removes it from this dashboard: the agent keeps running. Asks for the name first. */
@@ -42,8 +41,7 @@ export function DeleteServerButton({ serverId, name, link = "direct" }: { server
         setOpen(next);
       }}
       trigger={
-        <Button variant="destructive">
-          <ICONS.remove />
+        <Button variant="outline">
           Remove server
         </Button>
       }

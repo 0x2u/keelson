@@ -1,14 +1,22 @@
 import "server-only";
-import { AgentError, agentFor, type AgentClient } from "@/lib/agent";
+import { AgentError } from "@/lib/agent-core";
+import { findRoute, errorBody, SERVER_ROUTES, splitPath, statusOf, type Call, type Route } from "@/lib/api-v1-core";
+import { FLEET_ROUTES } from "@/lib/api-v1-fleet";
+import { STREAM_ROUTES } from "@/lib/api-v1-streams";
 import { findApiToken, touchApiToken } from "@/lib/api-tokens";
 import { parseBearer, tokenAllows, tokenStatus, type ApiScope, type ApiToken } from "@/lib/api-tokens-core";
 import { audit, isLoginBlocked, loginBlockedForMs, recordLoginFailure } from "@/lib/auth/store";
 import { requestIp } from "@/lib/client-ip";
-import { getCredentials, type ServerCredentials } from "@/lib/servers";
+import { refreshServer } from "@/lib/fleet-cache";
+import { fromError, type OpResult } from "@/lib/ops/result";
+import { actorOf, tokenContext } from "@/lib/ops/token-context";
+import { getCredentials } from "@/lib/servers";
 
-// The REST API under /api/v1: every route authenticates itself with a bearer token (the proxy lets these paths
-// through without a session, like the webhook). This file is the one place that decides who may call, and how a
-// failure is told.
+// The REST API under /api/v1: one route of Next (app/api/v1/[...path]) hands every request here. The proxy lets these paths
+// through without a session, so this file is the one place that decides who may call (a bearer token, its scope, its servers),
+// finds what is asked in the table of lib/api-v1-core.ts, and tells how it went.
+
+const ROUTES: readonly Route[] = [...FLEET_ROUTES, ...SERVER_ROUTES, ...STREAM_ROUTES];
 
 /** Every response is JSON and is never cached: it may be about a deployment that is running. */
 export function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
@@ -31,21 +39,9 @@ export interface Caller {
 
 export type Gate = { ok: true; caller: Caller } | { ok: false; response: Response };
 
-/** The label that stands for a token in the dashboard's audit log. */
-export function actorOf(token: Pick<ApiToken, "name">): string {
-  return `token:${token.name}`;
-}
-
-/** The same label for the agent's audit log: printable ASCII only, so it can travel in a header. */
-function agentActorOf(token: Pick<ApiToken, "name">): string {
-  return actorOf(token).replace(/[^\x20-\x7e]/g, "?");
-}
-
-const UNAUTHORIZED = "unauthorized";
-
 function unauthorized(ip: string): Gate {
   recordLoginFailure(throttleKey(ip));
-  return { ok: false, response: failure(401, UNAUTHORIZED, { "WWW-Authenticate": 'Bearer realm="keelson"' }) };
+  return { ok: false, response: failure(401, "unauthorized", { "WWW-Authenticate": 'Bearer realm="keelson"' }) };
 }
 
 /**
@@ -75,67 +71,73 @@ export function authenticate(request: Request, need: { scope: ApiScope; serverId
   return { ok: true, caller: { token, ip } };
 }
 
-/** What a token may see: the registry filtered by its server list. */
-export function visibleTo(token: ApiToken, id: string): boolean {
-  return token.servers === null || token.servers.includes(id);
-}
+const BODY_MAX = 1024 * 1024;
+/** What the agent accepts as the key of an idempotent write: printable, no spaces. */
+const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,128}$/;
 
-/** A thrown failure becomes a response: nothing but a short reason ever leaves, never a stack or a credential. */
-export function toResponse(err: unknown): Response {
-  if (err instanceof AgentError) {
-    if (err.status === 0) return failure(502, `agent unreachable: ${err.message.replace(/^cannot reach the agent: /, "")}`);
-    if (err.status === 400 || err.status === 404 || err.status === 409) return failure(err.status, err.message);
-    return failure(502, `agent error: ${err.message}`);
+/** The JSON body of a request, read up to a limit; undefined for none. A body that is too long or not JSON is answered at once. */
+async function readBody(request: Request): Promise<{ body: unknown } | { response: Response }> {
+  if (Number(request.headers.get("content-length") ?? 0) > BODY_MAX) return { response: failure(413, "the body is too long") };
+  const reader = request.body?.getReader();
+  if (!reader) return { body: undefined };
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > BODY_MAX) {
+      await reader.cancel();
+      return { response: failure(413, "the body is too long") };
+    }
+    chunks.push(value);
   }
-  console.error("api v1:", err);
-  return failure(500, "internal error");
-}
-
-export interface ServerCall {
-  caller: Caller;
-  server: ServerCredentials;
-  agent: AgentClient;
-  request: Request;
-}
-
-/** A route about one server: authenticates, finds the server, and turns failures into answers. */
-export async function serverRoute(
-  request: Request,
-  serverId: string,
-  scope: ApiScope,
-  run: (call: ServerCall) => Promise<Response>,
-): Promise<Response> {
-  const gate = authenticate(request, { scope, serverId });
-  if (!gate.ok) return gate.response;
-  const server = getCredentials(serverId);
-  if (!server) return failure(404, "server not found");
+  const text = Buffer.concat(chunks).toString("utf8");
+  if (text.trim() === "") return { body: undefined };
   try {
-    return await run({ caller: gate.caller, server, agent: agentFor(server, agentActorOf(gate.caller.token)), request });
-  } catch (err) {
-    return toResponse(err);
+    return { body: JSON.parse(text) as unknown };
+  } catch {
+    return { response: json(400, { error: "the body is not JSON", code: "invalid" }) };
   }
 }
 
-/** A route not about one server (the list of servers, projects, audit). */
-export async function fleetRoute(
-  request: Request,
-  scope: ApiScope,
-  run: (caller: Caller) => Promise<Response>,
-  options: { unrestricted?: boolean } = {},
-): Promise<Response> {
-  const gate = authenticate(request, { scope, ...options });
+/** An operation's answer as a response: nothing to say is 204, a failure keeps what the caller needs and nothing else. */
+function answer(result: OpResult<unknown>): Response {
+  if (!result.ok) return json(statusOf(result.error), errorBody(result.error));
+  return result.value === undefined || result.value === null ? new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } }) : json(200, result.value);
+}
+
+/** Answers one request of the API. */
+export async function handle(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const segments = splitPath(url.pathname);
+  const found = segments === null ? ({ found: "none" } as const) : findRoute(ROUTES, request.method, segments);
+  if (found.found === "none") return failure(404, "not found");
+  if (found.found === "method") return failure(405, "method not allowed", { Allow: found.allow.join(", ") });
+
+  const { route, params } = found;
+  const gate = authenticate(request, { scope: route.scope, serverId: params.server, unrestricted: route.on === "fleet" && route.unrestricted });
   if (!gate.ok) return gate.response;
-  try {
-    return await run(gate.caller);
-  } catch (err) {
-    return toResponse(err);
-  }
-}
+  const { token, ip } = gate.caller;
 
-/** A whole number between `min` and `max` from a query parameter; the default when it is absent; null when it is invalid. */
-export function intParam(value: string | null, fallback: number, min: number, max: number): number | null {
-  if (value === null || value === "") return fallback;
-  if (!/^\d{1,9}$/.test(value)) return null;
-  const n = Number(value);
-  return n >= min && n <= max ? n : null;
+  const read = request.method === "GET";
+  const sent = read ? { body: undefined } : await readBody(request);
+  if ("response" in sent) return sent.response;
+  const idempotencyKey = request.headers.get("idempotency-key") ?? undefined;
+  if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY.test(idempotencyKey)) return json(400, { error: "the Idempotency-Key is 1 to 128 printable characters", code: "invalid" });
+  const call: Call = { params, query: url.searchParams, body: sent.body, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) };
+
+  try {
+    if (route.on === "fleet") return answer(await route.run(token, call));
+    const server = getCredentials(params.server);
+    if (!server) return failure(404, "server not found");
+    const result = await route.run(tokenContext(server, token, ip), call);
+    // What a write changed is read again, so the dashboard's pages show it now and not at the next event.
+    if (result.ok && !read) await refreshServer(server.id).catch((err) => console.error("api v1: refresh:", err));
+    return answer(result);
+  } catch (err) {
+    if (err instanceof AgentError) return answer(fromError(err));
+    console.error("api v1:", err);
+    return failure(500, "internal error");
+  }
 }

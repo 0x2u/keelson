@@ -5,9 +5,11 @@ import (
 	"log/slog"
 	"sync"
 	"time"
-
-	"github.com/0x2u/keelson/agent/internal/config"
 )
+
+// DashboardDownAfter is how long the link to the dashboard must stay down before dashboard.unreachable is raised: a
+// reconnection takes seconds, and a dashboard being updated must not page anyone.
+const DashboardDownAfter = 3 * time.Minute
 
 // LinkWatcher turns the link an agent keeps open to the dashboard into dashboard.unreachable and dashboard.recovered.
 //
@@ -16,7 +18,7 @@ import (
 // server that is gone altogether says nothing either, by definition: that is what the heartbeat is for.
 //
 // A reconnection takes seconds and the dashboard is restarted for every update, so the alert waits for the link to
-// have been down for `after` (see config.DashboardDownAfter).
+// have been down for `after` (see DashboardDownAfter).
 type LinkWatcher struct {
 	emit  func(Event)
 	after time.Duration
@@ -39,8 +41,8 @@ func NewLinkWatcher(after time.Duration, emit func(Event), log *slog.Logger) *Li
 	return &LinkWatcher{emit: emit, after: after, log: log, now: time.Now}
 }
 
-// Connected is called when the agent is talking to the dashboard again. A nil watcher (an agent with no apps file,
-// which has no notifications either) does nothing.
+// Connected is called when the agent is talking to the dashboard again. A nil watcher does nothing, so a caller that
+// has none need not check.
 func (w *LinkWatcher) Connected() {
 	if w == nil {
 		return
@@ -55,7 +57,7 @@ func (w *LinkWatcher) Connected() {
 	w.mu.Unlock()
 	if alerted {
 		w.emit(Event{
-			Type: config.EventDashboardRecovered, Severity: SeverityInfo,
+			Type: EventDashboardRecovered, Severity: SeverityInfo,
 			Title:   "The dashboard and this server are talking again",
 			Message: fmt.Sprintf("The link was down for %s. Deployments and the dashboard's pages work again.", w.now().Sub(since).Round(time.Second)),
 		})
@@ -89,9 +91,9 @@ func (w *LinkWatcher) alert() {
 	down, reason := w.now().Sub(w.downSince).Round(time.Second), w.reason
 	w.mu.Unlock()
 	w.emit(Event{
-		Type: config.EventDashboardUnreachable, Severity: SeverityWarning,
+		Type: EventDashboardUnreachable, Severity: SeverityWarning,
 		Title:   "This server cannot reach the dashboard",
-		Message: fmt.Sprintf("The link has been down for %s (%s), and the agent keeps retrying. The apps keep running and their alerts keep coming, but the dashboard shows this server as unreachable and nothing can be deployed from it until the link is back.", down, reason),
+		Message: fmt.Sprintf("The link has been down for %s (%s), and the agent keeps retrying. The services keep running and their alerts keep coming, but the dashboard shows this server as unreachable and nothing can be deployed from it until the link is back.", down, reason),
 	})
 }
 

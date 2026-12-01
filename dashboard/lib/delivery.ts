@@ -1,30 +1,40 @@
 import "server-only";
-import { agentFor } from "@/lib/agent";
 import { load } from "@/lib/data";
-import { fleetDelivery, type FleetDelivery, type Range, type ServerReport } from "@/lib/delivery-core";
-import { getCredentials, listServers } from "@/lib/servers";
+import { fleetDelivery, RANGE_DAYS, type FleetDelivery, type Range, type Scope, type ServerReport } from "@/lib/delivery-core";
+import { fleetSnapshots } from "@/lib/fleet-cache";
+import { servicesOf } from "@/lib/fleet-cache-core";
+import { serverAgent } from "@/lib/server-data";
 
-/** What the page shows: the fleet's numbers and what each server answered. */
+/** What the page shows: the fleet's numbers, what each server answered, and what the scope can be narrowed to. */
 export interface DeliveryFeed {
   range: Range;
+  scope: Scope;
   fleet: FleetDelivery;
   reports: ServerReport[];
+  options: { projects: string[]; services: string[] };
 }
 
-/** Asks every server for its delivery numbers over the range, at the same time. */
-export async function loadDelivery(range: Range): Promise<DeliveryFeed> {
+/** Asks every reachable server for its delivery numbers over the range, at the same time; one that does not answer is reported, not dropped. */
+export async function loadDelivery(range: Range, scope: Scope): Promise<DeliveryFeed> {
+  const snapshots = await fleetSnapshots();
   const reports = await Promise.all(
-    listServers().map(async (s): Promise<ServerReport> => {
-      const server = { id: s.id, name: s.name };
-      const creds = getCredentials(s.id);
-      if (!creds) return { server, delivery: null, problem: "this server is no longer registered" };
-      const out = await load(agentFor(creds).delivery(range));
-      if (out.error !== undefined) return { server, delivery: null, problem: out.error };
-      if (out.data === null) {
-        return { server, delivery: null, problem: "this agent is too old to report its delivery numbers: update it from the server's page" };
-      }
-      return { server, delivery: out.data };
+    snapshots.map(async (s): Promise<ServerReport> => {
+      const server = { id: s.server.id, name: s.server.name };
+      if (s.reach !== "up") return { server, delivery: null, problem: s.error ?? "it has not answered yet" };
+      const out = await load(serverAgent(s.server.id).get("GET /v2/delivery", { query: { days: RANGE_DAYS[range], ...scope } }));
+      return out.error !== undefined ? { server, delivery: null, problem: out.error } : { server, delivery: out.data };
     }),
   );
-  return { range, fleet: fleetDelivery(reports), reports };
+  const sort = (set: Set<string>) => [...set].sort((a, b) => a.localeCompare(b));
+  const services = snapshots.flatMap(servicesOf);
+  return {
+    range,
+    scope,
+    fleet: fleetDelivery(reports),
+    reports,
+    options: {
+      projects: sort(new Set(snapshots.flatMap((s) => s.projects.map((p) => p.name)))),
+      services: scope.project === undefined ? [] : sort(new Set(services.filter((v) => v.project === scope.project).map((v) => v.service))),
+    },
+  };
 }

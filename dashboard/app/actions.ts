@@ -22,7 +22,8 @@ import {
   type LoginMethod,
 } from "@/lib/auth/store";
 import { clientInfo, createSession, destroySession, finishPendingLogin, pendingLoginId, requireSession, startPendingLogin } from "@/lib/session";
-import { AgentError, agentFor, probeAgent } from "@/lib/agent";
+import { probeAgent } from "@/lib/agent";
+import { AgentError } from "@/lib/agent-core";
 import {
   DuplicateServerError,
   createServer,
@@ -32,8 +33,6 @@ import {
 } from "@/lib/servers";
 import { normalizePublicIp } from "@/lib/address-core";
 import { normalizeUrl, validateServer, type FieldErrors, type ServerFormValues } from "@/lib/server-input";
-import type { RestoreRequest } from "@/lib/agent-types";
-import { deployTargetOf } from "@/lib/deploy-target";
 
 export interface LoginState {
   error?: string;
@@ -45,14 +44,6 @@ export interface ServerFormState {
   message?: string;
   /** What was typed, so the form can be re-shown; secrets are never echoed back. */
   values?: Pick<ServerFormValues, "name" | "url" | "caCert" | "clientCert" | "publicIp">;
-}
-
-export interface DeployState {
-  error?: string;
-  /** The deployment the agent started: the caller shows a toast linking to it and opens its log. */
-  deploymentId?: string;
-  /** The server that holds `deploymentId`, when it is not the one the action was about (the build server of an app built elsewhere). */
-  serverId?: string;
 }
 
 const TOO_MANY = "Too many failed attempts. Try again in a few minutes.";
@@ -247,77 +238,4 @@ export async function deleteServerAction(id: string): Promise<{ error: string } 
   deleteServer(id);
   revalidatePath("/", "layout");
   redirect("/");
-}
-
-export async function deployAction(serverId: string, app: string, _prev: DeployState, form: FormData): Promise<DeployState> {
-  await requireSession();
-  const server = getCredentials(serverId);
-  if (!server) return { error: "Unknown server." };
-
-  const target = deployTargetOf(text(form, "ref"));
-  if (!target) return { error: "Enter a tag (v1.2.3, a commit SHA) or a digest (sha256:...)." };
-
-  let deploymentId: string;
-  try {
-    deploymentId = await agentFor(server).deploy(app, target);
-  } catch (err) {
-    return { error: describe(err) };
-  }
-  return { deploymentId };
-}
-
-export async function rollbackAction(serverId: string, app: string): Promise<DeployState> {
-  await requireSession();
-  const server = getCredentials(serverId);
-  if (!server) redirect("/");
-  let deploymentId: string;
-  try {
-    deploymentId = await agentFor(server).rollback(app);
-  } catch (err) {
-    return { error: describe(err) };
-  }
-  return { deploymentId };
-}
-
-export interface RunJobState {
-  error?: string;
-  /** The run that was started. */
-  runId?: string;
-}
-
-export async function runJobAction(serverId: string, job: string): Promise<RunJobState> {
-  await requireSession();
-  const server = getCredentials(serverId);
-  if (!server) return { error: "Unknown server." };
-  try {
-    const runId = await agentFor(server).runJob(job);
-    revalidatePath(`/servers/${serverId}`, "layout");
-    return { runId };
-  } catch (err) {
-    return { error: describe(err) };
-  }
-}
-
-export interface RestoreDatabaseState {
-  error?: string;
-  /** The restore run that was started. */
-  runId?: string;
-}
-
-/** Starts a restore. The age secret key travels in the request body only: it is neither stored nor returned. */
-export async function restoreDatabaseAction(serverId: string, database: string, request: RestoreRequest): Promise<RestoreDatabaseState> {
-  await requireSession();
-  const server = getCredentials(serverId);
-  if (!server) return { error: "Unknown server." };
-  if (request.overwrite) {
-    const locked = await stepUpError(stepUp.liveRestore(), "restoring over the live database");
-    if (locked) return { error: locked };
-  }
-  try {
-    const runId = await agentFor(server).restoreDatabase(database, request);
-    revalidatePath(`/servers/${serverId}`, "layout");
-    return { runId };
-  } catch (err) {
-    return { error: describe(err) };
-  }
 }

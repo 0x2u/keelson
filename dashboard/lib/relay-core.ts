@@ -62,7 +62,7 @@ export interface EnrolRequest {
   os: string;
   arch: string;
   hostname: string;
-  /** A full agent that runs apps (the one-command install); false (or absent, an older agent) is a build machine. */
+  /** A full agent that runs services (the one-command install); false (or absent, an older agent) is a build machine. */
   serves: boolean;
 }
 

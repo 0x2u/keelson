@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // closedURL is the address of a port nothing listens on.
@@ -40,28 +39,25 @@ type channelHarness struct {
 	proven atomic.Int32
 }
 
-// newChannels builds a service whose configuration is nc, with a ledger and a hook that counts the proofs.
-func newChannels(t *testing.T, nc *config.Notifications) *channelHarness {
+// serverWith is a configuration whose server sends service.down to the given connections, which conns defines.
+func serverWith(t *testing.T, conns fakeConns, channels ...string) *model.Config {
+	t.Helper()
+	return loadConfig(t, connectionBlock(conns, channels...)+"notifications: {events: [service.down], channels: ["+strings.Join(channels, ", ")+"]}\n")
+}
+
+// newChannels builds a service for the configuration, with a ledger and a hook that counts the proofs.
+func newChannels(t *testing.T, cfg *model.Config, conns Connections) *channelHarness {
 	t.Helper()
 	h := &channelHarness{ledger: OpenLedger("", quiet), logs: &bytes.Buffer{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	h.svc = NewService(ctx, &fakeSource{}, slog.New(slog.NewTextHandler(h.logs, nil)))
 	h.svc.SetHooks(Hooks{Ledger: h.ledger, Proven: func(context.Context, time.Time) error { h.proven.Add(1); return nil }})
-	if err := h.svc.Reconfigure(nc); err != nil {
+	if err := h.svc.Reload(cfg, conns); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { h.svc.Close(time.Second) })
 	return h
-}
-
-func tokenFile(t *testing.T, token string) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(p, []byte(token+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
 }
 
 // A receiver that counts what it gets and answers with status.
@@ -95,20 +91,20 @@ func (r *receiver) count() int {
 	return len(r.events)
 }
 
+func webhook(url string) [2]map[string]string { return [2]map[string]string{{"url": url}, nil} }
+
 func TestEachChannelOfATestIsToldByTheKindOfItsFailure(t *testing.T) {
 	ok := newReceiver(t, 204, 0)
 	refusing := newReceiver(t, 500, 0)
 	slow := newReceiver(t, 204, 3*time.Second)
 	secret := "SECRET-TOKEN-IN-THE-PATH"
-	h := newChannels(t, &config.Notifications{
-		Events: []string{config.EventAppDown},
-		Webhooks: []config.Webhook{
-			{URL: ok.URL + "/hook/" + secret},
-			{URL: refusing.URL + "/hook/" + secret},
-			{URL: closedURL(t) + "/hook/" + secret},
-			{URL: slow.URL + "/hook/" + secret},
-		},
-	})
+	conns := fakeConns{
+		"webhook/ok":      webhook(ok.URL + "/hook/" + secret),
+		"webhook/refusal": webhook(refusing.URL + "/hook/" + secret),
+		"webhook/closed":  webhook(closedURL(t) + "/hook/" + secret),
+		"webhook/slow":    webhook(slow.URL + "/hook/" + secret),
+	}
+	h := newChannels(t, serverWith(t, conns, "webhook/ok", "webhook/refusal", "webhook/closed", "webhook/slow"), conns)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -117,10 +113,10 @@ func TestEachChannelOfATestIsToldByTheKindOfItsFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []ChannelResult{
-		{Channel: "webhook", OK: true},
-		{Channel: "webhook", Reason: "rejected"},
-		{Channel: "webhook", Reason: "refused"},
-		{Channel: "webhook", Reason: "timeout"},
+		{Channel: "webhook", Connection: "webhook/ok", OK: true},
+		{Channel: "webhook", Connection: "webhook/refusal", Reason: "rejected"},
+		{Channel: "webhook", Connection: "webhook/closed", Reason: "refused"},
+		{Channel: "webhook", Connection: "webhook/slow", Reason: "timeout"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("%+v", got)
@@ -148,7 +144,8 @@ func TestEachChannelOfATestIsToldByTheKindOfItsFailure(t *testing.T) {
 
 func TestATestMessageIsNotAnEventItIsSentOnceAndNeverStoredInTheHistory(t *testing.T) {
 	ok := newReceiver(t, 200, 0)
-	h := newChannels(t, &config.Notifications{Events: []string{config.EventAppDown}, Webhooks: []config.Webhook{{URL: ok.URL}}})
+	conns := fakeConns{"webhook/a": webhook(ok.URL)}
+	h := newChannels(t, serverWith(t, conns, "webhook/a"), conns)
 
 	got, err := h.svc.Test(context.Background())
 	if err != nil || len(got) != 1 || !got[0].OK {
@@ -167,7 +164,7 @@ func TestATestMessageIsNotAnEventItIsSentOnceAndNeverStoredInTheHistory(t *testi
 
 func TestATestRecordsAProofOnlyWhenEveryChannelDeliveredAndThereIsOne(t *testing.T) {
 	t.Run("no section", func(t *testing.T) {
-		h := newChannels(t, nil)
+		h := newChannels(t, loadConfig(t, ""), connections)
 		got, err := h.svc.Test(context.Background())
 		if err != nil || got == nil || len(got) != 0 {
 			t.Fatalf("%v %v", got, err)
@@ -180,14 +177,16 @@ func TestATestRecordsAProofOnlyWhenEveryChannelDeliveredAndThereIsOne(t *testing
 		}
 	})
 	t.Run("a section without a channel", func(t *testing.T) {
-		h := newChannels(t, &config.Notifications{Events: []string{config.EventAppDown}})
+		cfg := &model.Config{Server: &model.Server{Notifications: &model.ServerNotifications{Events: []string{EventServiceDown}}}}
+		h := newChannels(t, cfg, nil)
 		if got, err := h.svc.Test(context.Background()); err != nil || len(got) != 0 || h.proven.Load() != 0 {
 			t.Fatalf("%v %v proven %d", got, err, h.proven.Load())
 		}
 	})
 	t.Run("one of two fails", func(t *testing.T) {
 		ok := newReceiver(t, 200, 0)
-		h := newChannels(t, &config.Notifications{Events: []string{config.EventAppDown}, Webhooks: []config.Webhook{{URL: ok.URL}, {URL: closedURL(t)}}})
+		conns := fakeConns{"webhook/ok": webhook(ok.URL), "webhook/closed": webhook(closedURL(t))}
+		h := newChannels(t, serverWith(t, conns, "webhook/ok", "webhook/closed"), conns)
 		got, _ := h.svc.Test(context.Background())
 		if len(got) != 2 || !got[0].OK || got[1].OK || h.proven.Load() != 0 {
 			t.Fatalf("%+v proven %d", got, h.proven.Load())
@@ -203,13 +202,13 @@ func TestATestRecordsAProofOnlyWhenEveryChannelDeliveredAndThereIsOne(t *testing
 			w.Write([]byte(`{"ok":true}`))
 		}))
 		defer tg.Close()
-		h := newChannels(t, &config.Notifications{
-			Events:   []string{config.EventAppDown},
-			Webhooks: []config.Webhook{{URL: hook.URL}},
-			Telegram: &config.Telegram{BotTokenFile: tokenFile(t, "123:TOKEN"), ChatID: "1", APIURL: tg.URL},
-		})
+		conns := fakeConns{
+			"webhook/a":    webhook(hook.URL),
+			"telegram/ops": {{"chat_id": "1", "api_url": tg.URL}, {"token": "123:TOKEN"}},
+		}
+		h := newChannels(t, serverWith(t, conns, "webhook/a", "telegram/ops"), conns)
 		got, err := h.svc.Test(context.Background())
-		if err != nil || len(got) != 2 || got[0] != (ChannelResult{Channel: "webhook", OK: true}) || got[1] != (ChannelResult{Channel: "telegram", OK: true}) {
+		if err != nil || len(got) != 2 || got[0].Channel != "webhook" || !got[0].OK || got[1] != (ChannelResult{Channel: "telegram", Connection: "telegram/ops", OK: true}) {
 			t.Fatalf("%+v %v", got, err)
 		}
 		if h.proven.Load() != 1 {
@@ -218,7 +217,8 @@ func TestATestRecordsAProofOnlyWhenEveryChannelDeliveredAndThereIsOne(t *testing
 	})
 	t.Run("the proof cannot be recorded", func(t *testing.T) {
 		ok := newReceiver(t, 200, 0)
-		h := newChannels(t, &config.Notifications{Events: []string{config.EventAppDown}, Webhooks: []config.Webhook{{URL: ok.URL}}})
+		conns := fakeConns{"webhook/a": webhook(ok.URL)}
+		h := newChannels(t, serverWith(t, conns, "webhook/a"), conns)
 		h.svc.hooks.Proven = func(context.Context, time.Time) error { return errors.New("disk full") }
 		if _, err := h.svc.Test(context.Background()); err == nil {
 			t.Error("a delivered test whose proof is lost is an error, not a silent success")
@@ -232,16 +232,18 @@ func TestATelegramThatRefusesTheTokenIsRejectedAndNeverQuotesIt(t *testing.T) {
 		w.Write([]byte(`{"ok":false,"description":"Unauthorized"}`))
 	}))
 	defer tg.Close()
-	h := newChannels(t, &config.Notifications{Events: []string{config.EventAppDown}, Telegram: &config.Telegram{BotTokenFile: tokenFile(t, "999:WRONG"), ChatID: "1", APIURL: tg.URL}})
+	conns := fakeConns{"telegram/ops": {{"chat_id": "1", "api_url": tg.URL}, {"token": "999:WRONG"}}}
+	h := newChannels(t, serverWith(t, conns, "telegram/ops"), conns)
 	got, _ := h.svc.Test(context.Background())
-	if len(got) != 1 || got[0] != (ChannelResult{Channel: "telegram", Reason: "rejected"}) {
+	if len(got) != 1 || got[0] != (ChannelResult{Channel: "telegram", Connection: "telegram/ops", Reason: "rejected"}) {
 		t.Fatalf("%+v", got)
 	}
 
 	// And a Telegram that cannot be reached: Go's own error quotes the URL, which carries the token.
-	h = newChannels(t, &config.Notifications{Events: []string{config.EventAppDown}, Telegram: &config.Telegram{BotTokenFile: tokenFile(t, "999:WRONG"), ChatID: "1", APIURL: closedURL(t)}})
+	conns = fakeConns{"telegram/ops": {{"chat_id": "1", "api_url": closedURL(t)}, {"token": "999:WRONG"}}}
+	h = newChannels(t, serverWith(t, conns, "telegram/ops"), conns)
 	got, _ = h.svc.Test(context.Background())
-	if len(got) != 1 || got[0] != (ChannelResult{Channel: "telegram", Reason: "refused"}) {
+	if len(got) != 1 || got[0] != (ChannelResult{Channel: "telegram", Connection: "telegram/ops", Reason: "refused"}) {
 		t.Fatalf("%+v", got)
 	}
 	if strings.Contains(h.logs.String(), "WRONG") {

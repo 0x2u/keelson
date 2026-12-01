@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
 )
@@ -49,7 +50,6 @@ func (f *fakeEngine) Stats(_ context.Context, id string, fn func(docker.Stats) e
 type fakeSink struct {
 	mu      sync.Mutex
 	samples []store.StatSample
-	pruned  time.Time
 }
 
 func (s *fakeSink) AddStats(_ context.Context, in []store.StatSample) error {
@@ -58,25 +58,26 @@ func (s *fakeSink) AddStats(_ context.Context, in []store.StatSample) error {
 	s.samples = append(s.samples, in...)
 	return nil
 }
-func (s *fakeSink) PruneStats(_ context.Context, before time.Time) error {
-	s.pruned = before
-	return nil
-}
 
 func ctr(id, name string, labels map[string]string) docker.Container {
 	return docker.Container{ID: id, Name: name, State: "running", Labels: labels}
 }
 
+func managed(role, project, service, env string) map[string]string {
+	return model.Of(project, service, env).Labels(role)
+}
+
 func TestSampleStampsOneCycleAndSkipsWhatCannotBeSampled(t *testing.T) {
 	eng := &fakeEngine{
 		list: []docker.Container{
-			ctr("1", "web-aaaa", map[string]string{"keelson.app": "web"}),
+			ctr("1", "shop-web-aaaa", managed(model.RoleService, "shop", "web", "production")),
 			ctr("2", "plain", nil),
 			ctr("3", "gone", nil), // stopped between the listing and the sample
-			ctr("4", "backup-run", map[string]string{"keelson.app": "web", "keelson.job": "true"}),
-			ctr("5", "migrate", map[string]string{"keelson.app": "web", "keelson.release": "true"}),
+			ctr("4", "shop-web-step-1", managed(model.RoleStep, "shop", "web", "production")),
+			ctr("5", "shop-web-staging.prev", managed(model.RolePrevious, "shop", "web", "staging")),
+			ctr("6", "lookalike", map[string]string{model.LabelProject: "shop", model.LabelService: "web", model.LabelEnv: "production"}),
 		},
-		cpu: map[string]float64{"1": 12, "2": 3, "4": 50, "5": 60},
+		cpu: map[string]float64{"1": 12, "2": 3, "4": 50, "5": 60, "6": 1},
 	}
 	sink := &fakeSink{}
 	r := New(eng, sink, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -92,10 +93,12 @@ func TestSampleStampsOneCycleAndSkipsWhatCannotBeSampled(t *testing.T) {
 		if !s.Time.Equal(at) {
 			t.Errorf("%s: containers of one cycle must share its instant, got %s", s.Container, s.Time)
 		}
-		got = append(got, s.Container+"→"+s.Series)
+		got = append(got, s.Container+"→"+s.Ref.String())
 	}
-	// An app's container is recorded under the app; a job or a release step, being one-offs, under their own names.
-	want := []string{"backup-run→backup-run", "migrate→migrate", "plain→plain", "web-aaaa→web"}
+	// A service's containers (either version) are recorded under its reference, read from the labels; a step container,
+	// a container the agent does not manage and one that merely looks like a service are recorded under their own name.
+	zero := model.Ref{}.String()
+	want := []string{"lookalike→" + zero, "plain→" + zero, "shop-web-aaaa→shop/web@production", "shop-web-staging.prev→shop/web@staging", "shop-web-step-1→" + zero}
 	if len(got) != len(want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
@@ -105,12 +108,9 @@ func TestSampleStampsOneCycleAndSkipsWhatCannotBeSampled(t *testing.T) {
 		}
 	}
 	for _, s := range sink.samples {
-		if s.Container == "web-aaaa" && (s.CPUPercent != 12 || s.MemUsage != 101) {
+		if s.Container == "shop-web-aaaa" && (s.CPUPercent != 12 || s.MemUsage != 101) {
 			t.Errorf("the second sample of the stream is the one to keep (the first has no CPU baseline): %+v", s)
 		}
-	}
-	if want := at.Add(-Retention); !sink.pruned.Equal(want) {
-		t.Errorf("must delete what is older than the retention: pruned before %s, want %s", sink.pruned, want)
 	}
 }
 
@@ -123,17 +123,12 @@ func TestSampleReportsAnEngineThatCannotBeListed(t *testing.T) {
 
 type fakeHostSink struct {
 	samples []store.HostSample
-	pruned  time.Time
 	err     error
 }
 
 func (s *fakeHostSink) AddHostSample(_ context.Context, x store.HostSample) error {
 	s.samples = append(s.samples, x)
 	return s.err
-}
-func (s *fakeHostSink) PruneHostStats(_ context.Context, before time.Time) error {
-	s.pruned = before
-	return nil
 }
 
 func TestSampleRecordsTheHostInTheSameCycleEvenWhenTheEngineIsDown(t *testing.T) {
@@ -158,9 +153,6 @@ func TestSampleRecordsTheHostInTheSameCycleEvenWhenTheEngineIsDown(t *testing.T)
 	x := hs.samples[0]
 	if !x.Time.Equal(at) || x.Load == nil || *x.Load != load || x.MemTotal != 1000 || x.MemAvailable != 400 || x.DiskTotal != 5000 || x.DiskFree != 1000 {
 		t.Errorf("unexpected sample: %+v", x)
-	}
-	if want := at.Add(-Retention); !hs.pruned.Equal(want) {
-		t.Errorf("host samples are kept as long as the containers': pruned before %s, want %s", hs.pruned, want)
 	}
 }
 

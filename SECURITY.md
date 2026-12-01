@@ -34,7 +34,7 @@ In scope:
 Out of scope:
 
 - findings that need an already compromised server, an operator's own account, or the dashboard's master key;
-- the security of the apps you deploy, of Docker, Caddy, nginx, PostgreSQL or GitHub themselves (report those upstream);
+- the security of the services you deploy, of Docker, Caddy, PostgreSQL or GitHub themselves (report those upstream);
 - denial of service by an authenticated operator, missing hardening headers without a demonstrated impact, and results of automated scanners without a working scenario;
 - exposure you set up yourself, such as publishing the dashboard without TLS against the documentation.
 

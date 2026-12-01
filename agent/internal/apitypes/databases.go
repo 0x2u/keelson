@@ -1,0 +1,179 @@
+package apitypes
+
+import (
+	"time"
+
+	"github.com/0x2u/keelson/agent/internal/model"
+)
+
+// BackupKind is why a backup was taken; it is part of its key, so that retention counts each kind apart.
+type BackupKind string
+
+// The kinds of backup besides a scheduled or manual one (whose Kind is empty).
+const (
+	// BackupPreDeploy is taken before a deployment that changes the database's service.
+	BackupPreDeploy BackupKind = "pre-deploy"
+	// BackupPreRestore is the safety copy taken before a restore over the live database.
+	BackupPreRestore BackupKind = "pre-restore"
+)
+
+// Backup is one backup as the destination lists it: the destination is the source of truth for which backups exist.
+type Backup struct {
+	// Key is the identifier to restore: pass it back unchanged.
+	Key       string    `json:"key"`
+	Name      string    `json:"name"`
+	SizeBytes int64     `json:"size_bytes"`
+	CreatedAt time.Time `json:"created_at"`
+	// Kind is absent for a scheduled or manual backup.
+	Kind BackupKind `json:"kind,omitempty"`
+}
+
+// BackupRequest is the body of POST /v2/services/{ref}/backups: back the database up now, to its destinations. The run is
+// a JobRun; it fails with CodeBusy while a restore or another backup is going.
+type BackupRequest struct {
+	// Note is kept in the audit log with the request.
+	Note string `json:"note,omitempty"`
+}
+
+// RestoreRequest is the body of POST /v2/services/{ref}/restore.
+type RestoreRequest struct {
+	// Backup is the Key of the backup to restore.
+	Backup string `json:"backup"`
+	// Identity is the age secret key that opens the backup. The agent holds it in memory for the run and never stores,
+	// logs, audits or echoes it.
+	Identity string `json:"identity"`
+	// Target is the database to restore into; absent means a new "<database>_restore_<YYYYMMDD>".
+	Target string `json:"target,omitempty"`
+	// Overwrite and Confirm are both needed to restore over the live database: Confirm must be its name.
+	Overwrite bool   `json:"overwrite,omitempty"`
+	Confirm   string `json:"confirm,omitempty"`
+}
+
+// RestoreStarted is the answer of an accepted restore: it runs in the background and its progress is the JobRun RunID.
+type RestoreStarted struct {
+	RunID string `json:"run_id"`
+	// Target is the database the restore writes into.
+	Target string `json:"target"`
+}
+
+// RestoreTestRequest is the body of POST /v2/services/{ref}/restore-test: restore a backup into a scratch database, compare
+// its tables with the live ones, and drop the scratch database.
+type RestoreTestRequest struct {
+	// Backup is the Key of the backup to test; absent means the newest scheduled one.
+	Backup string `json:"backup,omitempty"`
+	// Identity is the age secret key that opens the backup; held in memory, never stored, logged or echoed.
+	Identity string `json:"identity"`
+}
+
+// RestoreTestStarted is the answer of an accepted restore test; its result is read from the restore tests of the service.
+type RestoreTestStarted struct {
+	TestID string `json:"test_id"`
+	// Backup is the key of the backup being tested.
+	Backup string `json:"backup"`
+}
+
+// RestoreTestsQuery is the query of GET /v2/services/{ref}/restore-tests, newest first.
+type RestoreTestsQuery struct {
+	PageQuery
+}
+
+// VerifyKeyRequest is the body of POST /v2/services/{ref}/verify-key: prove that an age identity opens a backup.
+type VerifyKeyRequest struct {
+	// Identity is the age secret key; held in memory, never stored, logged or echoed.
+	Identity string `json:"identity"`
+	// Backup is the Key of the backup to open; absent means the newest scheduled one.
+	Backup string `json:"backup,omitempty"`
+}
+
+// KeyFailure is why a key did not open a backup.
+type KeyFailure string
+
+// The reasons a key proof fails.
+const (
+	KeyWrong       KeyFailure = "wrong_key"
+	KeyNotAge      KeyFailure = "not_age"
+	KeyNoBackup    KeyFailure = "no_backup"
+	KeyFetchFailed KeyFailure = "fetch_failed"
+)
+
+// KeyCheck is the answer of a key proof: the backup is told only when the key opened it.
+type KeyCheck struct {
+	OK         bool       `json:"ok"`
+	Reason     KeyFailure `json:"reason,omitempty"`
+	Backup     string     `json:"backup,omitempty"`
+	BackupTime *time.Time `json:"backup_time,omitempty"`
+}
+
+// CloneRequest is the body of POST /v2/services/{ref}/clone: replace the data of this database (the target) with a copy of
+// another database of the same engine, such as production's into staging. The target is overwritten; the agent takes a
+// safety backup of it first.
+type CloneRequest struct {
+	// From is the database service to copy.
+	From model.Ref `json:"from"`
+	// Backup is the Key of a backup of From to copy instead of dumping it now.
+	Backup string `json:"backup,omitempty"`
+	// Identity opens Backup when it is given; held in memory, never stored, logged or echoed.
+	Identity string `json:"identity,omitempty"`
+	// Confirm must be the target's reference ("project/service@env"): a clone is destructive.
+	Confirm string `json:"confirm"`
+}
+
+// RotatePasswordRequest is the body of POST /v2/services/{ref}/rotate-password: change the password of a managed database.
+// The agent generates it and keeps it; it is shown to nobody and passed to the services that use the database when they
+// are redeployed.
+type RotatePasswordRequest struct {
+	// Confirm must be the database's reference ("project/service@env").
+	Confirm string `json:"confirm"`
+}
+
+// RotatePasswordResult is the answer of a rotation: it holds no password.
+type RotatePasswordResult struct {
+	// Stale are the services that use the database and read the new password only when they are redeployed.
+	Stale []model.Ref `json:"stale"`
+}
+
+// Live is what a database server says when probed through a throwaway client container: GET /v2/services/{ref}/live.
+type Live struct {
+	ServerVersion string `json:"server_version"`
+	SizeBytes     int64  `json:"size_bytes"`
+	ClientImage   string `json:"client_image"`
+}
+
+// PostgresStatus is GET /v2/server/postgres: the shared PostgreSQL of the platform. It holds no secret.
+type PostgresStatus struct {
+	// Exists is false until the first managed database is asked for.
+	Exists bool `json:"exists"`
+	// State is the container's: "missing", "created", "running", "restarting", "exited"...
+	State   string `json:"state"`
+	Running bool   `json:"running"`
+	// Health is the container's HEALTHCHECK: "starting", "healthy", "unhealthy"; empty when it does not exist.
+	Health    string `json:"health,omitempty"`
+	Container string `json:"container"`
+	Image     string `json:"image"`
+	// Major is the PostgreSQL major version of the image.
+	Major int `json:"major"`
+	// ServerVersion and SizeBytes are what the server itself says (the size is that of all its databases); empty and zero
+	// while it does not answer.
+	ServerVersion string `json:"server_version,omitempty"`
+	SizeBytes     int64  `json:"size_bytes"`
+	Volume        string `json:"volume"`
+	Network       string `json:"network"`
+	// Host is what a service on a Docker network connects to; Port is the loopback port a service on the host network
+	// connects to, 0 when it is not published.
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	MemoryBytes int64  `json:"memory_bytes"`
+	// SettingsCurrent is false when platform.postgres asks for another version, port or memory than the container was
+	// created with: settings only apply to a new container.
+	SettingsCurrent bool `json:"settings_current"`
+	// Databases are the managed databases the instance holds, by service.
+	Databases []PostgresDatabase `json:"databases"`
+}
+
+// PostgresDatabase is a managed database of the shared instance.
+type PostgresDatabase struct {
+	model.Ref
+	// Database and User are the names inside the instance.
+	Database string `json:"database"`
+	User     string `json:"user"`
+}

@@ -1,0 +1,40 @@
+{
+  "build_cache": {
+    "count": 0,
+    "reclaimable": 0,
+    "size": 0
+  },
+  "containers": {
+    "count": 0,
+    "size": 0
+  },
+  "images": {
+    "count": 2,
+    "largest": [
+      {
+        "created": "2026-01-01T00:00:00Z",
+        "id": "sha256:07f0f88cfa3fbcc224037c0ee3b28f50702140e0af98583325cd549e7916dc7f",
+        "size": 1048576,
+        "tags": [
+          "ghcr.io/example/blog:latest"
+        ]
+      },
+      {
+        "created": "2026-01-01T00:00:00Z",
+        "id": "sha256:0cf1796a51d3cf1a226ed6ecea4d9c3d0bb94a98df120ab7cc2a933ebe38b087",
+        "size": 1048576,
+        "tags": [
+          "ghcr.io/example/blog-tools:latest"
+        ]
+      }
+    ],
+    "reclaimable": 2097152,
+    "size": 2097152,
+    "unused": 2
+  },
+  "volumes": {
+    "count": 0,
+    "size": 0,
+    "unused": 0
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ProxyRoute, ProxyView } from "@/lib/agent-types";
+import type { ProxyRoute, ProxyView } from "@/contract/types";
 import type { CfRecord } from "@/lib/cloudflare-core";
 import {
   assembleStatus,
@@ -32,8 +32,8 @@ const OFF: CloudflareFacts = { state: "off" };
 const answers = (...addresses: string[]) => ({ ok: true as const, addresses });
 const NONE = { ok: false as const, reason: "none" as const };
 
-const route = (over: Partial<ProxyRoute> = {}): ProxyRoute => ({ kind: "app", app: "shop", domains: [HOST], upstream: "127.0.0.1:41000", container: "shop-1", ref: "img:1", updated_at: "2026-10-23T11:00:00Z", running: true, ...over });
-const view = (over: Partial<ProxyView> = {}): ProxyView => ({ type: "caddy", where: "http://127.0.0.1:2019", generated: "{}", in_sync: true, routes: [route()], unrouted: [], ...over });
+const route = (over: Partial<ProxyRoute> = {}): ProxyRoute => ({ kind: "service", hosts: [HOST], service: { project: "shop", service: "shop", env: "production" }, target: "127.0.0.1:41000", version: "v1", running: true, ...over });
+const view = (over: Partial<ProxyView> = {}): ProxyView => ({ type: "caddy", admin: "http://127.0.0.1:2019", generated: "{}", in_sync: true, routes: [route()], unrouted: [], ...over });
 
 const validCert = (over: Partial<Extract<CertProbe, { kind: "cert" }>> = {}): CertProbe => ({
   kind: "cert",
@@ -161,44 +161,43 @@ describe("the DNS check", () => {
 });
 
 describe("the proxy check", () => {
-  it("is OK when the proxy routes the name to a running app", () => {
-    expect(evaluateProxy(HOST, { state: "ok", view: view() })).toEqual({ state: "ok", detail: "Caddy routes app.example.com to app shop." });
+  it("is OK when the proxy routes the name to a running service", () => {
+    expect(evaluateProxy(HOST, { state: "ok", view: view() })).toEqual({ state: "ok", detail: "Caddy routes app.example.com to service shop." });
   });
 
-  it("is OK for a site, worded as a site", () => {
-    const site = route({ kind: "site", app: "", site_kind: "static", running: false });
-    expect(evaluateProxy(HOST, { state: "ok", view: view({ routes: [site] }) })).toEqual({ state: "ok", detail: "Caddy routes app.example.com to the static site." });
+  it("is OK for a route that is not a service, worded as that route, whether or not something runs", () => {
+    const files = route({ kind: "files", service: undefined, running: false });
+    expect(evaluateProxy(HOST, { state: "ok", view: view({ routes: [files] }) })).toEqual({ state: "ok", detail: "Caddy routes app.example.com to the files route." });
   });
 
-  it("is pending, not failed, for an app that declares the name and has no route yet", () => {
-    const c = evaluateProxy(HOST, { state: "ok", view: view({ routes: [], unrouted: [{ app: "shop", domains: [HOST], reason: "no deployment yet" }] }) });
+  it("is pending, not failed, for a name with no route while a service waits for its first one", () => {
+    const c = evaluateProxy(HOST, { state: "ok", view: view({ routes: [], unrouted: [{ project: "shop", service: "web", env: "production", reason: "no deployment yet" }] }) });
     expect(c.state).toBe("pending");
     expect(c.detail).toContain("no deployment yet");
     expect(c.next).toMatch(/first deployment/);
   });
 
-  it("is failed, and says where to declare it, for a name no app or site has", () => {
+  it("is failed, and says where to declare it, for a name no service or site has", () => {
     const c = evaluateProxy("other.example.com", { state: "ok", view: view() });
     expect(c.state).toBe("failed");
     expect(c.detail).toContain("not declared");
-    expect(c.next).toMatch(/domains/);
+    expect(c.next).toMatch(/routes/);
   });
 
   it("is failed for a route whose container is not running, and for a proxy that does not serve what the agent generates", () => {
-    expect(evaluateProxy(HOST, { state: "ok", view: view({ routes: [route({ running: false })] }) }).detail).toMatch(/container is not running/);
+    expect(evaluateProxy(HOST, { state: "ok", view: view({ routes: [route({ running: false })] }) }).detail).toMatch(/it is not running/);
     const out = evaluateProxy(HOST, { state: "ok", view: view({ in_sync: false, live_error: "connection reset" }) });
     expect(out.state).toBe("failed");
     expect(out.detail).toContain("connection reset");
     expect(evaluateProxy(HOST, { state: "ok", view: view({ in_sync: undefined, live_error: "dial tcp refused" }) }).state).toBe("failed");
   });
 
-  it("is failed when the agent cannot be asked or has no proxy", () => {
+  it("is failed when the agent cannot be asked", () => {
     expect(evaluateProxy(HOST, { state: "error", message: "agent unreachable" })).toMatchObject({ state: "failed", detail: expect.stringContaining("agent unreachable") });
-    expect(evaluateProxy(HOST, { state: "none" })).toMatchObject({ state: "failed", detail: expect.stringContaining("no reverse proxy") });
   });
 
   it("matches names whatever their case", () => {
-    expect(evaluateProxy(HOST, { state: "ok", view: view({ routes: [route({ domains: ["APP.Example.com"] })] }) }).state).toBe("ok");
+    expect(evaluateProxy(HOST, { state: "ok", view: view({ routes: [route({ hosts: ["APP.Example.com"] })] }) }).state).toBe("ok");
   });
 });
 
@@ -290,14 +289,14 @@ describe("the HTTPS check", () => {
     expect(https({ cert: { kind: "unreachable", message: "EHOSTUNREACH" } }).detail).toContain("EHOSTUNREACH");
   });
 
-  it("is failed when the app behind the proxy answers 5xx, even with a valid certificate", () => {
+  it("is failed when the service behind the proxy answers 5xx, even with a valid certificate", () => {
     const c = https({ get: { kind: "status", status: 502 } });
     expect(c.state).toBe("failed");
     expect(c.detail).toContain("answered 502");
-    expect(c.next).toMatch(/app's container/);
+    expect(c.next).toMatch(/service's container/);
   });
 
-  it("is OK for a 404 or a redirect: the server answers, the app's content is not our business", () => {
+  it("is OK for a 404 or a redirect: the server answers, the service's content is not our business", () => {
     expect(https({ get: { kind: "status", status: 404 } }).state).toBe("ok");
     const redirect = https({ get: { kind: "status", status: 301, location: "https://www.example.com/" } });
     expect(redirect.state).toBe("ok");
@@ -343,7 +342,7 @@ describe("the three checks together", () => {
   });
 
   it("goes from pending to OK as DNS, then the certificate, arrive (a new domain's first minutes)", () => {
-    const start = assembleStatus(facts({ resolved: NONE, cert: { kind: "no_cert", message: "alert" }, get: { kind: "error", message: "the name does not resolve from this dashboard" }, proxy: { state: "ok", view: view({ routes: [], unrouted: [{ app: "shop", domains: [HOST], reason: "no deployment yet" }] }) } }));
+    const start = assembleStatus(facts({ resolved: NONE, cert: { kind: "no_cert", message: "alert" }, get: { kind: "error", message: "the name does not resolve from this dashboard" }, proxy: { state: "ok", view: view({ routes: [], unrouted: [{ project: "shop", service: "web", env: "production", reason: "no deployment yet" }] }) } }));
     expect([start.dns.state, start.proxy.state, start.https.state]).toEqual(["pending", "pending", "pending"]);
     expect(overall(start)).toBe("pending");
 
@@ -405,10 +404,10 @@ describe("the three checks together", () => {
 });
 
 describe("the guard on what may be probed", () => {
-  const declared = declaredHostnames(view({ routes: [route(), route({ kind: "site", app: "", domains: ["www.example.com", "Example.com"] })], unrouted: [{ app: "blog", domains: ["blog.example.com"], reason: "r" }] }));
+  const declared = declaredHostnames(view({ routes: [route(), route({ kind: "files", service: undefined, hosts: ["www.example.com", "Example.com"] })], unrouted: [{ project: "shop", service: "blog", env: "production", reason: "r" }] }));
 
-  it("knows the hosts of the routes, the sites and the apps still waiting for a route, and nothing else", () => {
-    expect([...declared].sort()).toEqual(["app.example.com", "blog.example.com", "example.com", "www.example.com"]);
+  it("knows the hosts of the routes and nothing else: a service without a route has none to probe", () => {
+    expect([...declared].sort()).toEqual(["app.example.com", "example.com", "www.example.com"]);
     expect(declaredHostnames(null).size).toBe(0);
   });
 
@@ -436,11 +435,11 @@ describe("the guard on what may be probed", () => {
     expect(probeTarget(HOST, declared, null)).toMatchObject({ ok: false, reason: expect.stringContaining("not known") });
   });
 
-  it("lists the hosts of a proxy view, once each, for one app or all", () => {
-    const v = view({ routes: [route(), route({ app: "api", domains: ["api.example.com", HOST] })], unrouted: [{ app: "shop", domains: ["next.example.com"], reason: "r" }] });
-    expect(hostsOf(v).map((h) => h.hostname)).toEqual([HOST, "api.example.com", "next.example.com"]);
-    expect(hostsOf(v, "shop")).toEqual([{ hostname: HOST, label: "shop" }, { hostname: "next.example.com", label: "shop" }]);
-    expect(hostsOf(v, "nobody")).toEqual([]);
+  it("lists the hosts of a proxy view, once each, for one service or all", () => {
+    const v = view({ routes: [route(), route({ service: { project: "shop", service: "api", env: "production" }, hosts: ["api.example.com", HOST] })] });
+    expect(hostsOf(v).map((h) => h.hostname)).toEqual([HOST, "api.example.com"]);
+    expect(hostsOf(v, "shop/shop@production")).toEqual([{ hostname: HOST, label: "shop/shop@production" }]);
+    expect(hostsOf(v, "shop/nobody@production")).toEqual([]);
     expect(hostsOf(null)).toEqual([]);
   });
 });

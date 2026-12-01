@@ -51,10 +51,10 @@ export function DefinitionList({ className, ...props }: ComponentProps<"dl">) {
 }
 
 const PILL = cn(
-  "rounded-md px-3 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground",
+  "rounded-md px-2.5 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground",
   FOCUS_RING,
 );
-const PILL_ON = "bg-background text-foreground shadow-sm";
+const PILL_ON = "bg-accent font-medium text-foreground";
 
 export interface SegmentedItem {
   key: string;
@@ -64,10 +64,10 @@ export interface SegmentedItem {
   className?: string;
 }
 
-/** A row of pills that navigate (an environment, an app): links with `aria-current`, named as a group. */
+/** A row of quiet choices that navigate (an environment, a server): links with `aria-current`, named as a group. */
 export function SegmentedNav({ label, items, className }: { label: string; items: SegmentedItem[]; className?: string }) {
   return (
-    <nav aria-label={label} className={cn("flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-muted p-[3px]", className)}>
+    <nav aria-label={label} className={cn("flex w-fit max-w-full flex-wrap gap-0.5", className)}>
       {items.map((item) => (
         <Link key={item.key} href={item.href} aria-current={item.current ? "page" : undefined} className={cn(PILL, item.className, item.current && PILL_ON)}>
           {item.label}
@@ -77,8 +77,8 @@ export function SegmentedNav({ label, items, className }: { label: string; items
   );
 }
 
-/** The link style of running text and table cells: medium weight, underlined on hover. */
-export const INLINE_LINK = cn("rounded-sm font-medium underline-offset-4 hover:underline", FOCUS_RING);
+/** The link style of running text and table cells: the accent colour, medium weight, underlined on hover. */
+export const INLINE_LINK = cn("rounded-sm font-medium text-brand-text underline-offset-4 hover:underline", FOCUS_RING);
 
 export function InlineLink({ className, ...props }: ComponentProps<typeof Link>) {
   return <Link className={cn(INLINE_LINK, className)} {...props} />;

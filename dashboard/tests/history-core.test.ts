@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { coverage, niceMax, parseRange, shape, withValue } from "@/lib/history-core";
-import type { HostPoint, StatsPoint } from "@/lib/agent-types";
+import { coverage, niceMax, parseRange, rangeSeconds, shape, withValue } from "@/lib/history-core";
+import type { HostPoint, StatsPoint } from "@/contract/types";
 
 const T0 = Date.parse("2026-10-20T10:00:00Z");
 const pt = (sec: number, cpu: number, max = cpu): StatsPoint => ({
@@ -30,12 +30,18 @@ describe("niceMax", () => {
 });
 
 describe("parseRange", () => {
-  it("accepts the offered ranges and falls back to an hour", () => {
-    expect(parseRange("6h")).toBe("6h");
+  it("accepts the ranges the agent keeps and falls back to a day", () => {
+    expect(parseRange("7d")).toBe("7d");
+    expect(parseRange("30d")).toBe("30d");
     expect(parseRange("24h")).toBe("24h");
-    expect(parseRange("48h")).toBe("1h");
-    expect(parseRange(undefined)).toBe("1h");
-    expect(parseRange(["6h"])).toBe("1h");
+    expect(parseRange("1h")).toBe("24h");
+    expect(parseRange(undefined)).toBe("24h");
+    expect(parseRange(["7d"])).toBe("24h");
+  });
+  it("knows how long each range is", () => {
+    expect(rangeSeconds("24h")).toBe(86_400);
+    expect(rangeSeconds("7d")).toBe(7 * 86_400);
+    expect(rangeSeconds("30d")).toBe(30 * 86_400);
   });
 });
 

@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // tocEntry matches a line of "pg_restore --list" that names an object ("1259; 16385 ..."); the header lines start
@@ -31,27 +31,31 @@ const (
 // Backup dumps a database, checks the dump can be read, encrypts it, stores it, checks the stored copy and applies
 // the retention rules. Nothing is stored unless the dump was verified. Every line it writes to out goes to the run
 // output of the job; the summary is last, because the store keeps the tail of the output. It is the scheduled (and
-// manual) backup: one backup of a database runs at a time, so a second one waits for the first.
-func (s *Service) Backup(ctx context.Context, name string, out func(line string)) error {
-	return s.runBackup(ctx, name, KindScheduled, out)
+// manual) backup: one backup of a database runs at a time, so a second one waits for the first. The scheduler calls it
+// (jobs.Backups) and records the run under the database's reference.
+func (s *Service) Backup(ctx context.Context, ref model.Ref, out func(line string)) error {
+	return s.runBackup(ctx, ref, KindScheduled, out)
 }
 
-// BackupBeforeDeploy is the backup of a `backup` release step. It is the same backup, kept apart (keep_pre_deploy), and it
+// BackupBeforeDeploy is the backup of a `backup` step. It is the same backup, kept apart (keep_pre_deploy), and it
 // reuses a backup of the database taken in the last two minutes by anyone else (the nightly one finishing as a deployment
 // starts): a deployment never waits for a second dump of data that has not moved.
-func (s *Service) BackupBeforeDeploy(ctx context.Context, name string, out func(line string)) error {
-	return s.runBackup(ctx, name, KindPreDeploy, out)
+func (s *Service) BackupBeforeDeploy(ctx context.Context, ref model.Ref, out func(line string)) error {
+	return s.runBackup(ctx, ref, KindPreDeploy, out)
 }
 
-func (s *Service) runBackup(ctx context.Context, name, kind string, out func(line string)) error {
-	db, err := s.database(name)
+func (s *Service) runBackup(ctx context.Context, ref model.Ref, kind string, out func(line string)) error {
+	db, err := s.database(ref)
 	if err != nil {
 		return err
 	}
-	if err := s.waitBackup(ctx, name, out); err != nil {
+	if db, err = s.connect(db); err != nil {
 		return err
 	}
-	defer s.endBackup(name)
+	if err := s.waitBackup(ctx, ref, out); err != nil {
+		return err
+	}
+	defer s.endBackup(ref)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(s.ctx, cancel)() // the agent's shutdown cancels a backup in flight
@@ -60,12 +64,12 @@ func (s *Service) runBackup(ctx context.Context, name, kind string, out func(lin
 
 // waitBackup registers a backup of the database once no other one runs for it (two dumps at once only slow each other
 // down and take twice the disk). A restore of the same database is refused at once, as before.
-func (s *Service) waitBackup(ctx context.Context, name string, out func(string)) error {
+func (s *Service) waitBackup(ctx context.Context, ref model.Ref, out func(string)) error {
 	deadline := time.NewTimer(backupWait)
 	defer deadline.Stop()
 	told := false
 	for {
-		err := s.beginBackup(name)
+		err := s.beginBackup(ref)
 		if !errors.Is(err, errBackupRunning) {
 			return err
 		}
@@ -77,7 +81,7 @@ func (s *Service) waitBackup(ctx context.Context, name string, out func(string))
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-deadline.C:
-			return fmt.Errorf("backup of %s: %w", name, ErrBackupBusy)
+			return fmt.Errorf("backup of %s: %w", ref, ErrBackupBusy)
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
@@ -85,17 +89,13 @@ func (s *Service) waitBackup(ctx context.Context, name string, out func(string))
 
 // doBackup is the backup itself, with the database already registered as being backed up (or restored, for the safety
 // backup a restore takes before it overwrites anything).
-func (s *Service) doBackup(ctx context.Context, db config.Database, kind string, out func(line string)) error {
+func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out func(line string)) error {
 	b := db.Backups
 	if b == nil {
-		return fmt.Errorf("database %s has no backup section", db.Name)
+		return fmt.Errorf("database %s has no backup section", db.Ref)
 	}
 	started := s.now()
 
-	password, err := readPassword(db)
-	if err != nil {
-		return err
-	}
 	dests, err := s.newDests(b)
 	if err != nil {
 		return err
@@ -109,7 +109,7 @@ func (s *Service) doBackup(ctx context.Context, db config.Database, kind string,
 		out(fmt.Sprintf("reusing %s, taken %s ago: the data has not moved since", known[0].Key, started.Sub(known[0].CreatedAt).Round(time.Second)))
 		return nil
 	}
-	image, err := s.clientImage(ctx, db, password)
+	image, err := s.clientImage(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func (s *Service) doBackup(ctx context.Context, db config.Database, kind string,
 	dump := filepath.Join(dir, "dump")
 	dumpCmd := append([]string{"pg_dump"}, conn(db, db.Database)...)
 	dumpCmd = append(dumpCmd, "--format=custom", "--compress=6", "--no-owner", "--no-privileges", "--file", "/out/dump")
-	lines, err := s.pg(ctx, db, password, image, []string{dir + ":/out"}, dumpCmd)
+	lines, err := s.pg(ctx, db, image, []string{dir + ":/out"}, dumpCmd)
 	for _, l := range lines {
 		out(l)
 	}
@@ -145,7 +145,7 @@ func (s *Service) doBackup(ctx context.Context, db config.Database, kind string,
 		return errors.New("dump: pg_dump wrote an empty file")
 	}
 
-	entries, err := s.verifyDump(ctx, db, password, image, dir)
+	entries, err := s.verifyDump(ctx, db, image, dir)
 	if err != nil {
 		return err
 	}
@@ -182,15 +182,15 @@ func (s *Service) doBackup(ctx context.Context, db config.Database, kind string,
 // requireSpace refuses a dump that the disk could not hold: Postgres and Docker share the volume the staging directory and
 // a local destination live on, and a backup that fills it takes the database down with it. The room needed is a multiple of
 // the last backup's size (with none to compare with, nothing is known and nothing is refused).
-func (s *Service) requireSpace(staging string, b *config.Backups, known []Backup) error {
+func (s *Service) requireSpace(staging string, b *model.Backups, known []Backup) error {
 	if len(known) == 0 || known[0].SizeBytes == 0 {
 		return nil
 	}
 	need := uint64(known[0].SizeBytes) * spaceFactorNum / spaceFactorDen
 	paths := []string{staging}
-	for _, d := range b.AllDestinations() {
-		if d.Local != nil {
-			paths = append(paths, d.Local.Dir)
+	for _, d := range s.destinations(b) {
+		if d.Local != "" {
+			paths = append(paths, d.Local)
 		}
 	}
 	for _, p := range paths {
@@ -276,8 +276,8 @@ func putNew(ctx context.Context, dests []namedDest, database, kind string, t tim
 // verifyDump reads the dump back with pg_restore: a file pg_restore cannot read, one with nothing in it, and one that is cut
 // short are not backups. First its table of contents is listed, then all of its data is read (to /dev/null): the list alone
 // comes from the head of the file, and a dump truncated at 60% still listed. It returns the number of objects listed.
-func (s *Service) verifyDump(ctx context.Context, db config.Database, password, image, dir string) (int, error) {
-	lines, err := s.pg(ctx, db, password, image, []string{dir + ":/out:ro"}, []string{"pg_restore", "--list", "/out/dump"})
+func (s *Service) verifyDump(ctx context.Context, db resolved, image, dir string) (int, error) {
+	lines, err := s.pg(ctx, db, image, []string{dir + ":/out:ro"}, []string{"pg_restore", "--list", "/out/dump"})
 	if err != nil {
 		return 0, fmt.Errorf("verify the dump: %w", err)
 	}
@@ -290,7 +290,7 @@ func (s *Service) verifyDump(ctx context.Context, db config.Database, password, 
 	if entries == 0 {
 		return 0, errors.New("verify the dump: pg_restore lists no object in it")
 	}
-	if _, err := s.pg(ctx, db, password, image, []string{dir + ":/out:ro"}, []string{"pg_restore", "-f", "/dev/null", "/out/dump"}); err != nil {
+	if _, err := s.pg(ctx, db, image, []string{dir + ":/out:ro"}, []string{"pg_restore", "-f", "/dev/null", "/out/dump"}); err != nil {
 		return 0, fmt.Errorf("verify the dump: its data cannot be read to the end (%w)", err)
 	}
 	return entries, nil
@@ -300,7 +300,7 @@ func (s *Service) verifyDump(ctx context.Context, db config.Database, password, 
 // taken before a deployment or before a restore by keep_pre_deploy, each kind apart so that one never pushes another out. The
 // backup just made (fresh) is never deleted, whatever its date says: the date comes from the clock, and a clock set back would
 // otherwise make the new backup the oldest. A failure here never fails the backup: it is reported in the output.
-func (s *Service) applyRetention(ctx context.Context, dest Destination, db config.Database, fresh string, out func(string)) string {
+func (s *Service) applyRetention(ctx context.Context, dest Destination, db resolved, fresh string, out func(string)) string {
 	objects, err := dest.List(ctx, db.Name+"/")
 	if err != nil {
 		out("retention: could not list the backups: " + err.Error())
@@ -312,7 +312,7 @@ func (s *Service) applyRetention(ctx context.Context, dest Destination, db confi
 	drop := expired(ofKind(backups, KindScheduled), db.Backups.KeepCount(), db.Backups.KeepDays, s.now())
 	keepPre := db.Backups.KeepPreDeployCount()
 	if keepPre <= 0 {
-		keepPre = config.DefaultBackupKeepPreDeploy
+		keepPre = model.DefaultBackupKeepPreDeploy
 	}
 	for _, kind := range []string{KindPreDeploy, KindPreRestore} {
 		drop = append(drop, expired(ofKind(backups, kind), keepPre, 0, s.now())...)

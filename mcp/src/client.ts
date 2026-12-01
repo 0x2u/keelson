@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Config } from "./config.ts";
 import { redact } from "./redact.ts";
 import { VERSION } from "./version.ts";
@@ -16,6 +17,11 @@ const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const MAX_MESSAGE = 300;
 
 type Query = Record<string, string | number | undefined>;
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+type WriteMethod = Exclude<Method, "GET">;
+
+const MAX_ISSUES = 10;
+const MAX_ISSUE = 200;
 
 /** One line, no control characters, no token, bounded: for text that comes from a response. */
 function cleanMessage(text: string, token: string): string {
@@ -33,12 +39,30 @@ function retryAfterSeconds(header: string | null): number | undefined {
   return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000));
 }
 
-/** `forbidden: reason` -> `reason`, and `agent unreachable: x` stays whole: the dashboard's message, tidied. */
+/**
+ * The dashboard's refusal, tidied: its message, then where a refused document is wrong (`issues`) and the current hash of a
+ * file that changed under the caller (`hash`), the two things a caller needs to correct a configuration edit.
+ */
 function bodyError(body: unknown, token: string): string {
-  if (body && typeof body === "object" && "error" in body && typeof body.error === "string") {
-    return cleanMessage(body.error, token);
+  if (!body || typeof body !== "object") return "";
+  const fields = body as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof fields.error === "string") parts.push(cleanMessage(fields.error, token));
+  if (Array.isArray(fields.issues) && fields.issues.length > 0) {
+    const issues = fields.issues.slice(0, MAX_ISSUES).flatMap((raw): string[] => {
+      if (!raw || typeof raw !== "object") return [];
+      const i = raw as Record<string, unknown>;
+      if (typeof i.message !== "string") return [];
+      const where = typeof i.path === "string" && i.path ? `${i.path}${typeof i.line === "number" && i.line > 0 ? ` (line ${i.line})` : ""}: ` : "";
+      const text = `${where}${i.message}`;
+      const clean = cleanMessage(text, token);
+      return [clean.length > MAX_ISSUE ? `${clean.slice(0, MAX_ISSUE)}…` : clean];
+    });
+    const more = fields.issues.length - MAX_ISSUES;
+    if (issues.length > 0) parts.push(`Issues: ${issues.join("; ")}${more > 0 ? `; and ${more} more` : ""}.`);
   }
-  return "";
+  if (typeof fields.hash === "string" && fields.hash) parts.push(`Current hash: ${cleanMessage(fields.hash, token)}.`);
+  return parts.join(" ");
 }
 
 export class KeelsonClient {
@@ -63,12 +87,15 @@ export class KeelsonClient {
     return this.request("GET", path, query);
   }
 
-  /** Never retried: a write that timed out may still have happened, and the operator must decide. */
-  post(path: string, body: unknown): Promise<unknown> {
-    return this.request("POST", path, undefined, body);
+  /**
+   * A write. Never retried: one that timed out may still have happened, and the operator must decide. Each carries its own
+   * idempotency key, so the dashboard and the agent run one call once. Resolves to null for an answer with nothing to say (204).
+   */
+  send(method: WriteMethod, path: string, body?: unknown): Promise<unknown> {
+    return this.request(method, path, undefined, body);
   }
 
-  private async request(method: "GET" | "POST", path: string, query?: Query, body?: unknown): Promise<unknown> {
+  private async request(method: Method, path: string, query?: Query, body?: unknown): Promise<unknown> {
     const url = new URL(`${this.baseUrl}${path}`);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value));
@@ -85,6 +112,7 @@ export class KeelsonClient {
       redirect: "error",
       signal: AbortSignal.timeout(this.timeoutMs),
     };
+    if (method !== "GET") headers["idempotency-key"] = randomUUID();
     if (body !== undefined) {
       headers["content-type"] = "application/json";
       init.body = JSON.stringify(body);
@@ -106,6 +134,7 @@ export class KeelsonClient {
       parsed = undefined;
     }
     if (!res.ok) throw this.statusError(res.status, parsed, res.headers.get("retry-after"));
+    if (res.status === 204) return null;
     if (parsed === undefined) throw new KeelsonApiError(`Unexpected response from Keelson (HTTP ${res.status}, not JSON).`, res.status);
     return parsed;
   }
@@ -141,7 +170,7 @@ export class KeelsonClient {
       case 400:
         return new KeelsonApiError(`Rejected (HTTP 400): ${message || "bad request"}`, 400);
       case 404:
-        return new KeelsonApiError(`Not found (HTTP 404): ${message || "unknown server, app, job or deployment"}`, 404);
+        return new KeelsonApiError(`Not found (HTTP 404): ${message || "unknown server, project, service or deployment"}`, 404);
       case 409:
         return new KeelsonApiError(`Conflict (HTTP 409): ${message || "the agent is busy with another operation"}`, 409);
       default:

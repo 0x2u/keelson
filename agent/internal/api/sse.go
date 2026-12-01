@@ -28,13 +28,24 @@ func newSSE(w http.ResponseWriter) *sseWriter {
 	return s
 }
 
-func (s *sseWriter) send(event string, v any) error {
+// send writes a frame with no id.
+func (s *sseWriter) send(event string, v any) error { return s.write(0, event, v) }
+
+// sendID writes a frame whose id is the sequence number a client resumes from (Last-Event-ID).
+func (s *sseWriter) sendID(id int64, event string, v any) error { return s.write(id, event, v) }
+
+func (s *sseWriter) write(id int64, event string, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if id > 0 {
+		if _, err := fmt.Fprintf(s.w, "id: %d\n", id); err != nil {
+			return err
+		}
+	}
 	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", event, b); err != nil {
 		return err
 	}

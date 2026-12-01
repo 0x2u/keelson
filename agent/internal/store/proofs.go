@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // Kinds of proof. A proof is a fact the agent saw once: a person handed it the secret key and it decrypted a backup, a
@@ -15,24 +17,24 @@ const (
 	ProofAlert   = "alert"
 )
 
-// Proof is the latest successful proof of a kind for a subject: a database, or empty for an alert.
+// Proof is the latest successful proof of a kind for a database: the reference of its service, zero for an alert.
 type Proof struct {
-	Kind    string    `json:"kind"`
-	Subject string    `json:"subject"`
-	At      time.Time `json:"at"`
+	Kind string `json:"kind"`
+	model.Ref
+	At time.Time `json:"at"`
 }
 
-// RecordProof notes a successful proof. Only the latest one per (kind, subject) is kept: an older time never replaces a
-// newer one.
-func (s *Store) RecordProof(ctx context.Context, kind, subject string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO proofs (kind, subject, at) VALUES (?,?,?)
-		ON CONFLICT(kind, subject) DO UPDATE SET at = MAX(at, excluded.at)`, kind, subject, ms(at))
+// RecordProof notes a successful proof of a database (the zero reference for an alert). Only the latest one per kind and
+// reference is kept: an older time never replaces a newer one.
+func (s *Store) RecordProof(ctx context.Context, kind string, ref model.Ref, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO proofs (kind, project, service, env, at) VALUES (?,?,?,?,?)
+		ON CONFLICT(kind, project, service, env) DO UPDATE SET at = MAX(at, excluded.at)`, kind, ref.Project, ref.Service, ref.Env, ms(at))
 	return err
 }
 
-// Proofs returns every proof, ordered by kind then subject.
+// Proofs returns every proof, ordered by kind then reference.
 func (s *Store) Proofs(ctx context.Context) ([]Proof, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT kind, subject, at FROM proofs ORDER BY kind, subject`)
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, project, service, env, at FROM proofs ORDER BY kind, project, service, env`)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +43,7 @@ func (s *Store) Proofs(ctx context.Context) ([]Proof, error) {
 	for rows.Next() {
 		var p Proof
 		var at int64
-		if err := rows.Scan(&p.Kind, &p.Subject, &at); err != nil {
+		if err := rows.Scan(&p.Kind, &p.Project, &p.Service, &p.Env, &at); err != nil {
 			return nil, err
 		}
 		p.At = time.UnixMilli(at).UTC()
@@ -67,8 +69,9 @@ type TableCount struct {
 
 // RestoreTest is one restore of a backup into a scratch database and what it found.
 type RestoreTest struct {
-	ID         string       `json:"id"`
-	Database   string       `json:"-"`
+	ID string `json:"id"`
+	// Ref is the database service the backup belongs to.
+	model.Ref
 	Backup     string       `json:"backup"`
 	BackupTime time.Time    `json:"backup_time"`
 	StartedAt  time.Time    `json:"started_at"`
@@ -84,8 +87,8 @@ type RestoreTest struct {
 // at any point leaves the name for the next start to drop.
 func (s *Store) CreateRestoreTest(ctx context.Context, t RestoreTest) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO restore_tests (id, database, backup, backup_time, scratch, status, started_at) VALUES (?,?,?,?,?,?,?)`,
-		t.ID, t.Database, t.Backup, ms(t.BackupTime), t.Scratch, TestRunning, ms(t.StartedAt))
+		`INSERT INTO restore_tests (id, project, service, env, backup, backup_time, scratch, status, started_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+		t.ID, t.Project, t.Service, t.Env, t.Backup, ms(t.BackupTime), t.Scratch, TestRunning, ms(t.StartedAt))
 	return err
 }
 
@@ -116,10 +119,10 @@ func (s *Store) AbandonRestoreTests(ctx context.Context, reason string, at time.
 	return err
 }
 
-// Scratches returns the tests whose scratch database may still exist: id, database (the name in the apps file) and the
-// name of the scratch database, in the Scratch field.
+// Scratches returns the tests whose scratch database may still exist: id, database (its reference) and the name of the
+// scratch database, in the Scratch field.
 func (s *Store) Scratches(ctx context.Context) ([]RestoreTest, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, database, scratch FROM restore_tests WHERE scratch <> '' ORDER BY started_at`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, project, service, env, scratch FROM restore_tests WHERE scratch <> '' ORDER BY started_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +130,7 @@ func (s *Store) Scratches(ctx context.Context) ([]RestoreTest, error) {
 	var out []RestoreTest
 	for rows.Next() {
 		var t RestoreTest
-		if err := rows.Scan(&t.ID, &t.Database, &t.Scratch); err != nil {
+		if err := rows.Scan(&t.ID, &t.Project, &t.Service, &t.Env, &t.Scratch); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -136,10 +139,11 @@ func (s *Store) Scratches(ctx context.Context) ([]RestoreTest, error) {
 }
 
 // RestoreTests returns the newest tests of a database, newest first.
-func (s *Store) RestoreTests(ctx context.Context, database string, limit int) ([]RestoreTest, error) {
+func (s *Store) RestoreTests(ctx context.Context, ref model.Ref, limit int) ([]RestoreTest, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, database, backup, backup_time, scratch, status, error, tables, started_at, finished_at
-		 FROM restore_tests WHERE database = ? ORDER BY started_at DESC, rowid DESC LIMIT ?`, database, limit)
+		`SELECT id, project, service, env, backup, backup_time, scratch, status, error, tables, started_at, finished_at
+		 FROM restore_tests WHERE project = ? AND service = ? AND env = ? ORDER BY started_at DESC, id DESC LIMIT ?`,
+		ref.Project, ref.Service, ref.Env, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +154,7 @@ func (s *Store) RestoreTests(ctx context.Context, database string, limit int) ([
 		var tables string
 		var backupTime, started int64
 		var finished sql.NullInt64
-		if err := rows.Scan(&t.ID, &t.Database, &t.Backup, &backupTime, &t.Scratch, &t.Status, &t.Error, &tables, &started, &finished); err != nil {
+		if err := rows.Scan(&t.ID, &t.Project, &t.Service, &t.Env, &t.Backup, &backupTime, &t.Scratch, &t.Status, &t.Error, &tables, &started, &finished); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(tables), &t.Tables); err != nil {
@@ -171,9 +175,10 @@ func (s *Store) RestoreTests(ctx context.Context, database string, limit int) ([
 
 // PruneRestoreTests keeps only the newest keep tests of a database. A test whose scratch database may still exist stays: the
 // next start needs its name.
-func (s *Store) PruneRestoreTests(ctx context.Context, database string, keep int) error {
+func (s *Store) PruneRestoreTests(ctx context.Context, ref model.Ref, keep int) error {
 	_, err := s.db.ExecContext(ctx,
-		`DELETE FROM restore_tests WHERE database = ? AND scratch = '' AND id NOT IN
-		   (SELECT id FROM restore_tests WHERE database = ? ORDER BY started_at DESC, rowid DESC LIMIT ?)`, database, database, keep)
+		`DELETE FROM restore_tests WHERE project = ?1 AND service = ?2 AND env = ?3 AND scratch = '' AND id NOT IN
+		   (SELECT id FROM restore_tests WHERE project = ?1 AND service = ?2 AND env = ?3 ORDER BY started_at DESC, id DESC LIMIT ?4)`,
+		ref.Project, ref.Service, ref.Env, keep)
 	return err
 }

@@ -15,7 +15,7 @@ afterEach(() => {
 
 describe("the proxy, without a session", () => {
   it("lets every path under /api/v1 through: each route checks its own bearer token", async () => {
-    for (const p of ["/api/v1/servers", "/api/v1/servers/abc/overview", "/api/v1/servers/abc/apps/shop/deploy", "/api/v1/audit", "/api/v1/projects"]) {
+    for (const p of ["/api/v1/servers", "/api/v1/servers/abc/overview", "/api/v1/servers/abc/projects/shop/deploy", "/api/v1/audit", "/api/v1/projects"]) {
       expect(passes(await ask(p)), p).toBe(true);
     }
   });

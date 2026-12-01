@@ -8,9 +8,10 @@ import (
 	"math"
 	"net"
 	"slices"
+	"strings"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // The certificate watch. Nothing else in the agent notices a certificate that is about to expire: Caddy renews its own
@@ -52,29 +53,30 @@ func LocalCertProbe(ctx context.Context, host string) (time.Time, error) {
 	return certs[0].NotAfter, nil
 }
 
-// CertNames lists the names the proxy of this server serves: the domains of every proxied app and the hosts of every
-// site. A name is listed once, in a stable order.
-func CertNames(c *config.Config) []string {
-	if c == nil || c.Proxy == nil {
+// CertNames lists the names the proxy of this server serves: the hosts of the routes of every environment placed here
+// that is not stopped. A wildcard or the template of a preview names no certificate to read and is left out. A name is
+// listed once, in a stable order.
+func CertNames(c *model.Config) []string {
+	if c == nil {
 		return nil
 	}
 	seen := map[string]bool{}
 	var out []string
-	add := func(hosts []string) {
-		for _, h := range hosts {
-			if h != "" && !seen[h] {
-				seen[h] = true
-				out = append(out, h)
+	for _, p := range c.Projects {
+		for _, name := range p.EnvNames() {
+			env, _ := p.Effective(name)
+			if env == nil || env.Generated || !env.Enabled || !servedHere(c, p, env) {
+				continue
+			}
+			for _, r := range env.Routes {
+				for _, h := range r.AllHosts() {
+					if h != "" && !strings.ContainsAny(h, "*{") && !seen[h] {
+						seen[h] = true
+						out = append(out, h)
+					}
+				}
 			}
 		}
-	}
-	for _, a := range c.Apps {
-		if a.Proxied() {
-			add(a.Domains)
-		}
-	}
-	for _, s := range c.Proxy.Sites {
-		add(s.Hosts)
 	}
 	slices.Sort(out)
 	return out
@@ -82,7 +84,7 @@ func CertNames(c *config.Config) []string {
 
 // CertWatcher raises certificate.expiring for a name whose certificate is about to run out, and certificate.renewed
 // once a new one is served. A name that cannot be reached raises nothing: a proxy that is down, a name served
-// elsewhere or a server with no TLS at all must not look like an expiry (the app watch and the proxy watch are what
+// elsewhere or a server with no TLS at all must not look like an expiry (the service watch and the proxy watch are what
 // say a proxy is broken).
 type CertWatcher struct {
 	names func() []string
@@ -151,7 +153,7 @@ func (w *CertWatcher) checkOne(ctx context.Context, host string) {
 		if step, had := w.warned[host]; had {
 			delete(w.warned, host)
 			w.emit(Event{
-				Type: config.EventCertificateRenewed, Severity: SeverityInfo,
+				Type: EventCertificateRenewed, Severity: SeverityInfo,
 				Title:   "The certificate of " + host + " was renewed",
 				Message: fmt.Sprintf("It now runs until %s (%d days). It had %d days left when it was last reported.", notAfter.UTC().Format(time.DateOnly), days, step),
 			})
@@ -168,7 +170,7 @@ func (w *CertWatcher) checkOne(ctx context.Context, host string) {
 		severity = SeverityCritical
 	}
 	w.emit(Event{
-		Type: config.EventCertificateExpiring, Severity: severity,
+		Type: EventCertificateExpiring, Severity: severity,
 		Title:   certTitle(host, left),
 		Message: fmt.Sprintf("The certificate the proxy serves for %s expires on %s. Check that renewal works: without it the site stops answering over HTTPS.", host, notAfter.UTC().Format(time.DateTime)+" UTC"),
 	})
@@ -201,4 +203,14 @@ func nextStep(days, warnDays int) int {
 		}
 	}
 	return step
+}
+
+// servedHere says the proxy of this server serves the routes of the environment: it is placed here, or one of its
+// services is.
+func servedHere(c *model.Config, p *model.Project, env *model.Env) bool {
+	srv := c.Server
+	if env.Server == "" || srv == nil || srv.Name == "" || env.Server == srv.Name {
+		return true
+	}
+	return len(c.EnvInstances(p, env)) > 0
 }

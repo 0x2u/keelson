@@ -113,11 +113,11 @@ async function startAgent(opts: { maxVersion?: "TLSv1.2"; strictMtls?: boolean }
 const stringFor = (u: string, over: Record<string, unknown> = {}) =>
   ENROL_PREFIX + Buffer.from(JSON.stringify({ u, fp: pki.fp, c: CODE, ...over })).toString("base64url");
 
-const enrolPosts = () => seen.filter((s) => s.method === "POST" && s.url === "/v1/enroll");
+const enrolPosts = () => seen.filter((s) => s.method === "POST" && s.url === "/v2/enroll");
 
 /** Answers like a real agent: enrolment for anyone, everything else only with the client certificate and the token. */
 function agentBehaviour(req: Seen, res: import("node:http").ServerResponse) {
-  if (req.url === "/v1/enroll") return ok(res, 200, grantBody());
+  if (req.url === "/v2/enroll") return ok(res, 200, grantBody());
   if (!req.clientAuthorized) return ok(res, 401, { error: "client certificate required" });
   if (req.authorization !== `Bearer ${TOKEN}`) return ok(res, 401, { error: "unauthorized" });
   return ok(res, 200, []);
@@ -353,7 +353,7 @@ describe("enrolServer", () => {
     expect(r).toEqual({ ok: true, serverId: expect.any(String), name: "127.0.0.1", deployable: true });
 
     // Verified with the new credentials: mutual TLS and the bearer token.
-    const probe = seen.find((s) => s.url.startsWith("/v1/containers"));
+    const probe = seen.find((s) => s.url.startsWith("/v2/info"));
     expect(probe).toMatchObject({ clientAuthorized: true, authorization: `Bearer ${TOKEN}` });
 
     const creds = servers.getCredentials((r as { serverId: string }).serverId)!;
@@ -375,7 +375,7 @@ const tables = db().prepare("SELECT name FROM sqlite_master WHERE type = 'table'
   });
 
   it("registers a read-only server when the agent has no deploy secret", async () => {
-    respond = (req, res) => (req.url === "/v1/enroll" ? ok(res, 200, { ...grantBody(), deploy_secret: "" }) : agentBehaviour(req, res));
+    respond = (req, res) => (req.url === "/v2/enroll" ? ok(res, 200, { ...grantBody(), deploy_secret: "" }) : agentBehaviour(req, res));
     const url = await startAgent();
     const r = await enrolServer(stringFor(url), "ro", "x");
     expect(r).toMatchObject({ ok: true, deployable: false });
@@ -419,7 +419,7 @@ const tables = db().prepare("SELECT name FROM sqlite_master WHERE type = 'table'
   });
 
   it("saves nothing when the agent does not answer with what it handed over", async () => {
-    respond = (req, res) => (req.url === "/v1/enroll" ? ok(res, 200, grantBody()) : ok(res, 401, { error: "no" }));
+    respond = (req, res) => (req.url === "/v2/enroll" ? ok(res, 200, grantBody()) : ok(res, 401, { error: "no" }));
     const url = await startAgent();
     const r = await enrolServer(stringFor(url), "n", "x");
     expect(r).toMatchObject({ ok: false, kind: "verify", message: expect.stringContaining("run the command on the server again") });

@@ -2,265 +2,32 @@
   "$defs": {
     "Analysis": {
       "additionalProperties": false,
-      "description": "Analysis judges the new version by metrics during the soak: after the traffic switch each metric's query is asked of a Prometheus, and a value outside its bounds, a number of evaluations in a row, sends traffic back to the previous version.",
+      "description": "Analysis judges a new version by Prometheus queries.",
       "properties": {
         "address": {
-          "description": "Address is the base URL of the Prometheus (or of anything that answers its query API: Mimir, VictoriaMetrics, Thanos), such as http://127.0.0.1:9090. A path prefix is kept (https://metrics.example.com/prometheus). It holds no credentials: put an authenticating proxy in front, on this server. Default http://127.0.0.1:9090.",
           "type": "string"
         },
+        "failure_limit": {
+          "type": "integer"
+        },
+        "interval": {
+          "$ref": "#/$defs/duration"
+        },
         "metrics": {
-          "description": "Metrics are the gates, at most 5. Every one must hold.",
           "items": {
             "$ref": "#/$defs/Metric"
           },
           "type": "array"
-        }
-      },
-      "type": "object"
-    },
-    "App": {
-      "additionalProperties": false,
-      "description": "App is one container the agent deploys and keeps running.",
-      "properties": {
-        "analysis": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Analysis"
-            }
-          ],
-          "description": "Analysis judges the new version by Prometheus queries during the soak and rolls back when they leave their bounds. See Analysis."
         },
-        "build": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Build"
-            }
-          ],
-          "description": "Build, when set, lets the dashboard have this agent build the image from a source archive (a GitHub App installation) instead of pulling one CI built. See Build."
-        },
-        "canary": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Canary"
-            }
-          ],
-          "description": "Canary replaces the single traffic switch by a progression of shares of visitors, each watched, with a return to the previous version when one fails. Caddy only. See Canary."
-        },
-        "command": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "database": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/AppDatabase"
-            }
-          ],
-          "description": "Database is the database the agent creates for the app on its managed PostgreSQL. See AppDatabase."
-        },
-        "deploy": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Deploy"
-            }
-          ],
-          "description": "Deploy chooses how the app is deployed. See Deploy."
-        },
-        "domains": {
-          "description": "Domains route public hostnames to the app through the reverse proxy. An app with domains is deployed blue/green: the new container runs next to the old one and traffic switches once it is healthy, so there is no outage. It needs Port and the top-level proxy section.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "drain": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/duration"
-            }
-          ],
-          "description": "Drain is how long the previous version keeps running after the proxy has switched to the new one, so that requests a proxy worker still routes to it are not refused. Default 5s; 0s stops it at once."
-        },
-        "enabled": {
-          "description": "Enabled false stops the app and keeps it stopped: its container is stopped (never removed) and the agent stops it again if anything starts it, while the config, image, env, volumes, data and history stay. Its domains answer 503 meanwhile, it raises no app.down and counts as no outage. Absent or true: the app runs as usual. To start it again, remove the key (or set true) and start the container. Not for a build-only app, which has no container.",
-          "type": "boolean"
-        },
-        "env": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "type": "object"
-        },
-        "env_file": {
+        "no_data": {
           "type": "string"
-        },
-        "environment": {
-          "description": "Stage is the environment (the field is named so because App already has an Environment method).",
-          "type": "string"
-        },
-        "health_path": {
-          "description": "HealthPath, if set, is requested over HTTP on the new container's port and must answer 2xx before traffic switches. It checks the port the new container really listens on, which an image HEALTHCHECK with a fixed port would not.",
-          "type": "string"
-        },
-        "health_timeout": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/duration"
-            }
-          ],
-          "description": "HealthTimeout bounds the wait for the new container to become healthy. Default 90s."
-        },
-        "image": {
-          "description": "Image is the repository without tag or digest. Deploy requests only choose the tag or digest, never the repository: whoever can call the deploy API cannot make the agent run an arbitrary image.",
-          "type": "string"
-        },
-        "keep_images": {
-          "description": "KeepImages is how many of the most recently deployed versions stay on the server (the running one included); older images of this app are removed after a successful deployment. Default 3.",
-          "type": "integer"
-        },
-        "log": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Log"
-            }
-          ],
-          "description": "Log sets how Docker keeps the container's output. Without it, logs are rotated (json-file, 10 MiB, 3 files): an app that logs a lot must not fill the disk."
-        },
-        "name": {
-          "type": "string"
-        },
-        "network": {
-          "description": "Network is a network name, or \"host\".",
-          "type": "string"
-        },
-        "port": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/port"
-            }
-          ],
-          "description": "Port is the port of a blue/green app: the container port the proxy forwards to (the agent publishes it on a random loopback host port), or, with network: host, the two host ports the app alternates between and the variable that tells it which one to listen on. See PortSpec."
-        },
-        "previews": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Previews"
-            }
-          ],
-          "description": "Previews is the template of the app's per-pull-request environments. See Previews."
-        },
-        "project": {
-          "description": "Project and Environment place the app in the dashboard's Projects view: the same project on several servers (or several apps of one server) with a different environment each, such as production and staging. They label only: nothing here changes how the app runs. Both are optional; the dashboard reads a missing project as the app's name and a missing environment as \"production\".",
-          "type": "string"
-        },
-        "publish": {
-          "description": "Publish are the fixed port mappings \"[hostip:]hostport:containerport[/proto]\".",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "release": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Release"
-            }
-          ],
-          "description": "Release runs between the pull and the switch: backup, migration."
-        },
-        "restart": {
-          "description": "Restart is the Docker restart policy: no, always, unless-stopped or on-failure. Default unless-stopped.",
-          "type": "string"
-        },
-        "soak": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/duration"
-            }
-          ],
-          "description": "Soak is how long the previous version keeps running after the traffic switch (and the drain) while the new one is watched; if it fails the traffic goes back to the previous version. Default 30s; 0s turns it off. Only for blue/green apps."
-        },
-        "source": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/Source"
-            }
-          ],
-          "description": "Source links the app to the repository it is built from. See Source."
-        },
-        "stable_after": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/duration"
-            }
-          ],
-          "description": "StableAfter is how long a container must keep running (an image without HEALTHCHECK) or keep reporting healthy (an image with one, only when the file sets stable_after) before the traffic switches. Default 10s."
-        },
-        "stop_timeout": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/duration"
-            }
-          ],
-          "description": "StopTimeout is the grace period before the old container is killed. Default 10s; 0s kills at once."
-        },
-        "verify": {
-          "description": "Verify lists pages requested on the new container during the soak, next to health_path.",
-          "items": {
-            "$ref": "#/$defs/Verify"
-          },
-          "type": "array"
-        },
-        "volumes": {
-          "description": "Volumes are \"source:target[:mode]\" binds.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "type": "object"
-    },
-    "AppDatabase": {
-      "additionalProperties": false,
-      "description": "AppDatabase is the database the agent creates on its own PostgreSQL instance for an app: a database and a role of the app's name, the URL stored in the variable EnvKey of the app, the password in PasswordFile.",
-      "properties": {
-        "backups": {
-          "$ref": "#/$defs/Backups"
-        },
-        "env_key": {
-          "description": "EnvKey is the variable that holds its URL; default DATABASE_URL.",
-          "type": "string"
-        },
-        "name": {
-          "description": "Name is the name of the database and of its role; default: the name of the app.",
-          "type": "string"
-        },
-        "password_file": {
-          "description": "PasswordFile is the file the agent keeps the role's password in. Absolute path.",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "BackupDestination": {
-      "additionalProperties": false,
-      "description": "BackupDestination is exactly one of a local directory or an S3-compatible bucket.",
-      "properties": {
-        "local": {
-          "$ref": "#/$defs/LocalDestination"
-        },
-        "s3": {
-          "$ref": "#/$defs/S3Destination"
         }
       },
       "type": "object"
     },
     "Backups": {
       "additionalProperties": false,
-      "description": "Backups says when a database is backed up, how long backups are kept and where they go.",
+      "description": "Backups schedule and keep copies of a database.",
       "properties": {
         "alert_after": {
           "type": "integer"
@@ -269,22 +36,18 @@
           "type": "boolean"
         },
         "destinations": {
-          "description": "Destinations are the places backups go; every one must succeed.",
           "items": {
-            "$ref": "#/$defs/BackupDestination"
+            "$ref": "#/$defs/Destination"
           },
           "type": "array"
         },
         "keep": {
-          "description": "Keep is how many of the newest backups are kept; default 14.",
           "type": "integer"
         },
         "keep_days": {
-          "description": "KeepDays also deletes the backups older than that many days; 0 = off. The newest backup is never deleted.",
           "type": "integer"
         },
         "keep_pre_deploy": {
-          "description": "KeepPreDeploy is how many backups taken before a deployment (a `backup` release step) are kept, apart from keep: the same count applies to the safety backups taken before an overwrite restore. Default 5.",
           "type": "integer"
         },
         "paused": {
@@ -294,7 +57,6 @@
           "$ref": "#/$defs/duration"
         },
         "recipients": {
-          "description": "Recipients are age X25519 public keys: the backup can only be read with one of the matching secret keys, which the agent never holds.",
           "items": {
             "type": "string"
           },
@@ -312,80 +74,78 @@
       },
       "type": "object"
     },
+    "Bearer": {
+      "additionalProperties": false,
+      "description": "Bearer names where an Authorization token comes from.",
+      "properties": {
+        "env": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "secret": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "Build": {
       "additionalProperties": false,
-      "description": "Build lets the agent build the app's image itself from a source archive the dashboard hands it (a GitHub App installation: see docs/hosting.md), instead of pulling an image CI built. The agent downloads the source, builds it with Docker on this server, tags the result \"\u003cimage\u003e:\u003ccommit sha\u003e\" locally and deploys it through the usual pipeline. Nothing is pushed to a registry, and nothing builds unless a build is requested: declaring this block only makes the app able to. A build executes the repository's Dockerfile on this server (or the Dockerfile of its preset). Build inputs are separate from deploy inputs: the arguments are not secret, and no secret (the app's env, its registries) is ever given to a build.",
+      "description": "Build lets the agent build the image from the project's source.",
       "properties": {
         "args": {
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Args are build arguments. They are NOT secret: they appear in the image history and in this document.",
           "type": "object"
         },
         "build_command": {
           "type": "string"
         },
         "context": {
-          "description": "Context is the subdirectory of the repository sent to Docker as the build context. Default \".\".",
           "type": "string"
         },
         "cpus": {
-          "description": "CPUs caps their CPU time, in cores. Default 2.",
           "type": "number"
         },
         "database": {
-          "description": "Database lets the build use the app's managed database: its URL is passed to the build as a build argument (the one case where a managed database's password reaches a build), and the build runs on the network that reaches it. For a build that queries its database to build (static pages filled from it) on a database that is new and empty.",
           "type": "boolean"
         },
         "dockerfile": {
-          "description": "Dockerfile is the path of the Dockerfile inside Context. Default \"Dockerfile\". Not with a preset.",
           "type": "string"
         },
         "install": {
-          "description": "Install, BuildCommand, Start, OutputDir, Node, SPA and Standalone tune a preset; they are refused without one. Their defaults are in presets.go.",
+          "description": "Preset tuning.",
           "type": "string"
         },
         "max_source": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/size"
-            }
-          ],
-          "description": "MaxSource is the largest source archive that is accepted, such as \"512m\". Default 512m."
+          "$ref": "#/$defs/size"
         },
         "memory": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/size"
-            }
-          ],
-          "description": "Memory caps the memory of the build's containers, such as \"2g\". Default 2g."
+          "$ref": "#/$defs/size"
         },
         "network": {
-          "description": "Network is the network the build's containers run on: empty is the engine's default bridge, \"host\" is the server's own network, any other value the name of a user-defined Docker network (such as the one the managed PostgreSQL lives on). Host is for a build that must reach something only the server sees (a database on 127.0.0.1 that a framework queries while it builds): the build's code then sees every port the server listens on, so turn it on only for a repository you trust to that level. A named network gives the build the containers on it, no more. Empty with `database: true` picks the network that reaches the app's managed database.",
           "type": "string"
         },
         "node": {
           "type": "string"
         },
-        "only": {
-          "description": "Only makes the app a builder: this server builds its image and keeps it, nothing runs here. The dashboard then sends the image to the app that runs it, on another server (a build needs memory a small server of a site does not have to spare, and a server that builds can build for several). A build-only app has no container, no routing, no release steps and no volumes, and cannot be deployed or rolled back: its image is only built and exported. Deprecated: a server that builds for others declares build_limits, and the builds come through POST /v1/builds (see legacy_builder.go). Still read, with a deprecation warning, until the legacy code is removed.",
-          "type": "boolean"
+        "on": {
+          "description": "On is the server that builds, when it is not the one that runs the service. An input, not a placement.",
+          "type": "string"
         },
         "output_dir": {
           "type": "string"
         },
         "platform": {
-          "description": "Platform is the platform the image is built for, \"linux/amd64\" or \"linux/arm64\". Empty builds for the engine's own. It is what lets a build machine of another architecture (an Apple-silicon Mac) produce what the server runs.",
           "type": "string"
         },
         "preset": {
-          "description": "Preset makes the agent write the Dockerfile itself: nextjs, node, vite or static (see presets.go). Empty builds the repository's own Dockerfile. A preset and a dockerfile are alternatives.",
+          "description": "Preset writes the Dockerfile: nextjs, node, vite or static. Alternative to Dockerfile.",
           "type": "string"
         },
         "source_hosts": {
-          "description": "SourceHosts are the hosts the source may be downloaded from (an exact match on the host name; redirects may only go to these too, and to GitHub's codeload host). For GitHub Enterprise Server, list its host.",
           "items": {
             "type": "string"
           },
@@ -401,34 +161,22 @@
           "type": "string"
         },
         "target": {
-          "description": "Target is the multi-stage target to build; empty builds the last stage.",
           "type": "string"
         },
         "timeout": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/duration"
-            }
-          ],
-          "description": "Timeout bounds the whole build, source download included. Default 15m, at most 1h."
+          "$ref": "#/$defs/duration"
         }
       },
       "type": "object"
     },
     "Canary": {
       "additionalProperties": false,
-      "description": "Canary replaces the single traffic switch of a blue/green deployment by a progression: the new version receives a share of the visitors, is watched, receives more, and takes everything after the last step. A step that fails (the container, a verify path or a metric gate) sends every visitor back to the previous version, which never stopped. The share is of visitors, not of requests: a cookie keeps a browser on the version it was given, so that a page and the assets it references (hashed bundles of a front-end build) come from the same version. Only Caddy can do that.",
+      "description": "Canary shows a new version to growing shares of visitors, each watched.",
       "properties": {
         "hold": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/duration"
-            }
-          ],
-          "description": "Hold is how long each step is watched before the next one. Default 1m, from 10s to 10m. Each step is judged afresh: the checks of verify and the metrics of analysis run during every one."
+          "$ref": "#/$defs/duration"
         },
         "steps": {
-          "description": "Steps are the shares of visitors, in percent (1 to 99, rising, at most 5), the new version receives one after the other: [10, 50] sends it 10% for one hold, then 50% for one hold, then 100%.",
           "items": {
             "type": "integer"
           },
@@ -437,177 +185,201 @@
       },
       "type": "object"
     },
-    "ContainerAction": {
+    "Concurrency": {
       "additionalProperties": false,
-      "description": "ContainerAction runs Command in a throwaway container with the environment, volumes and network of an app.",
+      "description": "Concurrency says what happens when a deployment of the same service and environment is asked while one runs.",
       "properties": {
-        "app": {
-          "description": "App is the app a job runs in, from the version it is serving. A release step never sets it: it runs in the app being deployed.",
+        "cancel_pending": {
+          "description": "CancelPending replaces a waiting deployment by the newer one. Default true.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "ContainerResources": {
+      "additionalProperties": false,
+      "description": "ContainerResources caps a container.",
+      "properties": {
+        "cpus": {
+          "type": "number"
+        },
+        "gpu": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): a GPU for a container or a job."
+        },
+        "memory": {
+          "$ref": "#/$defs/size"
+        }
+      },
+      "type": "object"
+    },
+    "Destination": {
+      "additionalProperties": false,
+      "description": "Destination is where a backup goes: a local directory, or an s3 connection.",
+      "properties": {
+        "connection": {
           "type": "string"
         },
-        "command": {
-          "description": "Command replaces the image's CMD.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "image": {
-          "description": "Image overrides the repository of a release step's container, for a tool that is not in the runtime image (a migrator). It is deployed with the same tag as the app, so CI builds both. A job never sets it.",
+        "local": {
           "type": "string"
         }
       },
       "type": "object"
     },
-    "Database": {
+    "DockerOpts": {
       "additionalProperties": false,
-      "description": "Database is an existing PostgreSQL server the agent can see, back up and restore. Nothing here is a secret: the password and the S3 secret key stay in files. The databases the agent creates itself are not written here: they are the database of an app (App.Database), and Config.Databases lists them too once the file is parsed.",
+      "description": "DockerOpts passes options through that the model does not express. The list is closed; the dangerous ones need the server's permission (platform.allow).",
       "properties": {
-        "app": {
-          "type": "string"
+        "cap_add": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
-        "backups": {
-          "$ref": "#/$defs/Backups"
+        "cap_drop": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
-        "database": {
-          "type": "string"
+        "devices": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
-        "engine": {
-          "type": "string"
+        "dns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
-        "env_key": {
-          "type": "string"
+        "extra_hosts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
-        "host": {
-          "type": "string"
-        },
-        "managed": {
-          "description": "Managed marks a database the agent created on its own PostgreSQL instance (see POST /v1/postgres/databases): a database and a role named like the entry, the instance's host and network, the password in PasswordFile. They are declared by App.Database; App is the app the database was created for and EnvKey the variable holding its URL. The three keys are also read from the legacy `managed: true` entry of a file that could not be migrated (see legacy.go).",
+        "init": {
           "type": "boolean"
         },
-        "name": {
+        "ipc": {
           "type": "string"
         },
-        "network": {
-          "description": "Network is the Docker network of the throwaway containers that reach the server; default host.",
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "pid": {
           "type": "string"
         },
-        "password_file": {
-          "description": "PasswordFile holds the password; it is read at every run, so a rotation needs no restart.",
-          "type": "string"
+        "privileged": {
+          "type": "boolean"
         },
-        "port": {
-          "type": "integer"
+        "read_only": {
+          "type": "boolean"
         },
-        "project": {
-          "description": "Project groups the database with the others of a project in the dashboard (see Job.Project). Optional.",
-          "type": "string"
+        "shm_size": {
+          "$ref": "#/$defs/size"
         },
-        "ssl_mode": {
-          "description": "SSLMode is PGSSLMODE: disable, allow, prefer, require, verify-ca or verify-full.",
-          "type": "string"
+        "sysctls": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "tmpfs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ulimits": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
         },
         "user": {
           "type": "string"
-        },
-        "version": {
-          "description": "Version is the PostgreSQL major version of the client tools; empty means the server's.",
-          "type": "integer"
         }
       },
       "type": "object"
     },
-    "Deploy": {
+    "Environment": {
       "additionalProperties": false,
-      "description": "Deploy is how the app is deployed. Without it the strategy follows the routing: an app with domains or a port is switched, any other is replaced.",
+      "description": "Environment is a copy of the project: production, staging, one preview per pull request. It may patch services, replace the routes and live on another server.",
       "properties": {
-        "strategy": {
-          "description": "Strategy is \"switch\" (blue/green; needs a port or domains) or \"replace\" (in place; no domains, no port).",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "Job": {
-      "additionalProperties": false,
-      "description": "Job is something the agent runs on a schedule: an HTTP call to an app (the cron endpoints GitHub Actions used to hit), a command on the host (a backup script, a log purge), or a command in a one-off container of an app. Its Schedule says when and how long, its Action what: exactly one of http, host and container.",
-      "properties": {
-        "alert_after": {
-          "type": "integer"
-        },
-        "backup": {
-          "type": "string"
-        },
-        "catch_up": {
+        "enabled": {
           "type": "boolean"
         },
-        "container": {
-          "$ref": "#/$defs/ContainerAction"
-        },
-        "dir": {
+        "from": {
+          "description": "From copies another environment before this one's patches apply. With Per it is the template of a generated one.",
           "type": "string"
         },
-        "host": {
+        "gate": {
+          "type": "string"
+        },
+        "max": {
+          "type": "integer"
+        },
+        "on": {
+          "$ref": "#/$defs/Triggers"
+        },
+        "per": {
+          "description": "Per generates an environment per event: \"pull_request\".",
+          "type": "string"
+        },
+        "routes": {
+          "description": "Routes REPLACE the project's routes in this environment.",
+          "items": {
+            "$ref": "#/$defs/Route"
+          },
+          "type": "array"
+        },
+        "secrets": {
           "items": {
             "type": "string"
           },
           "type": "array"
         },
-        "http": {
-          "$ref": "#/$defs/JobHTTP"
-        },
-        "name": {
+        "server": {
           "type": "string"
         },
-        "paused": {
-          "type": "boolean"
+        "services": {
+          "additionalProperties": {},
+          "description": "Services holds patches, merged deeply over the project's services. A patch is not a service: it only needs the keys it changes. The merged result is checked like any service.",
+          "type": "object"
         },
-        "project": {
-          "description": "Project groups the job with the others of a project in the dashboard: the same label as App.Project. It is optional (the dashboard then derives it from the app the job calls). A job in projects.d/\u003cp\u003e.yaml is of the project \u003cp\u003e: unset is filled in, another value is an error. A backup job takes its database's.",
-          "type": "string"
-        },
-        "realert_after": {
+        "ttl": {
           "$ref": "#/$defs/duration"
         },
-        "schedule": {
-          "type": "string"
-        },
-        "timeout": {
-          "$ref": "#/$defs/duration"
-        },
-        "timezone": {
-          "type": "string"
+        "uses": {
+          "items": {
+            "$ref": "#/$defs/Use"
+          },
+          "type": "array"
         }
       },
       "type": "object"
     },
-    "JobBearer": {
+    "HTTPAction": {
       "additionalProperties": false,
-      "description": "JobBearer names where a bearer secret comes from: File, or the variable Env of the app App (its env and env_file). Exactly one of the two.",
-      "properties": {
-        "app": {
-          "type": "string"
-        },
-        "env": {
-          "type": "string"
-        },
-        "file": {
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "JobHTTP": {
-      "additionalProperties": false,
-      "description": "JobHTTP is an HTTP request. A 2xx answer is success unless ExpectStatus lists others.",
+      "description": "HTTPAction is an HTTP call.",
       "properties": {
         "bearer": {
           "allOf": [
             {
-              "$ref": "#/$defs/JobBearer"
+              "$ref": "#/$defs/Bearer"
             }
           ],
-          "description": "Bearer sends \"Authorization: Bearer \u003csecret\u003e\", the secret read from a file or from an app's environment each time the job runs."
+          "description": "Bearer is the token sent as Authorization: a secret of the project, or a variable of a service of the project."
         },
         "body": {
           "type": "string"
@@ -633,83 +405,429 @@
       },
       "type": "object"
     },
-    "LocalDestination": {
+    "HTTPProbe": {
       "additionalProperties": false,
-      "description": "LocalDestination is a directory on the agent's host.",
+      "description": "HTTPProbe is an HTTP request on the container.",
       "properties": {
-        "dir": {
+        "path": {
           "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "integer"
         }
       },
       "type": "object"
     },
-    "Log": {
+    "Health": {
       "additionalProperties": false,
-      "description": "Log is how Docker keeps a container's output.",
+      "description": "Health is exactly one probe, or the short form `path:` for an HTTP one.",
+      "properties": {
+        "docker": {
+          "type": "boolean"
+        },
+        "exec": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "heartbeat": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): the application pushes a signal; silence means down."
+        },
+        "http": {
+          "$ref": "#/$defs/HTTPProbe"
+        },
+        "interval": {
+          "$ref": "#/$defs/duration"
+        },
+        "none": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "retries": {
+          "type": "integer"
+        },
+        "stable_after": {
+          "$ref": "#/$defs/duration"
+        },
+        "tcp": {
+          "$ref": "#/$defs/TCPProbe"
+        },
+        "timeout": {
+          "$ref": "#/$defs/duration"
+        }
+      },
+      "type": "object"
+    },
+    "LogOpts": {
+      "additionalProperties": false,
+      "description": "LogOpts sets how Docker keeps the container's output.",
       "properties": {
         "driver": {
-          "description": "Driver is \"json-file\" (the default) or \"local\": both rotate by size.",
           "type": "string"
         },
         "max_file": {
-          "description": "MaxFile is how many rotated files are kept. Default 3.",
           "type": "integer"
         },
         "max_size": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/size"
-            }
-          ],
-          "description": "MaxSize is the size at which a log file is rotated. Default 10m."
+          "$ref": "#/$defs/size"
         }
       },
       "type": "object"
     },
     "Metric": {
       "additionalProperties": false,
-      "description": "Metric is one gate: a PromQL query and the bounds its value must stay within.",
+      "description": "Metric is one bounded query.",
       "properties": {
-        "failure_limit": {
-          "description": "FailureLimit is how many evaluations in a row must be bad before the deployment is rolled back. Default 3.",
-          "type": "integer"
-        },
-        "interval": {
-          "allOf": [
-            {
-              "$ref": "#/$defs/duration"
-            }
-          ],
-          "description": "Interval is how often the query is asked. Default 10s, at least 1s. The first evaluation is one interval after the soak starts, so that a rate has samples of the new version to work on."
-        },
         "max": {
-          "description": "Max is the highest value that is fine (an error rate: 0.01). Min is the lowest (a success rate: 0.99). At least one.",
           "type": "number"
         },
         "min": {
           "type": "number"
         },
         "name": {
-          "description": "Name labels the gate in the deployment's events and in the error (letters, digits, - and _).",
-          "type": "string"
-        },
-        "no_data": {
-          "description": "NoData is what an empty answer counts as: \"pass\" (default; a quiet app has no traffic to judge) or \"fail\".",
           "type": "string"
         },
         "query": {
-          "description": "Query is a PromQL expression. {{app}}, {{container}} (the new container) and {{version}} (the image reference being deployed) are replaced by their value, escaped for a PromQL string. The query must answer a number: a scalar or an instant vector, every sample of which is judged.",
           "type": "string"
         }
       },
       "type": "object"
     },
-    "Previews": {
+    "PathRule": {
       "additionalProperties": false,
-      "description": "Previews is the template of the ephemeral environments of one app (App.Previews): every pull request that CI built an image for gets an instance, named \"\u003capp\u003e-pr-\u003cn\u003e\", that lives until the pull request is closed, its TTL ends, or newer instances push it out. Instances are never in the apps list: they live in the agent's database. The parent app is the one that holds the template: its image repository, port and runtime settings are what an instance runs. It must be proxied with a container port (its own network), behind the Caddy driver.",
+      "description": "PathRule sends one path prefix to a service.",
       "properties": {
-        "domain": {
-          "description": "Domain is the public host pattern, with {pr} for the pull request number, in one label: pr-{pr}-shop.example.com.",
+        "path": {
+          "type": "string"
+        },
+        "to": {
+          "$ref": "#/$defs/stringList"
+        }
+      },
+      "type": "object"
+    },
+    "ProjectNotifications": {
+      "additionalProperties": false,
+      "description": "ProjectNotifications overrides the channels and events of the server for this project.",
+      "properties": {
+        "channels": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "events": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "PublishTarget": {
+      "additionalProperties": false,
+      "description": "PublishTarget is one place a result goes. The identity (token, key, account) is the connection's.",
+      "properties": {
+        "access": {
+          "type": "string"
+        },
+        "connection": {
+          "type": "string"
+        },
+        "from": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "PushTrigger": {
+      "additionalProperties": false,
+      "description": "PushTrigger filters pushes.",
+      "properties": {
+        "branches": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "paths": {
+          "description": "Paths are globs of changed files: `*` within a directory, `**` across directories.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Redirect": {
+      "additionalProperties": false,
+      "description": "Redirect answers with a redirect.",
+      "properties": {
+        "code": {
+          "type": "integer"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Resources": {
+      "additionalProperties": false,
+      "description": "Resources are the non-code things services use.",
+      "properties": {
+        "volumes": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Volume"
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "Retry": {
+      "additionalProperties": false,
+      "description": "Retry repeats a step that failed.",
+      "properties": {
+        "attempts": {
+          "type": "integer"
+        },
+        "backoff": {
+          "$ref": "#/$defs/duration"
+        }
+      },
+      "type": "object"
+    },
+    "Route": {
+      "additionalProperties": false,
+      "description": "Route sends a host to a service, a redirect or an address.",
+      "properties": {
+        "access": {
+          "$ref": "#/$defs/RouteAccess"
+        },
+        "dns": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): manage the DNS record of a route."
+        },
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "host": {
+          "type": "string"
+        },
+        "hosts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "paths": {
+          "description": "Paths are rules by prefix, first match wins.",
+          "items": {
+            "$ref": "#/$defs/PathRule"
+          },
+          "type": "array"
+        },
+        "proxy": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): proxy tuning: timeouts, flush interval."
+        },
+        "redirect": {
+          "$ref": "#/$defs/Redirect"
+        },
+        "tcp": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): layer 4 routing for raw TCP."
+        },
+        "tls": {
+          "$ref": "#/$defs/RouteTLS"
+        },
+        "to": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/stringList"
+            }
+          ],
+          "description": "To is a service, or an ordered list of static and files services: the first that has the file answers."
+        },
+        "upstream": {
+          "description": "Upstream proxies to an address that is not a Keelson service.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RouteAccess": {
+      "additionalProperties": false,
+      "description": "RouteAccess restricts who may reach a route.",
+      "properties": {
+        "allow": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "basic_auth": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): HTTP basic authentication on a route."
+        },
+        "oidc": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): OpenID Connect in front of a route."
+        }
+      },
+      "type": "object"
+    },
+    "RouteTLS": {
+      "additionalProperties": false,
+      "description": "RouteTLS selects a certificate.",
+      "properties": {
+        "certificate": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Run": {
+      "additionalProperties": false,
+      "description": "Run is how a container runs and how a new version replaces the old one.",
+      "properties": {
+        "analysis": {
+          "$ref": "#/$defs/Analysis"
+        },
+        "canary": {
+          "$ref": "#/$defs/Canary"
+        },
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "drain": {
+          "$ref": "#/$defs/duration"
+        },
+        "entrypoint": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "health": {
+          "$ref": "#/$defs/Health"
+        },
+        "keep_images": {
+          "type": "integer"
+        },
+        "log": {
+          "$ref": "#/$defs/LogOpts"
+        },
+        "network": {
+          "type": "string"
+        },
+        "order": {
+          "description": "Order is for replace: start_first (default) or stop_first, which never runs two instances.",
+          "type": "string"
+        },
+        "port": {
+          "$ref": "#/$defs/port"
+        },
+        "publish": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "resources": {
+          "$ref": "#/$defs/ContainerResources"
+        },
+        "restart": {
+          "type": "string"
+        },
+        "soak": {
+          "$ref": "#/$defs/duration"
+        },
+        "stop_timeout": {
+          "$ref": "#/$defs/duration"
+        },
+        "strategy": {
+          "description": "Strategy is switch (blue/green behind the proxy) or replace. Default: switch when a route targets the service.",
+          "type": "string"
+        },
+        "verify": {
+          "items": {
+            "$ref": "#/$defs/Verify"
+          },
+          "type": "array"
+        },
+        "volumes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "RunStep": {
+      "additionalProperties": false,
+      "description": "RunStep is a command in a throwaway container. The workspace is mounted at /workspace.",
+      "properties": {
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "dir": {
           "type": "string"
         },
         "env": {
@@ -718,159 +836,1098 @@
           },
           "type": "object"
         },
-        "env_file": {
-          "description": "EnvFile and Env are the instance's own environment. The parent's env_file and env are never inherited: they hold production secrets.",
-          "type": "string"
-        },
-        "max": {
-          "description": "Max is how many instances of the app exist at once: creating one more removes the oldest. Default 5.",
-          "type": "integer"
-        },
-        "ttl": {
+        "image": {
           "allOf": [
             {
-              "$ref": "#/$defs/duration"
+              "$ref": "#/$defs/imageRef"
             }
           ],
-          "description": "TTL is how long an instance lives after its last deployment. Default 168h."
+          "description": "Image is a repository with a tag, or {build: Dockerfile}."
+        },
+        "use": {
+          "description": "Use reuses the image an earlier step built.",
+          "type": "string"
         }
       },
       "type": "object"
     },
-    "Release": {
+    "Serve": {
       "additionalProperties": false,
-      "description": "Release is what runs between \"the new image is pulled\" and \"the new version takes over\": typically a database backup and the schema migration. A failing step stops the deployment before anything serving was touched.",
+      "description": "Serve says how the files are served.",
       "properties": {
-        "on_rollback": {
-          "description": "OnRollback also runs the steps when the deployment is a rollback. Off by default: re-running migrations from an older image is not what a rollback is for, and a backup before restoring old code is rarely wanted.",
-          "type": "boolean"
-        },
-        "steps": {
+        "immutable": {
+          "description": "Immutable are path globs that get a far-future Cache-Control.",
           "items": {
-            "$ref": "#/$defs/ReleaseStep"
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "index": {
+          "type": "string"
+        },
+        "not_found": {
+          "type": "string"
+        },
+        "try_files": {
+          "items": {
+            "type": "string"
           },
           "type": "array"
         }
       },
       "type": "object"
     },
-    "ReleaseStep": {
+    "Service": {
+      "description": "A thing of the project, with a kind: container, static, files, job or database.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Container is a Docker container kept running.",
+          "properties": {
+            "accepts": {
+              "description": "Accepts hints which connection types the dashboard offers first.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "after_activate": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            "annotations": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "artifacts": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): keep and expose build artifacts."
+            },
+            "before_activate": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            "before_build": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            "build": {
+              "$ref": "#/$defs/Build"
+            },
+            "cache": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): cache directories between runs."
+            },
+            "concurrency": {
+              "$ref": "#/$defs/Concurrency"
+            },
+            "docker": {
+              "$ref": "#/$defs/DockerOpts"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "env": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "env_file": {
+              "type": "string"
+            },
+            "extends": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): a template a service inherits from."
+            },
+            "gate": {
+              "description": "Gate \"manual\" makes a deployment wait for an approval.",
+              "type": "string"
+            },
+            "image": {
+              "description": "Image is the repository without tag or digest. A deployment chooses the tag or the digest, never the repository.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "container"
+            },
+            "labels": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "matrix": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): run a pipeline over a matrix of values."
+            },
+            "needs": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): order between services of one change."
+            },
+            "on": {
+              "$ref": "#/$defs/Triggers"
+            },
+            "publish": {
+              "items": {
+                "$ref": "#/$defs/PublishTarget"
+              },
+              "type": "array"
+            },
+            "replicas": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): several instances of one service."
+            },
+            "report": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): report status back to the forge."
+            },
+            "run": {
+              "$ref": "#/$defs/Run"
+            },
+            "secrets": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "self": {
+              "description": "Self marks the dashboard itself: it replaces itself only once the new version is healthy.",
+              "type": "boolean"
+            },
+            "server": {
+              "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
+              "type": "string"
+            },
+            "tests": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): read test reports."
+            },
+            "uses": {
+              "items": {
+                "$ref": "#/$defs/Use"
+              },
+              "type": "array"
+            },
+            "window": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): deploy windows and freezes."
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Database is a data store with backups.",
+          "properties": {
+            "accepts": {
+              "description": "Accepts hints which connection types the dashboard offers first.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "annotations": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "backups": {
+              "$ref": "#/$defs/Backups"
+            },
+            "concurrency": {
+              "$ref": "#/$defs/Concurrency"
+            },
+            "database": {
+              "type": "string"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "engine": {
+              "type": "string"
+            },
+            "env": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "env_file": {
+              "type": "string"
+            },
+            "extends": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): a template a service inherits from."
+            },
+            "gate": {
+              "description": "Gate \"manual\" makes a deployment wait for an approval.",
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "database"
+            },
+            "labels": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "managed": {
+              "description": "Managed puts the database on the platform's PostgreSQL; otherwise Host and the rest name an existing server.",
+              "type": "boolean"
+            },
+            "needs": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): order between services of one change."
+            },
+            "network": {
+              "type": "string"
+            },
+            "on": {
+              "$ref": "#/$defs/Triggers"
+            },
+            "path": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer"
+            },
+            "replicas": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): several instances of one service."
+            },
+            "secrets": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "server": {
+              "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
+              "type": "string"
+            },
+            "shared": {
+              "type": "boolean"
+            },
+            "ssl_mode": {
+              "type": "string"
+            },
+            "user": {
+              "type": "string"
+            },
+            "uses": {
+              "items": {
+                "$ref": "#/$defs/Use"
+              },
+              "type": "array"
+            },
+            "version": {
+              "type": "integer"
+            },
+            "volume": {
+              "description": "Volume is the named volume of a file-based engine (sqlite).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Files is a set of versioned files built by steps and published.",
+          "properties": {
+            "accepts": {
+              "description": "Accepts hints which connection types the dashboard offers first.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "after_activate": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            "annotations": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "artifacts": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): keep and expose build artifacts."
+            },
+            "before_activate": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            "before_build": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            "cache": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): cache directories between runs."
+            },
+            "concurrency": {
+              "$ref": "#/$defs/Concurrency"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "env": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "env_file": {
+              "type": "string"
+            },
+            "extends": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): a template a service inherits from."
+            },
+            "gate": {
+              "description": "Gate \"manual\" makes a deployment wait for an approval.",
+              "type": "string"
+            },
+            "keep": {
+              "type": "integer"
+            },
+            "kind": {
+              "const": "files"
+            },
+            "labels": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "matrix": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): run a pipeline over a matrix of values."
+            },
+            "needs": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): order between services of one change."
+            },
+            "on": {
+              "$ref": "#/$defs/Triggers"
+            },
+            "publish": {
+              "items": {
+                "$ref": "#/$defs/PublishTarget"
+              },
+              "type": "array"
+            },
+            "replicas": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): several instances of one service."
+            },
+            "report": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): report status back to the forge."
+            },
+            "secrets": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "server": {
+              "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
+              "type": "string"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            "tests": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): read test reports."
+            },
+            "uses": {
+              "items": {
+                "$ref": "#/$defs/Use"
+              },
+              "type": "array"
+            },
+            "window": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): deploy windows and freezes."
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Job runs on a schedule or on demand.",
+          "properties": {
+            "accepts": {
+              "description": "Accepts hints which connection types the dashboard offers first.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "alert_after": {
+              "type": "integer"
+            },
+            "annotations": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "backup": {
+              "description": "Backup names a database service of the project.",
+              "type": "string"
+            },
+            "catch_up": {
+              "type": "boolean"
+            },
+            "concurrency": {
+              "$ref": "#/$defs/Concurrency"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "env": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "env_file": {
+              "type": "string"
+            },
+            "extends": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): a template a service inherits from."
+            },
+            "gate": {
+              "description": "Gate \"manual\" makes a deployment wait for an approval.",
+              "type": "string"
+            },
+            "host": {
+              "description": "Host is a command on the server. It needs platform.allow: [host_steps].",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "http": {
+              "$ref": "#/$defs/HTTPAction"
+            },
+            "kind": {
+              "const": "job"
+            },
+            "labels": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "needs": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): order between services of one change."
+            },
+            "on": {
+              "$ref": "#/$defs/Triggers"
+            },
+            "paused": {
+              "type": "boolean"
+            },
+            "realert_after": {
+              "$ref": "#/$defs/duration"
+            },
+            "replicas": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): several instances of one service."
+            },
+            "retry": {
+              "$ref": "#/$defs/Retry"
+            },
+            "run": {
+              "$ref": "#/$defs/RunStep"
+            },
+            "schedule": {
+              "description": "Schedule is a cron expression, a descriptor (@daily) or \"@every 10m\". Absent: manual only.",
+              "type": "string"
+            },
+            "secrets": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "server": {
+              "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
+              "type": "string"
+            },
+            "timeout": {
+              "$ref": "#/$defs/duration"
+            },
+            "timezone": {
+              "type": "string"
+            },
+            "uses": {
+              "items": {
+                "$ref": "#/$defs/Use"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Static is a folder of files served by the proxy: a version directory behind a `current` link.",
+          "properties": {
+            "accepts": {
+              "description": "Accepts hints which connection types the dashboard offers first.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "after_activate": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            "annotations": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "artifacts": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): keep and expose build artifacts."
+            },
+            "before_activate": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            "before_build": {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            "cache": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): cache directories between runs."
+            },
+            "concurrency": {
+              "$ref": "#/$defs/Concurrency"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "env": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "env_file": {
+              "type": "string"
+            },
+            "extends": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): a template a service inherits from."
+            },
+            "from": {
+              "description": "From are globs relative to the build workspace.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "gate": {
+              "description": "Gate \"manual\" makes a deployment wait for an approval.",
+              "type": "string"
+            },
+            "keep": {
+              "type": "integer"
+            },
+            "kind": {
+              "const": "static"
+            },
+            "labels": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "matrix": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): run a pipeline over a matrix of values."
+            },
+            "needs": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): order between services of one change."
+            },
+            "on": {
+              "$ref": "#/$defs/Triggers"
+            },
+            "publish": {
+              "items": {
+                "$ref": "#/$defs/PublishTarget"
+              },
+              "type": "array"
+            },
+            "replicas": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): several instances of one service."
+            },
+            "report": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): report status back to the forge."
+            },
+            "secrets": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "serve": {
+              "$ref": "#/$defs/Serve"
+            },
+            "server": {
+              "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
+              "type": "string"
+            },
+            "tests": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): read test reports."
+            },
+            "uses": {
+              "items": {
+                "$ref": "#/$defs/Use"
+              },
+              "type": "array"
+            },
+            "window": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/reserved"
+                }
+              ],
+              "description": "Reserved (planned): deploy windows and freezes."
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Source": {
       "additionalProperties": false,
-      "description": "ReleaseStep is one step of the release phase: an Action (host, container or backup), with its own timeout.",
+      "description": "Source says where the code comes from.",
       "properties": {
-        "backup": {
+        "branch": {
           "type": "string"
-        },
-        "container": {
-          "$ref": "#/$defs/ContainerAction"
-        },
-        "continue_on_failure": {
-          "description": "ContinueOnFailure logs a failure as a warning and goes on, instead of aborting the deployment.",
-          "type": "boolean"
         },
         "dir": {
+          "description": "Dir is a checkout kept on the server (absolute path).",
           "type": "string"
         },
+        "hosts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "repo": {
+          "description": "Repo is \"owner/name\" on the provider.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "description": "Step is one step of a recipe: a name, one action, and its limits.",
+      "properties": {
+        "backup": {
+          "description": "Backup names a database service of the project.",
+          "type": "string"
+        },
+        "continue_on_failure": {
+          "type": "boolean"
+        },
+        "cpus": {
+          "type": "number"
+        },
         "host": {
+          "description": "Host is a command on the server. It needs platform.allow: [host_steps].",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "http": {
-          "$ref": "#/$defs/JobHTTP"
+          "$ref": "#/$defs/HTTPAction"
+        },
+        "if": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): run a step conditionally."
+        },
+        "memory": {
+          "$ref": "#/$defs/size"
         },
         "name": {
           "type": "string"
         },
-        "timeout": {
+        "needs": {
           "allOf": [
             {
-              "$ref": "#/$defs/duration"
+              "$ref": "#/$defs/reserved"
             }
           ],
-          "description": "Timeout bounds the step; default 10 minutes."
-        }
-      },
-      "type": "object"
-    },
-    "S3Destination": {
-      "additionalProperties": false,
-      "description": "S3Destination is a bucket reached path-style (endpoint/bucket/key).",
-      "properties": {
-        "access_key_id": {
-          "description": "AccessKeyID is an identifier, not a secret; the secret key is read from SecretKeyFile at every run.",
-          "type": "string"
+          "description": "Reserved (planned): dependencies between steps."
         },
-        "bucket": {
-          "type": "string"
+        "on_rollback": {
+          "description": "OnRollback replays the step when the deployment is rolled back.",
+          "type": "boolean"
         },
-        "endpoint": {
-          "type": "string"
+        "parallel": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): run steps in parallel."
         },
-        "prefix": {
-          "type": "string"
+        "retry": {
+          "$ref": "#/$defs/Retry"
         },
-        "region": {
-          "type": "string"
+        "run": {
+          "$ref": "#/$defs/RunStep"
         },
-        "secret_key_file": {
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "Source": {
-      "additionalProperties": false,
-      "description": "Source links an app to the repository it is built from. The agent checks the shape and never acts on it: the dashboard reads it (to deploy when a workflow succeeds, to build a pull request) and writes it. Saving it creates a configuration version and needs no redeploy.",
-      "properties": {
-        "branch": {
-          "description": "Branch is the git branch the app follows.",
-          "type": "string"
+        "runs_on": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): choose the machine a step runs on by label."
         },
-        "build_on": {
-          "description": "BuildOn lists the events that build the app: push and pull_request. Absent: nothing builds by itself.",
+        "secrets": {
+          "description": "Secrets are the only secrets this step receives.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
-        "build_server": {
-          "description": "BuildServer is the name of the server (as the dashboard knows it) that builds the image. Absent: the app builds where it runs.",
+        "timeout": {
+          "$ref": "#/$defs/duration"
+        }
+      },
+      "type": "object"
+    },
+    "TCPProbe": {
+      "additionalProperties": false,
+      "description": "TCPProbe checks that a port accepts a connection.",
+      "properties": {
+        "port": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "Triggers": {
+      "additionalProperties": false,
+      "description": "Triggers say what starts a deployment of a service. A service without any is deployed on demand only.",
+      "properties": {
+        "poll": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): poll a plain git repository, no webhook needed."
+        },
+        "pull_request": {
+          "type": "boolean"
+        },
+        "push": {
+          "$ref": "#/$defs/PushTrigger"
+        },
+        "schedule": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): a cron schedule starts a pipeline."
+        },
+        "tag": {
           "type": "string"
         },
-        "deploy_on": {
-          "description": "DeployOn is \"workflow\" (deploy when the workflow named below succeeds) or absent (manual deploys only).",
-          "type": "string"
-        },
-        "previews_workflow": {
-          "description": "PreviewsWorkflow names the workflow whose success on a pull request builds its preview. Absent: off.",
-          "type": "string"
-        },
-        "repo": {
-          "description": "Repo is \"owner/name\". Its case is kept and matching is case-insensitive.",
-          "type": "string"
+        "webhook": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/reserved"
+            }
+          ],
+          "description": "Reserved (planned): a signed POST starts a pipeline."
         },
         "workflow": {
-          "description": "Workflow names the CI workflow whose success deploys the app. Required with deploy_on.",
+          "description": "Workflow is the CI workflow whose success deploys (existing behaviour: deploy_on).",
           "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Use": {
+      "additionalProperties": false,
+      "description": "Use gives a service something outside its own definition: a connection, a database of the project.",
+      "properties": {
+        "connection": {
+          "description": "Connection is a \"\u003ctype\u003e/\u003cname\u003e\" connection: telegram/ops, s3/backups, or variables/stripe for a group of variables.",
+          "type": "string"
+        },
+        "database": {
+          "description": "Database is a service of kind database in the same project.",
+          "type": "string"
+        },
+        "env": {
+          "$ref": "#/$defs/useEnv"
         }
       },
       "type": "object"
     },
     "Verify": {
       "additionalProperties": false,
-      "description": "Verify is one page the soak requests on the new container, over 127.0.0.1 on the port it listens on.",
+      "description": "Verify is a page requested on the new version during the soak.",
       "properties": {
         "path": {
-          "description": "Path starts with \"/\" and may carry a query (\"/products/1?lang=fr\").",
           "type": "string"
         },
         "status": {
-          "description": "Status is the status code the page must answer. 0 (the default) accepts any 2xx; a redirect is an answer, not followed, so a path that redirects needs its code (301, 302...) here.",
           "type": "integer"
         }
       },
+      "type": "object"
+    },
+    "Volume": {
+      "additionalProperties": false,
+      "description": "Volume is a named volume of the project.",
+      "properties": {
+        "annotations": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "connectionDef": {
+      "description": "The non-secret half of a connection. Its fields depend on its type; secret fields are never written in a file.",
+      "properties": {
+        "type": {
+          "enum": [
+            "discord",
+            "heartbeat",
+            "postgres",
+            "registry",
+            "s3",
+            "slack",
+            "smtp",
+            "telegram",
+            "token",
+            "variables",
+            "webhook"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
       "type": "object"
     },
     "duration": {
@@ -884,6 +1941,27 @@
         }
       ],
       "description": "A length of time as a string with a unit: 90s, 5m, 1h30m, 7d. A bare number is refused, but for 0."
+    },
+    "imageRef": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "build": {
+              "description": "The Dockerfile, relative to the repository.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "build"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "An image name with a tag, or {build: \u003cpath of a Dockerfile\u003e} to build it first."
     },
     "port": {
       "anyOf": [
@@ -916,7 +1994,12 @@
           "type": "object"
         }
       ],
-      "description": "The container port a proxy forwards to, or a mapping: {container: 3000}, or {host: [3000, 3001], env: PORT} for an app on the host network that alternates between two host ports and is told which to listen on through the variable env."
+      "description": "The container port the proxy forwards to, or {host: [3000, 3001], env: PORT} for a service on the host network that alternates between two host ports and is told which one to listen on through the variable env."
+    },
+    "reserved": {
+      "deprecated": true,
+      "description": "Reserved: planned but not implemented. The loader refuses it; see `keelson-agent capabilities`.",
+      "not": {}
     },
     "size": {
       "anyOf": [
@@ -930,30 +2013,119 @@
         }
       ],
       "description": "An amount of bytes: 512m, 2g, 1GiB, or a number of bytes."
+    },
+    "stringList": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "One name, or a list of names."
+    },
+    "useEnv": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Z_][A-Z0-9_]*$",
+          "type": "string"
+        },
+        {
+          "additionalProperties": {
+            "pattern": "^[A-Z_][A-Z0-9_]*$",
+            "type": "string"
+          },
+          "type": "object"
+        }
+      ],
+      "description": "For a database: the variable that receives its URL. For a connection: a map from its fields to variable names."
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
-    "apps": {
+    "annotations": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "environments": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Environment"
+      },
+      "type": "object"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "labels": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "notifications": {
+      "$ref": "#/$defs/ProjectNotifications"
+    },
+    "owner": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/reserved"
+        }
+      ],
+      "description": "Reserved (planned): the owner of a project, for access control."
+    },
+    "project": {
+      "type": "string"
+    },
+    "resources": {
+      "$ref": "#/$defs/Resources"
+    },
+    "routes": {
       "items": {
-        "$ref": "#/$defs/App"
+        "$ref": "#/$defs/Route"
       },
       "type": "array"
     },
-    "databases": {
+    "schema": {
+      "const": 2,
+      "description": "The version of the file format. Always 2."
+    },
+    "secrets": {
+      "description": "Secrets are the names of the secrets the project uses. Values are write-only, set by scope through the API.",
       "items": {
-        "$ref": "#/$defs/Database"
+        "type": "string"
       },
       "type": "array"
     },
-    "jobs": {
+    "services": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Service"
+      },
+      "type": "object"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "uses": {
       "items": {
-        "$ref": "#/$defs/Job"
+        "$ref": "#/$defs/Use"
       },
       "type": "array"
     }
   },
+  "required": [
+    "schema",
+    "project"
+  ],
   "title": "Keelson project file (projects.d/NAME.yaml)",
   "type": "object"
 }

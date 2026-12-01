@@ -175,3 +175,98 @@ func TestWaitReportsEngineErrorsAndStopsWithItsContext(t *testing.T) {
 		t.Error("a cancelled context must end the wait")
 	}
 }
+
+func TestCreateSendsTheOptionsOfTheDockerBlock(t *testing.T) {
+	var body map[string]any
+	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&body)
+		w.WriteHeader(201)
+		io.WriteString(w, `{"Id":"cid"}`)
+	}}
+	_, err := newAdmin(t, f).Create(context.Background(), ContainerSpec{
+		Name: "web", Image: "o/web:v1", Entrypoint: []string{"/bin/run"},
+		CapAdd: []string{"NET_ADMIN"}, CapDrop: []string{"MKNOD"},
+		Devices:    []Device{{PathOnHost: "/dev/fuse"}},
+		ExtraHosts: []string{"db:10.0.0.5"}, DNS: []string{"1.1.1.1"},
+		Sysctls: map[string]string{"net.core.somaxconn": "1024"}, Init: true, ShmSize: 64 << 20,
+		Ulimits: []Ulimit{{Name: "nofile", Soft: 1024, Hard: 2048}},
+		Tmpfs:   map[string]string{"/tmp": "size=16m"}, ReadOnly: true,
+		Privileged: true, PidMode: "host", IpcMode: "host",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := body["HostConfig"].(map[string]any)
+	dev := host["Devices"].([]any)[0].(map[string]any)
+	ul := host["Ulimits"].([]any)[0].(map[string]any)
+	switch {
+	case body["Entrypoint"].([]any)[0] != "/bin/run",
+		host["CapAdd"].([]any)[0] != "NET_ADMIN", host["CapDrop"].([]any)[0] != "MKNOD",
+		dev["PathOnHost"] != "/dev/fuse" || dev["PathInContainer"] != "/dev/fuse" || dev["CgroupPermissions"] != "rwm",
+		host["ExtraHosts"].([]any)[0] != "db:10.0.0.5", host["Dns"].([]any)[0] != "1.1.1.1",
+		host["Sysctls"].(map[string]any)["net.core.somaxconn"] != "1024",
+		host["Init"] != true, host["ShmSize"] != float64(64<<20),
+		ul["Name"] != "nofile" || ul["Soft"] != float64(1024) || ul["Hard"] != float64(2048),
+		host["Tmpfs"].(map[string]any)["/tmp"] != "size=16m", host["ReadonlyRootfs"] != true,
+		host["Privileged"] != true, host["PidMode"] != "host", host["IpcMode"] != "host":
+		t.Errorf("unexpected body: %v", body)
+	}
+}
+
+func TestCreateWithoutOptionsSendsNoneOfThem(t *testing.T) {
+	var body map[string]any
+	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&body)
+		w.WriteHeader(201)
+		io.WriteString(w, `{"Id":"cid"}`)
+	}}
+	if _, err := newAdmin(t, f).Create(context.Background(), ContainerSpec{Name: "web", Image: "o/web"}); err != nil {
+		t.Fatal(err)
+	}
+	host := body["HostConfig"].(map[string]any)
+	for _, k := range []string{"CapAdd", "CapDrop", "Devices", "ExtraHosts", "Dns", "Sysctls", "Init", "ShmSize", "Ulimits", "Tmpfs", "ReadonlyRootfs", "Privileged", "PidMode", "IpcMode"} {
+		if _, ok := host[k]; ok {
+			t.Errorf("%s must not be sent when unset", k)
+		}
+	}
+	if _, ok := body["Entrypoint"]; ok {
+		t.Error("Entrypoint must not be sent when unset")
+	}
+}
+
+func TestExecReturnsTheExitCodeAndTheOutput(t *testing.T) {
+	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/containers/web/exec"):
+			var req struct{ Cmd []string }
+			json.NewDecoder(r.Body).Decode(&req)
+			if len(req.Cmd) != 2 || req.Cmd[0] != "pg_isready" {
+				t.Errorf("unexpected command: %v", req.Cmd)
+			}
+			w.WriteHeader(201)
+			io.WriteString(w, `{"Id":"e1"}`)
+		case strings.HasSuffix(r.URL.Path, "/exec/e1/start"):
+			w.Write(frame(1, "accepting "))
+			w.Write(frame(2, "connections\n"))
+		case strings.HasSuffix(r.URL.Path, "/exec/e1/json"):
+			io.WriteString(w, `{"ExitCode":3,"Running":false}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}}
+	code, out, err := newAdmin(t, f).Exec(context.Background(), "web", []string{"pg_isready", "-q"})
+	if err != nil || code != 3 || out != "accepting connections" {
+		t.Fatalf("got %d %q %v", code, out, err)
+	}
+}
+
+func TestExecRefusesWhatCannotRun(t *testing.T) {
+	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) { t.Errorf("no request expected, got %s", r.URL.Path) }}
+	a := newAdmin(t, f)
+	if _, _, err := a.Exec(context.Background(), "../x", []string{"true"}); !errors.Is(err, ErrInvalidID) {
+		t.Errorf("an invalid id: %v", err)
+	}
+	if _, _, err := a.Exec(context.Background(), "web", nil); err == nil {
+		t.Error("an empty command must be refused")
+	}
+}

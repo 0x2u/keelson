@@ -170,7 +170,7 @@ describe("checking the App when its credentials are saved", () => {
 
 describe("the tokens are never persisted or logged", () => {
   beforeEach(() => {
-    for (const table of ["integrations", "app_repos", "audit_log"]) db().exec(`DELETE FROM ${table}`);
+    for (const table of ["connections", "audit_log"]) db().exec(`DELETE FROM ${table}`);
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -181,7 +181,7 @@ describe("the tokens are never persisted or logged", () => {
     const tokens = new InstallationTokens({ fetch: fakeGithub().fetch, now: () => T0, credentials: integrations.githubAppCredentials });
     const token = await tokens.forRepo("acme/shop");
     expect(token).toBe("ghs_token_1");
-    const dump = JSON.stringify(db().prepare("SELECT * FROM integrations").all()) + JSON.stringify(db().prepare("SELECT * FROM audit_log").all());
+    const dump = JSON.stringify(db().prepare("SELECT * FROM connections").all()) + JSON.stringify(db().prepare("SELECT * FROM audit_log").all());
     expect(dump).not.toContain(token);
     expect(JSON.stringify(logged)).not.toContain(token);
   });
@@ -189,7 +189,7 @@ describe("the tokens are never persisted or logged", () => {
 
 describe("the stored App", () => {
   beforeEach(() => {
-    for (const table of ["integrations", "app_repos"]) db().exec(`DELETE FROM ${table}`);
+    db().exec("DELETE FROM connections");
   });
 
   it("keeps the private key encrypted and never hands it back in the summary", () => {
@@ -199,43 +199,23 @@ describe("the stored App", () => {
     const summary = integrations.githubAppSummary();
     expect(summary).toMatchObject({ appId: "4242", slug: null });
     expect(JSON.stringify(summary)).not.toContain("PRIVATE KEY");
-    const row = db().prepare("SELECT token_enc, account FROM integrations WHERE provider = 'github-app'").get() as { token_enc: string; account: string };
-    expect(row.token_enc.startsWith("v1:")).toBe(true);
+    const row = db().prepare("SELECT fields_json, secrets_enc FROM connections WHERE type = 'github'").get() as { fields_json: string; secrets_enc: string };
+    expect(row.secrets_enc.startsWith("v1:")).toBe(true);
     expect(JSON.stringify(row)).not.toContain("PRIVATE KEY");
     expect(integrations.githubAppCredentials()).toEqual({ appId: "4242", privateKey: keys.privateKey });
-    // Replacing keeps one row.
+    // Replacing keeps one connection.
     integrations.saveGithubApp({ appId: "4243", slug: "x", privateKey: keys.privateKey });
-    expect(db().prepare("SELECT count(*) AS n FROM integrations WHERE provider = 'github-app'").get()).toEqual({ n: 1 });
-    expect(integrations.githubAppSummary()).toMatchObject({ appId: "4243", slug: "x" });
+    expect(db().prepare("SELECT count(*) AS n FROM connections WHERE type = 'github'").get()).toEqual({ n: 1 });
+    expect(integrations.githubAppSummary()).toMatchObject({ appId: "4243", slug: "x", ref: "github/x" });
   });
 
-  it("turns every app's builds off when it is removed", () => {
-    db().exec("INSERT INTO servers (id, name, url, token_enc, created_at, updated_at) VALUES ('s', 's', 'https://x', 't', 1, 1)");
-    try {
-      integrations.saveGithubApp({ appId: "1", slug: null, privateKey: keys.privateKey });
-      integrations.setAppRepo("s", "shop", { repo: "a/b", branch: "main" });
-      integrations.setBuildModes("s", "shop", { onPush: true, previews: true });
-      expect(integrations.getAppRepo("s", "shop")).toMatchObject({ buildOnPush: true, buildPreviews: true });
-      integrations.removeGithubApp();
-      expect(integrations.githubAppSummary()).toBeNull();
-      expect(integrations.getAppRepo("s", "shop")).toMatchObject({ buildOnPush: false, buildPreviews: false });
-    } finally {
-      db().exec("DELETE FROM app_repos; DELETE FROM servers");
-    }
-  });
-
-  it("resets the modes when the app is linked to another repository or branch, and keeps them for the same link", () => {
-    db().exec("INSERT INTO servers (id, name, url, token_enc, created_at, updated_at) VALUES ('s', 's', 'https://x', 't', 1, 1)");
-    try {
-      integrations.setAppRepo("s", "shop", { repo: "a/b", branch: "main" });
-      integrations.setBuildModes("s", "shop", { onPush: true, previews: false });
-      integrations.setAppRepo("s", "shop", { repo: "a/b", branch: "main" });
-      expect(integrations.getAppRepo("s", "shop")?.buildOnPush).toBe(true);
-      integrations.setAppRepo("s", "shop", { repo: "a/b", branch: "release" });
-      expect(integrations.getAppRepo("s", "shop")).toMatchObject({ buildOnPush: false, buildPreviews: false });
-      expect(integrations.setBuildModes("s", "nothing", { onPush: true, previews: true })).toBe(false);
-    } finally {
-      db().exec("DELETE FROM app_repos; DELETE FROM servers");
-    }
+  it("is removed with the webhook secret that came with it, and not with a token the operator keeps", () => {
+    integrations.saveGithubToken("ghp_token", "me");
+    integrations.saveGithubApp({ appId: "1", slug: "app", privateKey: keys.privateKey, webhookSecret: "whsec" });
+    expect(integrations.webhookSecrets()).toEqual(["whsec"]);
+    integrations.removeGithubApp();
+    expect(integrations.githubAppSummary()).toBeNull();
+    expect(integrations.webhookSecrets()).toEqual([]);
+    expect(integrations.githubConnection()).toMatchObject({ token: "ghp_token", account: "me", ref: "github/token" });
   });
 });

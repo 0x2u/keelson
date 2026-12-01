@@ -13,6 +13,7 @@ import (
 
 	"filippo.io/age"
 
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -21,7 +22,7 @@ var scratchPattern = regexp.MustCompile(`^shop_rt_[0-9a-f]{8}$`)
 // startTest starts a restore test and waits for it to end.
 func (h *harness) startTest(req RestoreTestRequest) (store.RestoreTest, error) {
 	h.t.Helper()
-	req.Database = "shop"
+	req.Database = shopRef
 	started, err := h.svc.StartRestoreTest(h.t.Context(), req)
 	if err != nil {
 		return started, err
@@ -32,7 +33,7 @@ func (h *harness) startTest(req RestoreTestRequest) (store.RestoreTest, error) {
 
 func (h *harness) test(id string) store.RestoreTest {
 	h.t.Helper()
-	tests, err := h.svc.RestoreTests(h.t.Context(), "shop", 50)
+	tests, err := h.svc.RestoreTests(h.t.Context(), shopRef, 50)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestARestoreTestRestoresIntoAScratchDatabaseCountsBothSidesAndDropsIt(t *te
 	if left, _ := h.st.Scratches(t.Context()); len(left) != 0 {
 		t.Errorf("a dropped scratch database is not kept in the record: %+v", left)
 	}
-	if proofs := h.proofs(); len(proofs) != 1 || !proofs["restore/shop"].Equal(testNow) {
+	if proofs := h.proofs(); len(proofs) != 1 || !proofs["restore/"+shopRef.String()].Equal(testNow) {
 		t.Errorf("a passed test is a proof: %v", proofs)
 	}
 	if left := h.stagingLeft(); len(left) != 0 {
@@ -108,7 +109,7 @@ func TestARestoreTestRestoresIntoAScratchDatabaseCountsBothSidesAndDropsIt(t *te
 	if len(h.eng.removed) != len(h.eng.specs) {
 		t.Errorf("%d containers created, %d removed", len(h.eng.specs), len(h.eng.removed))
 	}
-	if h.svc.Busy("shop") {
+	if h.svc.Busy(shopRef) {
 		t.Error("the database is free again")
 	}
 
@@ -306,7 +307,7 @@ func TestAScratchDatabaseThatCannotBeDroppedFailsTheTestAndIsDroppedAtTheNextSta
 
 	// The next start drops it.
 	h.eng.dropCode = 0
-	next := New(Options{Config: h.svc.config(), Store: h.st, Engine: h.eng, DataDir: h.dataDir, Log: h.svc.log})
+	next := h.newService()
 	if err := next.RecoverRestoreTests(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -324,16 +325,16 @@ func TestAScratchDatabaseLeftByACrashedRunIsDroppedAtTheNextStart(t *testing.T) 
 	h := newHarness(t, "version: 16", "")
 	scratch := "shop_rt_0badc0de"
 	h.eng.databases[scratch] = true
-	key := BackupKey("shop", testNow.AddDate(0, 0, -1))
-	if err := h.st.CreateRestoreTest(t.Context(), store.RestoreTest{ID: "crashed", Database: "shop", Backup: key, BackupTime: testNow.AddDate(0, 0, -1), Scratch: scratch, StartedAt: testNow.Add(-time.Hour)}); err != nil {
+	key := BackupKey(shopName, testNow.AddDate(0, 0, -1))
+	if err := h.st.CreateRestoreTest(t.Context(), store.RestoreTest{ID: "crashed", Ref: shopRef, Backup: key, BackupTime: testNow.AddDate(0, 0, -1), Scratch: scratch, StartedAt: testNow.Add(-time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	// A second one belongs to a database that is not in the file any more: there is nowhere to drop it.
-	if err := h.st.CreateRestoreTest(t.Context(), store.RestoreTest{ID: "orphan", Database: "gone", Backup: "gone/x", BackupTime: testNow, Scratch: "gone_rt_00000000", StartedAt: testNow}); err != nil {
+	if err := h.st.CreateRestoreTest(t.Context(), store.RestoreTest{ID: "orphan", Ref: ghostRef, Backup: "gone/x", BackupTime: testNow, Scratch: "gone_rt_00000000", StartedAt: testNow}); err != nil {
 		t.Fatal(err)
 	}
 
-	restarted := New(Options{Config: h.svc.config(), Store: h.st, Engine: h.eng, DataDir: h.dataDir, Log: h.svc.log})
+	restarted := h.newService()
 	if err := restarted.RecoverRestoreTests(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -360,9 +361,9 @@ func TestAScratchDatabaseLeftByACrashedRunIsDroppedAtTheNextStart(t *testing.T) 
 func TestADropThatKeepsFailingIsTriedAgainAtTheNextStartNotForever(t *testing.T) {
 	h := newHarness(t, "version: 16", "")
 	h.eng.databases["shop_rt_0badc0de"] = true
-	h.st.CreateRestoreTest(t.Context(), store.RestoreTest{ID: "crashed", Database: "shop", Backup: BackupKey("shop", testNow), BackupTime: testNow, Scratch: "shop_rt_0badc0de", StartedAt: testNow})
+	h.st.CreateRestoreTest(t.Context(), store.RestoreTest{ID: "crashed", Ref: shopRef, Backup: BackupKey(shopName, testNow), BackupTime: testNow, Scratch: "shop_rt_0badc0de", StartedAt: testNow})
 	h.eng.dropCode = 1
-	restarted := New(Options{Config: h.svc.config(), Store: h.st, Engine: h.eng, DataDir: h.dataDir, Log: h.svc.log})
+	restarted := h.newService()
 	restarted.sweepWait = time.Millisecond
 	if err := restarted.RecoverRestoreTests(t.Context()); err != nil {
 		t.Fatal(err)
@@ -380,7 +381,7 @@ func TestARestoreTestCannotStartWhileAnotherRestoreTestRestoreOrBackupRuns(t *te
 	h := newHarness(t, "version: 16", "")
 	key := h.seed(testNow.AddDate(0, 0, -1), h.id)
 	h.eng.hold, h.eng.reached = make(chan struct{}), make(chan struct{})
-	req := RestoreTestRequest{Database: "shop", Identity: h.id.String()}
+	req := RestoreTestRequest{Database: shopRef, Identity: h.id.String()}
 
 	started, err := h.svc.StartRestoreTest(t.Context(), req)
 	if err != nil {
@@ -390,33 +391,33 @@ func TestARestoreTestCannotStartWhileAnotherRestoreTestRestoreOrBackupRuns(t *te
 	if running := h.test(started.ID); running.Status != store.TestRunning || running.FinishedAt != nil || len(running.Tables) != 0 {
 		t.Errorf("a running test is listed as running: %+v", running)
 	}
-	if !h.svc.Busy("shop") {
+	if !h.svc.Busy(shopRef) {
 		t.Error("a database under test is busy: the managed PostgreSQL must not drop it")
 	}
 	if _, err := h.svc.StartRestoreTest(t.Context(), req); !errors.Is(err, ErrTestBusy) {
 		t.Errorf("a second test: %v", err)
 	}
-	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: "shop", Backup: key, Identity: h.id.String()}); !errors.Is(err, ErrTestBusy) {
+	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String()}); !errors.Is(err, ErrTestBusy) {
 		t.Errorf("a restore, which would change what the test counts: %v", err)
 	}
 	// A backup only reads the database: the nightly one is not failed by a test.
-	if err := h.svc.beginBackup("shop"); err != nil {
+	if err := h.svc.beginBackup(shopRef); err != nil {
 		t.Errorf("a backup may run beside a test: %v", err)
 	} else {
-		h.svc.endBackup("shop")
+		h.svc.endBackup(shopRef)
 	}
 	close(h.eng.hold)
 	h.svc.wg.Wait()
 	if got := h.test(started.ID); got.Status == store.TestRunning {
 		t.Errorf("%+v", got)
 	}
-	if h.svc.Busy("shop") {
+	if h.svc.Busy(shopRef) {
 		t.Error("free again")
 	}
 
 	// And the other way round.
 	h.eng.hold, h.eng.reached, h.eng.once = make(chan struct{}), make(chan struct{}), sync.Once{}
-	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: "shop", Backup: key, Identity: h.id.String()}); err != nil {
+	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String()}); err != nil {
 		t.Fatal(err)
 	}
 	<-h.eng.reached
@@ -426,13 +427,13 @@ func TestARestoreTestCannotStartWhileAnotherRestoreTestRestoreOrBackupRuns(t *te
 	close(h.eng.hold)
 	h.svc.wg.Wait()
 
-	if err := h.svc.beginBackup("shop"); err != nil {
+	if err := h.svc.beginBackup(shopRef); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.svc.StartRestoreTest(t.Context(), req); !errors.Is(err, ErrBackupBusy) {
 		t.Errorf("a test during a backup: %v", err)
 	}
-	h.svc.endBackup("shop")
+	h.svc.endBackup(shopRef)
 	if _, err := h.svc.StartRestoreTest(t.Context(), req); err != nil {
 		t.Errorf("free again: %v", err)
 	}
@@ -443,7 +444,9 @@ func TestARestoreTestRefusesWhatCannotBeStarted(t *testing.T) {
 	h := newHarness(t, "version: 16", "")
 	var bad *RequestError
 	start := func(req RestoreTestRequest) error {
-		req.Database = cmpOr(req.Database, "shop")
+		if req.Database == (model.Ref{}) {
+			req.Database = shopRef
+		}
 		_, err := h.svc.StartRestoreTest(t.Context(), req)
 		return err
 	}
@@ -457,30 +460,23 @@ func TestARestoreTestRefusesWhatCannotBeStarted(t *testing.T) {
 	if err := start(RestoreTestRequest{Identity: h.id.String(), Backup: "shop/other.dump.age"}); !errors.As(err, &bad) {
 		t.Errorf("not a backup of this database: %v", err)
 	}
-	if err := start(RestoreTestRequest{Database: "ghost", Identity: h.id.String()}); !errors.Is(err, ErrUnknownDatabase) {
+	if err := start(RestoreTestRequest{Database: ghostRef, Identity: h.id.String()}); !errors.Is(err, ErrUnknownDatabase) {
 		t.Errorf("unknown: %v", err)
 	}
 	h.dest.listErr = errors.New("connection refused")
 	if err := start(RestoreTestRequest{Identity: h.id.String()}); err == nil || errors.As(err, &bad) {
 		t.Errorf("an unreachable destination is not the caller's mistake: %v", err)
 	}
-	if tests, _ := h.svc.RestoreTests(t.Context(), "shop", 10); len(tests) != 0 || len(h.eng.specs) != 0 || h.svc.Busy("shop") {
-		t.Errorf("nothing was started: %+v %d containers busy=%v", tests, len(h.eng.specs), h.svc.Busy("shop"))
+	if tests, _ := h.svc.RestoreTests(t.Context(), shopRef, 10); len(tests) != 0 || len(h.eng.specs) != 0 || h.svc.Busy(shopRef) {
+		t.Errorf("nothing was started: %+v %d containers busy=%v", tests, len(h.eng.specs), h.svc.Busy(shopRef))
 	}
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 func TestShuttingDownDuringARestoreTestStillDropsTheScratchDatabase(t *testing.T) {
 	h := newHarness(t, "version: 16", "")
 	h.seed(testNow.AddDate(0, 0, -1), h.id)
 	h.eng.hold, h.eng.reached = make(chan struct{}), make(chan struct{})
-	started, err := h.svc.StartRestoreTest(t.Context(), RestoreTestRequest{Database: "shop", Identity: h.id.String()})
+	started, err := h.svc.StartRestoreTest(t.Context(), RestoreTestRequest{Database: shopRef, Identity: h.id.String()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,12 +577,12 @@ func TestOldestRestoreTestsArePrunedButNeverOneWithAScratchToDrop(t *testing.T) 
 		if i == 0 {
 			scratch = "shop_rt_00000000"
 		}
-		h.st.CreateRestoreTest(ctx, store.RestoreTest{ID: fmt.Sprint("t", i), Database: "shop", Backup: "k", BackupTime: testNow, Scratch: scratch, StartedAt: testNow.Add(time.Duration(i) * time.Minute)})
+		h.st.CreateRestoreTest(ctx, store.RestoreTest{ID: fmt.Sprint("t", i), Ref: shopRef, Backup: "k", BackupTime: testNow, Scratch: scratch, StartedAt: testNow.Add(time.Duration(i) * time.Minute)})
 	}
-	if err := h.st.PruneRestoreTests(ctx, "shop", keepRestoreTests); err != nil {
+	if err := h.st.PruneRestoreTests(ctx, shopRef, keepRestoreTests); err != nil {
 		t.Fatal(err)
 	}
-	tests, _ := h.st.RestoreTests(ctx, "shop", 100)
+	tests, _ := h.st.RestoreTests(ctx, shopRef, 100)
 	ids := map[string]bool{}
 	for _, x := range tests {
 		ids[x.ID] = true

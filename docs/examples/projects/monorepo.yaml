@@ -1,0 +1,39 @@
+# One repository, three things online, a shared domain, a signed extension, a build on another machine.
+schema: 2
+project: toolbox
+source: {repo: example/toolbox}
+services:
+  api:
+    kind: container
+    build: {context: server, on: builder-1, platform: linux/amd64}     # build on another machine, ship the image
+    run: {strategy: replace, publish: ["127.0.0.1:3140:3140"], volumes: ["data:/data"], health: {path: /healthz}}
+    on: {push: {paths: ["server/**"]}}
+    before_build:
+      - name: test
+        run: {image: "oven/bun:1-alpine", command: [bun, test], dir: server}
+    before_activate:
+      - name: backup
+        host: [sh, -c, "cp -a /data /backups/pre-$(date +%s)"]          # `host:` runs on the server: privileged, needs platform.allow: [host_steps]
+  site:
+    kind: static                                                         # no container: a versioned folder behind a `current` link
+    from: ["site/*.html", "site/style.css", "src/icons/icon.svg"]
+    keep: 5
+    serve: {index: index.html, not_found: 404.html}
+    on: {push: {paths: ["site/**", "src/icons/icon.svg"]}}
+  extension:
+    kind: files                                                          # versioned files published atomically
+    steps:
+      - name: release
+        run: {image: {build: ci/Dockerfile}, command: [tools/release.sh, patch]}
+        secrets: [WEB_EXT_API_KEY, WEB_EXT_API_SECRET]
+    publish: [{target: local, from: ["dist/*"]}]
+    keep: 10
+    on: {push: {paths: ["src/**"]}}
+resources:
+  volumes: {data: {}}
+secrets: [WEB_EXT_API_KEY, WEB_EXT_API_SECRET]
+routes:
+  - {host: api.toolbox.example.com, to: api, headers: {Cache-Control: no-store}}
+  - host: toolbox.example.com
+    to: [extension, site]            # ordered sources: the first one that has the file answers (the signed .xpi pins /updates.json)
+  # A rollback has no key: container = previous image, static = the link, files = the previous set.

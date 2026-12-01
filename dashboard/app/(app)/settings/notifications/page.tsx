@@ -1,21 +1,21 @@
 import type { Metadata } from "next";
-import { NotificationsFleet } from "@/components/notifications/NotificationsFleet";
+import { NotificationsOverview } from "@/components/notifications/NotificationsOverview";
 import { PageHeader } from "@/components/page-header";
-import { loadNotificationsFleet } from "@/lib/notifications-fleet";
+import { loadNotificationsPage } from "@/lib/notifications-load";
 
 export const metadata: Metadata = { title: "Notifications" };
 export const dynamic = "force-dynamic";
 
 export default async function NotificationsSettingsPage() {
-  const { rows, template, templateUpdatedAt } = await loadNotificationsFleet();
+  const cards = await loadNotificationsPage();
   return (
     <>
       <PageHeader
         breadcrumbs={[{ label: "Settings", href: "/settings" }, { label: "Notifications" }]}
         title="Notifications"
-        description="Where each server reports deployments, apps going down and failing jobs. Servers that need a look come first; a row opens that server's own settings."
+        description="Where each server reports deployments, services going down and failing jobs. Channels are connections from the library; a server's file names the ones it uses."
       />
-      <NotificationsFleet rows={rows} template={template} templateUpdatedAt={templateUpdatedAt} />
+      <NotificationsOverview cards={cards} />
     </>
   );
 }

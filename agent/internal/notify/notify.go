@@ -1,6 +1,9 @@
 // Package notify tells an operator that something needs attention: a failed
-// deployment, an app that went down or came back, a missing heartbeat. It runs
-// inside the agent, so it keeps working when the dashboard is off.
+// deployment, a service that went down or came back, a missing heartbeat. It
+// runs inside the agent, so it keeps working when the dashboard is off.
+//
+// Channels are connections of the server (telegram/ops, webhook/pager...) named in server.notifications.channels; a
+// project may name its own in its notifications section, which then carry the events of that project.
 //
 // Delivery never blocks the agent: events go through a bounded queue to a
 // background worker that retries with backoff. If a channel stays down, the
@@ -9,16 +12,13 @@ package notify
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
-	"os"
 	"slices"
-	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/0x2u/keelson/agent/internal/config"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // Severity orders how much an event matters.
@@ -28,23 +28,24 @@ const (
 	SeverityCritical = "critical"
 )
 
-// EventTest is the type of the message `notify-test` sends. It bypasses the
-// event filter: its whole purpose is to prove a channel works.
+// EventTest is the type of the message a channel test sends. It bypasses the event filter: its whole purpose is to
+// prove a channel works.
 const EventTest = "test"
 
 // Event is one thing worth telling the operator.
 type Event struct {
-	Type     string    `json:"type"`
-	Severity string    `json:"severity"`
-	Server   string    `json:"server"`
-	App      string    `json:"app,omitempty"`
-	Time     time.Time `json:"time"`
-	Title    string    `json:"title"`
-	Message  string    `json:"message,omitempty"`
+	Type     string `json:"type"`
+	Severity string `json:"severity"`
+	Server   string `json:"server"`
+	// Ref is the service the event is about; the zero Ref for what concerns the server (a disk, the engine, the agent).
+	Ref     model.Ref `json:"ref"`
+	Time    time.Time `json:"time"`
+	Title   string    `json:"title"`
+	Message string    `json:"message,omitempty"`
 
 	DeploymentID string `json:"deployment_id,omitempty"`
-	Job          string `json:"job,omitempty"`
-	Ref          string `json:"ref,omitempty"`
+	// Version is what the event is about when it is a version: an image reference, a build identifier.
+	Version string `json:"version,omitempty"`
 
 	// Done, when set, is called once when the event is out of the agent's hands: with true when at least one
 	// channel got it, false when none did, it was not selected, or it was dropped. It runs on the delivery
@@ -52,8 +53,18 @@ type Event struct {
 	Done func(delivered bool) `json:"-"`
 }
 
+// subject is the service of the event as text, "" for an event about the server.
+func (e Event) subject() string {
+	if e.Ref == (model.Ref{}) {
+		return ""
+	}
+	return e.Ref.String()
+}
+
 // Sender delivers an event to one channel.
 type Sender interface {
+	// Name is the connection the channel is made of ("telegram/ops"): it is what logs and the history call the
+	// channel, and it never carries a secret.
 	Name() string
 	Send(ctx context.Context, e Event) error
 }
@@ -71,86 +82,95 @@ const (
 	defaultBackoff = time.Second
 )
 
-// Notifier filters events and delivers them to its senders in the background.
-type Notifier struct {
+// queued is an event with the channels it was selected for when it was emitted: a reload of the configuration does not
+// change where an event that is already waiting goes.
+type queued struct {
+	Event
 	senders []Sender
-	cfg     *config.Notifications
-	server  string
-	log     *slog.Logger
-	// ledger keeps the history of what was sent; nil (in tests, and for the notify-test command) records nothing.
-	ledger *Ledger
+}
 
-	queue chan Event
-	stop  chan struct{}
-	done  chan struct{}
-	once  sync.Once
+// Notifier filters events and delivers them to its channels in the background. It lives as long as the agent: Reload
+// replaces what it is made of, and what is queued is neither lost nor re-routed.
+type Notifier struct {
+	log *slog.Logger
+	// plan is what is in force; nil until the first Reload, when nothing is selected.
+	plan atomic.Pointer[plan]
+	// ledger keeps the history of what was sent; nil (in tests, and for a standalone test of the channels) records nothing.
+	ledger atomic.Pointer[Ledger]
+
+	queue     chan queued
+	stop      chan struct{}
+	done      chan struct{}
+	once      sync.Once
+	startOnce sync.Once
 
 	// backoff is the wait before retry n; sleep is replaceable in tests.
 	backoff func(retry int) time.Duration
 	sleep   func(ctx context.Context, d time.Duration) error
 }
 
-// New builds a Notifier from the configuration, reading the secret files now
-// so that a typo in a path fails at startup and not at the first incident.
-func New(cfg *config.Notifications, log *slog.Logger) (*Notifier, error) {
+// New returns a Notifier with nothing configured: every event is refused until Reload has been given a configuration.
+func New(log *slog.Logger) *Notifier {
 	if log == nil {
 		log = slog.Default()
 	}
-	n := &Notifier{
-		cfg:     cfg,
+	return &Notifier{
 		log:     log,
-		queue:   make(chan Event, queueSize),
+		queue:   make(chan queued, queueSize),
 		stop:    make(chan struct{}),
 		done:    make(chan struct{}),
 		backoff: func(retry int) time.Duration { return defaultBackoff << (2 * retry) }, // 1s, 4s
 		sleep:   sleepCtx,
 	}
-	n.server = cfg.Name
-	if n.server == "" {
-		n.server, _ = os.Hostname()
-	}
-
-	for _, w := range cfg.Webhooks {
-		secret := ""
-		if w.SecretFile != "" {
-			b, err := os.ReadFile(w.SecretFile)
-			if err != nil {
-				return nil, fmt.Errorf("webhook secret: %w", err)
-			}
-			secret = strings.TrimSpace(string(b))
-		}
-		n.senders = append(n.senders, NewWebhook(w.URL, secret))
-	}
-	if t := cfg.Telegram; t != nil {
-		b, err := os.ReadFile(t.BotTokenFile)
-		if err != nil {
-			return nil, fmt.Errorf("telegram bot token: %w", err)
-		}
-		token := strings.TrimSpace(string(b))
-		if token == "" {
-			return nil, errors.New("telegram bot token file is empty")
-		}
-		n.senders = append(n.senders, NewTelegram(t.APIURL, token, t.ChatID))
-	}
-	return n, nil
 }
 
-// SetLedger gives the notifier the history it records into. Call it before Start.
-func (n *Notifier) SetLedger(l *Ledger) { n.ledger = l }
+// Reload replaces the channels, the events and the thresholds with those of the configuration. The channels are built
+// now, so that a connection that is not defined or is badly written is refused here and not at the first incident (one that
+// only lacks its secret is skipped and listed by Unarmed: the secret is pushed after the file); on
+// an error nothing changes. Events already queued still go out, through the channels they were queued for.
+func (n *Notifier) Reload(cfg *model.Config, conns Connections) error {
+	p, err := buildPlan(cfg, conns)
+	if err != nil {
+		return err
+	}
+	n.plan.Store(p)
+	return nil
+}
 
-// Channels returns the names of the configured channels.
+// Unarmed names the channels the configuration in force lists whose connection has no secret yet: they send nothing until
+// the secret is pushed, which reloads the notifications.
+func (n *Notifier) Unarmed() []string {
+	p := n.plan.Load()
+	if p == nil {
+		return nil
+	}
+	return slices.Clone(p.unarmed)
+}
+
+// SetLedger gives the notifier the history it records into.
+func (n *Notifier) SetLedger(l *Ledger) { n.ledger.Store(l) }
+
+// Channels returns the names of the channels in force: the server's, then those of the projects that name their own.
 func (n *Notifier) Channels() []string {
-	out := make([]string, len(n.senders))
-	for i, s := range n.senders {
-		out[i] = s.Name()
+	var out []string
+	for _, s := range n.plan.Load().all() {
+		out = append(out, s.Name())
 	}
 	return out
+}
+
+// Selects reports whether the configuration in force sends this event.
+func (n *Notifier) Selects(e Event) bool {
+	_, ok := n.plan.Load().route(e)
+	return ok
 }
 
 // Emit queues an event for delivery. It never blocks: with a full queue the
 // oldest event is dropped, since the newest tells the most about now.
 func (n *Notifier) Emit(e Event) {
-	if e.Type != EventTest && !n.cfg.EventEnabled(e.Type) {
+	p := n.plan.Load()
+	senders, ok := p.route(e)
+	if !ok {
 		// Not selected: nothing is sent and nothing is recorded, but the sender is told it did not get through.
 		if e.Done != nil {
 			e.Done(false)
@@ -158,29 +178,30 @@ func (n *Notifier) Emit(e Event) {
 		return
 	}
 	if e.Server == "" {
-		e.Server = n.server
+		e.Server = p.server
 	}
 	if e.Time.IsZero() {
 		e.Time = time.Now().UTC()
 	}
+	q := queued{Event: e, senders: senders}
 	for {
 		select {
-		case n.queue <- e:
+		case n.queue <- q:
 			return
 		default:
 		}
 		select {
 		case dropped := <-n.queue:
-			n.log.Warn("notification queue full: dropping the oldest event", "type", dropped.Type, "app", dropped.App)
-			n.record(dropped, StatusDropped, nil)
+			n.log.Warn("notification queue full: dropping the oldest event", "type", dropped.Type, "ref", dropped.subject())
+			n.record(dropped.Event, StatusDropped, nil)
 		default:
 		}
 	}
 }
 
-// Start launches the delivery worker.
+// Start launches the delivery worker. Calling it again does nothing.
 func (n *Notifier) Start() {
-	go n.run()
+	n.startOnce.Do(func() { go n.run() })
 }
 
 // Close stops accepting work, delivers what is queued (within the timeout) and
@@ -198,15 +219,15 @@ func (n *Notifier) run() {
 	defer close(n.done)
 	for {
 		select {
-		case e := <-n.queue:
-			n.deliver(context.Background(), e)
+		case q := <-n.queue:
+			n.deliver(context.Background(), q)
 		case <-n.stop:
 			ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 			defer cancel()
 			for {
 				select {
-				case e := <-n.queue:
-					n.deliver(ctx, e)
+				case q := <-n.queue:
+					n.deliver(ctx, q)
 				default:
 					return
 				}
@@ -215,24 +236,24 @@ func (n *Notifier) run() {
 	}
 }
 
-// deliver sends one event to every channel and records how it went. A failing channel does not hold back the
-// others. The event counts as delivered when at least one channel got it: another channel being down must not make
-// the sender of the alert believe nobody was told.
-func (n *Notifier) deliver(ctx context.Context, e Event) {
-	status, failed := n.send(ctx, e)
-	n.record(e, status, failed)
+// deliver sends one event to every channel it was selected for and records how it went. A failing channel does not
+// hold back the others. The event counts as delivered when at least one channel got it: another channel being down
+// must not make the sender of the alert believe nobody was told.
+func (n *Notifier) deliver(ctx context.Context, q queued) {
+	status, failed := n.send(ctx, q.Event, q.senders)
+	n.record(q.Event, status, failed)
 }
 
-// send delivers one event to every channel and reports how it went for the history.
-func (n *Notifier) send(ctx context.Context, e Event) (status string, failed []string) {
+// send delivers one event to the senders and reports how it went for the history.
+func (n *Notifier) send(ctx context.Context, e Event, senders []Sender) (status string, failed []string) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	for _, s := range n.senders {
+	for _, s := range senders {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			if err := n.sendWithRetry(ctx, s, e); err != nil {
-				n.log.Error("notification not delivered", "channel", s.Name(), "type", e.Type, "app", e.App, "err", err)
+				n.log.Error("notification not delivered", "channel", s.Name(), "type", e.Type, "ref", e.subject(), "err", err)
 				mu.Lock()
 				failed = append(failed, s.Name())
 				mu.Unlock()
@@ -243,9 +264,9 @@ func (n *Notifier) send(ctx context.Context, e Event) (status string, failed []s
 	slices.Sort(failed)
 	status = StatusDelivered
 	switch {
-	case len(n.senders) == 0:
+	case len(senders) == 0:
 		status = StatusNoChannel
-	case len(failed) == len(n.senders):
+	case len(failed) == len(senders):
 		status = StatusFailed
 	case len(failed) > 0:
 		status = StatusPartial
@@ -253,14 +274,19 @@ func (n *Notifier) send(ctx context.Context, e Event) (status string, failed []s
 	return status, failed
 }
 
-// Resend tries an event of the history that never reached anyone. The record is updated where it is, so the history
-// keeps one line per event with how the last attempt went and how many were made, instead of a copy per attempt.
-// It reports whether the event got through this time.
+// Resend tries an event of the history that never reached anyone, through the channels in force now. The record is
+// updated where it is, so the history keeps one line per event with how the last attempt went and how many were made,
+// instead of a copy per attempt. It reports whether the event got through this time; an event the configuration no
+// longer selects is left alone.
 func (n *Notifier) Resend(ctx context.Context, r Record) bool {
 	e := r.Event
 	e.Done = nil
-	status, failed := n.send(ctx, e)
-	n.ledger.Update(r.Seq, status, failed)
+	senders, ok := n.plan.Load().route(e)
+	if !ok {
+		return false
+	}
+	status, failed := n.send(ctx, e, senders)
+	n.ledger.Load().Update(r.Seq, status, failed)
 	return Record{Status: status}.Delivered()
 }
 
@@ -268,7 +294,7 @@ func (n *Notifier) Resend(ctx context.Context, r Record) bool {
 func (n *Notifier) record(e Event, status string, failed []string) {
 	r := Record{Event: e, Status: status, FailedChannels: failed}
 	if e.Type != EventTest {
-		n.ledger.Add(r)
+		n.ledger.Load().Add(r)
 	}
 	if e.Done != nil {
 		e.Done(r.Delivered())
@@ -297,6 +323,7 @@ func (n *Notifier) sendWithRetry(ctx context.Context, s Sender, e Event) error {
 
 // Result is the outcome of a test delivery on one channel.
 type Result struct {
+	// Channel is the connection the channel is made of ("telegram/ops").
 	Channel string
 	Err     error
 }
@@ -304,13 +331,15 @@ type Result struct {
 // Test sends a test event to every channel at once and reports each outcome,
 // without retries: it answers "does this channel work right now".
 func (n *Notifier) Test(ctx context.Context) []Result {
+	p := n.plan.Load()
 	e := Event{
-		Type: EventTest, Severity: SeverityInfo, Server: n.server, Time: time.Now().UTC(),
+		Type: EventTest, Severity: SeverityInfo, Server: p.serverName(), Time: time.Now().UTC(),
 		Title: "Test notification from keelson-agent", Message: "If you can read this, this channel works.",
 	}
-	results := make([]Result, len(n.senders))
+	senders := p.all()
+	results := make([]Result, len(senders))
 	var wg sync.WaitGroup
-	for i, s := range n.senders {
+	for i, s := range senders {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

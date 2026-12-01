@@ -1,57 +1,16 @@
-import type { AttentionItem } from "@/lib/attention-core";
-import { appStopped, type AppStatus, type DatabaseStatus, type Deployment, type JobRun, type JobStatus } from "@/lib/agent-types";
-import { jobsOf, type Placement } from "@/lib/projects-core";
-import type { Tone } from "@/lib/status";
+import type { DeploymentSummary, ServiceView } from "@/contract/types";
+import { failureIsCurrent, firstLine } from "@/lib/attention-core";
+import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import { deploymentHref, environmentsHref, serviceHref } from "@/lib/nav-core";
+import { servicesOf } from "@/lib/fleet-cache-core";
+import { projectEntryHref } from "@/lib/project-view-core";
+import { DEFAULT_ENVIRONMENT, environmentState, groupProjects, servingVersion, type FleetProject, type ProjectEnvironment } from "@/lib/projects-core";
+import type { StatusView } from "@/lib/status-core";
 
-// What the home page derives from the fleet besides the attention list: the headline, the apps as placements, and the
-// last day's events. Pure, so the page stays a layout.
+// What the home page derives from the fleet: the projects x environments matrix and the last day's events. Pure, so the
+// page stays a layout. What is wrong is said in the cell of the thing that has it; events go to the notifications.
 
-export interface HomeServer {
-  server: { id: string; name: string };
-  reachable: boolean;
-  reason?: string;
-  canDeploy: boolean;
-  apps?: AppStatus[] | null;
-  jobs?: JobStatus[] | null;
-  deployments?: Deployment[];
-}
-
-export interface Headline {
-  tone: Tone;
-  /** "All good", "2 things need attention", or while nothing is watched yet "Not set up yet" / "Nothing deployed yet". */
-  text: string;
-  reachable: number;
-  total: number;
-}
-
-/**
- * The first line of the page: is everything fine, and does the dashboard hear every agent. "All good" is said only when
- * something is being watched: with no server, or no app on any server, there is nothing to be good about and the tone is neutral.
- */
-export function headline(items: AttentionItem[], servers: { reachable: boolean; apps?: unknown[] | null }[]): Headline {
-  const reachable = servers.filter((s) => s.reachable).length;
-  const total = servers.length;
-  if (items.length === 0) {
-    if (total === 0) return { tone: "muted", text: "Not set up yet", reachable, total };
-    if (!servers.some((s) => s.reachable && (s.apps?.length ?? 0) > 0)) return { tone: "muted", text: "Nothing deployed yet", reachable, total };
-    return { tone: "success", text: "All good", reachable, total };
-  }
-  const critical = items.some((i) => i.severity === "critical");
-  const warning = items.some((i) => i.severity === "warning");
-  return {
-    tone: critical ? "danger" : warning ? "warning" : "info",
-    text: items.length === 1 ? "1 thing needs attention" : `${items.length} things need attention`,
-    reachable,
-    total: servers.length,
-  };
-}
-
-/** Every app of every reachable server, with its jobs: what projects are grouped from. */
-export function placementsOf(servers: HomeServer[]): Placement[] {
-  return servers.flatMap((s) =>
-    (s.reachable ? (s.apps ?? []) : []).map((app): Placement => ({ server: { ...s.server, canDeploy: s.canDeploy }, app, jobs: jobsOf(app.name, s.jobs ?? []) })),
-  );
-}
+export type HomeServer = Pick<ServerSnapshot, "server" | "reach" | "projects" | "deployments">;
 
 export interface RecentEvent {
   id: string;
@@ -60,11 +19,13 @@ export interface RecentEvent {
   subject: string;
   /** A deployment status or a job run status. */
   status: string;
+  /** What a pending deployment waits for. */
+  waitingFor?: string;
   /** What started the deployment (`status` and it tell a roll back from a deploy); absent for a job run. */
   trigger?: string;
-  /** The image the deployment put in service (a roll back that worked says which version it went back to); absent for a job run. */
-  image?: string;
-  /** The error or failure detail, one line when there is one. */
+  /** The version the deployment put in service; absent for a job run. */
+  version?: string;
+  /** The error or failure detail when there is one. */
   detail?: string;
   at: string;
   href: string;
@@ -72,106 +33,139 @@ export interface RecentEvent {
 
 export const RECENT_WINDOW_MS = 24 * 3600_000;
 
-/** Deployments of the last 24 h and failed job runs of the last 24 h, newest first, at most `limit`. */
-export function recentEvents(servers: HomeServer[], now: number, limit = 8): RecentEvent[] {
+const nameOf = (r: { project: string; service: string; env: string }): string => `${r.project}/${r.service}${r.env === "production" ? "" : `@${r.env}`}`;
+
+/** Deployments of the last 24 h and failed job runs of the last 24 h, newest first, at most `limit`. A server that does not answer adds nothing: what it last said is not news. */
+export function recentEvents(servers: readonly HomeServer[], now: number, limit = 8): RecentEvent[] {
   const since = now - RECENT_WINDOW_MS;
   const events: RecentEvent[] = [];
   for (const s of servers) {
-    if (!s.reachable) continue;
-    for (const d of s.deployments ?? []) {
-      if (Date.parse(d.started_at) < since) continue;
-      events.push({ id: `${s.server.id}:d:${d.id}`, kind: "deployment", server: s.server, subject: d.app, status: d.status, trigger: d.trigger, image: d.ref, detail: d.error, at: d.started_at, href: `/servers/${s.server.id}/deployments/${d.id}` });
+    if (s.reach !== "up") continue;
+    for (const d of s.deployments) {
+      if (Date.parse(d.created_at) < since) continue;
+      events.push({
+        id: `${s.server.id}:d:${d.id}`,
+        kind: "deployment",
+        server: s.server,
+        subject: nameOf(d),
+        status: d.status,
+        ...(d.waiting_for ? { waitingFor: d.waiting_for } : {}),
+        trigger: d.trigger,
+        version: d.version,
+        ...(d.error ? { detail: d.error } : {}),
+        at: d.created_at,
+        href: deploymentHref(d.id),
+      });
     }
-    for (const j of s.jobs ?? []) {
-      const run: JobRun | undefined = j.last_run;
+    for (const svc of servicesOf(s)) {
+      const run = svc.job?.last_run;
       if (!run || run.status !== "failed" || Date.parse(run.started_at) < since) continue;
-      events.push({ id: `${s.server.id}:j:${j.name}:${run.id}`, kind: "job", server: s.server, subject: j.name, status: run.status, detail: run.detail, at: run.started_at, href: `/servers/${s.server.id}/jobs/${encodeURIComponent(j.name)}` });
+      events.push({ id: `${s.server.id}:j:${nameOf(svc)}:${run.id}`, kind: "job", server: s.server, subject: nameOf(svc), status: run.status, ...(run.detail ? { detail: run.detail } : {}), at: run.started_at, href: serviceHref(svc) });
     }
   }
   return events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, limit);
 }
 
-// The figures and the ribbon of the home page's first block: what the fleet is doing, at a glance. Derived from the same
-// data as the lists below it, so the block can never say something the lists do not.
+/** One environment of one project, as a cell of the matrix. */
+export type MatrixCell =
+  | {
+      kind: "answered";
+      view: StatusView;
+      /** What the environment serves ("v2", "web v2, worker v1"); null when nothing does. */
+      version: string | null;
+      /** When what serves last changed (ISO); null when unknown. */
+      at: string | null;
+      /** Why it is not fine, in one line ("Down: connection refused"); null when it is fine. */
+      cause: string | null;
+    }
+  | {
+      kind: "silent";
+      /** The server that does not answer and when it last did (ms), null if never. */
+      server: string;
+      lastSeen: number | null;
+    };
 
-export interface FleetFigures {
-  /** Apps whose container runs and is neither restarting nor reported unhealthy, of the apps of reachable servers. */
-  appsUp: number;
-  appsTotal: number;
-  /** Deployments started in the last 24 hours, and how many of them did not end well (failed, rolled back, could not roll back). */
-  deployments: number;
-  failedDeployments: number;
-  /** Databases with a backup schedule whose latest finished run succeeded, of those with one (a run in progress or skipped does not count either way). */
-  backupsHealthy: number;
-  backupsTotal: number;
+export interface HomeRow {
+  name: string;
+  /** Where the name goes: the project's one service, or the project. */
+  href: string;
+  servers: string[];
+  /** By environment name; absent where the project has no such environment. */
+  cells: Record<string, MatrixCell>;
+  previews: number;
+  previewsHref: string;
+  /** Something in the row is not fine: it sorts first. */
+  problem: boolean;
 }
 
-const BAD_DEPLOYMENT = new Set(["failed", "rolled_back", "rollback_failed"]);
-
-export function fleetFigures(servers: (HomeServer & { databases?: DatabaseStatus[] | null })[], now: number): FleetFigures {
-  const since = now - RECENT_WINDOW_MS;
-  const f: FleetFigures = { appsUp: 0, appsTotal: 0, deployments: 0, failedDeployments: 0, backupsHealthy: 0, backupsTotal: 0 };
-  for (const s of servers) {
-    if (!s.reachable) continue;
-    for (const a of s.apps ?? []) {
-      if (appStopped(a)) continue;
-      f.appsTotal++;
-      const c = a.container?.state;
-      if (c && c.running && !c.restarting && c.health !== "unhealthy") f.appsUp++;
-    }
-    for (const d of s.deployments ?? []) {
-      if (Date.parse(d.started_at) < since || Date.parse(d.started_at) > now) continue;
-      f.deployments++;
-      if (BAD_DEPLOYMENT.has(d.status)) f.failedDeployments++;
-    }
-    for (const db of s.databases ?? []) {
-      const b = db.backup;
-      if (!b || b.paused) continue;
-      const status = b.last_run?.status;
-      if (status === "running" || status === "skipped" || status === undefined) continue;
-      f.backupsTotal++;
-      if (status === "succeeded") f.backupsHealthy++;
-    }
-  }
-  return f;
+export interface HomeMatrix {
+  /** The declared environments that exist in any project: production, staging, then the others by name. */
+  columns: string[];
+  rows: HomeRow[];
 }
 
-/** One hour of the last day: what happened in it, worst first. */
-export interface DayBucket {
-  /** Start of the hour (ms); the last bucket ends at `now`. */
-  from: number;
-  deployments: number;
-  /** The worst outcome in the hour: a failed or rolled back deployment or a failed job run beats a success, which beats nothing. */
-  worst: "none" | "ok" | "warning" | "failed";
-  /** For the tooltip and the screen reader: "3 deployments, 1 failed". */
-  summary: string;
+const rankOf = (n: string): number => (n === DEFAULT_ENVIRONMENT ? 0 : n === "staging" ? 1 : 2);
+
+const stamp = (d: DeploymentSummary): string => d.finished_at ?? d.started_at ?? d.created_at;
+
+/** When what serves in the environment last changed: the newest of its services' own stamp, else of their latest deployment. */
+function changedAt(services: readonly ServiceView[]): string | null {
+  const times = services.map((s) => s.updated_at ?? (s.last_deployment ? stamp(s.last_deployment) : undefined)).filter((t): t is string => t !== undefined);
+  return times.sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
 }
 
-/** 24 hourly buckets, oldest first, the last one ending at `now`. An event outside the window is ignored. */
-export function dayBuckets(events: Pick<RecentEvent, "kind" | "status" | "at">[], now: number): DayBucket[] {
-  const HOUR = 3600_000;
-  const buckets = Array.from({ length: 24 }, (_, i) => ({ from: now - (24 - i) * HOUR, deployments: 0, failed: 0, rolled: 0, jobsFailed: 0, ok: 0 }));
-  for (const e of events) {
-    const t = Date.parse(e.at);
-    const i = Math.floor((t - (now - 24 * HOUR)) / HOUR);
-    if (!(t <= now) || i < 0 || i > 23) continue;
-    const b = buckets[i];
-    if (e.kind === "job") {
-      if (e.status === "failed") b.jobsFailed++;
-      continue;
+const NOT_FINE = new Set(["down", "degraded", "blocked", "stale"]);
+
+/** The one line that says why an environment is not fine: its state, then the agent's reason or the failed deployment. */
+function causeOf(e: ProjectEnvironment, view: StatusView & { warning?: string }, now: number): string | null {
+  if (view.warning) return view.warning[0].toUpperCase() + view.warning.slice(1);
+  if (!NOT_FINE.has(e.state)) return null;
+  const sick = e.services.filter((s) => s.state === e.state);
+  const reason = sick.find((s) => s.state_reason)?.state_reason;
+  const failed = e.services.map((s) => s.last_deployment).find((d): d is DeploymentSummary => d !== undefined && failureIsCurrent(d, now) && d.error !== undefined);
+  const why = reason ?? failed?.error;
+  const where = e.services.length > 1 && sick.length === 1 ? `${sick[0].service}: ` : "";
+  return why ? `${view.label}: ${where}${firstLine(why, 120)}` : sick.length > 0 && e.services.length > 1 ? `${view.label}: ${sick.map((s) => s.service).join(", ")}` : view.label;
+}
+
+/** The worst environment of that name wins when several servers run one. */
+const BADNESS = ["down", "degraded", "blocked", "stale", "unknown", "live", "stopped"];
+
+function cellOf(e: ProjectEnvironment, silent: ReadonlyMap<string, number | null>, now: number): MatrixCell {
+  if (silent.has(e.server.id)) return { kind: "silent", server: e.server.name, lastSeen: silent.get(e.server.id) ?? null };
+  const view = environmentState(e, now);
+  return { kind: "answered", view, version: servingVersion(e), at: changedAt(e.services), cause: causeOf(e, view, now) };
+}
+
+const problemCell = (c: MatrixCell): boolean => c.kind === "silent" || c.cause !== null;
+
+/** The projects x environments matrix: rows with a problem first, then by name. Previews are one count per project, not columns. */
+export function homeMatrix(snapshots: readonly Pick<ServerSnapshot, "server" | "reach" | "lastSeen" | "projects">[], now: number): HomeMatrix {
+  const silent = new Map(snapshots.filter((s) => s.reach === "down").map((s) => [s.server.id, s.lastSeen]));
+  const projects: FleetProject[] = groupProjects(snapshots);
+  const columns = new Set<string>();
+  const rows = projects.map((p): HomeRow => {
+    const cells: Record<string, MatrixCell> = {};
+    const badness: Record<string, number> = {};
+    for (const e of p.environments) {
+      if (e.env.kind === "instance") continue;
+      columns.add(e.env.name);
+      // The environment of that name on several servers: the one that does not answer, else the worst, stands for it.
+      const rank = silent.has(e.server.id) ? -1 : BADNESS.indexOf(e.state);
+      if (cells[e.env.name] !== undefined && rank >= badness[e.env.name]) continue;
+      cells[e.env.name] = cellOf(e, silent, now);
+      badness[e.env.name] = rank;
     }
-    b.deployments++;
-    if (e.status === "succeeded") b.ok++;
-    else if (e.status === "rolled_back") b.rolled++;
-    else if (BAD_DEPLOYMENT.has(e.status)) b.failed++;
-  }
-  return buckets.map((b) => {
-    const worst: DayBucket["worst"] = b.failed + b.jobsFailed > 0 ? "failed" : b.rolled > 0 ? "warning" : b.ok > 0 ? "ok" : "none";
-    const parts: string[] = [];
-    if (b.deployments > 0) parts.push(`${b.deployments} deployment${b.deployments === 1 ? "" : "s"}`);
-    if (b.failed > 0) parts.push(`${b.failed} failed`);
-    if (b.rolled > 0) parts.push(`${b.rolled} rolled back`);
-    if (b.jobsFailed > 0) parts.push(`${b.jobsFailed} failed job run${b.jobsFailed === 1 ? "" : "s"}`);
-    return { from: b.from, deployments: b.deployments, worst, summary: parts.length > 0 ? parts.join(", ") : "nothing" };
+    return {
+      name: p.name,
+      href: projectEntryHref(p),
+      servers: p.placements.map((pl) => pl.server.name),
+      cells,
+      previews: p.environments.filter((e) => e.env.kind === "instance").length,
+      previewsHref: environmentsHref(p.name),
+      problem: Object.values(cells).some(problemCell),
+    };
   });
+  rows.sort((a, b) => Number(b.problem) - Number(a.problem) || a.name.localeCompare(b.name));
+  return { columns: [...columns].sort((a, b) => rankOf(a) - rankOf(b) || a.localeCompare(b)), rows };
 }

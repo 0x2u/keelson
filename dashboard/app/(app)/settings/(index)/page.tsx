@@ -9,7 +9,10 @@ import { bundledAgentVersion, dashboardVersion } from "@/lib/agent-binaries";
 import { releaseNotesUrl } from "@/lib/agent-binaries-core";
 import { listApiTokensWithStatus } from "@/lib/api-tokens";
 import { listPasskeys, totpEnabled } from "@/lib/auth/store";
+import { loadCapabilities } from "@/lib/capabilities";
+import { capabilityCounts, familyGroups } from "@/lib/capabilities-view-core";
 import { load } from "@/lib/data";
+import { fleetSnapshots } from "@/lib/fleet-cache";
 import { lastBackupAt } from "@/lib/dashboard-backup";
 import { dashboardBackupItem } from "@/lib/readiness-core";
 import { cloudflareSummary, githubAppSummary, githubConnection } from "@/lib/integrations";
@@ -22,11 +25,12 @@ export const dynamic = "force-dynamic";
 async function notificationsOf(id: string): Promise<NotificationState> {
   const creds = getCredentials(id);
   if (!creds) return { kind: "unknown", reason: "this server is no longer registered" };
-  return notificationState(await load(agentFor(creds).config()));
+  return notificationState(await load(agentFor(creds).get("GET /v2/server/config", {})));
 }
 
 export default async function SettingsPage() {
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
+  const [capabilities, snapshots] = await Promise.all([loadCapabilities(), fleetSnapshots()]);
   const app = githubAppSummary();
   const cloudflare = cloudflareSummary();
   const cards = settingsCards({
@@ -37,6 +41,8 @@ export default async function SettingsPage() {
     githubAccount: githubConnection()?.account ?? null,
     cloudflare: cloudflare ? { expiresOn: cloudflare.expiresOn } : null,
     backup: dashboardBackupItem(lastBackupAt(), now),
+    retentions: snapshots.flatMap((s) => (s.system ? [s.system.storage.retention] : [])),
+    capabilities: capabilities ? capabilityCounts(familyGroups(capabilities)) : null,
     now,
   });
   const version = dashboardVersion();

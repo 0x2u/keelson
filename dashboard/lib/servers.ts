@@ -13,8 +13,8 @@ export interface ServerSummary {
   /** "relay" = a machine that connects out to this dashboard (no address, no certificates). */
   transport: "direct" | "relay";
   /**
-   * A relay server that was installed as a full agent: it runs apps like a direct server. False for a build machine (a laptop
-   * that builds images and serves nothing) and for every direct server (they always run apps: see `canRunApps`).
+   * A relay server that was installed as a full agent: it runs services like a direct server. False for a build machine (a laptop
+   * that builds images and serves nothing) and for every direct server (they always run services: see `canRunServices`).
    */
   serves: boolean;
   /** The agent was given a deploy secret, so deploy and rollback are offered. */
@@ -24,8 +24,8 @@ export interface ServerSummary {
   hasClientKey: boolean;
   /** The address domains of this server must point at, when it was set explicitly; null = derived from the agent's URL. */
   publicIp: string | null;
-  /** The domain new projects get a host name under (`<project>.<appsDomain>`); null = none set. */
-  appsDomain: string | null;
+  /** The domain new projects get a host name under (`<project>.<servicesDomain>`); null = none set. */
+  servicesDomain: string | null;
   createdAt: number;
 }
 
@@ -80,13 +80,13 @@ interface Row {
   client_cert: string | null;
   client_key_enc: string | null;
   public_ip: string | null;
-  apps_domain: string | null;
+  services_domain: string | null;
   created_at: number;
   updated_at: number;
 }
 
 const COLUMNS =
-  "id, name, url, transport, serves, token_enc, deploy_secret_enc, ca_cert, client_cert, client_key_enc, public_ip, apps_domain, created_at, updated_at";
+  "id, name, url, transport, serves, token_enc, deploy_secret_enc, ca_cert, client_cert, client_key_enc, public_ip, services_domain, created_at, updated_at";
 
 function toSummary(r: Row): ServerSummary {
   return {
@@ -100,7 +100,7 @@ function toSummary(r: Row): ServerSummary {
     clientCert: r.client_cert,
     hasClientKey: r.client_key_enc !== null,
     publicIp: r.public_ip,
-    appsDomain: r.apps_domain,
+    servicesDomain: r.services_domain,
     createdAt: r.created_at,
   };
 }
@@ -187,7 +187,7 @@ export interface RelayServerCreate {
   deploySecret: string;
   /** SHA-256 (hex) of the credential the machine presents when it connects. */
   credentialHash: string;
-  /** A full agent that runs apps (the one-command install), not a build machine. */
+  /** A full agent that runs services (the one-command install), not a build machine. */
   serves: boolean;
 }
 
@@ -271,8 +271,8 @@ export function markSeen(id: string, at: number = Date.now()): void {
 }
 
 /** Sets (or, with null, clears) the domain this server's new projects get a host name under. False for an unknown server. */
-export function setAppsDomain(id: string, domain: string | null): boolean {
-  return Number(db().prepare("UPDATE servers SET apps_domain = ?, updated_at = ? WHERE id = ?").run(domain, Date.now(), id).changes) > 0;
+export function setServicesDomain(id: string, domain: string | null): boolean {
+  return Number(db().prepare("UPDATE servers SET services_domain = ?, updated_at = ? WHERE id = ?").run(domain, Date.now(), id).changes) > 0;
 }
 
 /** Sets (or, with null, clears) the address this server's domains must point at. False for an unknown server. */

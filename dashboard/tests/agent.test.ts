@@ -1,441 +1,201 @@
-import { createServer, type IncomingMessage, type Server } from "node:http";
 import { createServer as createTcpServer, type AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentClient, AgentError, probeAgent, type AgentConnection } from "@/lib/agent";
-import { sign } from "@/lib/sign";
 import { Agent } from "undici";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { AgentClient, all, pages, type AgentConnection } from "@/lib/agent";
+import { AgentError, EtagCache, isChanged, isInvalid, isNotFound, isUnreachable, refKey } from "@/lib/agent-core";
+import { sign } from "@/lib/sign";
+import { FakeAgent } from "./fake-agent";
 
-const TOKEN = "t".repeat(40);
-const SECRET = "s".repeat(40);
-
-interface Seen {
-  method: string;
-  url: string;
-  headers: IncomingMessage["headers"];
-  body: string;
-}
-
-let server: Server;
-let base: string;
-const seen: Seen[] = [];
-let respond: (req: Seen) => { status: number; body: unknown } = () => ({ status: 200, body: {} });
+let fake: FakeAgent;
+const pool = new Agent();
 
 beforeAll(async () => {
-  server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (c) => (body += c));
-    req.on("end", () => {
-      const entry: Seen = { method: req.method ?? "", url: req.url ?? "", headers: req.headers, body };
-      seen.push(entry);
-      const { status, body: out } = respond(entry);
-      res.writeHead(status, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(out));
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  fake = await FakeAgent.start();
 });
-afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+afterAll(async () => {
+  await pool.close();
+  await fake.close();
+});
+afterEach(() => {
+  fake.requests.length = 0;
+});
 
-/** A localhost URL that nothing listens on (port 1 would be refused by fetch's bad-port list). */
+function client(over: Partial<AgentConnection> = {}, actor?: string, cache?: EtagCache): AgentClient {
+  return new AgentClient({ ...fake.connection(), ...over }, pool, actor, cache);
+}
+
+/** A localhost URL that nothing listens on. */
 async function closedUrl(): Promise<string> {
-  const probe = createTcpServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  const s = createTcpServer();
+  await new Promise<void>((resolve) => s.listen(0, "127.0.0.1", resolve));
+  const { port } = s.address() as AddressInfo;
+  await new Promise<void>((resolve) => s.close(() => resolve()));
   return `http://127.0.0.1:${port}`;
 }
 
-function client(over: Partial<AgentConnection> = {}) {
-  const conn: AgentConnection = { url: base, token: TOKEN, deploySecret: SECRET, caCert: null, clientCert: null, clientKey: null, ...over };
-  return new AgentClient(conn, new Agent());
-}
-
-describe("agent client", () => {
-  it("reads with the bearer token", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 200, body: [{ name: "web" }] });
-    await client().containers(false);
-    expect(seen[0].method).toBe("GET");
-    expect(seen[0].url).toBe("/v1/containers?all=false");
-    expect(seen[0].headers.authorization).toBe(`Bearer ${TOKEN}`);
+describe("reads", () => {
+  it("send the bearer token and the query in a stable order, and return the typed answer", async () => {
+    const page = await client().get("GET /v2/deployments", { query: { status: "succeeded", limit: 10 } });
+    expect(page.items.map((d) => d.id)).toEqual(["d-1"]);
+    expect(fake.requests[0].uri).toBe("/v2/deployments?limit=10&status=succeeded");
+    expect(fake.requests[0].headers.authorization).toBe(`Bearer ${fake.token}`);
+    expect(fake.requests[0].headers["x-keelson-signature"]).toBeUndefined();
   });
 
-  it("signs deployments with the deploy secret and never sends the bearer token with them", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 202, body: { deployment_id: "abc123" } });
-    const id = await client().deploy("web", { tag: "v1.2.3" });
+  it("fill and escape the path parameters, a service reference as one segment", async () => {
+    const svc = await client().get("GET /v2/services/{ref}", { params: { ref: refKey({ project: "shop", service: "web", env: "production" }) } });
+    expect(svc).toMatchObject({ service: "web", version: "v2" });
+    expect(fake.requests[0].uri).toBe("/v2/services/shop%2Fweb%40production");
+    const err = await client().get("GET /v2/projects/{project}", { params: { project: "../etc" } }).catch((e: unknown) => e);
+    expect(fake.requests[1].uri).toBe("/v2/projects/..%2Fetc");
+    expect(isNotFound(err)).toBe(true);
+  });
 
-    expect(id).toBe("abc123");
-    const r = seen[0];
-    expect(r.method).toBe("POST");
-    expect(r.url).toBe("/v1/apps/web/deploy");
-    expect(r.body).toBe('{"tag":"v1.2.3"}');
+  it("ask If-None-Match for what they hold, and a 304 returns the answer kept without a body", async () => {
+    const c = client({}, "dashboard", new EtagCache());
+    const first = await c.get("GET /v2/info", {});
+    const second = await c.get("GET /v2/info", {});
+    expect(second).toEqual(first);
+    expect(fake.requests.map((r) => r.status)).toEqual([200, 304]);
+    expect(fake.requests[1].headers["if-none-match"]).toBeDefined();
+    await c.get("GET /v2/info", { fresh: true });
+    expect(fake.requests[2].headers["if-none-match"]).toBeUndefined();
+  });
+
+  it("follow the cursor of a list, by page or all at once, bounded", async () => {
+    const c = client();
+    const names: string[] = [];
+    for await (const d of pages(c, "GET /v2/deployments", { query: { limit: 1 } })) names.push(d.id);
+    expect(names).toEqual(["d-1", "d-2"]);
+    expect((await all(c, "GET /v2/deployments", { query: { limit: 1 } })).map((d) => d.id)).toEqual(["d-1", "d-2"]);
+    expect(await all(c, "GET /v2/deployments", { query: { limit: 1 } }, 1)).toHaveLength(1);
+  });
+});
+
+describe("writes", () => {
+  it("are signed with the deploy secret over the exact request, carry the actor and an idempotency key, and never the bearer token", async () => {
+    const d = await client({}, "token:ci").send("POST /v2/services/{ref}/deployments", { params: { ref: "shop/worker@production" }, body: { tag: "v9" } });
+    expect(d).toMatchObject({ project: "shop", service: "worker", version: "v9", status: "succeeded", actor: "token:ci" });
+    const r = fake.requests[0];
+    expect(r.body).toBe('{"tag":"v9"}');
     expect(r.headers.authorization).toBeUndefined();
+    expect(r.headers["x-keelson-actor"]).toBe("token:ci");
+    expect(r.headers["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
     const ts = Number(r.headers["x-keelson-timestamp"]);
     expect(Math.abs(Date.now() / 1000 - ts)).toBeLessThan(5);
-    expect(r.headers["x-keelson-signature"]).toBe(sign(SECRET, ts, "POST", "/v1/apps/web/deploy", r.body));
+    expect(r.headers["x-keelson-signature"]).toBe(sign(fake.deploySecret, ts, String(r.headers["x-keelson-nonce"]), "POST", "/v2/services/shop%2Fworker%40production/deployments", r.body));
   });
 
-  it("signs rollbacks over an empty body", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 202, body: { deployment_id: "r1" } });
-    await client().rollback("web");
-    const ts = Number(seen[0].headers["x-keelson-timestamp"]);
-    expect(seen[0].headers["x-keelson-signature"]).toBe(sign(SECRET, ts, "POST", "/v1/apps/web/rollback", ""));
+  it("sign a body-less write over an empty body and the query in the signed address", async () => {
+    await client().send("DELETE /v2/secrets", { query: { scope: "nothing" } });
+    const r = fake.requests[0];
+    expect(r.uri).toBe("/v2/secrets?scope=nothing");
+    const ts = Number(r.headers["x-keelson-timestamp"]);
+    expect(r.headers["x-keelson-signature"]).toBe(sign(fake.deploySecret, ts, String(r.headers["x-keelson-nonce"]), "DELETE", "/v2/secrets?scope=nothing", ""));
   });
 
-  it("refuses to deploy without a deploy secret, before any request", async () => {
-    seen.length = 0;
-    await expect(client({ deploySecret: null }).deploy("web", { tag: "v1" })).rejects.toThrow(/no deploy secret/);
-    expect(seen).toHaveLength(0);
+  it("are refused without a deploy secret, before any request", async () => {
+    await expect(client({ deploySecret: null }).send("POST /v2/services/{ref}/actions", { params: { ref: "shop/web@production" }, body: { action: "restart" } })).rejects.toThrow(/no deploy secret/);
+    expect(fake.requests).toHaveLength(0);
   });
 
-  it("escapes path segments", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 404, body: { error: "container not found" } });
-    await client().container("../../etc").catch(() => {});
-    expect(seen[0].url).toBe("/v1/containers/..%2F..%2Fetc");
+  it("are answered once when repeated with the same idempotency key: the second is the recorded answer", async () => {
+    const key = "one-intended-action";
+    const a = await client().send("POST /v2/services/{ref}/deployments", { params: { ref: "shop/worker@production" }, body: { tag: "v10" }, idempotencyKey: key });
+    const b = await client().send("POST /v2/services/{ref}/deployments", { params: { ref: "shop/worker@production" }, body: { tag: "v10" }, idempotencyKey: key });
+    expect(b).toEqual(a);
+    expect(fake.requests.filter((r) => r.method === "POST")).toHaveLength(2);
+    expect(fake.state.deployments.filter((d) => d.version === "v10")).toHaveLength(1);
   });
 
-  it("turns the agent's error answers into AgentError with its message", async () => {
-    respond = () => ({ status: 409, body: { error: "a deployment is already running for this app" } });
-    const err = await client().deploy("web", { tag: "v1" }).catch((e: unknown) => e);
+  it("are refused by the agent when the signature is wrong", async () => {
+    const err = await client({ deploySecret: "wrong-secret" }).send("POST /v2/services/{ref}/actions", { params: { ref: "shop/web@production" }, body: { action: "restart" } }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 401, code: "unauthorized", message: "the signature does not match" });
+    expect(String((err as Error).message)).not.toContain("wrong-secret");
+  });
+});
+
+describe("failures", () => {
+  it("carry the agent's code, issues and hash: a configuration changed under the editor", async () => {
+    const current = await client().get("GET /v2/server/config", {});
+    const err = await client().send("PUT /v2/server/config", { body: { content: "name: other\n", base_hash: "stale-hash" } }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AgentError);
-    expect(err).toMatchObject({ status: 409, message: "a deployment is already running for this app" });
-
-    respond = () => ({ status: 500, body: "not json" });
-    await expect(client().info()).rejects.toMatchObject({ status: 500, message: "the agent answered 500" });
+    expect(isChanged(err)).toBe(true);
+    expect(err).toMatchObject({ status: 409, code: "changed", hash: current.hash });
   });
 
-  it("reports apps as null when the agent has no deployments", async () => {
-    respond = () => ({ status: 404, body: { error: "not found" } });
-    expect(await client().apps()).toBeNull();
-    respond = () => ({ status: 401, body: { error: "unauthorized" } });
-    await expect(client().apps()).rejects.toMatchObject({ status: 401 });
+  it("carry the problems of a refused document, with the line", async () => {
+    const err = await client().send("PUT /v2/projects/{project}/config", { params: { project: "shop" }, body: { content: "services:\n  web: INVALID\n" } }).catch((e: unknown) => e);
+    expect(isInvalid(err)).toBe(true);
+    expect((err as AgentError).issues).toEqual([{ severity: "error", path: "services.web", line: 2, message: "this value is not valid" }]);
   });
 
-  it("tells an agent older than the health and proxy views from a failing one", async () => {
-    respond = () => ({ status: 404, body: { error: "not found" } });
-    expect(await client().system()).toBeNull();
-    expect(await client().diskUsage()).toBeNull();
-    expect(await client().proxy()).toBeNull();
-    respond = () => ({ status: 502, body: { error: "docker engine error" } });
-    await expect(client().diskUsage()).rejects.toMatchObject({ status: 502, message: "docker engine error" });
+  it("say busy and conflict as the agent does", async () => {
+    fake.autoFinish(false);
+    const ref = "shop/worker@production";
+    await client().send("POST /v2/services/{ref}/deployments", { params: { ref }, body: { tag: "slow" } });
+    const busy = await client().send("POST /v2/services/{ref}/deployments", { params: { ref }, body: { tag: "again" } }).catch((e: unknown) => e);
+    expect(busy).toMatchObject({ status: 409, code: "busy" });
+    fake.autoFinish(true);
+    const running = fake.state.deployments.find((d) => d.version === "slow");
+    if (running) fake.state.deployments.splice(fake.state.deployments.indexOf(running), 1);
   });
 
-  it("reads the recorded history with an escaped container name and tells an agent that records none", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 200, body: { container: "web-1", step_seconds: 30, points: [] } });
-    await client().statsHistory("web 1", "6h");
-    expect(seen[0].url).toBe("/v1/stats/history?container=web%201&range=6h");
-    respond = () => ({ status: 404, body: { error: "not found" } });
-    expect(await client().statsHistory("web", "1h")).toBeNull();
-    respond = () => ({ status: 400, body: { error: "range must be a duration between 1m and 24h, such as 6h" } });
-    await expect(client().statsHistory("web", "1h")).rejects.toMatchObject({ status: 400 });
+  it("keep the status of an answer that is not an ErrorBody, with a generic message", async () => {
+    const err = await client().get("GET /v2/connections/{type}/{name}/fingerprint", { params: { type: "x", name: "y" } }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 404, code: "not_found" });
   });
 
-  it("explains an unreachable agent", async () => {
-    const err = await client({ url: await closedUrl() }).info().catch((e: unknown) => e);
+  it("explain an unreachable agent, and never carry the token", async () => {
+    const err = await client({ url: await closedUrl(), token: "secret-token" }).get("GET /v2/info", {}).catch((e: unknown) => e);
     expect(err).toMatchObject({ status: 0, message: "cannot reach the agent: connection refused" });
+    expect(isUnreachable(err)).toBe(true);
+    expect((err as Error).message).not.toContain("secret-token");
   });
 
-  it("checks health without credentials and survives failures", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 200, body: { status: "ok" } });
-    expect(await client().healthy()).toBe(true);
-    expect(seen[0].headers.authorization).toBeUndefined();
-    respond = () => ({ status: 503, body: { status: "degraded" } });
-    expect(await client().healthy()).toBe(false);
+  it("keep the code of an agent that is reachable but not available", async () => {
+    fake.setDown(true);
+    try {
+      await expect(client().get("GET /v2/info", {})).rejects.toMatchObject({ status: 503, code: "unavailable" });
+    } finally {
+      fake.setDown(false);
+    }
+  });
+});
+
+describe("the public health probe", () => {
+  it("answers whether the agent is up, without credentials", async () => {
+    expect(await client({ token: "" }).healthy()).toBe(true);
+    expect(fake.requests[0].headers.authorization).toBeUndefined();
     expect(await client({ url: await closedUrl() }).healthy()).toBe(false);
   });
-
-  it("probes a server before it is saved", async () => {
-    respond = () => ({ status: 200, body: [] });
-    await expect(probeAgent({ url: base, token: TOKEN, deploySecret: null, caCert: null, clientCert: null, clientKey: null })).resolves.toBeUndefined();
-    respond = () => ({ status: 401, body: { error: "unauthorized" } });
-    await expect(probeAgent({ url: base, token: "wrong", deploySecret: null, caCert: null, clientCert: null, clientKey: null })).rejects.toMatchObject({ status: 401 });
-  });
 });
 
-describe("agent client: jobs", () => {
-  it("reports jobs as null when the agent has none configured", async () => {
-    respond = () => ({ status: 404, body: { error: "not found" } });
-    expect(await client().jobs()).toBeNull();
-    respond = () => ({ status: 200, body: [{ name: "backup", kind: "host" }] });
-    expect(await client().jobs()).toEqual([{ name: "backup", kind: "host" }]);
+describe("event streams", () => {
+  it("deliver parsed frames with their ids, and resume after the id given", async () => {
+    const abort = new AbortController();
+    const first = fake.emit("job.run", { project: "shop", service: "web", env: "production" }, { id: "r1" });
+    const second = fake.emit("proxy.drift", {}, { in_sync: false });
+    const frames = await client().events("GET /v2/events", { lastEventId: first.seq - 1, signal: abort.signal });
+    const got: string[] = [];
+    for await (const f of frames) {
+      got.push(`${f.id}:${f.event}`);
+      if (f.id === String(second.seq)) break;
+    }
+    abort.abort();
+    expect(got).toEqual([`${first.seq}:job.run`, `${second.seq}:proxy.drift`]);
+    expect(fake.requests.at(-1)?.headers["last-event-id"]).toBe(String(first.seq - 1));
   });
 
-  it("reads a job's runs with the bearer token and an escaped name", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 200, body: [] });
-    await client().jobRuns("daily report", 5);
-    expect(seen[0].url).toBe("/v1/jobs/daily%20report/runs?limit=5");
-    expect(seen[0].headers.authorization).toBe(`Bearer ${TOKEN}`);
+  it("tell a stream that cannot be opened by a rejection, not by an empty stream", async () => {
+    await expect(client({ token: "wrong" }).events("GET /v2/events", {})).rejects.toMatchObject({ status: 401 });
   });
 
-  it("runs a job with a signed, bodyless POST", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 202, body: { run_id: "abc" } });
-    expect(await client().runJob("backup")).toBe("abc");
-    const r = seen[0];
-    const ts = Number(r.headers["x-keelson-timestamp"]);
-    expect(r.method).toBe("POST");
-    expect(r.headers.authorization).toBeUndefined();
-    expect(r.headers["x-keelson-signature"]).toBe(sign(SECRET, ts, "POST", "/v1/jobs/backup/run", ""));
-  });
-});
-
-describe("agent client: databases", () => {
-  it("reports databases as null when the agent has no apps file", async () => {
-    respond = () => ({ status: 404, body: { error: "not found" } });
-    expect(await client().databases()).toBeNull();
-    respond = () => ({ status: 200, body: [{ name: "shop" }] });
-    expect(await client().databases()).toEqual([{ name: "shop" }]);
-  });
-
-  it("keeps the agent's message when the server cannot be probed", async () => {
-    respond = () => ({ status: 502, body: { error: "connection refused" } });
-    await expect(client().databaseLive("shop")).rejects.toMatchObject({ status: 502, message: "connection refused" });
-  });
-
-  it("signs a restore over its JSON body", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 202, body: { run_id: "r1" } });
-    const body = { backup: "shop/shop-20260101T030000Z.dump.age", identity: "AGE-SECRET-KEY-1X", target: "shop_restore_20260101" };
-    expect(await client().restoreDatabase("shop", body)).toBe("r1");
-    const r = seen[0];
-    const ts = Number(r.headers["x-keelson-timestamp"]);
-    expect(r.headers.authorization).toBeUndefined();
-    expect(JSON.parse(r.body)).toEqual(body);
-    expect(r.headers["x-keelson-signature"]).toBe(sign(SECRET, ts, "POST", "/v1/databases/shop/restore", r.body));
-  });
-
-  it("wraps a configuration in the request the agent expects", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 200, body: { hash: "h2" } });
-    const database = { name: "shop", host: "127.0.0.1", database: "shop", user: "shop" };
-    await client().saveDatabase("shop", database, { base_hash: "h1" });
-    expect(seen[0].method).toBe("PUT");
-    expect(seen[0].url).toBe("/v1/config/databases/shop");
-    expect(JSON.parse(seen[0].body)).toEqual({ database, base_hash: "h1" });
-  });
-});
-
-describe("agent client: previews", () => {
-  it("lists the previews with the bearer token and reports null for an agent without them", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 200, body: { previews: [{ name: "shop-pr-12", app: "shop", pr: 12 }] } });
-    expect(await client().previews()).toEqual([{ name: "shop-pr-12", app: "shop", pr: 12 }]);
-    expect(seen[0].method).toBe("GET");
-    expect(seen[0].url).toBe("/v1/previews");
-    expect(seen[0].headers.authorization).toBe(`Bearer ${TOKEN}`);
-
-    respond = () => ({ status: 404, body: { error: "not found" } });
-    expect(await client().previews()).toBeNull();
-    respond = () => ({ status: 500, body: { error: "boom" } });
-    await expect(client().previews()).rejects.toMatchObject({ status: 500 });
-  });
-
-  it("creates or redeploys a preview with a signed PUT of only the tag, and never sends the bearer token", async () => {
-    seen.length = 0;
-    const sha = "a".repeat(40);
-    respond = () => ({ status: 202, body: { deployment_id: "d1", name: "shop-pr-12", url: "https://pr-12-shop.example.com", evicted: ["shop-pr-3"] } });
-    expect(await client().deployPreview("shop", 12, sha)).toEqual({ deployment_id: "d1", name: "shop-pr-12", url: "https://pr-12-shop.example.com", evicted: ["shop-pr-3"] });
-    const r = seen[0];
-    expect(r.method).toBe("PUT");
-    expect(r.url).toBe("/v1/previews/shop/12");
-    expect(r.body).toBe(`{"tag":"${sha}"}`);
-    expect(r.headers.authorization).toBeUndefined();
-    const ts = Number(r.headers["x-keelson-timestamp"]);
-    expect(r.headers["x-keelson-signature"]).toBe(sign(SECRET, ts, "PUT", "/v1/previews/shop/12", r.body));
-  });
-
-  it("removes a preview with a signed bodyless DELETE, accepting 204, and escapes the app", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 204, body: null });
-    await client().deletePreview("sh/op", 7);
-    const r = seen[0];
-    expect(r.method).toBe("DELETE");
-    expect(r.url).toBe("/v1/previews/sh%2Fop/7");
-    expect(r.body).toBe("");
-    expect(r.headers.authorization).toBeUndefined();
-    const ts = Number(r.headers["x-keelson-timestamp"]);
-    expect(r.headers["x-keelson-signature"]).toBe(sign(SECRET, ts, "DELETE", "/v1/previews/sh%2Fop/7", ""));
-  });
-
-  it("keeps the agent's refusals as AgentError, and needs the deploy secret before any request", async () => {
-    respond = () => ({ status: 409, body: { error: "a deployment of this preview is running" } });
-    await expect(client().deployPreview("shop", 1, "a".repeat(40))).rejects.toMatchObject({ status: 409, message: "a deployment of this preview is running" });
-    await expect(client().deletePreview("shop", 1)).rejects.toMatchObject({ status: 409 });
-    seen.length = 0;
-    await expect(client({ deploySecret: null }).deletePreview("shop", 1)).rejects.toThrow(/no deploy secret/);
-    await expect(client({ deploySecret: null }).deployPreview("shop", 1, "a".repeat(40))).rejects.toThrow(/no deploy secret/);
-    expect(seen).toHaveLength(0);
-  });
-});
-
-describe("agent client: builds", () => {
-  const sha = "a".repeat(40);
-  const source = { url: `https://api.github.com/repos/acme/shop/tarball/${sha}`, token: "ghs_installation_token" };
-
-  it("asks for a build with a signed POST of the commit, the source and deploy, and never sends the bearer token", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 202, body: { deployment_id: "b1" } });
-    expect(await client().build("sh/op", sha, source)).toBe("b1");
-    const r = seen[0];
-    expect(r.method).toBe("POST");
-    expect(r.url).toBe("/v1/apps/sh%2Fop/build");
-    expect(JSON.parse(r.body)).toEqual({ sha, source, deploy: true });
-    expect(r.headers.authorization).toBeUndefined();
-    const ts = Number(r.headers["x-keelson-timestamp"]);
-    expect(r.headers["x-keelson-signature"]).toBe(sign(SECRET, ts, "POST", "/v1/apps/sh%2Fop/build", r.body));
-  });
-
-  it("asks for a preview build with a signed PUT of the commit and the source instead of a tag", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 202, body: { deployment_id: "b2", name: "shop-pr-12", url: "https://pr-12-shop.example.com", evicted: [] } });
-    expect(await client().buildPreview("shop", 12, sha, source)).toMatchObject({ deployment_id: "b2" });
-    const r = seen[0];
-    expect(r.method).toBe("PUT");
-    expect(r.url).toBe("/v1/previews/shop/12");
-    expect(JSON.parse(r.body)).toEqual({ sha, source });
-    expect(JSON.parse(r.body)).not.toHaveProperty("tag");
-    expect(r.headers.authorization).toBeUndefined();
-    const ts = Number(r.headers["x-keelson-timestamp"]);
-    expect(r.headers["x-keelson-signature"]).toBe(sign(SECRET, ts, "PUT", "/v1/previews/shop/12", r.body));
-  });
-
-  it("keeps the agent's refusals, with the source token taken out of the message", async () => {
-    respond = () => ({ status: 400, body: { error: "app shop has no build: block" } });
-    await expect(client().build("shop", sha, source)).rejects.toMatchObject({ status: 400, message: "app shop has no build: block" });
-    respond = () => ({ status: 400, body: { error: `bad source ${source.token} given` } });
-    const err = await client().build("shop", sha, source).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(AgentError);
-    expect((err as AgentError).message).toBe("bad source [redacted] given");
-    expect(JSON.stringify(err)).not.toContain(source.token);
-    respond = () => ({ status: 409, body: { error: "busy" } });
-    await expect(client().buildPreview("shop", 1, sha, source)).rejects.toMatchObject({ status: 409 });
-    seen.length = 0;
-    await expect(client({ deploySecret: null }).build("shop", sha, source)).rejects.toThrow(/no deploy secret/);
-    expect(seen).toHaveLength(0);
-  });
-
-  it("asks another server to build with a signed POST of the request, and names no app of its own", async () => {
-    seen.length = 0;
-    const request = { app: "shop", image: "keelson-local/shop", sha, source, build: { preset: "node" as const, memory: "1g" }, port: 3000 };
-    respond = () => ({ status: 202, body: { deployment_id: "b3" } });
-    expect(await client().startBuild(request)).toBe("b3");
-    const r = seen[0];
-    expect([r.method, r.url]).toEqual(["POST", "/v1/builds"]);
-    expect(JSON.parse(r.body)).toEqual(request);
-    expect(r.headers.authorization).toBeUndefined();
-    const ts = Number(r.headers["x-keelson-timestamp"]);
-    expect(r.headers["x-keelson-signature"]).toBe(sign(SECRET, ts, "POST", "/v1/builds", r.body));
-  });
-
-  it("keeps the builder's refusal of a request, with the source token taken out of the message", async () => {
-    const request = { app: "shop", image: "keelson-local/shop", sha, source, build: { memory: "9g" } };
-    respond = () => ({ status: 400, body: { error: "build.memory 9g is above this server's build_limits.memory (1g)" } });
-    await expect(client().startBuild(request)).rejects.toMatchObject({ status: 400, message: "build.memory 9g is above this server's build_limits.memory (1g)" });
-    respond = () => ({ status: 409, body: { error: `an app named shop already runs ${source.token}` } });
-    const err = await client().startBuild(request).catch((e: unknown) => e);
-    expect(err).toMatchObject({ status: 409, message: "an app named shop already runs [redacted]" });
-  });
-
-  it("asks for an image by its repository and tag, without an app", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 200, body: {} });
-    await client().exportImageByRef({ image: "keelson-local/shop", tag: sha });
-    const r = seen[0];
-    expect([r.method, r.url]).toEqual(["POST", "/v1/images/export"]);
-    expect(JSON.parse(r.body)).toEqual({ image: "keelson-local/shop", tag: sha });
-    const ts = Number(r.headers["x-keelson-timestamp"]);
-    expect(r.headers["x-keelson-signature"]).toBe(sign(SECRET, ts, "POST", "/v1/images/export", r.body));
-  });
-});
-
-describe("container start and restart", () => {
-  it("signs a POST over an empty body for the container's route", async () => {
-    seen.length = 0;
-    respond = () => ({ status: 204, body: {} });
-    await client().containerAction("my web", "restart");
-    const r = seen[0];
-    expect(r.method).toBe("POST");
-    expect(r.url).toBe("/v1/containers/my%20web/restart");
-    expect(r.headers.authorization).toBeUndefined();
-    const ts = Number(r.headers["x-keelson-timestamp"]);
-    expect(r.headers["x-keelson-signature"]).toBe(sign(SECRET, ts, "POST", "/v1/containers/my%20web/restart", ""));
-  });
-
-  it("tells an agent without the routes (plain 404) from an unknown container (JSON 404)", async () => {
-    respond = () => ({ status: 404, body: "404 page not found" });
-    await expect(client().containerAction("web", "start")).rejects.toMatchObject({ status: 404, message: expect.stringMatching(/too old/) });
-    respond = () => ({ status: 404, body: { error: "container not found" } });
-    await expect(client().containerAction("web", "start")).rejects.toMatchObject({ status: 404, message: "container not found" });
-  });
-
-  it("passes on a refusal for an unmanaged container", async () => {
-    respond = () => ({ status: 409, body: { error: "not managed by keelson" } });
-    await expect(client().containerAction("db", "restart")).rejects.toMatchObject({ status: 409, message: "not managed by keelson" });
-  });
-
-  it("refuses without a deploy secret before any request", async () => {
-    seen.length = 0;
-    await expect(client({ deploySecret: null }).containerAction("web", "start")).rejects.toThrow(/no deploy secret/);
-    expect(seen).toHaveLength(0);
-  });
-});
-
-/** Starts a server on a free loopback port and says where it is. */
-async function listen(server: Server): Promise<string> {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  server.listen(0, "127.0.0.1", resolve);
-  await promise;
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-}
-
-async function close(server: Server): Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  server.close(() => resolve());
-  await promise;
-}
-
-describe("an agent that redirects", () => {
-  let elsewhere: Server;
-  let redirecting: Server;
-  let redirectingUrl = "";
-  const hit: string[] = [];
-
-  beforeAll(async () => {
-    elsewhere = createServer((req, res) => {
-      hit.push(`${req.method} ${req.url}`);
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end("{}");
-    });
-    const elsewhereUrl = await listen(elsewhere);
-    redirecting = createServer((_req, res) => {
-      res.writeHead(302, { Location: `${elsewhereUrl}/internal` });
-      res.end();
-    });
-    redirectingUrl = await listen(redirecting);
-  });
-  afterAll(async () => {
-    await close(elsewhere);
-    await close(redirecting);
-  });
-
-  const against = () => new AgentClient({ url: redirectingUrl, token: TOKEN, deploySecret: SECRET, caCert: null, clientCert: null, clientKey: null }, new Agent());
-
-  it("is an error, and the address it points to is never requested (no bouncing of requests to other hosts)", async () => {
-    hit.length = 0;
-    await expect(against().containers(false)).rejects.toBeInstanceOf(AgentError);
-    expect(hit).toEqual([]);
-  });
-
-  it("is not healthy, and nothing is requested elsewhere either", async () => {
-    hit.length = 0;
-    expect(await against().healthy()).toBe(false);
-    expect(hit).toEqual([]);
+  it("replay a deployment's log from its first line, then end", async () => {
+    const lines: string[] = [];
+    for await (const f of await client().events("GET /v2/deployments/{id}/events", { params: { id: "d-1" } })) {
+      if (f.event === "event") lines.push(f.data.message);
+    }
+    expect(lines).toEqual(["fetching the source", "image built", "serving v2"]);
   });
 });

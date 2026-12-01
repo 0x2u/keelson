@@ -1,224 +1,223 @@
-import type { AppConfig, AppStatus, JobStatus } from "@/lib/agent-types";
-import { appStopped, HIDDEN } from "@/lib/agent-types";
-import { STOPPED_REASON } from "@/lib/app-run-core";
-import { healthFromStatus } from "@/lib/format";
-import { splitRef } from "@/lib/image-ref-core";
-import { containerStatus, ENVIRONMENTS, PLACEMENTS, type StatusView, type Tone } from "@/lib/status";
+import type { DeploymentSummary, Environment, ProjectView, ServiceState, ServiceView } from "@/contract/types";
+import { failureIsCurrent } from "@/lib/attention-core";
+import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import { SERVICE_STATES, type StatusView } from "@/lib/status-core";
 
-// A project is what the operator calls the thing they ship ("shop"); an environment is one running copy of it
-// ("production", "staging"), possibly on another server. The agent only carries two labels per app; everything else is
-// derived here, in one place.
+// A project is what the operator ships ("shop"); an environment is one running copy of it ("production", "staging", a
+// preview "pr-42"), on a server; a service is one thing in an environment ("web", "worker", "db"). The agent says all of it
+// (ProjectView): the grouping here only joins what several servers say about the same project name, and decides how it is
+// ordered and summarised. No label is read, no name is guessed.
 
 export const DEFAULT_ENVIRONMENT = "production";
 
 export interface ServerRef {
   id: string;
   name: string;
-  /** The server holds a deploy secret: it can be deployed to. */
-  canDeploy: boolean;
-  /** The address the server's published ports answer on (its public address, else the host of its agent URL); null when not known. Absent where it was not read. */
-  host?: string | null;
 }
 
-/** One app on one server, with the jobs that run in it. */
+/** One server's copy of a project. */
 export interface Placement {
   server: ServerRef;
-  app: AppStatus;
-  jobs: JobStatus[];
+  project: ProjectView;
 }
 
-export interface Environment {
+/** One environment of a project, where it runs, with its services. */
+export interface ProjectEnvironment {
+  server: ServerRef;
+  env: Environment;
+  services: ServiceView[];
+  /** The worst state among its services (the environment's own when it has none yet). */
+  state: ServiceState;
+}
+
+export interface FleetProject {
   name: string;
+  enabled: boolean;
+  /** The repository the project is built from, when one of its files says so. */
+  repo?: string;
   placements: Placement[];
+  /** production first, then staging, the other declared ones by name, then previews. */
+  environments: ProjectEnvironment[];
+  /** The worst state over all its environments. */
+  state: ServiceState;
+  /** Services that must be deployed again (a secret or a connection changed). */
+  stale: number;
+  /** Problems the agents found in the project's file. */
+  issues: number;
 }
 
-export interface Project {
-  name: string;
-  environments: Environment[];
+/** How bad each state is, for "the worst of": a stopped service is the least of it (it is meant to be so). */
+const BADNESS: Record<ServiceState, number> = { down: 6, degraded: 5, blocked: 4, stale: 3, unknown: 2, live: 1, stopped: 0 };
+
+/** The worst of some states; `unknown` when there is none: nothing known is not "fine". */
+export function worstState(states: readonly ServiceState[]): ServiceState {
+  return states.reduce<ServiceState | undefined>((w, s) => (w === undefined || BADNESS[s] > BADNESS[w] ? s : w), undefined) ?? "unknown";
 }
 
-export const projectOf = (a: Pick<AppStatus, "name" | "project">): string => a.project || a.name;
-export const environmentOf = (a: Pick<AppStatus, "environment">): string => a.environment || DEFAULT_ENVIRONMENT;
-
-/** production first, then staging, then the others by name: the order people read them in. */
-const ORDER = [DEFAULT_ENVIRONMENT, "staging"];
-function byEnvironment(a: string, b: string): number {
-  const ia = ORDER.indexOf(a);
-  const ib = ORDER.indexOf(b);
-  if (ia >= 0 || ib >= 0) return (ia < 0 ? ORDER.length : ia) - (ib < 0 ? ORDER.length : ib);
-  return a.localeCompare(b);
+/** production first, then staging, then the others by name: the order people read them in. Previews come after the declared ones. */
+function byEnvironment(a: Environment, b: Environment): number {
+  const rank = (e: Environment): number => (e.kind === "instance" ? 3 : e.name === DEFAULT_ENVIRONMENT ? 0 : e.name === "staging" ? 1 : 2);
+  return rank(a) - rank(b) || a.name.localeCompare(b.name);
 }
 
-/** Groups apps from every server into projects and their environments. */
-export function groupProjects(placements: Placement[]): Project[] {
-  const projects = new Map<string, Map<string, Placement[]>>();
-  for (const p of placements) {
-    const envs = projects.get(projectOf(p.app)) ?? new Map<string, Placement[]>();
-    projects.set(projectOf(p.app), envs);
-    const list = envs.get(environmentOf(p.app)) ?? [];
-    list.push(p);
-    envs.set(environmentOf(p.app), list);
+/** The environments of a project as one server says them, each with the services that run in it. */
+function environmentsOf(p: Placement): ProjectEnvironment[] {
+  return [...p.project.environments]
+    .sort(byEnvironment)
+    .map((env) => {
+      const services = p.project.services.filter((s) => s.env === env.name);
+      return { server: p.server, env, services, state: services.length > 0 ? worstState(services.map((s) => s.state)) : env.state };
+    });
+}
+
+/** Joins the projects of every server by name. A server that did not answer contributes what it last said (its snapshot keeps it). */
+export function groupProjects(snapshots: readonly Pick<ServerSnapshot, "server" | "projects">[]): FleetProject[] {
+  const byName = new Map<string, Placement[]>();
+  for (const s of snapshots) {
+    for (const project of s.projects) {
+      const list = byName.get(project.name) ?? [];
+      list.push({ server: { id: s.server.id, name: s.server.name }, project });
+      byName.set(project.name, list);
+    }
   }
-  const byPlace = (a: Placement, b: Placement) => a.server.name.localeCompare(b.server.name) || a.app.name.localeCompare(b.app.name);
-  return [...projects.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, envs]) => ({
-      name,
-      environments: [...envs.entries()].sort(([a], [b]) => byEnvironment(a, b)).map(([env, list]) => ({ name: env, placements: list.sort(byPlace) })),
-    }));
+  return [...byName.entries()]
+    .map(([name, placements]): FleetProject => {
+      const environments = placements.flatMap(environmentsOf).sort((a, b) => byEnvironment(a.env, b.env) || a.server.name.localeCompare(b.server.name));
+      return {
+        name,
+        enabled: placements.some((p) => p.project.enabled),
+        repo: placements.find((p) => p.project.source?.repo)?.project.source?.repo,
+        placements,
+        environments,
+        state: worstState(environments.filter((e) => e.env.enabled).map((e) => e.state)),
+        stale: placements.reduce((n, p) => n + p.project.services.filter((s) => s.stale.length > 0).length, 0),
+        issues: placements.reduce((n, p) => n + p.project.issues.length, 0),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The jobs that act on an app: a job that runs a command in the app's container. */
-export function jobsOf(app: string, jobs: JobStatus[]): JobStatus[] {
-  return jobs.filter((j) => j.kind === "container" && j.target === `container of ${app}`);
+/** A project of a project list that has one service opens on that service (spec §4). */
+export function soleService(p: FleetProject): ServiceView | null {
+  const all = p.environments.flatMap((e) => e.services);
+  const names = new Set(all.map((s) => s.service));
+  return names.size === 1 ? all[0] : null;
 }
 
-export interface Health {
-  tone: Tone;
-  label: string;
-}
-
-/** What to show for an app's container: the container vocabulary (Running, Healthy, Starting, Unhealthy, Restarting, Stopped...) or Not deployed. */
-export function placementHealth(app: AppStatus): Health {
-  if (appStopped(app)) return PLACEMENTS.stopped;
-  const c = app.container;
-  if (!c) return PLACEMENTS.notDeployed;
-  const state = c.state.restarting ? "restarting" : c.state.running ? "running" : c.state.status;
-  const { tone, label } = containerStatus(state, c.state.health ?? healthFromStatus(c.state.status));
-  return { tone, label };
-}
-
-/** A failed attempt: the version before it, if one ran, is still what serves (or nothing is, when the rollback failed too). */
-const FAILED_DEPLOYMENT = ["failed", "rolled_back", "rollback_failed"];
-
-export interface EnvironmentState extends StatusView {
-  /** The last deployment failed: shown beside "Running" as a warning, since what serves is an older version. */
-  lastFailed: boolean;
-  /** Why the container is not fine ("Stopped", "Unhealthy", "Restarting"), when it is not. */
-  detail?: string;
-}
+/** The services of every environment of a project, one per service name and environment. */
+export const projectServices = (p: FleetProject): ServiceView[] => p.environments.flatMap((e) => e.services);
 
 /**
- * Where an environment stands, in one word (the table is ENVIRONMENTS in lib/status): Deploying while a deployment runs,
- * Running while the container serves (with `lastFailed` and a warning when the newest deployment did not work), Starting
- * while the container is coming up, Down when the container is stopped or unwell or its last deployment succeeded yet
- * nothing runs, Error when the last deployment failed and nothing runs, Not deployed before the first deployment. An app
- * stopped on purpose (`enabled: false`) is Stopped, muted: it is neither Down nor an error, whatever its container or its last deployment say.
+ * Where an environment stands, in one word (the table is SERVICE_STATES in lib/status-core). The agent's state is the
+ * truth; one thing is added to it: a live environment whose latest deployment failed or was rolled back recently keeps
+ * "Live" and warns. A failure from long ago does not colour an environment that serves fine (`failureIsCurrent`).
  */
-export function environmentState(app: AppStatus): EnvironmentState {
-  if (appStopped(app)) return { ...ENVIRONMENTS.stopped, lastFailed: false };
-  const last = app.last_deployment;
-  const lastFailed = last !== null && FAILED_DEPLOYMENT.includes(last.status);
-  if (last?.status === "running") return { ...ENVIRONMENTS.deploying, lastFailed: false };
-  if (!app.container) {
-    if (last === null) return { ...ENVIRONMENTS.notDeployed, lastFailed: false };
-    return lastFailed ? { ...ENVIRONMENTS.error, lastFailed } : { ...ENVIRONMENTS.down, lastFailed, detail: "Nothing is running" };
-  }
-  const health = placementHealth(app);
-  if (health.tone === "danger" || !app.container.state.running) return { ...ENVIRONMENTS.down, lastFailed, detail: health.label };
-  if (health.tone === "info") return { ...ENVIRONMENTS.starting, lastFailed, detail: health.label };
-  return { ...(lastFailed ? ENVIRONMENTS.runningLastFailed : ENVIRONMENTS.running), lastFailed };
+export interface EnvironmentState extends StatusView {
+  state: ServiceState;
+  /** What to say next to the badge when it warns. */
+  warning?: string;
 }
 
-/** The next scheduled run among the jobs, if any. */
-export function nextJob(jobs: JobStatus[]): { name: string; at: string } | null {
-  let best: { name: string; at: string } | null = null;
-  for (const j of jobs) {
-    if (j.paused || !j.next_run) continue;
-    if (!best || j.next_run < best.at) best = { name: j.name, at: j.next_run };
+export function environmentState(e: ProjectEnvironment, now: number = Date.now()): EnvironmentState {
+  const view = SERVICE_STATES[e.state];
+  const failed = e.state === "live" ? e.services.map((s) => s.last_deployment).find((d): d is DeploymentSummary => d !== undefined && failureIsCurrent(d, now)) : undefined;
+  if (!failed) return { ...view, state: e.state };
+  return { tone: "warning", label: view.label, state: e.state, warning: `last deployment ${failed.status === "failed" ? "failed" : "was rolled back"}` };
+}
+
+/** What an environment serves, as a person names it: the version of its services (one, or "web v2, worker v1"). */
+export function servingVersion(e: ProjectEnvironment): string | null {
+  const versions = e.services.filter((s) => s.version !== undefined).map((s) => ({ name: s.service, version: s.version as string }));
+  if (versions.length === 0) return null;
+  if (new Set(versions.map((v) => v.version)).size === 1) return versions[0].version;
+  return versions.map((v) => `${v.name} ${v.version}`).join(", ");
+}
+
+/** The next scheduled run among the jobs of an environment, if any. */
+export function nextJob(services: readonly ServiceView[]): { service: string; at: string } | null {
+  let best: { service: string; at: string } | null = null;
+  for (const s of services) {
+    const at = s.job && !s.job.paused ? s.job.next_run : undefined;
+    if (at && (best === null || at < best.at)) best = { service: s.service, at };
   }
   return best;
 }
 
-export type Promotion =
-  | { ok: true; digest: string; from: Placement; to: Placement }
-  | { ok: false; reason: string };
+// --- Which version is where ---------------------------------------------------------------------------------------------
+
+export interface VersionCell {
+  server: ServerRef;
+  version?: string;
+  state: ServiceState;
+  deploymentId?: string;
+}
+
+export interface VersionRow {
+  project: string;
+  service: string;
+  /** By environment name. */
+  cells: Record<string, VersionCell>;
+  /** The cell of production and the one of the next environment (staging, else the first other) run different versions. */
+  differs: boolean;
+}
+
+export interface VersionMatrix {
+  /** Declared environments, production first; previews are listed apart. */
+  envs: string[];
+  rows: VersionRow[];
+}
+
+/** Project × environment: which version runs where, and where production and staging have drifted apart. Previews are not columns. */
+export function versionMatrix(projects: readonly FleetProject[]): VersionMatrix {
+  const envNames = new Set<string>();
+  const rows: VersionRow[] = [];
+  for (const p of projects) {
+    const byService = new Map<string, Record<string, VersionCell>>();
+    for (const e of p.environments) {
+      if (e.env.kind === "instance") continue;
+      envNames.add(e.env.name);
+      for (const s of e.services) {
+        const cells = byService.get(s.service) ?? {};
+        cells[e.env.name] = { server: e.server, version: s.version, state: s.state, ...(s.last_deployment ? { deploymentId: s.last_deployment.id } : {}) };
+        byService.set(s.service, cells);
+      }
+    }
+    for (const [service, cells] of [...byService.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      const names = Object.keys(cells).sort((a, b) => byEnvironment({ name: a, kind: "declared" } as Environment, { name: b, kind: "declared" } as Environment));
+      const production = cells[DEFAULT_ENVIRONMENT];
+      const next = names.find((n) => n !== DEFAULT_ENVIRONMENT);
+      const differs = production !== undefined && next !== undefined && cells[next].version !== production.version;
+      rows.push({ project: p.name, service, cells, differs });
+    }
+  }
+  const envs = [...envNames].sort((a, b) => byEnvironment({ name: a, kind: "declared" } as Environment, { name: b, kind: "declared" } as Environment));
+  return { envs, rows };
+}
+
+/** The previews (environments generated from a template) of every project, soonest expiry first; those without an expiry last. */
+export function previewsOf(projects: readonly FleetProject[]): { project: string; env: ProjectEnvironment }[] {
+  return projects
+    .flatMap((p) => p.environments.filter((e) => e.env.kind === "instance").map((env) => ({ project: p.name, env })))
+    .sort((a, b) => (a.env.env.expires_at ?? "\uffff").localeCompare(b.env.env.expires_at ?? "\uffff") || a.project.localeCompare(b.project));
+}
+
+// --- Promotion -----------------------------------------------------------------------------------------------------------
+
+export type Promotion = { ok: true; services: { service: string; from?: string; to?: string }[] } | { ok: false; reason: string };
 
 /**
- * Whether the version serving in one environment can be deployed to another, and what exactly: the digest, never a tag,
- * so that what was tested is what ships. A digest names an image of one repository, so both apps must use the same one.
+ * What promoting one environment to another would do: for each service that runs in the source, the version it has there
+ * and the one it has in the target. The agent deploys exactly what serves in the source, with no rebuild; services that
+ * already run the same version are left out, and nothing to do is said so.
  */
-export function planPromotion(from: Placement, to: Placement): Promotion {
-  if (from.server.id === to.server.id && from.app.name === to.app.name) return { ok: false, reason: "That is the same app." };
-  if (!to.server.canDeploy) return { ok: false, reason: `${to.server.name} has no deploy secret in this dashboard: it cannot deploy.` };
-  if (appStopped(to.app)) return { ok: false, reason: STOPPED_REASON };
-  if (appStopped(from.app)) return { ok: false, reason: `${environmentOf(from.app)} is stopped: start it first to promote what it serves.` };
-  if (!from.app.container) return { ok: false, reason: `Nothing is running in ${environmentOf(from.app)} to promote.` };
-  if (!from.app.digest) return { ok: false, reason: `The image serving in ${environmentOf(from.app)} has no registry digest (it was built locally?), so there is no exact version to promote.` };
-  if (from.app.image !== to.app.image) return { ok: false, reason: `The two apps use different images (${from.app.image} and ${to.app.image}): a digest only names an image of one repository.` };
-  return { ok: true, digest: from.app.digest, from, to };
-}
-
-/** "sha256:" dropped and the first characters kept: enough to tell two versions apart at a glance. */
-export const shortDigest = (digest: string): string => (digest ? digest.replace("sha256:", "").slice(0, 12) : "");
-
-/** What an app serves, as a person names it: the tag, else the short digest; null when nothing runs. */
-export function servingVersion(app: AppStatus): string | null {
-  if (!app.container) return null;
-  const { tag, digest } = splitRef(app.container.image);
-  return tag ?? (shortDigest(app.digest) || digest || "latest");
-}
-
-export interface PromotionView {
-  /** The target is production: the one direction that changes what users see. */
-  intoProduction: boolean;
-  /** What the source serves now, and what the target serves now (null when nothing runs there). */
-  from: string | null;
-  to: string | null;
-  /** The digest that would be deployed, short. */
-  digest: string;
-  /** The target already runs this very image. */
-  same: boolean;
-}
-
-/** What the promote dialog shows: the direction, the version production (or the target) runs now, and the one it will run. */
-export function promotionView(from: Placement, to: Placement): PromotionView {
-  return {
-    intoProduction: environmentOf(to.app) === DEFAULT_ENVIRONMENT && environmentOf(from.app) !== DEFAULT_ENVIRONMENT,
-    from: servingVersion(from.app),
-    to: servingVersion(to.app),
-    digest: shortDigest(from.app.digest),
-    same: sameVersion(from, to),
-  };
-}
-
-/** True when two placements run the very same image. */
-export function sameVersion(a: Placement, b: Placement): boolean {
-  return a.app.digest !== "" && a.app.digest === b.app.digest;
-}
-
-export type VariableState = "same" | "different" | "only-a" | "only-b" | "secret";
-
-export interface VariableRow {
-  key: string;
-  state: VariableState;
-  a?: string;
-  b?: string;
-}
-
-/**
- * What a cell of the variables table says for one side of a row: the value, "hidden" for a secret (the agent never sends
- * it), "(empty)" for an empty string, and "not set" only when that environment does not define the variable at all.
- */
-export function variableCell(value: string | undefined): string {
-  if (value === undefined) return "not set";
-  return value === HIDDEN ? "hidden" : value === "" ? "(empty)" : value;
-}
-
-/**
- * Compares the `env` of two apps. A value the agent hides (a secret) cannot be compared: it is reported as a secret present
- * on both sides, or on one. The env_file is not read, only named: what it holds is on the server, not here.
- */
-export function diffVariables(a: AppConfig | undefined, b: AppConfig | undefined): VariableRow[] {
-  const ea = a?.env ?? {};
-  const eb = b?.env ?? {};
-  const keys = [...new Set([...Object.keys(ea), ...Object.keys(eb)])].sort();
-  return keys.map((key): VariableRow => {
-    const inA = key in ea;
-    const inB = key in eb;
-    if (inA && !inB) return { key, state: "only-a", a: ea[key] };
-    if (!inA && inB) return { key, state: "only-b", b: eb[key] };
-    if (ea[key] === HIDDEN || eb[key] === HIDDEN) return { key, state: "secret", a: ea[key], b: eb[key] };
-    return { key, state: ea[key] === eb[key] ? "same" : "different", a: ea[key], b: eb[key] };
-  });
+export function planPromotion(from: ProjectEnvironment, to: ProjectEnvironment): Promotion {
+  if (from.env.name === to.env.name && from.server.id === to.server.id) return { ok: false, reason: "An environment cannot be promoted to itself." };
+  if (from.env.kind === "template") return { ok: false, reason: "A template has nothing running: promote an environment that serves." };
+  const running = from.services.filter((s) => s.version !== undefined && s.enabled);
+  if (running.length === 0) return { ok: false, reason: `Nothing serves in ${from.env.name} yet.` };
+  const services = running
+    .map((s) => ({ service: s.service, from: s.version, to: to.services.find((t) => t.service === s.service)?.version }))
+    .filter((s) => s.from !== s.to);
+  if (services.length === 0) return { ok: false, reason: `${to.env.name} already runs what ${from.env.name} runs.` };
+  return { ok: true, services };
 }

@@ -1,9 +1,11 @@
-import type { ConfigDocument, NotificationsConfig } from "@/lib/agent-types";
+import type { ConfigDocument, Retention } from "@/contract/types";
 import type { TokenStatus } from "@/lib/api-tokens-core";
 import type { Loaded } from "@/lib/data";
 import { spanText } from "@/lib/attention-core";
+import { readNotifications } from "@/lib/notifications-core";
+import { spanLabel } from "@/lib/retention-core";
 import type { ReadinessItem } from "@/lib/readiness-core";
-import type { Tone } from "@/lib/status";
+import type { Tone } from "@/lib/status-core";
 
 // What the Settings index says about each section in one line: is it set up, and how. Pure: the page reads the stores and
 // the agents, this words it.
@@ -14,7 +16,7 @@ export interface SettingsStatus {
 }
 
 export interface SettingsCard {
-  id: "security" | "backup" | "api-tokens" | "github" | "cloudflare";
+  id: "security" | "backup" | "api-tokens" | "github" | "cloudflare" | "retention" | "capabilities";
   title: string;
   href: string;
   description: string;
@@ -32,6 +34,10 @@ export interface SettingsInput {
   cloudflare: { expiresOn: string | null } | null;
   /** The readiness item of the dashboard's own backup (see lib/readiness-core): the settings card says what the checklist says. */
   backup: ReadinessItem;
+  /** The retention each server reports (System.storage), for servers that answered. */
+  retentions: Retention[];
+  /** How many entries of the capabilities registry are active and planned; null when no server answered it. */
+  capabilities: { active: number; planned: number } | null;
   now: number;
 }
 
@@ -69,6 +75,20 @@ export function cloudflareStatus(connection: SettingsInput["cloudflare"]): Setti
   return { tone: "success", label: connection.expiresOn ? `Connected, token expires ${connection.expiresOn.slice(0, 10)}` : "Connected" };
 }
 
+/** What the servers keep: the logs' span (the part people ask about), as one span or as the range the servers span. */
+export function retentionStatus(retentions: readonly Retention[]): SettingsStatus {
+  if (retentions.length === 0) return { tone: "muted", label: "No server reports what it keeps" };
+  const spans = retentions.map((r) => r.logs_seconds);
+  const shortest = Math.min(...spans);
+  const longest = Math.max(...spans);
+  return { tone: "success", label: shortest === longest ? `Logs kept ${spanLabel(shortest)}` : `Logs kept from ${spanLabel(shortest)} to ${spanLabel(longest)}, by server` };
+}
+
+export function capabilitiesStatus(counts: SettingsInput["capabilities"]): SettingsStatus {
+  if (!counts) return { tone: "muted", label: "No server answers yet" };
+  return { tone: "success", label: `${counts.active} active, ${counts.planned} planned` };
+}
+
 /** The cards of the index, in the order they are shown. */
 export function settingsCards(input: SettingsInput): SettingsCard[] {
   return [
@@ -96,46 +116,49 @@ export function settingsCards(input: SettingsInput): SettingsCard[] {
     {
       id: "github",
       title: "GitHub",
-      href: "/settings/integrations",
+      href: "/settings/connections",
       description: "The App that lists repositories, builds and deploys on push, and answers webhooks.",
       status: githubStatus(input.githubApp, input.githubAccount),
     },
     {
       id: "cloudflare",
       title: "Cloudflare",
-      href: "/settings/integrations",
-      description: "DNS records for the domains of new apps, and live domain checks.",
+      href: "/settings/connections",
+      description: "DNS records for the domains of new projects, and live domain checks.",
       status: cloudflareStatus(input.cloudflare),
+    },
+    {
+      id: "retention",
+      title: "Retention",
+      href: "/settings/retention",
+      description: "How many deployments, and how long logs, artifacts and stats, each server keeps, and the room that history takes.",
+      status: retentionStatus(input.retentions),
+    },
+    {
+      id: "capabilities",
+      title: "Capabilities",
+      href: "/settings/capabilities",
+      description: "Everything the model can express: what the agent runs today, and what the schema only reserves for later.",
+      status: capabilitiesStatus(input.capabilities),
     },
   ];
 }
 
 /** What one server's notifications are, as the dashboard learned it from the agent. */
 export type NotificationState =
+  /** The channels the server's file names, as connections ("telegram/ops"). */
   | { kind: "configured"; channels: string[] }
   | { kind: "none" }
-  /** The agent has no apps file: nothing to configure. */
-  | { kind: "read-only" }
-  /** The configuration could not be read (the agent did not answer, or its file is invalid): not "none". */
+  /** The file could not be read (the agent did not answer, or its file is invalid): not "none". */
   | { kind: "unknown"; reason: string };
 
-/** Where the notifications of a configuration go: "2 webhooks, Telegram, heartbeat". */
-export function notificationChannels(n: NotificationsConfig | undefined): string[] {
-  if (!n) return [];
-  const channels: string[] = [];
-  if (n.webhooks && n.webhooks.length > 0) channels.push(plural(n.webhooks.length, "webhook"));
-  if (n.telegram) channels.push("Telegram");
-  if (n.heartbeat) channels.push("heartbeat");
-  return channels;
-}
-
-/** The state of a server's notifications from what its agent answered about its configuration. */
-export function notificationState(config: Loaded<ConfigDocument | null>): NotificationState {
+/** The state of a server's notifications from what its agent answered about its file. */
+export function notificationState(config: Loaded<ConfigDocument>): NotificationState {
   if (config.error !== undefined) return { kind: "unknown", reason: config.error };
-  if (config.data === null) return { kind: "read-only" };
   if (config.data.error) return { kind: "unknown", reason: "its configuration file is invalid" };
-  const channels = notificationChannels(config.data.model.notifications);
-  return channels.length > 0 ? { kind: "configured", channels } : { kind: "none" };
+  const block = readNotifications(config.data.content);
+  if (!block.ok) return { kind: "unknown", reason: block.error };
+  return block.value.channels.length > 0 ? { kind: "configured", channels: block.value.channels } : { kind: "none" };
 }
 
 export function notificationStatus(state: NotificationState): SettingsStatus {
@@ -143,9 +166,7 @@ export function notificationStatus(state: NotificationState): SettingsStatus {
     case "configured":
       return { tone: "success", label: state.channels.join(", ") };
     case "none":
-      return { tone: "muted", label: "Not configured" };
-    case "read-only":
-      return { tone: "muted", label: "Read-only server: nothing to configure" };
+      return { tone: "muted", label: "No channel yet" };
     case "unknown":
       return { tone: "warning", label: `Can't tell: ${state.reason}` };
   }

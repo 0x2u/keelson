@@ -137,7 +137,7 @@ describe("the repositories the App can reach", () => {
   it("lists each installation with its account and type, suspended ones included, for the links to GitHub's settings", async () => {
     const overview = await lister(
       fakeGithub([
-        { id: 174138968, login: "0x2u", type: "User", repos: [{ full_name: "0x2u/almiron", private: true }] },
+        { id: 174138968, login: "0x2u", type: "User", repos: [{ full_name: "0x2u/portfolio", private: true }] },
         { id: 9, login: "acme", type: "Organization", suspended: true, repos: [] },
         { id: 10, repos: [] },
       ]),
@@ -198,6 +198,6 @@ describe("the repositories the App can reach", () => {
     const overview = await l.overview();
     expect(JSON.stringify(overview)).not.toContain("ghs_");
     expect(JSON.stringify(l)).not.toContain("ghs_");
-    for (const table of ["integrations", "audit_log", "github_app_states", "sessions"]) expect(JSON.stringify(db().prepare(`SELECT * FROM ${table}`).all())).not.toContain("ghs_");
+    for (const table of ["connections", "audit_log", "github_app_states", "sessions"]) expect(JSON.stringify(db().prepare(`SELECT * FROM ${table}`).all())).not.toContain("ghs_");
   });
 });

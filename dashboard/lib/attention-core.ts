@@ -1,14 +1,15 @@
-import { appStopped, type AgentInfo, type AlertRecord, type AppStatus, type Container, type DatabaseStatus, type Deployment, type JobStatus, type ProxyView, type SystemInfo } from "@/lib/agent-types";
-import { imageVersion } from "@/lib/image-ref-core";
+import type { ConnectionView, DeploymentSummary, JobRun, ServiceView } from "@/contract/types";
+import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import { signals } from "@/lib/health-core";
 import { deployEnding, deployNoun } from "@/lib/labels-core";
-import { isDownManaged, isSick, signals } from "@/lib/health-core";
-import { schedulePeriodMs } from "@/lib/schedule-period";
-import type { Loaded } from "@/lib/data";
-import type { Tone } from "@/lib/status";
+import { canRunServices } from "@/lib/machine-core";
+import { deploymentHref, serverHref, serverTabHref, serviceHref } from "@/lib/nav-core";
+import type { Tone } from "@/lib/status-core";
 
 // The one answer to "is everything fine, and if not, what and where": every rule that can say something is wrong, applied
-// to the data loaded from the fleet. The home page, the server page's verdict and the sidebar's dots all read this list,
-// so they cannot disagree. Pure: pages load the data, this decides.
+// to what the servers say (the fleet cache's snapshots). The home page, the server page's verdict and the sidebar's dots all
+// read this list, so they cannot disagree. The agent computes the state of each service; this decides which states, and
+// which other facts (a deployment that waits for a decision, a connection that lacks its secret), deserve a person's look.
 
 export type Severity = "critical" | "warning" | "info";
 
@@ -18,13 +19,14 @@ export type AttentionKind =
   | "disk"
   | "memory"
   | "load"
-  | "app-down"
-  | "container"
+  | "build"
+  | "service"
   | "deployment"
+  | "approval"
+  | "connection"
   | "job"
   | "backup"
-  | "proxy"
-  | "alert";
+  | "proxy";
 
 export interface AttentionAction {
   label: string;
@@ -37,33 +39,13 @@ export interface AttentionItem {
   severity: Severity;
   kind: AttentionKind;
   server: { id: string; name: string };
-  /** The app, job, database or container the item is about; empty for the server itself. */
+  /** The service, deployment or connection the item is about; empty for the server itself. */
   subject: string;
   /** What is wrong, with the cause when the agent gave one. */
   message: string;
   /** When it started (ISO), or null when the agent does not say. */
   since: string | null;
   actions: AttentionAction[];
-}
-
-/** What one server answered. A part the agent does not offer (a read-only agent has no apps) is null; one that failed is undefined. */
-export interface ServerSnapshot {
-  server: { id: string; name: string };
-  reachable: boolean;
-  /** Why it did not answer. */
-  reason?: string;
-  /** When it last answered this dashboard (ms), or null if never. */
-  lastSeen: number | null;
-  system?: SystemInfo | null;
-  containers?: Container[];
-  apps?: AppStatus[] | null;
-  jobs?: JobStatus[] | null;
-  databases?: DatabaseStatus[] | null;
-  proxy?: ProxyView | null;
-  /** The notifications the agent raised, newest first: null for an agent that keeps none, undefined when the page did not ask (no rule applies). */
-  alerts?: AlertRecord[] | null;
-  /** The parts (system, containers, apps, jobs, databases, proxy) that failed although the agent answered, with why: what they would have said is unknown, not fine. */
-  errors?: Record<string, string>;
 }
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 2, warning: 1, info: 0 };
@@ -90,19 +72,11 @@ const withCause = (what: string, cause: string | undefined): string => {
   return line ? `${what}: ${line}` : what;
 };
 
-const stripSlash = (name: string): string => name.replace(/^\//, "");
-const enc = encodeURIComponent;
-
-const containerHref = (serverId: string, name: string): string => `/servers/${serverId}/containers/${enc(stripSlash(name))}`;
-const appHref = (serverId: string, app: string): string => `/servers/${serverId}/apps/${enc(app)}`;
-
-function sinceOf(...times: (string | undefined | null)[]): string | null {
-  for (const t of times) if (t && !t.startsWith("0001-")) return t;
-  return null;
-}
+/** "shop/web" for the production service, "shop/web@staging" for another environment: the name a person says. */
+const nameOf = (r: { project: string; service: string; env: string }): string => `${r.project}/${r.service}${r.env === "production" ? "" : `@${r.env}`}`;
 
 function unreachableItem(s: ServerSnapshot, now: number): AttentionItem {
-  const how = s.reason ? ` (${s.reason})` : "";
+  const how = s.error ? ` (${s.error})` : "";
   const message =
     s.lastSeen === null
       ? `${s.server.name} did not answer${how}; this dashboard has never had an answer from it`
@@ -116,233 +90,206 @@ function unreachableItem(s: ServerSnapshot, now: number): AttentionItem {
     message,
     since: s.lastSeen === null ? null : new Date(s.lastSeen).toISOString(),
     actions: [
-      { label: "Server", href: `/servers/${s.server.id}` },
-      { label: "Settings", href: `/servers/${s.server.id}/settings` },
+      { label: "Server", href: serverHref(s.server.id) },
+      { label: "Settings", href: serverTabHref(s.server.id, "settings") },
     ],
   };
 }
 
-const FAILED = new Set(["failed", "rolled_back", "rollback_failed"]);
-
-function appItems(s: ServerSnapshot, covered: Set<string>, now: number): AttentionItem[] {
-  const out: AttentionItem[] = [];
-  for (const app of s.apps ?? []) {
-    const c = app.container;
-    // Stopped on purpose: no outage, no "never deployed", no failed deployment. The container still counts as accounted for.
-    if (appStopped(app)) {
-      if (c) covered.add(stripSlash(c.name));
-      continue;
-    }
-    const last = app.last_deployment;
-    const base = { server: s.server, subject: app.name, id: `${s.server.id}:app:${app.name}`, kind: "app-down" as const };
-    const deployment: AttentionAction[] = last ? [{ label: "Deployment", href: `/servers/${s.server.id}/deployments/${last.id}` }] : [];
-
-    if (c) {
-      covered.add(stripSlash(c.name));
-      const logs: AttentionAction = { label: "Logs", href: containerHref(s.server.id, c.name) };
-      const rollback: AttentionAction[] =
-        last?.status === "succeeded" && last.previous_ref
-          ? [{ label: `Roll back to ${imageVersion(last.previous_ref).version}`, href: appHref(s.server.id, app.name) }]
-          : [];
-      const actions = [logs, ...deployment, ...rollback];
-      if (c.state.restarting) {
-        out.push({ ...base, severity: "critical", message: `${app.name} keeps restarting (exit code ${c.state.exit_code})`, since: sinceOf(c.state.finished_at, c.state.started_at), actions });
-      } else if (!c.state.running) {
-        const why = c.state.oom_killed ? "killed: out of memory" : `exit code ${c.state.exit_code}`;
-        out.push({ ...base, severity: "critical", message: `${app.name} is stopped (${why})`, since: sinceOf(c.state.finished_at), actions });
-      } else if (c.state.health === "unhealthy") {
-        out.push({ ...base, severity: "critical", message: `${app.name} is unhealthy: its health check fails`, since: sinceOf(c.state.started_at), actions });
-      }
-    } else if (!last) {
-      out.push({ ...base, severity: "info", message: `${app.name} is configured but has never been deployed`, since: null, actions: [{ label: "App", href: appHref(s.server.id, app.name) }] });
-    } else if (last.status === "succeeded") {
-      out.push({ ...base, severity: "critical", message: `${app.name} has no container although its last deployment succeeded`, since: sinceOf(last.finished_at, last.started_at), actions: deployment });
-    }
-
-    if (last) out.push(...deploymentItem(s, app, last, now));
-  }
-  return out;
-}
+const FAILED: Record<string, true> = { failed: true, rolled_back: true, rollback_failed: true };
 
 /**
- * A deployment that failed or was rolled back is flagged for this long: the agent sent its notification when it happened, and
- * the app serves the version it served before, so a day later the item is a reminder that has done its job (a rehearsal of a
- * rollback two weeks ago was keeping a healthy app on "needs attention"). One that left nothing known to serve never expires.
+ * A deployment that failed or was rolled back is flagged for this long: the agent sent its notification when it happened,
+ * and the service serves the version it served before, so a day later the item is a reminder that has done its job (a
+ * rehearsal of a rollback two weeks ago was keeping a healthy environment on "needs attention"). One that left nothing
+ * known to serve never expires.
  */
 export const DEPLOYMENT_FAILURE_WINDOW_MS = 24 * 3600_000;
 
-function deploymentItem(s: ServerSnapshot, app: AppStatus, d: Deployment, now: number): AttentionItem[] {
-  if (!FAILED.has(d.status)) return [];
-  if (d.status !== "rollback_failed") {
-    const at = Date.parse(d.finished_at ?? d.started_at);
-    if (Number.isFinite(at) && now - at > DEPLOYMENT_FAILURE_WINDOW_MS) return [];
+/**
+ * Whether a failed or rolled-back deployment still deserves a flag at `now`: inside the window, or one that left nothing
+ * known to serve (`rollback_failed`). The attention items and the environments' "Live, last deployment failed" warning share it.
+ */
+export function failureIsCurrent(d: Pick<DeploymentSummary, "status" | "created_at" | "started_at" | "finished_at">, now: number): boolean {
+  if (!Object.hasOwn(FAILED, d.status)) return false;
+  if (d.status === "rollback_failed") return true;
+  const at = Date.parse(d.finished_at ?? d.started_at ?? d.created_at);
+  return !Number.isFinite(at) || now - at <= DEPLOYMENT_FAILURE_WINDOW_MS;
+}
+
+/** The first of these times that is a real one (the agent writes zero times as year 1). */
+function sinceOf(...times: (string | undefined | null)[]): string | null {
+  for (const t of times) if (t && !t.startsWith("0001-")) return t;
+  return null;
+}
+
+function stateItem(s: ServerSnapshot, svc: ServiceView): AttentionItem[] {
+  const subject = nameOf(svc);
+  const base = { server: s.server, subject, id: `${s.server.id}:service:${subject}`, kind: "service" as const };
+  const last = svc.last_deployment;
+  const href = serviceHref(svc);
+  const actions: AttentionAction[] = [{ label: "Service", href }, ...(last ? [{ label: "Deployment", href: deploymentHref(last.id) }] : [])];
+  const since = sinceOf(svc.updated_at, last?.finished_at, last?.started_at);
+  switch (svc.state) {
+    case "down":
+      return [{ ...base, severity: "critical", message: withCause(`${subject} is down`, svc.state_reason), since, actions }];
+    case "degraded":
+      return [{ ...base, severity: "warning", message: withCause(`${subject} is degraded`, svc.state_reason), since, actions }];
+    case "blocked":
+      return [{ ...base, severity: "warning", message: withCause(`${subject} is blocked`, svc.state_reason), since, actions }];
+    case "stale": {
+      const what = svc.stale.map((r) => r.name).join(", ");
+      const changed = svc.stale.map((r) => r.changed_at).sort()[0];
+      return [{ ...base, severity: "warning", message: `${subject} must be deployed again: ${what} changed after it started`, since: changed ?? since, actions }];
+    }
+    case "unknown":
+      return [
+        {
+          ...base,
+          severity: "info",
+          message: last ? withCause(`${subject}: its state is not known`, svc.state_reason) : `${subject} is configured but has never been deployed`,
+          since: last ? since : null,
+          actions: last ? actions : [{ label: "Service", href }],
+        },
+      ];
+    case "live":
+    case "stopped":
+      return [];
   }
-  const version = imageVersion(d.ref).version;
-  const what = `${deployNoun(d.trigger)} of ${app.name} ${version} ${deployEnding(d.trigger, d.status)}`;
-  const actions: AttentionAction[] = [{ label: "Deployment", href: `/servers/${s.server.id}/deployments/${d.id}` }];
-  if (app.container) actions.push({ label: "Logs", href: containerHref(s.server.id, app.container.name) });
+}
+
+function deploymentItem(s: ServerSnapshot, svc: ServiceView, d: DeploymentSummary, now: number): AttentionItem[] {
+  if (!failureIsCurrent(d, now)) return [];
+  const subject = nameOf(svc);
+  const what = `${deployNoun(d.trigger)} of ${subject} ${d.version} ${deployEnding(d.trigger, d.status)}`;
   return [
     {
-      id: `${s.server.id}:deployment:${app.name}`,
+      id: `${s.server.id}:deployment:${subject}`,
       severity: d.status === "rollback_failed" ? "critical" : "warning",
       kind: "deployment",
       server: s.server,
-      subject: app.name,
+      subject,
       message: withCause(what, d.error),
-      since: sinceOf(d.finished_at, d.started_at),
-      actions,
-    },
-  ];
-}
-
-function containerItems(s: ServerSnapshot, covered: Set<string>): AttentionItem[] {
-  const out: AttentionItem[] = [];
-  const stopped = new Set((s.apps ?? []).filter(appStopped).map((a) => a.name));
-  for (const c of s.containers ?? []) {
-    const name = stripSlash(c.name);
-    if (covered.has(name) || !(isSick(c) || isDownManaged(c, stopped))) continue;
-    out.push({
-      id: `${s.server.id}:container:${name}`,
-      severity: "critical",
-      kind: "container",
-      server: s.server,
-      subject: name,
-      message: isSick(c) ? `Container ${name} is ${c.state === "restarting" ? "restarting" : "unhealthy"}` : `Container ${name} is ${c.state}`,
-      since: null,
-      actions: [{ label: "Logs", href: containerHref(s.server.id, name) }],
-    });
-  }
-  return out;
-}
-
-function jobItems(s: ServerSnapshot): AttentionItem[] {
-  const out: AttentionItem[] = [];
-  for (const job of s.jobs ?? []) {
-    // A database's backup is judged with the database, where its page and its cause are.
-    const run = job.last_run;
-    if (job.kind === "backup" || run?.status !== "failed") continue;
-    out.push({
-      id: `${s.server.id}:job:${job.name}`,
-      severity: "warning",
-      kind: "job",
-      server: s.server,
-      subject: job.name,
-      message: withCause(`Job ${job.name} failed`, run.detail || run.output),
-      since: sinceOf(run.finished_at, run.started_at),
-      actions: [{ label: "Job output", href: `/servers/${s.server.id}/jobs/${enc(job.name)}` }],
-    });
-  }
-  return out;
-}
-
-/** A backup is overdue when its last run began more than this many schedule periods ago. */
-export const OVERDUE_PERIODS = 2;
-
-function databaseItems(s: ServerSnapshot, now: number): AttentionItem[] {
-  const out: AttentionItem[] = [];
-  for (const db of s.databases ?? []) {
-    const b = db.backup;
-    if (!b || b.paused) continue;
-    const base = {
-      server: s.server,
-      subject: db.name,
-      id: `${s.server.id}:backup:${db.name}`,
-      kind: "backup" as const,
-      actions: [{ label: "Database", href: `/servers/${s.server.id}/databases/${enc(db.name)}` }],
-    };
-    const run = b.last_run;
-    if (run?.status === "failed") {
-      out.push({ ...base, severity: "critical", message: withCause(`Last backup of ${db.name} failed`, run.detail), since: sinceOf(run.finished_at, run.started_at) });
-      continue;
-    }
-    if (!run) {
-      // A first backup that is scheduled is just waiting (the Databases tab says "pending", not a problem); none scheduled is.
-      if (!b.next_run) out.push({ ...base, severity: "warning", message: `${db.name} has no backup yet and none is scheduled`, since: null });
-      continue;
-    }
-    if (run.status === "running") continue;
-    const period = schedulePeriodMs(b.schedule);
-    const lastAt = Date.parse(run.started_at);
-    if (period !== null && Number.isFinite(lastAt) && now - lastAt > OVERDUE_PERIODS * period) {
-      out.push({
-        ...base,
-        severity: "warning",
-        message: `Last backup of ${db.name} was ${spanText(now - lastAt)} ago, more than ${OVERDUE_PERIODS} schedule periods (${b.schedule})`,
-        since: new Date(lastAt + OVERDUE_PERIODS * period).toISOString(),
-      });
-    }
-  }
-  return out;
-}
-
-function proxyItems(s: ServerSnapshot): AttentionItem[] {
-  const p = s.proxy;
-  if (!p) return [];
-  const base = { server: s.server, subject: "proxy", id: `${s.server.id}:proxy`, kind: "proxy" as const, since: null, actions: [{ label: "Proxy", href: `/servers/${s.server.id}/proxy` }] };
-  if (p.live_error) return [{ ...base, severity: "warning", message: withCause("The proxy could not be read", p.live_error) }];
-  if (p.in_sync === false) return [{ ...base, severity: "warning", message: `The ${p.type} configuration in use differs from what the agent generates` }];
-  return [];
-}
-
-function unreadItems(s: ServerSnapshot): AttentionItem[] {
-  const parts = Object.entries(s.errors ?? {}).filter(([part]) => part !== "deployments");
-  if (parts.length === 0) return [];
-  return [
-    {
-      id: `${s.server.id}:unread`,
-      severity: "warning",
-      kind: "unreachable",
-      server: s.server,
-      subject: "",
-      message: `Can't tell about ${parts.map(([part]) => part).join(", ")} on ${s.server.name} (${firstLine(parts[0][1])})`,
-      since: null,
-      actions: [{ label: "Server", href: `/servers/${s.server.id}` }],
-    },
-  ];
-}
-
-/** A notification that did not reach every channel counts for this long: after a day the next alert will say if it still does. */
-export const ALERT_DELIVERY_WINDOW_MS = 24 * 3600_000;
-
-/** Whether the most recent notification of a server was lost, wholly or in part, within the last day: nobody may have heard about what it said. */
-function alertItems(s: ServerSnapshot, now: number): AttentionItem[] {
-  let last: AlertRecord | undefined;
-  for (const a of s.alerts ?? []) if (!last || Date.parse(a.time) > Date.parse(last.time)) last = a;
-  if (!last || (last.status !== "failed" && last.status !== "partial")) return [];
-  const at = Date.parse(last.time);
-  if (!Number.isFinite(at) || now - at > ALERT_DELIVERY_WINDOW_MS) return [];
-  const channels = last.failed_channels?.length ? ` on ${last.failed_channels.join(", ")}` : "";
-  const how = last.status === "failed" ? "reached no channel" : `did not reach every channel (failed${channels})`;
-  return [
-    {
-      id: `${s.server.id}:alert`,
-      severity: "warning",
-      kind: "alert",
-      server: s.server,
-      subject: "",
-      message: `The last alert of ${s.server.name} ${how}: ${firstLine(last.title, 120)}`,
-      since: last.time,
+      since: sinceOf(d.finished_at, d.started_at, d.created_at),
       actions: [
-        { label: "Notifications", href: `/servers/${encodeURIComponent(s.server.id)}/config/notifications` },
-        { label: "Alerts", href: `/activity?kind=alert&server=${encodeURIComponent(s.server.id)}` },
+        { label: "Deployment", href: deploymentHref(d.id) },
+        { label: "Service", href: serviceHref(svc) },
       ],
     },
   ];
 }
 
+/** A run that did not work: a job that failed or did not start on time. */
+const runProblem = (run: JobRun | undefined): "failed" | "missed" | null => (run?.status === "failed" ? "failed" : run?.status === "missed" ? "missed" : null);
+
+function runItems(s: ServerSnapshot, svc: ServiceView): AttentionItem[] {
+  const subject = nameOf(svc);
+  const out: AttentionItem[] = [];
+  const href = serviceHref(svc);
+  if (svc.job && !svc.job.paused && svc.job.action !== "backup") {
+    const problem = runProblem(svc.job.last_run);
+    if (problem) {
+      const what = problem === "failed" ? `The job ${subject} failed` : `The job ${subject} did not run when it was due`;
+      out.push({ id: `${s.server.id}:job:${subject}`, severity: "warning", kind: "job", server: s.server, subject, message: withCause(what, svc.job.last_run?.detail ?? svc.job.last_run?.output), since: sinceOf(svc.job.last_run?.finished_at, svc.job.last_run?.started_at), actions: [{ label: "Job", href }] });
+    }
+  }
+  const backups = svc.database?.backups;
+  if (backups && !backups.paused) {
+    const problem = runProblem(backups.last_run);
+    if (problem) {
+      const what = problem === "failed" ? `The last backup of ${subject} failed` : `A backup of ${subject} did not run when it was due`;
+      out.push({ id: `${s.server.id}:backup:${subject}`, severity: problem === "failed" ? "critical" : "warning", kind: "backup", server: s.server, subject, message: withCause(what, backups.last_run?.detail ?? backups.last_run?.output), since: sinceOf(backups.last_run?.finished_at, backups.last_run?.started_at), actions: [{ label: "Database", href }] });
+    }
+  }
+  return out;
+}
+
+/** Services stopped on purpose (`enabled: false`, or the stop action) raise nothing, not even a failed deployment: they are meant to be down. */
+function serviceItems(s: ServerSnapshot, now: number): AttentionItem[] {
+  const out: AttentionItem[] = [];
+  for (const p of s.projects) {
+    for (const svc of p.services) {
+      if (!svc.enabled || svc.state === "stopped") continue;
+      out.push(...stateItem(s, svc), ...runItems(s, svc));
+      if (svc.last_deployment) out.push(...deploymentItem(s, svc, svc.last_deployment, now));
+    }
+  }
+  return out;
+}
+
+/** A deployment that waits behind a manual gate is a decision somebody owes. */
+function approvalItems(s: ServerSnapshot): AttentionItem[] {
+  const waiting = new Map<string, DeploymentSummary>();
+  for (const d of [...s.deployments, ...s.projects.flatMap((p) => p.services.flatMap((svc) => (svc.last_deployment ? [svc.last_deployment] : [])))]) {
+    if (d.status === "pending" && d.waiting_for === "approval") waiting.set(d.id, d);
+  }
+  return [...waiting.values()].map((d) => {
+    const subject = nameOf(d);
+    return {
+      id: `${s.server.id}:approval:${d.id}`,
+      severity: "warning" as const,
+      kind: "approval" as const,
+      server: s.server,
+      subject,
+      message: `${subject} ${d.version} waits for approval`,
+      since: d.created_at,
+      actions: [{ label: "Review", href: deploymentHref(d.id) }],
+    };
+  });
+}
+
+/** A connection a service uses that the server does not have in full: its declaration, or a secret it needs, is missing. */
+function connectionItems(s: ServerSnapshot): AttentionItem[] {
+  const out: AttentionItem[] = [];
+  for (const c of s.connections) {
+    if (c.used_by.length === 0 || (c.defined && c.missing.length === 0)) continue;
+    out.push(connectionItem(s, c));
+  }
+  return out;
+}
+
+function connectionItem(s: ServerSnapshot, c: ConnectionView): AttentionItem {
+  const subject = `${c.type}/${c.name}`;
+  const users = c.used_by.map(nameOf).join(", ");
+  const why = !c.defined ? "it is not declared on this server" : `its ${c.missing.join(", ")} ${c.missing.length === 1 ? "is" : "are"} not set`;
+  return {
+    id: `${s.server.id}:connection:${subject}`,
+    severity: "warning",
+    kind: "connection",
+    server: s.server,
+    subject,
+    message: `The connection ${subject} is missing for ${users}: ${why}`,
+    since: null,
+    actions: [{ label: "Connections", href: "/settings/connections" }],
+  };
+}
+
+function proxyItems(s: ServerSnapshot): AttentionItem[] {
+  const p = s.proxy;
+  if (!p) return [];
+  const actions = [{ label: "Proxy", href: serverTabHref(s.server.id, "proxy") }];
+  const base = { server: s.server, subject: p.type, kind: "proxy" as const, severity: "warning" as const, since: null, actions };
+  if (p.live_error) return [{ ...base, id: `${s.server.id}:proxy`, message: withCause("The proxy's live configuration cannot be read", p.live_error) }];
+  if (p.in_sync === false) return [{ ...base, id: `${s.server.id}:proxy`, message: "The proxy's live configuration differs from what Keelson generates" }];
+  return [];
+}
+
 function hostItems(s: ServerSnapshot): AttentionItem[] {
-  if (!s.system) return [];
-  // Containers are judged one by one (with their app), not as a count.
-  return signals(s.system, undefined).map((sig) => ({
+  const out: AttentionItem[] = (s.system ? signals(s.system) : []).map((sig) => ({
     id: `${s.server.id}:${sig.kind}`,
     severity: sig.tone === "danger" ? ("critical" as const) : ("warning" as const),
-    kind: sig.kind as "engine" | "disk" | "memory" | "load",
+    kind: sig.kind,
     server: s.server,
     subject: "",
     message: sig.text,
     since: null,
-    actions: [{ label: "Server", href: `/servers/${s.server.id}` }],
+    actions: [{ label: "Server", href: serverHref(s.server.id) }],
   }));
+  const build = s.system?.build;
+  if (build && build.queue_capacity > 0 && build.queued >= build.queue_capacity) {
+    out.push({ id: `${s.server.id}:build`, severity: "warning", kind: "build", server: s.server, subject: "", message: `The build queue is full (${build.queued} waiting, ${build.running} running)`, since: null, actions: [{ label: "Server", href: serverHref(s.server.id) }] });
+  }
+  return out;
 }
 
 /** Newest first: what just broke matters most among equals; items without a time come last. */
@@ -355,16 +302,22 @@ function compare(a: AttentionItem, b: AttentionItem): number {
   return a.server.name.localeCompare(b.server.name) || a.subject.localeCompare(b.subject) || a.kind.localeCompare(b.kind);
 }
 
-/** Everything that needs a look across the fleet, most urgent first. Empty means all good. */
-export function attentionItems(snapshots: ServerSnapshot[], now: number = Date.now()): AttentionItem[] {
+/**
+ * Everything that needs a look across the fleet, most urgent first. Empty means all good. A server that has not answered
+ * yet says nothing (it is still loading); one that does not answer is an item of its own and hides nothing else because it
+ * shows what it last said as unknown, not as fine. A machine that only builds and connects out is no part of the judgement:
+ * a laptop that is closed is not an incident.
+ */
+export function attentionItems(snapshots: readonly ServerSnapshot[], now: number = Date.now()): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const s of snapshots) {
-    if (!s.reachable) {
+    if (!canRunServices(s.server)) continue;
+    if (s.reach === "loading") continue;
+    if (s.reach === "down") {
       items.push(unreachableItem(s, now));
       continue;
     }
-    const covered = new Set<string>();
-    items.push(...unreadItems(s), ...hostItems(s), ...appItems(s, covered, now), ...containerItems(s, covered), ...jobItems(s), ...databaseItems(s, now), ...proxyItems(s), ...alertItems(s, now));
+    items.push(...hostItems(s), ...serviceItems(s, now), ...approvalItems(s), ...connectionItems(s), ...proxyItems(s));
   }
   return items.sort(compare);
 }
@@ -378,54 +331,18 @@ export interface Summary {
 }
 
 /** The verdict for the given items (those of one server, or all). Never "fine" while there is an item. */
-export function summarize(items: AttentionItem[]): Summary {
+export function summarize(items: readonly AttentionItem[]): Summary {
   if (items.length === 0) return { tone: "success", label: "Everything is fine", count: 0 };
   const worst = items.reduce<Severity>((w, i) => (SEVERITY_RANK[i.severity] > SEVERITY_RANK[w] ? i.severity : w), "info");
   const label = items.length === 1 ? "1 thing needs attention" : `${items.length} things need attention`;
   return { tone: worst === "critical" ? "danger" : worst === "warning" ? "warning" : "info", label, count: items.length };
 }
 
-export const itemsOf = (items: AttentionItem[], serverId: string): AttentionItem[] => items.filter((i) => i.server.id === serverId);
+export const itemsOf = (items: readonly AttentionItem[], serverId: string): AttentionItem[] => items.filter((i) => i.server.id === serverId);
 
 /** What stands where a server that did not answer would have shown its data: never an empty list, which would claim there is none. */
-export function cantTell(servers: { name: string; reason?: string }[]): string {
+export function cantTell(servers: readonly { name: string; error?: string }[]): string {
   const names = servers.map((s) => s.name).join(", ");
-  const reasons = [...new Set(servers.map((s) => s.reason).filter(Boolean))].join("; ");
+  const reasons = [...new Set(servers.map((s) => s.error).filter(Boolean))].join("; ");
   return `Can't tell: ${names} did not answer${reasons ? ` (${reasons})` : ""}`;
-}
-
-/** What each call to one server returned (see `load`); the server page and the fleet loader both build a snapshot from it. */
-export interface ServerAnswers {
-  info: Loaded<AgentInfo>;
-  system: Loaded<SystemInfo | null>;
-  containers: Loaded<Container[]>;
-  apps: Loaded<AppStatus[] | null>;
-  jobs: Loaded<JobStatus[] | null>;
-  databases: Loaded<DatabaseStatus[] | null>;
-  proxy: Loaded<ProxyView | null>;
-}
-
-/**
- * The snapshot of a server from its answers: unreachable when `info` failed (with that error as the reason), and when the
- * agent answered but a part failed, that part is listed in `errors` (it is unknown, not fine).
- */
-export function snapshotFrom(server: { id: string; name: string }, a: ServerAnswers, lastSeen: number | null): ServerSnapshot {
-  if (a.info.error !== undefined) return { server, reachable: false, reason: a.info.error, lastSeen };
-  const errors: Record<string, string> = {};
-  for (const part of ["system", "containers", "apps", "jobs", "databases", "proxy"] as const) {
-    const r = a[part];
-    if (r.error !== undefined) errors[part] = r.error;
-  }
-  return {
-    server,
-    reachable: true,
-    lastSeen,
-    system: a.system.data,
-    containers: a.containers.data,
-    apps: a.apps.data,
-    jobs: a.jobs.data,
-    databases: a.databases.data,
-    proxy: a.proxy.data,
-    ...(Object.keys(errors).length > 0 ? { errors } : {}),
-  };
 }

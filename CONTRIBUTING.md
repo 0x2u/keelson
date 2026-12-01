@@ -30,14 +30,15 @@ cd dashboard && pnpm install && pnpm test && pnpm run lint && pnpm run type-chec
 cd mcp && pnpm install && pnpm test && pnpm run lint && pnpm run type-check
 ```
 
-If you change the agent's API shape, regenerate the golden files the dashboard is checked against and commit them:
+If you change the agent's configuration schema or its API shape, regenerate what is derived from it and commit the result:
 
 ```bash
-scripts/capture-contract.sh
+cd agent && go run ./cmd/genschema && go run ./cmd/gentypes   # docs/json-schema and contract/*.ts
+scripts/capture-contract.sh                                    # the answers the dashboard is checked against
 cd dashboard && pnpm run test:contract
 ```
 
-CI fails when the captured files differ from the committed ones.
+CI fails when a generated or captured file differs from the committed one.
 
 ## Commits and pull requests
 

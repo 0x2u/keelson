@@ -2,170 +2,398 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"os"
 	"path/filepath"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/api"
 	"github.com/0x2u/keelson/agent/internal/build"
-	"github.com/0x2u/keelson/agent/internal/config"
 	"github.com/0x2u/keelson/agent/internal/confmgr"
 	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	statshistory "github.com/0x2u/keelson/agent/internal/history"
 	"github.com/0x2u/keelson/agent/internal/jobs"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
 	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/proxy"
+	"github.com/0x2u/keelson/agent/internal/secrets"
+	"github.com/0x2u/keelson/agent/internal/steps"
 	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
 )
 
-// stack is everything an agent with an apps file runs besides its HTTP API: the deployer and its builder, the jobs, the
-// database service, the configuration manager and the managed PostgreSQL. `serve` puts the API on a listener and
-// `connect` puts it on the dashboard's relay; the parts are the same.
+const (
+	// configPollEvery is how often the configuration files are checked for edits made by hand.
+	configPollEvery = 5 * time.Second
+	// postgresReconcileEvery is how often the managed PostgreSQL is checked and, when it is down, brought back.
+	postgresReconcileEvery = 30 * time.Second
+	// reconcileEvery is how often the engine puts the proxy back in line with the containers (Docker may give a restarted
+	// container another random host port) and keeps stopped services stopped.
+	reconcileEvery = 10 * time.Second
+	// pruneEvery is how often the store deletes what is past the retention policy.
+	pruneEvery = time.Hour
+)
+
+// stack is everything an agent runs besides its HTTP API: the engine that deploys, the jobs, the databases, the
+// notifications and the configuration manager that keeps them all in step. `run` puts the API on a listener and on the
+// dashboard's relay, `connect` on the relay alone; the parts are the same.
 type stack struct {
-	deployer *deploy.Deployer
-	notifier *notify.Service
+	log *slog.Logger
+	cfg stackConfig
+
+	st       *store.Store
+	sec      *secrets.Store
+	mgr      *confmgr.Manager
+	admin    *docker.Admin
+	builder  *build.Builder
+	engine   *deploy.Engine
 	sched    *jobs.Scheduler
 	dbs      *databases.Service
-	pgm      *postgres.Manager
-	st       *store.Store
-	// api is what the API needs to serve deployments, configuration and the rest.
-	api *api.DeployOptions
+	pg       *postgres.Manager
+	notifier *notify.Service
+	conns    connections
 
-	closeDeploy func()
+	// hasProxy says the engine was made with a proxy driver: the platform.proxy section was there at the start.
+	hasProxy bool
+	// release gives back the lock on the data directory and closes the store.
+	release func()
 }
 
 type stackConfig struct {
-	socket, appsFile, projectsDir, dataDir, secret string
-	log                                            *slog.Logger
-	// buildMachine makes this a machine that only builds images (see config.BuildMachineIssues): what the API may be asked
-	// to write is limited, and the routes of jobs, databases, previews and the managed PostgreSQL are not served.
-	buildMachine bool
+	// socket is the Docker engine's unix socket; configDir holds server.yaml and projects.d; dataDir is the agent's own
+	// directory (database, secrets, versions, workspaces).
+	socket, configDir, dataDir string
+	// secret is the deploy secret: the key the fingerprints of the connections are derived from.
+	secret  string
+	version string
+	log     *slog.Logger
 }
 
-// startStack opens the agent's state, starts its background work (it ends with ctx) and returns what the API serves.
+// engineSource is the notifier's view of the engine, which is made after the notifier (the engine emits through it).
+type engineSource struct{ eng atomic.Pointer[deploy.Engine] }
+
+func (s *engineSource) Observe(ctx context.Context) ([]notify.ServiceState, error) {
+	if e := s.eng.Load(); e != nil {
+		return e.Observe(ctx)
+	}
+	return nil, nil
+}
+
+// startStack opens the agent's state, starts its background work (it ends with ctx) and returns what the API serves. It
+// takes an exclusive lock on the data directory: two agents on one directory would not see each other's deployments, and
+// the second one would mistake the first one's live deployments for interrupted ones.
 func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
-	admin := docker.NewAdmin(c.socket)
-	s = &stack{}
-	var fallback *confmgr.Fallback
-	if s.deployer, s.st, fallback, s.closeDeploy, err = openDeploy(admin, location(c.appsFile, c.projectsDir), c.dataDir, c.log, true); err != nil {
+	// Paths of the data directory reach the proxy (the roots of the sites it serves) and the engine (bind mounts), which do
+	// not share the agent's working directory: they are written absolute.
+	if c.dataDir, err = filepath.Abs(c.dataDir); err != nil {
 		return nil, err
 	}
-	// Every failure below returns a nil stack, which would leave this function nothing to close: it keeps its own pointer.
-	started := s
+	s = &stack{log: c.log, cfg: c}
+	// Every failure below returns a nil stack, which would leave the caller nothing to close: it is closed here.
 	defer func() {
 		if err != nil {
-			started.close()
+			s.close()
+			s = nil
 		}
 	}()
-	// Builds run on this server's own engine: of an app whose file entry has a build block when the dashboard asks for one,
-	// and of an image another server asks for (POST /v1/builds), held to the build_limits of the file.
-	builder := build.New(admin)
-	builder.UsePlatformEngine(docker.NewCLI(c.socket))
-	s.deployer.SetBuilder(builder)
-	s.notifier = notify.NewService(ctx, s.deployer, c.log)
-	s.notifier.SetHooks(notify.Hooks{
-		Ledger: notify.OpenLedger(filepath.Join(c.dataDir, "notifications.json"), c.log),
+	if s.release, err = openState(c.dataDir, s); err != nil {
+		return s, err
+	}
+	if s.sec, err = secrets.Open(c.dataDir, []byte(c.secret)); err != nil {
+		return s, fmt.Errorf("open the secrets: %w", err)
+	}
+	// The configuration must load and pass the checks: the agent has nothing to run otherwise. The manager is opened first
+	// because it is what the other parts read the configuration from; its applier only works once they exist.
+	if s.mgr, err = confmgr.Open(c.configDir, s.st, c.log, stackApplier{s}); err != nil {
+		return s, fmt.Errorf("configuration %s: %w", c.configDir, err)
+	}
+	cfg := s.mgr.Current()
+	s.conns = connections{cfg: s.mgr.Current, sec: s.sec}
+	regs := registries{cfg: s.mgr.Current, sec: s.sec}
+
+	s.admin = docker.NewAdmin(c.socket)
+	var driver proxy.Driver
+	if s.hasProxy = cfg.Server.Platform != nil && cfg.Server.Platform.Proxy != nil; s.hasProxy {
+		driver = proxy.New()
+	}
+	parallel, queue := cfg.Server.BuildQueue()
+	// Builds run on this server's own engine: the shared queue serves the deployments that build and the steps that do.
+	s.builder = build.NewBuilder(s.admin, parallel, queue)
+	s.builder.UsePlatformEngine(docker.NewCLI(c.socket))
+
+	source := &engineSource{}
+	s.notifier = notify.NewService(ctx, source, c.log)
+	s.notifier.SetHooks(s.notifyHooks(ctx))
+	if err := s.notifier.Reload(cfg, s.conns); err != nil {
+		// A channel whose connection lacks its secret must not keep the agent from starting (the secret is written through
+		// the API, which needs the agent): the notifications start when it is there (see reloadConnections).
+		c.log.Warn("notifications are off until their connections are complete", "err", err)
+	}
+
+	// The managed PostgreSQL asks the database service whether a backup or restore runs; the database service reaches
+	// the managed databases through the manager: each is given to the other once both exist.
+	s.pg = postgres.New(postgres.Options{Engine: s.admin, Connections: s.conns, Busy: func(ref model.Ref) bool { return s.dbs.Busy(ref) }, DataDir: c.dataDir, Log: c.log})
+	s.dbs = databases.New(databases.Options{Store: s.st, Engine: s.admin, Connections: s.conns, Managed: s.pg, DataDir: c.dataDir, Log: c.log})
+	seam := databaseSeam{pg: s.pg}
+
+	runner := steps.New(steps.Deps{Engine: s.admin, Builder: s.builder, Registries: regs, Backups: s.dbs, Log: c.log})
+	workspaces := steps.NewWorkspaces(c.dataDir)
+	// What a crash left behind: workspaces nobody will use again, and the containers of steps that were running.
+	if err := workspaces.Purge(); err != nil {
+		c.log.Warn("could not remove the workspaces of an earlier run", "err", err)
+	}
+	if _, err := steps.Sweep(ctx, s.admin, c.log); err != nil {
+		return s, fmt.Errorf("sweep the containers of interrupted steps: %w", err)
+	}
+
+	s.engine = deploy.New(deploy.Options{
+		Docker: s.admin, Store: s.st, Secrets: s.sec, Steps: runner, Proxy: driver, Builder: s.builder, Workspaces: workspaces,
+		Registries: regs, Databases: seam, Emitter: s.notifier, DataDir: c.dataDir, Log: c.log, Server: cfg.Server.Name,
+	}, cfg)
+	s.engine.SetDatabaseEnsurer(seam)
+	source.eng.Store(s.engine)
+	s.engine.OnPreviewRemoval(s.auditPreviewRemoval)
+	if err := s.engine.Recover(ctx); err != nil {
+		return s, fmt.Errorf("recover interrupted deployments: %w", err)
+	}
+	go s.engine.RunReconciler(ctx, reconcileEvery)
+	// Generated environments expire, and a removed template takes its instances with it.
+	go s.engine.RunSweeper(ctx)
+
+	s.sched = jobs.New(s.st, runner, jobEnv{cfg: s.mgr.Current, sec: s.sec, dbs: seam}, s.dbs, s.notifier, c.log)
+	if err := s.sched.Recover(ctx); err != nil {
+		return s, fmt.Errorf("recover interrupted jobs: %w", err)
+	}
+	instances := cfg.Instances()
+	s.sched.Reload(instances)
+	go s.sched.Serve(ctx)
+
+	s.dbs.Reload(instances, cfg.Server)
+	// A restore test cut short by a stop of the agent left a scratch database behind: it is dropped now.
+	if err := s.dbs.RecoverRestoreTests(ctx); err != nil {
+		return s, fmt.Errorf("recover interrupted restore tests: %w", err)
+	}
+	// Nothing runs until a project declares a managed database; then the instance is brought up at once and kept up,
+	// whatever happened to its container (or to Docker) meanwhile.
+	s.pg.Reload(instances, cfg.Server)
+	go s.pg.Run(ctx, postgresReconcileEvery)
+
+	// A short record of what the containers and the host use, for the dashboard's charts; the disk is the one under the
+	// agent's data.
+	recorder := statshistory.New(docker.New(c.socket), s.st, c.log)
+	recorder.SampleHost(func() sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), c.dataDir, "/") }, s.st)
+	go recorder.Run(ctx)
+	// When the services went down and came back, as the alerts judge it, whether or not notifications are configured.
+	go notify.NewAvailabilityWatcher(s.engine, s.st, c.log).Run(ctx)
+	go s.pruneLoop(ctx)
+	go s.mgr.Watch(ctx, configPollEvery)
+
+	c.log.Info("agent state opened", "config", c.configDir, "data", c.dataDir, "services", len(instances), "proxy", s.hasProxy)
+	return s, nil
+}
+
+// openState takes the lock on the data directory and opens the database in it.
+func openState(dataDir string, s *stack) (release func(), err error) {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(dataDir, "agent.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("another keelson-agent is using %s: stop it first", dataDir)
+	}
+	if s.st, err = store.Open(filepath.Join(dataDir, "agent.db")); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	return func() { s.st.Close(); lock.Close() }, nil
+}
+
+// notifyHooks are what the notifier needs besides the services' states.
+func (s *stack) notifyHooks(ctx context.Context) notify.Hooks {
+	return notify.Hooks{
+		Ledger: notify.OpenLedger(filepath.Join(s.cfg.dataDir, "notifications.json"), s.log),
 		Engine: func(ctx context.Context) (string, error) {
-			info, err := admin.Info(ctx)
+			info, err := s.admin.Info(ctx)
 			if err != nil {
 				return "", err
 			}
 			return info.RootDir, nil
 		},
 		Host:      func(paths ...string) sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), paths...) },
-		DataPaths: []string{c.dataDir},
-		Version:   version,
-		Proven:    func(ctx context.Context, at time.Time) error { return s.st.RecordProof(ctx, store.ProofAlert, "", at) },
-		CertNames: func() []string { return notify.CertNames(s.deployer.Config()) },
+		DataPaths: []string{s.cfg.dataDir},
+		Version:   s.cfg.version,
+		Proven: func(ctx context.Context, at time.Time) error {
+			return s.st.RecordProof(ctx, store.ProofAlert, model.Ref{}, at)
+		},
+		CertNames: func() []string { return notify.CertNames(s.mgr.Current()) },
 		CertProbe: notify.LocalCertProbe,
+	}
+}
+
+// auditPreviewRemoval records in the audit log a generated environment the engine removed on its own.
+func (s *stack) auditPreviewRemoval(r deploy.PreviewRemoval) {
+	err := s.st.AddAudit(context.Background(), store.AuditEntry{
+		At: time.Now(), Actor: "agent", Method: "AGENT", Path: "/v2/projects/" + r.Project + "/environments/" + r.Env,
+		Action: r.Action, Status: http.StatusOK, Detail: r.Detail,
 	})
-	if err = s.notifier.Reconfigure(s.deployer.Config().Notifications); err != nil {
-		return nil, err
-	}
-	s.deployer.SetEmitter(s.notifier)
-	if err = s.deployer.Recover(ctx); err != nil {
-		return nil, fmt.Errorf("recover interrupted deployments: %w", err)
-	}
-	// Docker may give a restarted container another random host port.
-	go s.deployer.RunReconciler(ctx, 10*time.Second)
-	// Preview environments expire, and a removed template takes its instances with it.
-	go s.deployer.RunPreviewSweeper(ctx, time.Minute)
-
-	// A short record of what the containers use, for the dashboard's charts.
-	// The host's own load, memory and disk are recorded in the same cycle; the disk is the one under the agent's data.
-	recorder := statshistory.New(docker.New(c.socket), s.st, c.log)
-	recorder.SampleHost(func() sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), c.dataDir, "/") }, s.st)
-	go recorder.Run(ctx)
-	// When the apps went down and came back, as the alerts judge it, whether or not notifications are configured.
-	go notify.NewAvailabilityWatcher(s.deployer, s.st, c.log).Run(ctx)
-
-	// The scheduler always exists, so a first job can be added while the agent runs. Backups are its jobs of
-	// kind "backup"; the database service also serves the database routes and runs restores.
-	s.dbs = databases.New(databases.Options{Config: s.deployer.Config(), Store: s.st, Engine: admin, DataDir: c.dataDir, Log: c.log})
-	s.deployer.SetBackuper(s.dbs)
-	// A restore test cut short by a stop of the agent left a scratch database behind: it is dropped now.
-	if err = s.dbs.RecoverRestoreTests(ctx); err != nil {
-		return nil, fmt.Errorf("recover interrupted restore tests: %w", err)
-	}
-	s.sched = jobs.New(s.deployer.Config(), s.st, s.deployer, s.dbs, s.notifier, c.log)
-	if err = s.sched.Recover(ctx); err != nil {
-		return nil, fmt.Errorf("recover interrupted jobs: %w", err)
-	}
-	go s.sched.Run(ctx)
-
-	// The apps file can change while the agent runs: the manager validates, writes and versions the
-	// changes and hands the new configuration to each part, which applies it or refuses it first.
-	s.deployer.SetProxyFactory(newProxy)
-	manager, err := newManager(c, s.st, s.deployer.Config(), fallback, s.deployer, s.sched, s.notifier, s.dbs)
 	if err != nil {
-		return nil, err
+		s.log.Warn("could not record the removal of an environment", "environment", r.Env, "err", err)
 	}
-	if c.buildMachine {
-		manager.Restrict(config.BuildMachineIssues)
+}
+
+// pruneLoop deletes what is past the retention policy of the server file now and every hour, so that nothing is kept
+// for ever.
+func (s *stack) pruneLoop(ctx context.Context) {
+	for {
+		p := s.mgr.Current().Server.RetentionPolicy()
+		res, err := s.st.Prune(ctx, store.RetentionPolicy{Deployments: p.Deployments, Logs: p.Logs, Stats: p.Stats, ServerEvents: p.Logs}, time.Now())
+		if err != nil && ctx.Err() == nil {
+			s.log.Warn("could not prune the history", "err", err)
+		} else if err == nil && res != (store.PruneResult{}) {
+			s.log.Info("pruned the history", "deployments", res.Deployments, "events", res.Events, "job_runs", res.JobRuns, "stats", res.Stats, "server_events", res.ServerEvents)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(pruneEvery):
+		}
 	}
-	go manager.Watch(ctx, configPollEvery)
-	// The managed PostgreSQL: nothing runs until the apps file declares a database the agent created; then the
-	// instance is brought up at once and kept up, whatever happened to its container (or to Docker) meanwhile.
-	s.pgm = postgres.New(postgres.Options{Engine: admin, Config: manager, Env: s.deployer.Env(), Busy: s.dbs.Busy, DataDir: c.dataDir, Log: c.log})
-	go s.pgm.Run(ctx, postgresReconcileEvery)
-	s.api = &api.DeployOptions{Deployments: s.deployer, Secret: c.secret, Replays: s.st, Jobs: s.sched, Databases: s.dbs, Previews: s.deployer, Config: manager, Audit: s.st, History: s.st, HostHistory: s.st, Availability: s.st, Delivery: s.st, Env: s.deployer.Env(), Postgres: s.pgm, Images: s.deployer, StagingDir: imageStaging(c.dataDir), Alerts: s.notifier, Proofs: s.st, Builds: s.deployer}
-	if c.buildMachine {
-		s.api.Jobs, s.api.Databases, s.api.Previews, s.api.Postgres = nil, nil, nil, nil
+}
+
+// reloadConnections makes what follows the connections read them again: the notification channels hold their
+// credentials. Jobs, backups and registries read the secrets at every use and need nothing.
+func (s *stack) reloadConnections() {
+	if err := s.notifier.Reload(s.mgr.Current(), s.conns); err != nil {
+		s.log.Warn("notifications are off until their connections are complete", "err", err)
 	}
-	c.log.Info("configuration is editable at run time", "file", c.appsFile, "jobs", len(s.deployer.Config().Jobs))
-	return s, nil
+}
+
+// apiDeps are the parts of the stack the API serves; the caller adds the transport (token, TLS, enrolment).
+func (s *stack) apiDeps() api.Deps {
+	return api.Deps{
+		Version: s.cfg.version, Logger: s.log, DataDir: s.cfg.dataDir, DeploySecret: s.cfg.secret,
+		Store: s.st, Config: s.mgr, Secrets: s.sec,
+		Engine: s.engine, Docker: s.admin, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder,
+		OnConnectionsChanged: s.reloadConnections,
+		ProbeConnection:      probeConnection(s.conns, &http.Client{Timeout: probeTimeout}),
+	}
 }
 
 // beginShutdown stops the creation and removal of previews; the sweeper has stopped with the context.
-func (s *stack) beginShutdown() { s.deployer.BeginShutdown() }
+func (s *stack) beginShutdown() { s.engine.BeginShutdown() }
 
-// drain waits for what is still running, after the API stopped taking requests. An operation on the managed PostgreSQL
-// is cut short by the shutdown and repeated by its client: every step is idempotent.
-func (s *stack) drain(log *slog.Logger) {
-	if !s.deployer.Wait(60 * time.Second) {
-		log.Warn("deployments still running at exit; they are reconciled at the next start")
-	}
-	if !s.pgm.Shutdown(30 * time.Second) {
-		log.Warn("an operation on the managed PostgreSQL is still running at exit; repeat it after the next start")
-	}
-	// The database service goes first: it cancels the backups (run by the scheduler) and the restores, whose
-	// containers are removed before the scheduler is waited for and the process exits.
-	if !s.dbs.Shutdown(30 * time.Second) {
-		log.Warn("a backup or restore is still running at exit; it is marked failed at the next start")
-	}
-	if !s.sched.Shutdown(30 * time.Second) {
-		log.Warn("jobs still running at exit; they are marked failed at the next start")
+// shutdownStep is one wait of the drain.
+type shutdownStep struct {
+	name    string
+	timeout time.Duration
+	// wait returns false when what it waits for is still running at the timeout; why says what that costs.
+	wait func(timeout time.Duration) bool
+	why  string
+}
+
+// drainSteps are what is waited for after the API stopped taking requests, in the order they are waited for: the
+// deployments first (they are the longest and the reason for the long stop timeout of the unit); then the managed
+// PostgreSQL, whose operation is cut short by the shutdown and repeated by its client (every step is idempotent); then
+// the databases, which cancel the backups the scheduler runs and the restores, removing their containers; last the jobs.
+func (s *stack) drainSteps() []shutdownStep {
+	return []shutdownStep{
+		{"deployments", 60 * time.Second, s.engine.Wait, "deployments still running at exit; they are reconciled at the next start"},
+		{"postgres", 30 * time.Second, s.pg.Shutdown, "an operation on the managed PostgreSQL is still running at exit; repeat it after the next start"},
+		{"databases", 30 * time.Second, s.dbs.Shutdown, "a backup or restore is still running at exit; it is marked failed at the next start"},
+		{"jobs", 30 * time.Second, s.sched.Shutdown, "jobs still running at exit; they are marked failed at the next start"},
 	}
 }
 
-// close flushes the queued notifications, after the last deployment ended, and releases the state.
+// drain waits for what is still running.
+func (s *stack) drain(log *slog.Logger) {
+	for _, step := range s.drainSteps() {
+		if !step.wait(step.timeout) {
+			log.Warn(step.why)
+		}
+	}
+}
+
+// close flushes the queued notifications, after the last deployment ended, and releases the state. It is safe on a stack
+// that did not finish starting.
 func (s *stack) close() {
 	if s.notifier != nil {
 		s.notifier.Close(10 * time.Second)
 	}
-	s.closeDeploy()
+	if s.release != nil {
+		s.release()
+	}
+}
+
+// stackApplier hands a new configuration to every part that follows it. The manager asks before it writes anything: a
+// part that cannot follow refuses, and none of them changes.
+type stackApplier struct{ s *stack }
+
+func (a stackApplier) Prepare(old, next *model.Config) (confmgr.Commit, error) {
+	s := a.s
+	if hasProxy(next) != s.hasProxy {
+		// The engine's proxy driver is chosen when it is made: following a change of this would be a pretence.
+		return nil, errors.New("adding or removing platform.proxy needs a restart of the agent")
+	}
+	// The channels are made from the new definitions of the connections, which are not yet the configuration in force.
+	apply, err := s.notifier.Prepare(next, connections{cfg: func() *model.Config { return next }, sec: s.sec})
+	if err != nil {
+		return nil, err
+	}
+	return &stackCommit{s: s, next: next, notifications: apply}, nil
+}
+
+func hasProxy(cfg *model.Config) bool {
+	return cfg.Server.Platform != nil && cfg.Server.Platform.Proxy != nil
+}
+
+type stackCommit struct {
+	s             *stack
+	next          *model.Config
+	notifications func()
+}
+
+// Commit puts the configuration in force: the engine stops what the file stops and tells the proxy, the jobs and the
+// databases follow their services, the channels their definitions.
+func (c *stackCommit) Commit() {
+	instances := c.next.Instances()
+	c.s.engine.Reload(c.next)
+	c.s.sched.Reload(instances)
+	c.s.dbs.Reload(instances, c.next.Server)
+	c.s.pg.Reload(instances, c.next.Server)
+	c.notifications()
+}
+
+// Rollback drops the prepared change: nothing was live.
+func (c *stackCommit) Rollback() {}
+
+// snapshotLoop keeps a copy of agent.db a day: the deployment history, what serves, the environments and the ledgers.
+// Seven copies stay, in the data directory (the same disk: they are for a corrupted or replaced file, not for the loss of
+// the machine, which is what the dashboard's own backup and the server's are for). A copy is skipped when a recent one
+// exists.
+func snapshotLoop(ctx context.Context, st *store.Store, dir string, log *slog.Logger) {
+	const every, keep = 20 * time.Hour, 7
+	for {
+		if path, err := st.SnapshotInto(ctx, dir, time.Now(), every, keep); err != nil && ctx.Err() == nil {
+			log.Warn("could not copy the agent database", "dir", dir, "err", err)
+		} else if path != "" {
+			log.Info("copied the agent database", "to", path)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Hour):
+		}
+	}
 }
