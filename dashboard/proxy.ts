@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { clientIpConfig, clientIpFrom, clientIpKnowable } from "@/lib/client-ip";
-import { contentSecurityPolicy, newNonce } from "@/lib/csp";
+import { GITHUB_FORM_PAGES, contentSecurityPolicy, newNonce } from "@/lib/csp";
 import { allowedIpsSpec, secureCookies, setupRequired } from "@/lib/env";
 import { parseAllowlist, type Allowlist } from "@/lib/ip-allow";
 import { HOP_HEADERS, hopHtml, hopTarget, hopped } from "@/lib/same-site-hop";
@@ -37,9 +37,6 @@ export function isPublic(pathname: string): boolean {
 function isInstallReturn(url: URL): boolean {
   return url.pathname === "/settings/integrations" && url.searchParams.get("github") === "installed";
 }
-
-/** The pages that render "Connect GitHub", which posts the App manifest to github.com: the only pages whose forms may leave the dashboard. */
-const GITHUB_FORM_PAGES: readonly string[] = ["/settings/integrations", "/settings/connections"];
 
 /** A path inside /api/v1, with no dot segment that could lead out of it. */
 function isApiV1(pathname: string): boolean {
