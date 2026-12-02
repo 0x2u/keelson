@@ -56,6 +56,7 @@ export function ServiceFacts({ service, probe }: { service: ServiceView; probe: 
         </Fact>
       )}
       {service.gate === "manual" && <Fact label="Gate">A deployment waits for an approval</Fact>}
+      {service.build_on && <Fact label="Built on">{service.build_on}</Fact>}
       {service.job && (
         <>
           <Fact label="Schedule">{service.job.schedule ? <span className="font-mono text-xs">{service.job.schedule}</span> : "On demand only"}</Fact>

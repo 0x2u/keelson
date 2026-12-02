@@ -35,7 +35,8 @@ const enc = encodeURIComponent;
 
 export const projectHref = (name: string): string => `/projects/${enc(name)}`;
 export const serverHref = (id: string): string => `/servers/${enc(id)}`;
-export const deploymentHref = (id: string): string => `/deployments/${enc(id)}`;
+/** A deployment's page; `serverId` says which server holds it (a deployment on a builder is not on the server that runs the service). */
+export const deploymentHref = (id: string, serverId?: string): string => `/deployments/${enc(id)}${serverId === undefined ? "" : `?server=${enc(serverId)}`}`;
 
 /** A service in an environment. The environment is a query: the same service has one page per environment. */
 export const serviceHref = (r: Ref): string => `${projectHref(r.project)}/services/${enc(r.service)}?env=${enc(r.env)}`;

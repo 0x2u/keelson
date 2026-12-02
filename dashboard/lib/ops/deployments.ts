@@ -2,7 +2,8 @@ import type { Deployment, Ref } from "@/contract/types";
 import { refKey } from "@/lib/agent-core";
 import { audited } from "@/lib/ops/audit";
 import { requireScope, type OpsContext } from "@/lib/ops/context";
-import { fromError, invalid, ok, type OpResult } from "@/lib/ops/result";
+import { isHandoff, type Handoff } from "@/lib/handoff-core";
+import { failure, fromError, invalid, ok, type OpResult } from "@/lib/ops/result";
 
 // The operations on deployments, written once for the pages' actions, the operator API and the MCP. Each one checks the
 // credential's scope, checks its input, asks the agent, and writes the audit line. The agent decides the rest (a gate, a
@@ -45,8 +46,13 @@ function deployBody(input: DeployInput): OpResult<{ version?: string; tag?: stri
   return ok({ [key]: value, ...(branch ? { branch } : {}) });
 }
 
-export async function deploy(ctx: OpsContext, input: DeployInput): Promise<OpResult<Deployment>> {
-  return audited(
+/**
+ * Deploys a version, a tag, a digest or a commit. A commit of a service that builds on another server (`build.on`) is not sent
+ * to the server that runs it: it is handed to the builder (lib/handoff.ts), which builds it while the service keeps serving, and
+ * the answer is the handoff, not a deployment: no deployment of the serving server exists until the image has crossed.
+ */
+export async function deploy(ctx: OpsContext, input: DeployInput): Promise<OpResult<Deployment | Handoff>> {
+  return audited<Deployment | Handoff>(
     ctx,
     "deployment_deploy",
     subjectOf(input.ref),
@@ -56,12 +62,21 @@ export async function deploy(ctx: OpsContext, input: DeployInput): Promise<OpRes
       const body = deployBody(input);
       if (!body.ok) return body;
       try {
+        const { sha, branch } = body.value;
+        const trigger = input.trigger ?? "api";
+        if (sha) {
+          const builder = (await ctx.agent.get("GET /v2/services/{ref}", { params: { ref: refKey(input.ref) }, fresh: true })).build_on;
+          if (builder) {
+            if (!ctx.handoff) return failure("conflict", `This service is built on ${builder} (build.on) and this caller cannot hand a build to another server. ${ctx.server.name} is untouched.`, 409);
+            return await ctx.handoff.start({ serving: ctx.server, builder, ref: input.ref, sha, ...(branch ? { branch } : {}), trigger, ...(input.committedAt ? { committedAt: input.committedAt } : {}), actor: ctx.actor, idempotencyKey: input.idempotencyKey });
+          }
+        }
         // A commit is built from an archive the agent downloads: it is told where, with a token that only lives for this build.
-        const source = body.value.sha && ctx.sourceFor ? await ctx.sourceFor(input.ref, body.value.sha) : undefined;
+        const source = sha && ctx.sourceFor ? await ctx.sourceFor(input.ref, sha) : undefined;
         return ok(
           await ctx.agent.send("POST /v2/services/{ref}/deployments", {
             params: { ref: refKey(input.ref) },
-            body: { ...body.value, ...(source ? { source } : {}), trigger: input.trigger ?? "api", ...(input.committedAt ? { committed_at: input.committedAt } : {}) },
+            body: { ...body.value, ...(source ? { source } : {}), trigger, ...(input.committedAt ? { committed_at: input.committedAt } : {}) },
             idempotencyKey: input.idempotencyKey,
           }),
         );
@@ -69,7 +84,8 @@ export async function deploy(ctx: OpsContext, input: DeployInput): Promise<OpRes
         return fromError(err);
       }
     },
-    (d) => d.version,
+    (d) => (isHandoff(d) ? `building on ${d.builder.name} (${d.id})` : d.version),
+    (d) => (isHandoff(d) ? "handoff_start" : undefined),
   );
 }
 

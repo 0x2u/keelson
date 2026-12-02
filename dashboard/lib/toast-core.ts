@@ -1,3 +1,4 @@
+import { startedText, type Handoff } from "@/lib/handoff-core";
 import { deploymentHref } from "@/lib/nav-core";
 
 /** A toast that answers: what happened, and a link to the thing that was created. */
@@ -26,6 +27,19 @@ export function deploymentToast(kind: DeployKind, o: { deploymentId: string; ser
     title: TITLE[kind](o.service),
     description: o.from ? `${o.from} → ${o.to}` : o.to,
     action: { label: "View log", href: deploymentHref(o.deploymentId) },
+    duration: ACTION_TOAST_MS,
+  };
+}
+
+/**
+ * After a commit of a service that builds on another server was handed to its builder: no deployment of the serving server
+ * exists yet, so the toast says what is happening (a build) and links to the one deployment there is, the builder's.
+ */
+export function handoffToast(h: Handoff): OutcomeToast {
+  return {
+    title: startedText(h),
+    description: `${h.serving.name} keeps serving what it serves until the image is ready`,
+    action: { label: "View build", href: deploymentHref(h.builder.deployment_id ?? "", h.builder.id) },
     duration: ACTION_TOAST_MS,
   };
 }

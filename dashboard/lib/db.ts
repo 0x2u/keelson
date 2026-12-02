@@ -249,6 +249,39 @@ const migrations: string[] = [
   );
   CREATE INDEX inbox_episodes_open ON inbox_episodes (key) WHERE resolved_at IS NULL;
   `,
+  `
+  -- A deployment of a commit whose service builds on another server (build.on): built there, the image moved here, then
+  -- deployed by the agent that serves it. One row per attempt, advanced by the worker of lib/handoff.ts; every state can be
+  -- run again after a restart. Names are kept as they were when it began (a server may be renamed or removed later). Only one
+  -- handoff of a service of a server is in flight at a time (the partial index).
+  CREATE TABLE handoffs (
+    id                    TEXT PRIMARY KEY,
+    created_at            INTEGER NOT NULL,
+    updated_at            INTEGER NOT NULL,
+    serving_server_id     TEXT NOT NULL,
+    serving_server_name   TEXT NOT NULL,
+    builder_server_id     TEXT NOT NULL,
+    builder_server_name   TEXT NOT NULL,
+    project               TEXT NOT NULL,
+    service               TEXT NOT NULL,
+    env                   TEXT NOT NULL,
+    sha                   TEXT NOT NULL,
+    branch                TEXT,
+    committed_at          TEXT,
+    trigger               TEXT NOT NULL,
+    actor                 TEXT NOT NULL,
+    -- The Idempotency-Key of the request that began it: the same request again is answered with this handoff.
+    request_key           TEXT,
+    builder_deployment_id TEXT,
+    serving_deployment_id TEXT,
+    -- The image reference the builder's deployment ended with.
+    version               TEXT,
+    status                TEXT NOT NULL CHECK (status IN ('building', 'transferring', 'deploying', 'done', 'failed', 'cancelled')),
+    error                 TEXT
+  );
+  CREATE UNIQUE INDEX handoffs_in_flight ON handoffs (serving_server_id, project, service, env) WHERE status IN ('building', 'transferring', 'deploying');
+  CREATE INDEX handoffs_service ON handoffs (serving_server_id, project, service, env, created_at DESC);
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */

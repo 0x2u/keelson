@@ -69,6 +69,7 @@ const NO_UNLOCK: Record<string, string> = {
   "deployment-actions.ts:rollbackAction": "goes back to a version that already ran: day-to-day work",
   "deployment-actions.ts:promoteAction": "deploys the digest serving in one environment to another: a deployment, day-to-day work",
   "deployment-actions.ts:cancelAction": "stops a deployment that is running: only takes work away",
+  "deployment-actions.ts:cancelHandoffAction": "stops a build that was handed to another server before anything reached the server that serves: only takes work away",
   "deployment-actions.ts:retryAction": "runs a failed deployment again, as declared: day-to-day work",
   "deployment-actions.ts:approveAction": "answers the agent's own gate on a deployment of what the file declares: the approval is the guard, the operator is signed in",
   "deployment-actions.ts:rejectAction": "refuses a deployment waiting for approval: only takes work away",

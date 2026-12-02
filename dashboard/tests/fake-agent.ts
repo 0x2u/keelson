@@ -3,6 +3,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { conventions, endpoints, type EndpointKey, type ParamsOf, type RequestOf, type ResponseOf } from "@/contract/endpoints";
 import type {
+  ArtifactParams,
+  ArtifactResult,
   Capabilities,
   ChannelResult,
   ConfigDocument,
@@ -133,6 +135,18 @@ export class FakeAgent {
     secrets: { shop: [{ name: "DATABASE_URL", scope: "shop", updated_at: iso(NOW - 2 * HOUR) }, { name: "SESSION_KEY", scope: "shop", updated_at: iso(NOW - 3 * HOUR) }] as SecretInfo[] },
     connections: [{ name: "ops", type: "telegram", defined: true, fields: { chat_id: "42" }, secrets_set: ["token"], missing: [], updated_at: iso(NOW - HOUR), fingerprint: "fp-ops", used_by: [] }] as ConnectionView[],
     configs: { server: { content: SERVER_FILE, version: 1 }, projects: { shop: { content: PROJECT_FILE, version: 1 } } as Record<string, { content: string; version: number }> },
+    /** The artifacts this agent holds, by `project/service@env` and version: what an export gives and an import adds. A build-only service puts its image here when its build succeeds. */
+    artifacts: new Map<string, { data: Buffer }>(),
+    /** Every deployment asked for is refused like this (the agent's own refusal). */
+    deployRefusal: undefined as { code: ErrorCode; message: string } | undefined,
+    /** An import is refused with this reason (the agent's `conflict`). */
+    importRefusal: undefined as string | undefined,
+    /** An export announces this checksum instead of the archive's own: a transfer that was corrupted. */
+    exportChecksum: undefined as string | undefined,
+    /** An export takes this long to begin answering: the time in which a transfer can be cancelled. */
+    exportDelayMs: 0,
+    /** An export leaves out its checksum header. */
+    exportWithoutChecksum: false,
     /** What POST /v2/notifications/test answers, and the records of GET /v2/notifications/history (newest first). */
     notificationTest: [] as ChannelResult[],
     notificationHistory: [] as NotificationRecord[],
@@ -213,6 +227,11 @@ export class FakeAgent {
     this.autoFinishDeployments = on;
   }
 
+  /** Ends a running or pending deployment as the agent would: for the tests of a build that fails, or is cancelled, or ends after a while. */
+  settle(id: string, status: Deployment["status"], error?: string): void {
+    this.finish(this.deploymentOf(id), status, error);
+  }
+
   /** Answers 503 to everything while true: an agent that is down but reachable. */
   setDown(down: boolean): void {
     this.down = down;
@@ -277,7 +296,8 @@ export class FakeAgent {
   private async serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
-    const body = Buffer.concat(chunks).toString("utf8");
+    const raw = Buffer.concat(chunks);
+    const body = raw.toString("utf8");
     const uri = req.url ?? "/";
     const url = new URL(uri, "http://fake");
     const record: RecordedRequest = { method: req.method ?? "GET", uri, path: url.pathname, headers: req.headers, body, status: 0 };
@@ -299,9 +319,14 @@ export class FakeAgent {
       if (spec.auth === "read") {
         if (req.headers.authorization !== `Bearer ${this.token}`) return fail("unauthorized", "unauthorized");
       } else if (spec.auth === "signed") {
-        const refusal = this.verifySigned(req, record, body);
+        // An archive is the body of an import and is not covered by the signature: what it is, is in the signed query.
+        const refusal = this.verifySigned(req, record, "rawRequest" in spec ? "" : body);
         if (refusal) return fail("unauthorized", refusal);
         actor = String(req.headers["x-keelson-actor"] ?? "");
+      }
+      if (key === "POST /v2/artifacts/export" || key === "PUT /v2/artifacts/import") {
+        record.body = key === "PUT /v2/artifacts/import" ? `<${raw.length} bytes>` : body;
+        return this.artifact(key, url, body, raw, record, res, answer, fail);
       }
       const handler = (this.handlers as Record<string, Handler<EndpointKey> | undefined>)[key];
       if (!handler) return fail("not_found", `the fake agent does not implement ${key}`);
@@ -336,6 +361,45 @@ export class FakeAgent {
       if (err instanceof Fail) return fail(err.code, err.message, err.extra);
       fail("internal", err instanceof Error ? err.message : "internal error");
     }
+  }
+
+  /** The two routes that move an image between agents (agent/internal/api/h_artifacts.go): the archive is the raw body of an import and the raw answer of an export. */
+  private artifact(
+    key: "POST /v2/artifacts/export" | "PUT /v2/artifacts/import",
+    url: URL,
+    body: string,
+    raw: Buffer,
+    record: RecordedRequest,
+    res: ServerResponse,
+    answer: (status: number, payload: string, headers?: Record<string, string>) => void,
+    fail: (code: ErrorCode, message: string, extra?: Pick<ErrorBody, "issues" | "hash">) => void,
+  ): void {
+    const slot = (p: Ref, version: string): string => `${p.project}/${p.service}@${p.env} ${version}`;
+    if (key === "POST /v2/artifacts/export") {
+      const p = JSON.parse(body) as ArtifactParams;
+      const held = this.state.artifacts.get(slot(p, p.version));
+      if (!held) return fail("not_found", "no such version");
+      const sha = createHash("sha256").update(held.data).digest("hex");
+      const give = (): void => {
+        record.status = 200;
+        res.writeHead(200, {
+          "Content-Type": "application/x-tar",
+          "Content-Length": String(held.data.length),
+          ...(this.state.exportWithoutChecksum ? {} : { "X-Keelson-Sha256": this.state.exportChecksum ?? sha }),
+        });
+        res.end(held.data);
+      };
+      if (this.state.exportDelayMs > 0) setTimeout(give, this.state.exportDelayMs);
+      else give();
+      return;
+    }
+    const q = url.searchParams;
+    const p: ArtifactParams = { project: q.get("project") ?? "", service: q.get("service") ?? "", env: q.get("env") ?? "production", version: q.get("version") ?? "", kind: (q.get("kind") ?? "image") as ArtifactParams["kind"], ...(q.get("sha256") ? { sha256: q.get("sha256") as string } : {}) };
+    if (this.state.importRefusal) return fail("conflict", this.state.importRefusal);
+    if (p.sha256 && createHash("sha256").update(raw).digest("hex") !== p.sha256) return fail("invalid", "the archive does not hash to the sha256 given");
+    const existed = this.state.artifacts.has(slot(p, p.version));
+    this.state.artifacts.set(slot(p, p.version), { data: raw });
+    answer(200, `${JSON.stringify({ ...p, bytes: raw.length, existed } satisfies ArtifactResult)}\n`);
   }
 
   private verifySigned(req: IncomingMessage, record: RecordedRequest, body: string): string | undefined {
@@ -503,7 +567,9 @@ export class FakeAgent {
     if (error) d.error = error;
     d.steps = steps(status === "succeeded" ? "done" : "pending");
     const svc = this.find(d.project, d.service, d.env);
-    if (status === "succeeded") {
+    if (status === "succeeded" && svc.build_only) {
+      this.state.artifacts.set(`${d.project}/${d.service}@${d.env} ${d.version}`, { data: Buffer.from(`image of ${d.version}`) });
+    } else if (status === "succeeded") {
       svc.previous_version = svc.version;
       svc.version = d.version;
       d.serving_version = d.version;
@@ -679,8 +745,12 @@ export class FakeAgent {
     "GET /v2/services/{ref}/logs": () => ({}) as LogLine,
     "POST /v2/services/{ref}/deployments": ({ params, body, actor }) => {
       const svc = this.serviceOf(params.ref);
-      const version = body.version ?? body.tag ?? body.digest ?? body.sha;
+      // A build-only service builds the commit into an image and stops there; its version is the image's reference.
+      const version = svc.build_only && body.sha ? `keelson-local/${svc.service}:${body.sha}` : (body.version ?? body.tag ?? body.digest ?? body.sha);
       if (!version) throw new Fail("invalid", "a version, a tag, a digest or a commit is needed");
+      if (this.state.deployRefusal) throw new Fail(this.state.deployRefusal.code, this.state.deployRefusal.message);
+      // What was built elsewhere is deployed from the engine: an image that was never imported is not there to start.
+      if (svc.build_on && body.version?.startsWith("keelson-local/") && !this.state.artifacts.has(`${svc.project}/${svc.service}@${svc.env} ${body.version}`)) throw new Fail("not_found", `the image ${body.version} is not on this server`);
       if (this.state.deployments.some((d) => d.status === "running" && sameRef(d, svc))) throw new Fail("busy", "another deployment of this service is running");
       return this.deploy(svc, version, body.trigger ?? "api", actor);
     },

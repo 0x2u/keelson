@@ -315,7 +315,7 @@ The dashboard serves its own REST API under `/api/v1` for scripts and the [MCP s
 | Scope | Allows |
 |---|---|
 | `read` | Everything the dashboard shows, and nothing it changes. |
-| `deploy` | Read, plus deploying, rolling back, promoting, approving, cancelling and retrying deployments, starting, stopping and restarting services, running jobs and backups, restore tests, key checks, previews and test notifications. |
+| `deploy` | Read, plus deploying, rolling back, promoting, approving, cancelling and retrying deployments (and cancelling a build handed to another server), starting, stopping and restarting services, running jobs and backups, restore tests, key checks, previews and test notifications. |
 | `config` | Deploy, plus editing the server's and projects' files (and restoring a version), deleting a project, adopting a container, secrets, cloning and rotating a database's password. |
 
 A missing, malformed, unknown, revoked or expired token is one `401`; a valid token that may not do this is `403` (audited, with the reason); a client that failed too often gets `429` with `Retry-After`. A token limited to some servers cannot read `/api/v1/audit`.
@@ -337,6 +337,30 @@ Across servers, read from the dashboard's own copy of what the agents say, with 
 | `GET /api/v1/projects` | read | `{projects, unreachable}`: the same project grouped across servers. |
 | `GET /api/v1/deployments?project=&service=&env=&status=&limit=` | read | `{deployments, unreachable}`: the latest deployments of all visible servers, newest first, each with its `server`. `limit` 1 to 200, default 50. |
 | `GET /api/v1/audit?limit=` | read | The dashboard's own audit log (1 to 200 entries). |
+| `GET /api/v1/handoffs?server=&project=&service=&env=&status=&limit=` | read | `{handoffs}`: the builds the dashboard handed to another server (`build.on`), newest first, those of the servers the token may see. `status` is `building`, `transferring`, `deploying`, `done`, `failed` or `cancelled`; `limit` 1 to 200, default 50. |
+| `GET /api/v1/handoffs/{id}` | read | One handoff, or `404`. |
+
+**A commit of a service that builds on another server.** `POST /api/v1/servers/{server}/services/{ref}/deployments` with `{"sha": ...}` for a service whose project file says `build.on: <builder>` is not forwarded to `{server}`. The dashboard checks the builder, starts the build there and answers **`202`** with a handoff, not a deployment (a `version`, `tag` or `digest` is a plain deployment, answered `200`):
+
+```json
+{
+  "kind": "handoff",
+  "id": "h-3f9a1c0b7d42",
+  "status": "building",
+  "ref": "shop/web@production",
+  "sha": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+  "branch": "main",
+  "serving": { "id": "SERVER_ID", "name": "vps-1" },
+  "builder": { "id": "BUILDER_ID", "name": "humand", "deployment_id": "d-7c1e44a2" },
+  "message": "Building web on humand; vps-1 is not touched until the image is ready",
+  "created_at": "2026-11-20T12:00:00.000Z",
+  "updated_at": "2026-11-20T12:00:00.000Z"
+}
+```
+
+`builder.deployment_id` is a deployment of the **builder** (`GET /api/v1/servers/{builder}/deployments/{id}` and its `/events` give the log). `status` goes `building` → `transferring` (the image crosses, checked by its SHA-256) → `deploying` (the serving agent is asked) → `done`, which means the serving agent has the deployment: `serving.deployment_id` appears then, with `version` (the image reference), and from there that deployment is the one to follow. `failed` carries `error`, which says what went wrong and what still serves; `cancelled` and `failed` never touched the serving server's running version. The request is refused before anything is done (`409`, or `503` when the builder does not answer) when the builder is not registered with a deploy secret, is read-only or cannot build, and `409` when a handoff of that service is already running. The same `Idempotency-Key` gives back the handoff it began. A handoff is not an agent object: it is the dashboard's own record, kept across restarts (the last 200 are kept).
+
+`POST /api/v1/servers/{server}/handoffs/{id}/cancel` (scope `deploy`, `{server}` is the server that runs the service) stops a handoff that is `building` or `transferring`: the build on the builder is cancelled and nothing reaches the serving server. It answers the handoff (`error` says when the build on the builder could not be stopped); `409` once the serving agent has been asked to deploy (cancel that deployment instead) or when it is over, `404` for another server's handoff.
 
 ```bash
 curl -H "Authorization: Bearer $KST" https://keelson.example.com/api/v1/servers

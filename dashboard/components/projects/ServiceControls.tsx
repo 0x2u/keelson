@@ -20,7 +20,8 @@ import { useOpAction } from "@/components/useOpAction";
 import type { Ref, ServiceKind } from "@/contract/types";
 import { shortRef } from "@/lib/format";
 import { deployInputError, type ServiceAction, type ServiceActionId } from "@/lib/service-view-core";
-import { deploymentToast } from "@/lib/toast-core";
+import { isHandoff } from "@/lib/handoff-core";
+import { deploymentToast, handoffToast } from "@/lib/toast-core";
 import type { ActionIntent } from "@/lib/action-intent-core";
 
 
@@ -66,7 +67,7 @@ function DeployDialog({ serverId, service, recent, note, open, onOpenChange }: {
               () => deployAction(serverId, service, state.mode, state.value),
               (d) => {
                 onOpenChange(false);
-                openOutcome(deploymentToast("deploy", { deploymentId: d.id, service: service.service, from: service.version ? shortRef(service.version) : undefined, to: shortRef(d.version) }));
+                openOutcome(isHandoff(d) ? handoffToast(d) : deploymentToast("deploy", { deploymentId: d.id, service: service.service, from: service.version ? shortRef(service.version) : undefined, to: shortRef(d.version) }));
               },
             );
           }}

@@ -299,6 +299,11 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   ...operation("deployment_approve", "Deployment approved", "deployment", "Approved", "Could not approve"),
   ...operation("deployment_reject", "Deployment rejected", "deployment", "Rejected", "Could not reject"),
   ...operation("deployment_retry", "Deployment retried", "deployment", "Retried", "Could not retry"),
+  // A commit of a service that builds on another server (build.on): the dashboard carries it from the builder to the server that runs it, and only the dashboard knows.
+  handoff_start: event("Build handed to another server", "info", "deployment", withDetail("Started a build on another server")),
+  handoff_done: event("Image handed over", "info", "deployment", withDetail("Handed a built image to the server that runs it")),
+  handoff_failed: event("Handoff failed", "danger", "deployment", withDetail("A build handed to another server was not deployed")),
+  ...operation("handoff_cancel", "Handoff cancelled", "deployment", "Cancelled build handoff", "Could not cancel build handoff", { mirrored: false }),
   ...operation("service_start", "Service started", "change", "Started", "Could not start"),
   ...operation("service_stop", "Service stopped", "change", "Stopped", "Could not stop"),
   ...operation("service_restart", "Service restarted", "change", "Restarted", "Could not restart"),

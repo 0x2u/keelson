@@ -4,7 +4,9 @@ import path from "node:path";
 import { Agent } from "undici";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { AgentClient } from "@/lib/agent";
-import type { OpAuditEntry } from "@/lib/ops/context";
+import { toView, type HandoffRow } from "@/lib/handoff-core";
+import type { HandoffHost, HandoffRequest, OpAuditEntry } from "@/lib/ops/context";
+import { failure, ok } from "@/lib/ops/result";
 import { MAX_BODY_BYTES, signBody } from "@/lib/github-webhook-core";
 import { FakeAgent } from "./fake-agent";
 import { environment, meta, project, service, snapshot } from "./fixtures";
@@ -22,6 +24,29 @@ let audits: OpAuditEntry[];
 /** Delivery ids are made per test: the fake agent answers a repeated idempotency key with the first answer, across tests. */
 let prefix = 0;
 const SECRET = "whsec_test";
+const HANDOFF_ROW: HandoffRow = {
+  id: "h-0123456789ab",
+  createdAt: 1,
+  updatedAt: 1,
+  servingServerId: "s1",
+  servingServerName: "vps-1",
+  builderServerId: "b1",
+  builderServerName: "humand",
+  project: "shop",
+  service: "web",
+  env: "production",
+  sha: "a".repeat(40),
+  branch: "main",
+  committedAt: null,
+  trigger: "push",
+  actor: "github-webhook",
+  requestKey: null,
+  builderDeploymentId: "d-9",
+  servingDeploymentId: null,
+  version: null,
+  status: "building",
+  error: null,
+};
 const SHA = "a".repeat(40);
 const NEXT = "c".repeat(40);
 
@@ -129,6 +154,37 @@ describe("a push", () => {
     expect(audits[0]).toMatchObject({ actor: "github-webhook" });
     const [row] = recentDeliveries("s1", { project: "shop", service: "web", env: "production" });
     expect(row).toMatchObject({ outcome: "deployed", sha: SHA, branch: "main", repo: "acme/shop", deploymentId: expect.stringMatching(/^d-/) });
+  });
+
+  it("says a commit of a service that builds on another server is being built, not deployed, and sends nothing to the serving agent", async () => {
+    fake.state.projects[0].services[0].build_on = "humand";
+    const started: HandoffRequest[] = [];
+    const handoff: HandoffHost = {
+      start: async (request) => {
+        started.push(request);
+        return ok(toView({ ...HANDOFF_ROW, sha: request.sha, trigger: request.trigger }));
+      },
+      cancel: async () => failure("not_found", "no", 404),
+    };
+    const base = deps();
+    const out = await handle("push", push(), {}, deps({
+        context: (id) => {
+          const ctx = base.context(id);
+          return ctx && { ...ctx, handoff };
+        },
+      }));
+
+    expect(out.status).toBe(200);
+    expect(out.body).toMatchObject({
+      results: [{ target: "web@production", outcome: "deployed", detail: `push of ${SHA.slice(0, 7)}: Building ${SHA.slice(0, 7)} on humand (h-0123456789ab)`, handoff: { id: "h-0123456789ab", builder: "humand", builder_deployment_id: "d-9" } }],
+    });
+    expect(out.body.results).not.toEqual([expect.objectContaining({ deployment_id: expect.anything() })]);
+    expect(started).toMatchObject([{ builder: "humand", sha: SHA, branch: "main", trigger: "push", committedAt: "2026-11-20T10:00:00Z", actor: "github-webhook" }]);
+    expect(deployments()).toEqual([]);
+    expect(audits.map((a) => a.event)).toEqual(["handoff_start"]);
+    // A redelivery does not build it a second time.
+    const again = await handle("push", push());
+    expect(again.body).toMatchObject({ results: [{ outcome: "skipped" }] });
   });
 
   it("does nothing for a branch the trigger does not name, and says so", async () => {
