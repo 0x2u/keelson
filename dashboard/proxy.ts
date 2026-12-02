@@ -38,6 +38,9 @@ function isInstallReturn(url: URL): boolean {
   return url.pathname === "/settings/integrations" && url.searchParams.get("github") === "installed";
 }
 
+/** The pages that render "Connect GitHub", which posts the App manifest to github.com: the only pages whose forms may leave the dashboard. */
+const GITHUB_FORM_PAGES: readonly string[] = ["/settings/integrations", "/settings/connections"];
+
 /** A path inside /api/v1, with no dot segment that could lead out of it. */
 function isApiV1(pathname: string): boolean {
   return pathname.startsWith("/api/v1/") && !/(^|\/)(\.|%2e){1,2}(\/|$)/i.test(pathname) && !pathname.includes("\\");
@@ -61,7 +64,7 @@ export async function proxy(request: NextRequest) {
   }
 
   const nonce = newNonce();
-  const csp = contentSecurityPolicy(nonce, process.env.NODE_ENV === "development", pathname === "/settings/integrations" ? ["https://github.com"] : []);
+  const csp = contentSecurityPolicy(nonce, process.env.NODE_ENV === "development", GITHUB_FORM_PAGES.includes(pathname) ? ["https://github.com"] : []);
   const forwarded = new Headers(request.headers);
   forwarded.set("x-nonce", nonce);
   forwarded.set("x-pathname", pathname);
