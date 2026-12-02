@@ -38,7 +38,11 @@ func (c *containerActivator) pruneImages(ctx context.Context, r *Run) {
 // before it (up to keep_images in all), and every version that serves in another environment (the images of a repository
 // are shared by the environments that run it: a preview or a staging is not this service's to prune).
 func (c *containerActivator) keptVersions(ctx context.Context, r *Run) (map[string]bool, error) {
-	keep := r.Container().Run.ImagesToKeep()
+	return c.keptVersionsN(ctx, r, r.Container().Run.ImagesToKeep())
+}
+
+// keptVersionsN is keptVersions for a given number of images to keep (the service's own, or the builder's ceiling).
+func (c *containerActivator) keptVersionsN(ctx context.Context, r *Run, keep int) (map[string]bool, error) {
 	if keep < 1 {
 		keep = model.DefaultKeepImages
 	}

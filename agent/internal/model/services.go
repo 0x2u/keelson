@@ -241,7 +241,10 @@ type Build struct {
 	Database    bool              `yaml:"database"`
 	Platform    string            `yaml:"platform"`
 	SourceHosts []string          `yaml:"source_hosts"`
-	// On is the server that builds, when it is not the one that runs the service. An input, not a placement.
+	// On is the server that builds, when it is not the one that runs the service. An input, not a placement: the file is
+	// kept on both servers, and the server that runs the service does not build its commits itself. The builder builds the
+	// commit (with its own build variables, within its platform.build_limits), the image is handed to the server that runs
+	// the service, and a version is deployed there.
 	On string `yaml:"on"`
 }
 

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"slices"
 	"time"
 )
@@ -128,6 +129,56 @@ func (s *Server) BuildCeilings() BuildCeilings {
 		out.KeepImages = *l.KeepImages
 	}
 	return out
+}
+
+// Check refuses a build block that asks for more than the ceilings allow: a build made for another server runs the
+// operator's Dockerfile with the builder's resources, and the ceilings are what the builder's operator granted. Nothing is
+// clamped: a request above a ceiling is refused whole, with the first thing that is too much.
+func (c BuildCeilings) Check(b *Build) error {
+	if b == nil {
+		return nil
+	}
+	if m := b.MemoryBytes(); c.Memory > 0 && m > c.Memory {
+		return fmt.Errorf("the build asks for %s of memory and this server's ceiling is %s (platform.build_limits.memory)", ByteSize(m), ByteSize(c.Memory))
+	}
+	if n := b.CPUCount(); n > c.CPUs {
+		return fmt.Errorf("the build asks for %g CPUs and this server's ceiling is %g (platform.build_limits.cpus)", n, c.CPUs)
+	}
+	if t := b.TimeoutFor(); t > c.Timeout {
+		return fmt.Errorf("the build's timeout is %s and this server's ceiling is %s (platform.build_limits.timeout)", t, c.Timeout)
+	}
+	if m := b.MaxSourceBytes(); m > c.MaxSource {
+		return fmt.Errorf("the build accepts a source of %s and this server's ceiling is %s (platform.build_limits.max_source)", ByteSize(m), ByteSize(c.MaxSource))
+	}
+	for _, h := range b.SourceHostList() {
+		if !slices.Contains(c.SourceHosts, h) {
+			return fmt.Errorf("the build downloads its source from %s, which is not in this server's platform.build_limits.source_hosts", h)
+		}
+	}
+	if b.Network == BuildNetworkHost && !c.HostNetwork {
+		return fmt.Errorf("the build runs on the host network, which this server does not allow (platform.build_limits.host_network)")
+	}
+	return nil
+}
+
+// IsNamed reports whether this server is the one called name in a file (`build.on`, a placement): false for a server
+// that has no name, which can be none of them.
+func (s *Server) IsNamed(name string) bool { return s != nil && s.Name != "" && s.Name == name }
+
+// ByteSize is a number of bytes written for a person (1.5 GiB).
+type ByteSize int64
+
+func (n ByteSize) String() string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", int64(n))
+	}
+	div, exp := int64(unit), 0
+	for v := int64(n) / unit; v >= unit; v /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
 // RetentionPolicy is what the server keeps, every default filled in: the newest deployments of each service, and how long

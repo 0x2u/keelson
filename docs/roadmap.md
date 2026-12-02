@@ -117,7 +117,7 @@ Gaps today: no watching of base images or tags; updating an agent is a command; 
 | Replicas and balancing | `replicas`, health-based balancing, zero-downtime on more than one container |
 | Sources | GitLab, Gitea, Forgejo, polled Git |
 | Runtimes | Kubernetes and Nomad drivers; Docker Compose import |
-| Builds | BuildKit, build secrets, cache pruning, enforced build limits |
+| Builds | **Build on another machine (`build.on`), end to end: the dashboard asks the builder to build, the image moves to the serving server, the build runs where its database tunnel and secrets are (first, it blocks migrating projects that build against a database)**; BuildKit, build secrets, cache pruning, enforced build limits |
 | Proxy | Other drivers, TCP routes, OIDC and basic auth in front of a route |
 
 ## Suggested order

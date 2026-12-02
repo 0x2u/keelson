@@ -95,17 +95,26 @@ func (e *Engine) drive(ctx context.Context, r *Run) (string, error) {
 	bg := context.Background()
 	in, a := r.Instance, r.a
 
-	inputs, err := e.resolveInputs(in, true)
-	if err != nil {
-		var blocked *BlockedError
-		if errors.As(err, &blocked) {
-			return store.StatusBlocked, err
+	if in.BuildOnly {
+		// This server builds for another one. It holds none of the runtime inputs of a service it does not run (an
+		// environment file, a connection): the build reads its own build variables when it starts. What the builder's
+		// operator allows is checked first, before anything is downloaded.
+		if err := e.config().Server.BuildCeilings().Check(in.Container().Build); err != nil {
+			return store.StatusFailed, fmt.Errorf("refused: %w", err)
 		}
-		return store.StatusFailed, err
+	} else {
+		inputs, err := e.resolveInputs(in, true)
+		if err != nil {
+			var blocked *BlockedError
+			if errors.As(err, &blocked) {
+				return store.StatusBlocked, err
+			}
+			return store.StatusFailed, err
+		}
+		r.Inputs = inputs
+		r.Detail.Inputs = inputs.Hash
+		r.SaveDetail()
 	}
-	r.Inputs = inputs
-	r.Detail.Inputs = inputs.Hash
-	r.SaveDetail()
 
 	res := r.Resolution
 	rec := recipeOf(in)
@@ -135,6 +144,11 @@ func (e *Engine) drive(ctx context.Context, r *Run) (string, error) {
 	// build: make the version available here.
 	if err := e.stage(r, store.StepBuild, func() error { return a.Fetch(ctx, r) }); err != nil {
 		return store.StatusFailed, err
+	}
+
+	// The image is built and recorded: a server that only builds is done, and the image leaves for the server that runs it.
+	if in.BuildOnly {
+		return e.finishBuildOnly(ctx, r), nil
 	}
 
 	// before_activate: a backup, a migration. A rollback replays only the steps that ask for it.

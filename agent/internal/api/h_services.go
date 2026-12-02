@@ -34,7 +34,15 @@ func (s *Server) lookup(ctx context.Context, ref model.Ref) (model.Instance, err
 	if err != nil {
 		return model.Instance{}, err
 	}
-	for _, in := range instancesOf(s.d.Config.Current(), envs, ref.Project) {
+	cfg := s.d.Config.Current()
+	for _, in := range instancesOf(cfg, envs, ref.Project) {
+		if in.Ref == ref {
+			return in, nil
+		}
+	}
+	// A service another server runs and this one builds (build.on): it is not listed anywhere, but it can be deployed
+	// (a commit is built here and handed over) and its image exported.
+	for _, in := range cfg.BuildInstances() {
 		if in.Ref == ref {
 			return in, nil
 		}
@@ -114,6 +122,11 @@ func (s *Server) viewOf(ctx context.Context, ref model.Ref) (apitypes.ServiceVie
 	}
 	in, ok := snap.instance(ref)
 	if !ok {
+		for _, b := range s.d.Config.Current().BuildInstances() {
+			if b.Ref == ref {
+				return s.serviceView(ctx, snap, b)
+			}
+		}
 		return apitypes.ServiceView{}, store.ErrNotFound
 	}
 	return s.serviceView(ctx, snap, in)

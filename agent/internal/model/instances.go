@@ -18,6 +18,9 @@ type Instance struct {
 	Project *Project
 	Env     *Env
 	Service *Service
+	// BuildOnly marks a service this server builds for another one (see BuildEnvInstances): it is never run, routed or
+	// listed here, and a deployment of it ends when the image is built.
+	BuildOnly bool
 }
 
 // Enabled is false when the project, the environment or the service is stopped by its file.
@@ -65,6 +68,41 @@ func (c *Config) EnvInstances(p *Project, env *Env) []Instance {
 			continue
 		}
 		out = append(out, Instance{Ref: Of(p.Name, name, env.Name), Project: p, Env: env, Service: s})
+	}
+	return out
+}
+
+// BuildEnvInstances lists the services of one environment of p that this server only BUILDS: a container service whose
+// build block names this server (`build.on`) and that runs on another one. A deployment of such an instance builds the
+// image and stops there (see Instance.BuildOnly); the image is then handed to the server that runs the service. A service
+// that runs here builds here, whatever its `build.on` says.
+func (c *Config) BuildEnvInstances(p *Project, env *Env) []Instance {
+	if c.Server == nil || c.Server.Name == "" {
+		return nil
+	}
+	var out []Instance
+	for _, name := range sortedKeys(env.Services) {
+		s := env.Services[name]
+		ct, _ := s.Spec.(*Container)
+		if ct == nil || ct.Build == nil || ct.Build.On != c.Server.Name || s.Common() == nil || c.onThisServer(serverOf(env, s), c.Server) {
+			continue
+		}
+		out = append(out, Instance{Ref: Of(p.Name, name, env.Name), Project: p, Env: env, Service: s, BuildOnly: true})
+	}
+	return out
+}
+
+// BuildInstances lists the build-only instances of every declared environment, ordered like Instances.
+func (c *Config) BuildInstances() []Instance {
+	var out []Instance
+	for _, p := range c.Projects {
+		for _, name := range p.EnvNames() {
+			env, _ := p.Effective(name)
+			if env == nil || env.Generated {
+				continue
+			}
+			out = append(out, c.BuildEnvInstances(p, env)...)
+		}
 	}
 	return out
 }

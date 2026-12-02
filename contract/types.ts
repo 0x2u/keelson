@@ -1499,6 +1499,10 @@ export interface ServiceView extends Ref {
   triggers: TriggerSummary;
   /** Gate is "manual" when a deployment waits for an approval. */
   gate?: string;
+  /** BuildOn is the server that builds this service when it is not the one that answers (`build.on`): a deployment of a commit is built there, and the image is handed to this server. Empty when this server builds its own. */
+  build_on?: string;
+  /** BuildOnly is true on the server that builds a service it does not run: a deployment of it there builds the image and stops (nothing is activated), so that the image can be exported to the server that runs the service. */
+  build_only?: boolean;
   /** Job and Database are set for the kinds that have more to show. */
   job?: JobInfo;
   database?: DatabaseInfo;

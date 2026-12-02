@@ -156,6 +156,9 @@ func (e *Engine) control(ctx context.Context, ref model.Ref, what string, act fu
 	if err != nil {
 		return err
 	}
+	if in.BuildOnly {
+		return buildOnly(in, map[string]string{"start": "started", "stop": "stopped", "restart": "restarted"}[what])
+	}
 	a, err := e.activator(in)
 	if err != nil {
 		return err

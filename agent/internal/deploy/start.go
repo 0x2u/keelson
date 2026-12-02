@@ -36,6 +36,12 @@ func (e *Engine) instance(ctx context.Context, ref model.Ref) (Instance, error) 
 				return Instance{Instance: in, Server: cfg.Server}, nil
 			}
 		}
+		// A service another server runs and this one builds (build.on): its deployments build and stop here.
+		for _, in := range cfg.BuildEnvInstances(p, env) {
+			if in.Ref == ref {
+				return Instance{Instance: in, Server: cfg.Server}, nil
+			}
+		}
 	}
 	return Instance{}, fmt.Errorf("%w: %s", ErrUnknownService, ref)
 }
@@ -80,6 +86,12 @@ func (e *Engine) start(ctx context.Context, in Instance, req Request, res *Resol
 	if !in.Enabled() {
 		return "", nil, &StoppedError{Ref: in.Ref}
 	}
+	if in.BuildOnly && req.SHA == "" {
+		return "", nil, fmt.Errorf("%w: %s is run by another server, so only a commit can be deployed here (it is built and handed over)", ErrBuildOnly, in.Ref)
+	}
+	if ct := in.Container(); ct != nil && !in.BuildOnly && req.SHA != "" && ct.Build != nil && ct.Build.On != "" && !e.config().Server.IsNamed(ct.Build.On) {
+		return "", nil, fmt.Errorf("%w: %s is built on %s (build.on): that server builds the commit and hands the image over, then a version is deployed here; remove build.on from the file to build on this server", ErrBuiltElsewhere, in.Ref, ct.Build.On)
+	}
 	if err := checkSource(in, req); err != nil {
 		return "", nil, err
 	}
@@ -119,7 +131,7 @@ func (e *Engine) start(ctx context.Context, in Instance, req Request, res *Resol
 	e.mu.Unlock()
 	e.publish(dep)
 
-	if gated(in) && req.Trigger != TriggerRollback {
+	if gated(in) && !in.BuildOnly && req.Trigger != TriggerRollback {
 		if err := e.st.RequestApproval(ctx, dep.ID, e.now()); err != nil {
 			e.finishCancelled(dep.ID, "the approval could not be requested: "+err.Error())
 			return "", nil, err
@@ -141,6 +153,9 @@ func (e *Engine) Rollback(ctx context.Context, ref model.Ref, actor string) (id 
 	in, err := e.instance(ctx, ref)
 	if err != nil {
 		return "", nil, err
+	}
+	if in.BuildOnly {
+		return "", nil, buildOnly(in, "rolled back")
 	}
 	a, err := e.activator(in)
 	if err != nil {
@@ -180,6 +195,9 @@ func (e *Engine) Promote(ctx context.Context, from model.Ref, toEnv, actor strin
 	to, err := e.instance(ctx, model.Of(from.Project, from.Service, toEnv))
 	if err != nil {
 		return "", nil, err
+	}
+	if src.BuildOnly || to.BuildOnly {
+		return "", nil, buildOnly(src, "promoted")
 	}
 	if from.Env == to.Ref.Env {
 		return "", nil, fmt.Errorf("%w: %s is already in %s", ErrInvalidTarget, from, toEnv)
