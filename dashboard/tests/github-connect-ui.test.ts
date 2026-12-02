@@ -72,7 +72,9 @@ describe("the Integrations page", () => {
     expect(main(html)).not.toContain("Disconnect");
     expect(main(html)).not.toContain("Payload URL");
     expect(main(html)).not.toContain("Paste the App ID");
-    expect(html).toMatch(/Name of the GitHub App[\s\S]*value="Keelson [0-9a-f]{6}"/);
+    // The name is left empty: the action generates a free one when the button is pressed with no option touched.
+    expect(html).toContain("Options: name and owner of the App");
+    expect(html).not.toMatch(/Name of the GitHub App[\s\S]*value="Keelson /);
     // Everything manual is still there, in the collapsed section.
     const manual = advanced(html);
     for (const text of ["Create the App with the least access it needs", "Save the App", "Fine-grained access token", "GitHub webhook", "Generate a secret", "Payload URL"]) expect(manual, text).toContain(text);

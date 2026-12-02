@@ -1,5 +1,7 @@
 "use client";
 
+import { ChevronDownIcon } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import Link from "next/link";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { startGithubConnectAction, type ConnectState } from "@/app/github-connect-actions";
@@ -15,7 +17,7 @@ import { StepUpAction } from "@/components/unlock";
  * so submits itself, so GitHub's own page opens in this tab. When an App already exists, creating another replaces it
  * and the form also asks for the explicit confirmation and the password.
  */
-export function GithubConnectForm({ defaultName, replacing, disabledReason }: { defaultName: string; replacing: boolean; disabledReason: string | null }) {
+export function GithubConnectForm({ replacing, disabledReason }: { replacing: boolean; disabledReason: string | null }) {
   const [state, action, pending] = useActionState<ConnectState, FormData>(startGithubConnectAction, {});
   const [account, setAccount] = useState<"user" | "org">("user");
   const id = useId();
@@ -51,30 +53,40 @@ export function GithubConnectForm({ defaultName, replacing, disabledReason }: { 
   return (
     <>
       <form action={action} noValidate className="grid gap-4">
-        <TextField
-          id={`${id}-name`}
-          name="name"
-          label="Name of the GitHub App"
-          help="Names are unique across GitHub, so a short suffix is added. Change it if you like."
-          defaultValue={defaultName}
-          maxLength={34}
-          autoComplete="off"
-          spellCheck={false}
-          className="max-w-sm"
-        />
-        <FieldShell id={`${id}-account`} label="Create it under" group>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="radio" name="account" value="user" checked={account === "user"} onChange={() => setAccount("user")} className="size-4 accent-primary" />
-            My GitHub account
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="radio" name="account" value="org" checked={account === "org"} onChange={() => setAccount("org")} className="size-4 accent-primary" />
-            An organization
-          </label>
-          {account === "org" && (
-            <TextField id={`${id}-org`} name="org" label="Organization login" placeholder="my-company" autoComplete="off" spellCheck={false} mono className="max-w-xs pl-6" />
-          )}
-        </FieldShell>
+        <Collapsible className="grid gap-4">
+          <CollapsibleTrigger asChild>
+            <button type="button" className="group flex w-fit items-center gap-1.5 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+              <ChevronDownIcon aria-hidden className="size-4 transition-transform group-data-[state=open]:rotate-180" />
+              Options: name and owner of the App
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent forceMount className="grid gap-4 data-[state=closed]:hidden">
+            <TextField
+              id={`${id}-name`}
+              name="name"
+              label="Name of the GitHub App"
+              help="Leave it empty for a generated name: names are unique across GitHub."
+              placeholder="Keelson, plus a short random suffix"
+              maxLength={34}
+              autoComplete="off"
+              spellCheck={false}
+              className="max-w-sm"
+            />
+            <FieldShell id={`${id}-account`} label="Create it under" group>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="radio" name="account" value="user" checked={account === "user"} onChange={() => setAccount("user")} className="size-4 accent-primary" />
+                My GitHub account
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="radio" name="account" value="org" checked={account === "org"} onChange={() => setAccount("org")} className="size-4 accent-primary" />
+                An organization
+              </label>
+              {account === "org" && (
+                <TextField id={`${id}-org`} name="org" label="Organization login" placeholder="my-company" autoComplete="off" spellCheck={false} mono className="max-w-xs pl-6" />
+              )}
+            </FieldShell>
+          </CollapsibleContent>
+        </Collapsible>
         {replacing && (
           <div className="grid gap-3 rounded-lg border border-warning/30 bg-warning/5 p-3">
             <p className="text-sm font-medium">This replaces the current GitHub App</p>

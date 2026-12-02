@@ -10,12 +10,15 @@ import {
   refOf,
   withDashboardTypes,
   type ConnectionsPage,
+  type GithubStart,
   type PickerData,
   type ServerPresence,
   type StoredConnection,
 } from "@/lib/connections-core";
 import { sqliteConnectionStore, type ConnectionStore } from "@/lib/connections-store";
 import { fleetSnapshots } from "@/lib/fleet-cache";
+import { connectBase } from "@/lib/github-connect";
+import { githubAppSummary } from "@/lib/integrations";
 import { expectedFingerprint } from "@/lib/fingerprint";
 import type { LibraryContext, ServerTarget } from "@/lib/ops/connections";
 import { getCredentials, listServers } from "@/lib/servers";
@@ -52,6 +55,12 @@ export async function libraryContext(): Promise<LibraryContext> {
   };
 }
 
+/** Whether "Connect GitHub" can start from the connections dialog, and whether it would replace the App that exists. */
+export function githubStart(): GithubStart {
+  const base = connectBase();
+  return { replacing: githubAppSummary() !== null, disabledReason: base.ok ? null : base.error };
+}
+
 /** What the page of connections shows: the library joined with what each server reports, from the fleet cache. */
 export async function loadConnectionsPage(): Promise<ConnectionsPage> {
   const [types, snapshots] = await Promise.all([connectionTypes(), fleetSnapshots()]);
@@ -85,10 +94,12 @@ export async function loadConnectionsPage(): Promise<ConnectionsPage> {
     rows: connectionRows(stored, types, presences),
     foreign: foreignConnections(stored, snapshots.filter((s) => s.reach === "up").map((s) => ({ id: s.server.id, name: s.server.name, views: s.connections }))),
     servers: [...registered.values()].map((s) => ({ id: s.id, name: s.name, reachable: snapshotOf.get(s.id)?.reach === "up" })),
+    github: githubStart(),
   };
 }
 
 /** What a picker for a slot needs: the accepted types and the connections to choose from. */
 export async function loadPickerData(slot: string, serverId?: string): Promise<PickerData> {
-  return pickerData(libraryStore().list(), await connectionTypes(), slot, serverId);
+  const data = pickerData(libraryStore().list(), await connectionTypes(), slot, serverId);
+  return data.types.some((t) => t.name === "github") ? { ...data, github: githubStart() } : data;
 }

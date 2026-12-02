@@ -20,7 +20,7 @@ curl -fsSL https://github.com/0x2u/keelson/releases/latest/download/install.sh |
 
 Without `--domain` the dashboard only listens on `127.0.0.1:3000`. That is enough to look around from the same machine (or through `ssh -L 3000:127.0.0.1:3000 <machine>`), but it cannot connect other servers. Other options are `--dir` (default `/opt/keelson`) and `--version`.
 
-The script installs the compose files, starts the dashboard, and prints the address and a one-time setup token. If you lose the output, the token is in the container log:
+The script installs the compose files, starts the dashboard, and prints a setup link that carries a one-time token (the part after `#` never leaves your browser). If you lose the output, the token is in the container log:
 
 ```bash
 cd /opt/keelson && docker compose logs dashboard | grep "setup token"
@@ -28,13 +28,15 @@ cd /opt/keelson && docker compose logs dashboard | grep "setup token"
 
 ## 2. First sign-in
 
-Open the address and enter the setup token. Then:
+Open the setup link the installer printed; with the plain address instead, enter the setup token. Then:
 
 1. Choose the admin password (at least 12 characters).
 2. Download the recovery file and keep it somewhere safe, away from this machine. It holds the master key that encrypts the credentials the dashboard stores.
 3. Add a second factor (an authenticator app or a passkey), or skip it for now. You can do it later in *Settings, Security*.
 
 More in [Hosting the dashboard](./hosting.md).
+
+Home then lists what is left to do, in order: add a server, create the first project, and three optional steps (connect GitHub, protect sign-in, keep a backup copy). The list is worked out from what exists and goes away once the first project does.
 
 ## 3. Connect a server
 

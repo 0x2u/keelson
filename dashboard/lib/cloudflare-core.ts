@@ -182,3 +182,16 @@ export function conflictValue(existing: readonly CfRecord[]): string {
 export function recordLine(type: string, hostname: string, content: string, proxied: boolean): string {
   return `${type} ${hostname} -> ${content}, ${proxied ? "proxied" : "DNS only"}`;
 }
+
+/**
+ * Cloudflare's token page with the permissions Keelson needs already chosen (Zone read to list the zones, DNS edit to write the
+ * records of a route's host): its "API token template" URL, https://developers.cloudflare.com/fundamentals/api/how-to/account-owned-token-template/.
+ * It only fills the form in: the person still checks it and creates the token, and Cloudflare shows the value once.
+ */
+export function cloudflareTokenUrl(): string {
+  const permissions = JSON.stringify([
+    { key: "zone", type: "read" },
+    { key: "dns", type: "edit" },
+  ]);
+  return `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(permissions)}&accountId=*&zoneId=all&name=${encodeURIComponent("Keelson")}`;
+}

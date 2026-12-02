@@ -492,6 +492,12 @@ export interface AssignableServer {
   reachable: boolean;
 }
 
+/** What the creation dialog needs to start "Connect GitHub" in place of the manual form: why it cannot start, and whether it replaces an App. */
+export interface GithubStart {
+  replacing: boolean;
+  disabledReason: string | null;
+}
+
 /** What the page of connections shows. */
 export interface ConnectionsPage {
   /** The registry's types; empty when no server answers, which the page says. */
@@ -499,6 +505,7 @@ export interface ConnectionsPage {
   rows: ConnectionRow[];
   foreign: ForeignConnection[];
   servers: AssignableServer[];
+  github: GithubStart;
 }
 
 /** What a picker needs, as plain data a client component can hold: the accepted types (the forms to add a connection are derived from them) and the existing connections to choose from. */
@@ -508,6 +515,8 @@ export interface PickerData {
   serverId?: string;
   types: ConnectionType[];
   options: { ref: string; type: string; summary: string; assigned: boolean }[];
+  /** Present when a GitHub connection can be added from this slot: the dialog connects through GitHub's own flow. */
+  github?: GithubStart;
 }
 
 export function pickerData(stored: readonly StoredConnection[], types: readonly ConnectionType[], slot: string, serverId?: string): PickerData {

@@ -104,7 +104,7 @@ export function ConnectionsList({ page }: { page: ConnectionsPage }) {
         </section>
       )}
 
-      {dialog?.kind === "create" && <ConnectionDialog mode="create" types={page.types} servers={page.servers} onClose={close} />}
+      {dialog?.kind === "create" && <ConnectionDialog mode="create" types={page.types} servers={page.servers} github={page.github} onClose={close} />}
       {dialog?.kind === "edit" && row && rowType && <ConnectionDialog mode="edit" type={rowType} row={row} onClose={close} />}
       {dialog?.kind === "servers" && row && <ServersDialog row={row} servers={page.servers} onClose={close} />}
       {dialog?.kind === "delete" && row && <DeleteConnectionDialog row={row} onClose={close} />}

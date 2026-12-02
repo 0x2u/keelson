@@ -105,6 +105,7 @@ export function ConnectionPicker({ id, label, data, servers = [], value, onChang
           types={data.types}
           servers={data.serverId === undefined ? servers : []}
           assignTo={data.serverId === undefined ? [] : [data.serverId]}
+          github={data.github}
           onClose={() => setAdding(false)}
           onDone={(ref) => void onChange(ref)}
         />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CloudflareError, conflictValue, explainFailure, parseRecords, parseVerify, parseZones, planRecord, recordLine, zoneFor, type CfRecord, type CfZone } from "@/lib/cloudflare-core";
+import { CloudflareError, cloudflareTokenUrl, conflictValue, explainFailure, parseRecords, parseVerify, parseZones, planRecord, recordLine, zoneFor, type CfRecord, type CfZone } from "@/lib/cloudflare-core";
 
 const zone = (name: string): CfZone => ({ id: `id-${name}`, name });
 const record = (type: string, content: string, over: Partial<CfRecord> = {}): CfRecord => ({ id: `r-${type}-${content}`, type, name: "app.example.com", content, proxied: false, ttl: 1, ...over });
@@ -139,5 +139,19 @@ describe("what Cloudflare answers", () => {
     expect(parseRecords([{ id: "r1", type: "a", name: "App.Example.com", content: "1.2.3.4" }])).toEqual([{ id: "r1", type: "A", name: "app.example.com", content: "1.2.3.4", proxied: false, ttl: 1 }]);
     expect(() => parseZones([{ nope: 1 }])).toThrow(CloudflareError);
     expect(() => parseRecords("x")).toThrow(CloudflareError);
+  });
+});
+
+describe("cloudflareTokenUrl", () => {
+  it("opens the token form with exactly the permissions Keelson uses, for all accounts and zones", () => {
+    const url = new URL(cloudflareTokenUrl());
+    expect(url.origin + url.pathname).toBe("https://dash.cloudflare.com/profile/api-tokens");
+    expect(JSON.parse(url.searchParams.get("permissionGroupKeys") ?? "")).toEqual([
+      { key: "zone", type: "read" },
+      { key: "dns", type: "edit" },
+    ]);
+    expect(url.searchParams.get("accountId")).toBe("*");
+    expect(url.searchParams.get("zoneId")).toBe("all");
+    expect(url.searchParams.get("name")).toBe("Keelson");
   });
 });

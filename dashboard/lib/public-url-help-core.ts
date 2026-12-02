@@ -5,7 +5,19 @@
  * serves the dashboard and `KEELSON_PUBLIC_URL` goes into `dashboard.env`, which compose.yaml reads when it exists.
  */
 
-export const INSTALL_WITH_DOMAIN = "curl -fsSL https://github.com/0x2u/keelson/releases/latest/download/install.sh | sudo sh -s -- --domain keelson.example.com";
+const INSTALL_URL = "https://github.com/0x2u/keelson/releases/latest/download/install.sh";
+
+/** The name as the installer accepts it (install.sh: letters, digits, dots and dashes, at least one dot, no edge dot or dash): the one place the two must agree. */
+export function cleanDomain(raw: string): string | null {
+  const domain = raw.trim().toLowerCase();
+  if (domain === "" || /[^a-z0-9.-]/.test(domain) || /^[.-]|[.-]$|\.\./.test(domain) || !domain.includes(".")) return null;
+  return domain;
+}
+
+/** The command that gives a running dashboard an https address, with the name already in it. */
+export function installWithDomain(domain: string): string {
+  return `curl -fsSL ${INSTALL_URL} | sudo sh -s -- --domain ${domain}`;
+}
 
 /** The folder the installer uses unless it was told another with `--dir`. */
 export const INSTALL_DIR = "/opt/keelson";

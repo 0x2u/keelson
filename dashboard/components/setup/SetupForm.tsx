@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { completeSetupAction, type SetupState } from "@/app/setup/actions";
 import { TextField } from "@/components/forms/fields";
 import { PasswordField } from "@/components/PasswordField";
@@ -18,6 +18,17 @@ export function SetupForm() {
   const [submitted, setSubmitted] = useState(false);
   // What the server said stands until that field is edited again.
   const [edited, setEdited] = useState<Partial<Record<"token" | "password" | "confirm", boolean>>>({});
+  // The installer prints a link that carries the token after the "#": it never reaches a server or a log, and is taken out of the address bar.
+  const [fromLink, setFromLink] = useState(false);
+  useEffect(() => {
+    const found = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    if (found) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the hash only exists in the browser: it cannot be read during the server render
+      setToken(found);
+      setFromLink(true);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  }, []);
 
   const local = setupErrors({ token, password, confirm });
   // A field's own problem shows once the field has been typed in, or on every field after a send that was held back.
@@ -42,27 +53,34 @@ export function SetupForm() {
       }}
     >
       {state.error && <Notice title="Setup not possible">{state.error}</Notice>}
-      <TextField
-        id="token"
-        name="token"
-        label="Setup token"
-        help={
-          <>
-            Printed in the container log each time the dashboard starts: the line that begins <span className="font-mono">Keelson setup token</span>. On the server, run{" "}
-            <span className="font-mono break-all">{SETUP_TOKEN_COMMAND}</span> (in the folder the installer used, <span className="font-mono">{INSTALL_DIR}</span> by default).
-          </>
-        }
-        error={tokenError}
-        value={token}
-        onChange={(next) => {
-          setToken(next);
-          setEdited((e) => ({ ...e, token: true }));
-        }}
-        autoFocus
-        autoCapitalize="none"
-        autoCorrect="off"
-        mono
-      />
+      {fromLink && !state.errors?.token ? (
+        <>
+          <input type="hidden" name="token" value={token} />
+          <p className="text-sm text-muted-foreground">The setup token came with the link you opened. Choose the admin password for this dashboard.</p>
+        </>
+      ) : (
+        <TextField
+          id="token"
+          name="token"
+          label="Setup token"
+          help={
+            <>
+              Printed in the container log each time the dashboard starts: the line that begins <span className="font-mono">Keelson setup token</span>. On the server, run{" "}
+              <span className="font-mono break-all">{SETUP_TOKEN_COMMAND}</span> (in the folder the installer used, <span className="font-mono">{INSTALL_DIR}</span> by default).
+            </>
+          }
+          error={tokenError}
+          value={token}
+          onChange={(next) => {
+            setToken(next);
+            setEdited((e) => ({ ...e, token: true }));
+          }}
+          autoFocus
+          autoCapitalize="none"
+          autoCorrect="off"
+          mono
+        />
+      )}
       <PasswordField
         id="password"
         name="password"

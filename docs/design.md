@@ -1,9 +1,10 @@
 # UI guidelines
 
-Rules for the dashboard's screens, for anyone changing them. The dashboard is what the operator opens during an incident, so it should be dense, quick and honest about state.
+Rules for the dashboard's screens, for anyone changing them. The dashboard is what the operator opens during an incident, so it should be dense, quick and honest about state. It is also what a person meets on the first day, so the way in must be easy, calm and good to look at.
 
 ## Principles
 
+0. Made for a person. Setup and configuration screens are for a human, not for a machine: nothing is asked that Keelson can find out, detect or generate itself. Nobody has to copy a value from one site and paste it into a field; the integration talks to the provider's API, asks for one approval and fills the rest. Choices come as pictures, names and presets, not as bare text fields. The detailed form exists, folded under *Advanced*, for the person who wants every field. A screen that is hard to understand or ugly is a defect like a bug.
 1. State first. The top of a page says whether things are fine. Every resource has a live status (running, deploying, degraded, down, unknown). When data is stale or a stream is lost, the page says so instead of showing old values as current.
 2. Show the cause. An error says what failed, why, and what to try. A deployment failure links to its log. No bare "Something went wrong".
 3. Every action answers: a pending state on the control itself, a toast with the outcome, a link to what was created.

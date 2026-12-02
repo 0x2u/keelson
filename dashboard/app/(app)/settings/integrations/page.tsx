@@ -16,7 +16,7 @@ import { GithubAppError, installationOverview, invalidateInstalledRepos } from "
 import { listZones } from "@/lib/cloudflare";
 import { CloudflareError } from "@/lib/cloudflare-core";
 import { connectBase } from "@/lib/github-connect";
-import { FAILURES, defaultAppName, isFailureCode } from "@/lib/github-connect-core";
+import { FAILURES, isFailureCode } from "@/lib/github-connect-core";
 import { webhookUrl } from "@/lib/github-webhook-core";
 import { cloudflareSummary, cloudflareToken, githubAppSummary, githubConnection, webhookSecretSince } from "@/lib/integrations";
 
@@ -96,7 +96,6 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           app={app ? { appId: app.appId, slug: app.slug, name: app.name, owner: app.owner } : null}
           installations={installations}
           error={error}
-          defaultName={defaultAppName()}
           publicUrlProblem={base.ok ? null : base.error}
           replacing={app !== null}
         />

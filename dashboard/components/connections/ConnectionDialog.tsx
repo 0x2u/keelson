@@ -5,6 +5,7 @@ import { useId, useState, type FormEvent } from "react";
 import { reportOutcome } from "@/components/connections/report";
 import { createConnectionAction, rotateConnectionAction, updateConnectionAction } from "@/app/connections-actions";
 import { ConnectionFields } from "@/components/connections/ConnectionFields";
+import { GithubConnectForm } from "@/components/connections/GithubConnectForm";
 import { CheckboxField, FieldShell, SelectField, TextField } from "@/components/forms/fields";
 import { Notice } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { StepUpAction } from "@/components/unlock";
 import type { ConnectionType } from "@/contract/types";
 import { draftOf, emptyDraft, messagesByField, messagesOfRefusal, submission, type Draft } from "@/lib/connection-form-core";
-import { connectionRef, type AssignableServer, type ConnectionRow } from "@/lib/connections-core";
+import { connectionRef, type AssignableServer, type ConnectionRow, type GithubStart } from "@/lib/connections-core";
 
 /** What a dialog is opened for: a new connection of one of these types, or the one in `row`. */
 export type ConnectionDialogProps = { onClose: () => void; onDone?: (ref: string) => void } & (
@@ -24,6 +25,8 @@ export type ConnectionDialogProps = { onClose: () => void; onDone?: (ref: string
       initialType?: string;
       /** Servers ticked at first: the server a picker is opened for. */
       assignTo?: string[];
+      /** From `githubStart()`: when present, adding a GitHub connection uses GitHub's own flow instead of the manual fields. */
+      github?: GithubStart;
     }
   | { mode: "edit"; type: ConnectionType; row: ConnectionRow }
 );
@@ -50,8 +53,42 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [manual, setManual] = useState(false);
 
   if (!type) return null;
+
+  const pickType = (v: string) => {
+    setTypeName(v);
+    setManual(false);
+    setDraft({ ...emptyDraft(), name: draft.name });
+    setErrors({});
+  };
+  const typeSelect =
+    creating && props.types.length > 1 ? <SelectField id={`${base}-type`} label="Type" value={typeName} onChange={pickType} options={props.types.map((t) => ({ value: t.name, label: t.name }))} /> : null;
+
+  // GitHub is connected through its own flow: one button, no field to fill. The manual form stays one click away.
+  if (creating && props.github && type.name === "github" && !manual) {
+    return (
+      <Dialog open onOpenChange={close}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Add a connection</DialogTitle>
+            <DialogDescription>Connect GitHub to build and deploy from your repositories. Keelson creates the GitHub App for you and asks you to approve it on GitHub.</DialogDescription>
+          </DialogHeader>
+          {typeSelect}
+          <GithubConnectForm replacing={props.github.replacing} disabledReason={props.github.disabledReason} />
+          <DialogFooter className="sm:justify-between">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setManual(true)}>
+              Enter a token or App details by hand
+            </Button>
+            <Button type="button" variant="outline" onClick={() => props.onClose()}>
+              Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
   const visible = (field: string): string | undefined => (submitted ? errors[field] : undefined);
 
   function close(open: boolean) {
@@ -122,18 +159,11 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
           )}
           {problems > 0 && failure === null && <Notice title="Not saved yet">{problems === 1 ? "One field needs attention." : `${problems} fields need attention.`}</Notice>}
 
-          {creating && props.types.length > 1 && (
-            <SelectField
-              id={`${base}-type`}
-              label="Type"
-              value={typeName}
-              onChange={(v) => {
-                setTypeName(v);
-                setDraft({ ...emptyDraft(), name: draft.name });
-                setErrors({});
-              }}
-              options={props.types.map((t) => ({ value: t.name, label: t.name }))}
-            />
+          {typeSelect}
+          {creating && props.github && type.name === "github" && (
+            <Notice tone="info" title="You can connect GitHub in one click instead" action={<Button type="button" variant="outline" size="sm" onClick={() => setManual(false)}>Connect with GitHub</Button>}>
+              Keelson creates the GitHub App for you, so there is nothing to paste.
+            </Notice>
           )}
 
           {creating && (

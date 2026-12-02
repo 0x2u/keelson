@@ -9,8 +9,10 @@ import { StatusBadge } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { filterHref, parseFilter } from "@/lib/activity-core";
 import { cantTell, firstLine } from "@/lib/attention-core";
+import { GetStarted } from "@/components/home/GetStarted";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { homeMatrix, recentEvents, type RecentEvent } from "@/lib/home-core";
+import { getStarted, type StartedInput } from "@/lib/get-started-core";
 import { deploymentStatus, jobRunStatus } from "@/lib/status-core";
 import { cn } from "@/lib/utils";
 
@@ -54,11 +56,12 @@ function RecentRow({ e }: { e: RecentEvent }) {
  * The home page: the projects x environments matrix, with what is wrong said in the cell that has it, and the last events
  * under it. A server that does not answer shows as such in the cells of its projects.
  */
-export function HomeView({ snapshots, now, generatedAt }: { snapshots: ServerSnapshot[]; now: number; generatedAt: number }) {
+export function HomeView({ snapshots, now, generatedAt, setup }: { snapshots: ServerSnapshot[]; now: number; generatedAt: number; setup: Pick<StartedInput, "secured" | "github" | "backedUp"> }) {
   const matrix = homeMatrix(snapshots, now);
   const events = recentEvents(snapshots, now, 5);
-  const empty = snapshots.length === 0;
   const silent = snapshots.filter((s) => s.reach === "down").map((s) => ({ name: s.server.name, ...(s.error ? { error: s.error } : {}) }));
+  // A new installation gets the list of steps. Servers that exist but do not answer are a different message: the page cannot say whether there is a project.
+  const started = silent.length > 0 && matrix.rows.length === 0 ? null : getStarted({ servers: snapshots.length, projects: matrix.rows.length, ...setup });
 
   return (
     <>
@@ -67,19 +70,21 @@ export function HomeView({ snapshots, now, generatedAt }: { snapshots: ServerSna
         actions={
           <>
             <LiveRefresh generatedAt={generatedAt} />
-            {!empty && (
-              <Button asChild>
-                <Link href="/projects/new">New project</Link>
-              </Button>
+            {started === null && (
+              <>
+                <Button asChild>
+                  <Link href="/projects/new">New project</Link>
+                </Button>
+                <Button asChild variant="outline">
+                  <Link href="/servers/new">Add server</Link>
+                </Button>
+              </>
             )}
-            <Button asChild variant={empty ? "default" : "outline"}>
-              <Link href="/servers/new">Add server</Link>
-            </Button>
           </>
         }
       />
-      {empty ? (
-        <p className="max-w-prose text-sm text-muted-foreground">No servers yet. Run one command on a server and its Keelson agent connects out to this dashboard.</p>
+      {started !== null ? (
+        <GetStarted steps={started} />
       ) : (
         <div className="space-y-10">
           {matrix.rows.length === 0 ? (

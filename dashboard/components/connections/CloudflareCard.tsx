@@ -12,8 +12,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { TextField } from "@/components/forms/fields";
 import { StepUpAction } from "@/components/unlock";
 import { toastCopy } from "@/lib/toast-core";
-
-const TOKENS_PAGE = "https://dash.cloudflare.com/profile/api-tokens";
+import { cloudflareTokenUrl } from "@/lib/cloudflare-core";
 
 export interface CloudflareView {
   connectedAt: number;
@@ -130,24 +129,16 @@ export function CloudflareCard({ connection, zones, error }: { connection: Cloud
           </>
         ) : (
           <>
-            <div className="rounded-lg border bg-muted/40 p-3 text-sm">
-              <p className="font-medium">Create a token with the least access it needs</p>
-              <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
-                <li>
-                  Open{" "}
-                  <a href={TOKENS_PAGE} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline">
-                    Cloudflare&apos;s API tokens page <ExternalLinkIcon aria-hidden className="size-3" />
-                  </a>
-                  , then <span className="font-medium text-foreground">Create Token</span> and <span className="font-medium text-foreground">Create Custom Token</span>.
-                </li>
-                <li>
-                  Permissions: <span className="font-medium text-foreground">Zone → Zone → Read</span> and <span className="font-medium text-foreground">Zone → DNS → Edit</span>.
-                </li>
-                <li>
-                  Zone resources: <span className="font-medium text-foreground">Include</span> only the zones you serve routes on (or all zones of the account).
-                </li>
-                <li>Continue to the summary, create the token and paste it below. Cloudflare shows it once.</li>
-              </ol>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border bg-muted/40 p-4">
+              <Button asChild>
+                <a href={cloudflareTokenUrl()} target="_blank" rel="noreferrer noopener">
+                  Create the token on Cloudflare <ExternalLinkIcon aria-hidden className="size-4" />
+                </a>
+              </Button>
+              <p className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
+                Cloudflare opens with the permissions already chosen: read the zones, edit DNS. Press <span className="font-medium text-foreground">Continue to summary</span>, then{" "}
+                <span className="font-medium text-foreground">Create Token</span>, and paste the token below. Narrow it to the zones you serve there if you like.
+              </p>
             </div>
             <TokenForm replacing={connection !== null} onDone={() => setReplacing(false)} />
             {replacing && (

@@ -42,7 +42,6 @@ export interface GithubIntegrationCardProps {
   installations: InstallationsView | null;
   /** Why the installations could not be read (GitHub unreachable, credentials refused). */
   error: string | null;
-  defaultName: string;
   /** Set when KEELSON_PUBLIC_URL is missing or not https: Connect GitHub is off and this says why. */
   publicUrlProblem: string | null;
   /** A webhook secret or an App already exists, so connecting replaces them. */
@@ -74,7 +73,7 @@ function RefreshButton() {
  * GitHub, in one card: Connect GitHub when nothing is set up, the way to install the App when it is not installed
  * anywhere yet, and the App with its repositories once it is. The manual credentials live under Advanced.
  */
-export function GithubIntegrationCard({ app, installations, error, defaultName, publicUrlProblem, replacing }: GithubIntegrationCardProps) {
+export function GithubIntegrationCard({ app, installations, error, publicUrlProblem, replacing }: GithubIntegrationCardProps) {
   const [confirming, setConfirming] = useState<"remove" | "replace" | null>(null);
   const [removing, startTransition] = useTransition();
 
@@ -108,7 +107,7 @@ export function GithubIntegrationCard({ app, installations, error, defaultName, 
         {app === null ? (
           <>
             <p className="text-sm text-muted-foreground">{WHAT_IS_REQUESTED}</p>
-            <GithubConnectForm defaultName={defaultName} replacing={replacing} disabledReason={publicUrlProblem} />
+            <GithubConnectForm replacing={replacing} disabledReason={publicUrlProblem} />
           </>
         ) : (
           <>
@@ -217,7 +216,7 @@ export function GithubIntegrationCard({ app, installations, error, defaultName, 
             <DialogTitle>Create a new GitHub App</DialogTitle>
             <DialogDescription>{WHAT_IS_REQUESTED}</DialogDescription>
           </DialogHeader>
-          <GithubConnectForm defaultName={defaultName} replacing disabledReason={publicUrlProblem} />
+          <GithubConnectForm replacing disabledReason={publicUrlProblem} />
         </DialogContent>
       </Dialog>
     </Card>

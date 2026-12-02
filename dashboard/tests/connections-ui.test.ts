@@ -40,7 +40,7 @@ const stored = (over: Partial<StoredConnection> & Pick<StoredConnection, "type" 
 const view = (over: Partial<ConnectionView> = {}): ConnectionView => ({ name: "telegram/ops", type: "telegram", defined: true, fields: { chat_id: "42" }, secrets_set: ["token"], missing: [], fingerprint: "x", used_by: [], ...over });
 
 function page(rows: StoredConnection[], presences: Parameters<typeof connectionRows>[2] = () => [], foreign: ConnectionsPage["foreign"] = []): ConnectionsPage {
-  return { types, rows: connectionRows(rows, types, presences), foreign, servers: [{ id: "s1", name: "vps-1", reachable: true }] };
+  return { types, rows: connectionRows(rows, types, presences), foreign, servers: [{ id: "s1", name: "vps-1", reachable: true }], github: { replacing: false, disabledReason: null } };
 }
 
 describe("the list of connections", () => {
