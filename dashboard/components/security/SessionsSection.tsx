@@ -4,12 +4,13 @@ import { LogOutIcon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { revokeOtherSessionsAction, revokeSessionAction } from "@/app/auth-actions";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { RelativeTime } from "@/components/relative-time";
+import { ConfirmDialog } from "@/components/kit/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Card, CardHeader } from "@/components/ui/card";
+import { Tooltip } from "@/components/ui/overlay";
+import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
+import { RelativeTime } from "@/components/ui/time";
 import { toastCopy } from "@/lib/toast-core";
 import { parseUserAgent } from "@/lib/user-agent";
 
@@ -28,6 +29,8 @@ const METHOD: Record<string, string> = {
   "password+recovery": "Password + recovery code",
   passkey: "Passkey",
 };
+
+const NO_IP = "Not available: the dashboard is not behind a trusted proxy, so it cannot tell clients apart.";
 
 export function SessionsSection({ sessions, currentId }: { sessions: SessionView[]; currentId: string | null }) {
   const [target, setTarget] = useState<SessionView | null>(null);
@@ -66,10 +69,10 @@ export function SessionsSection({ sessions, currentId }: { sessions: SessionView
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Active sessions</CardTitle>
-        <CardDescription>Browsers currently signed in to this dashboard. Sign out any you do not recognise.</CardDescription>
-        <CardAction>
+      <CardHeader
+        title="Active sessions"
+        description="Browsers signed in to this dashboard now. Sign out any you do not recognise."
+        actions={
           <ConfirmDialog
             open={othersOpen}
             onOpenChange={(next) => {
@@ -77,9 +80,10 @@ export function SessionsSection({ sessions, currentId }: { sessions: SessionView
               if (next) setOthersError(null);
             }}
             trigger={
-              <Button variant="outline" size="sm" disabled={others === 0}>
+              <Button variant="danger-ghost" size="sm" disabled={others === 0}>
                 <LogOutIcon />
-                Sign out all other sessions
+                <span className="hidden sm:inline">Sign out all other sessions</span>
+                <span className="sm:hidden">Sign out others</span>
               </Button>
             }
             title="Sign out all other sessions?"
@@ -90,70 +94,75 @@ export function SessionsSection({ sessions, currentId }: { sessions: SessionView
             error={othersError}
             onConfirm={signOutOthers}
           />
-        </CardAction>
-      </CardHeader>
-      <CardContent>
+        }
+      />
+      <div className="border-t">
         <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Device</TableHead>
-              <TableHead>IP address</TableHead>
-              <TableHead>Signed in with</TableHead>
-              <TableHead>Started</TableHead>
-              <TableHead>Last active</TableHead>
-              <TableHead className="text-right">
+          <THead>
+            <TR>
+              <TH>Device</TH>
+              <TH>IP address</TH>
+              <TH>Signed in with</TH>
+              <TH>Started</TH>
+              <TH>Last active</TH>
+              <TH className="text-right">
                 <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+              </TH>
+            </TR>
+          </THead>
+          <TBody>
             {sessions.map((s) => {
               const current = s.id === currentId;
+              const device = parseUserAgent(s.userAgent);
               return (
-                <TableRow key={s.id}>
-                  <TableCell>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium" title={s.userAgent ?? undefined}>
-                        {parseUserAgent(s.userAgent)}
+                <TR key={s.id} data-session={s.id} data-current={current || undefined} className={current ? "bg-accent-soft/40 hover:bg-accent-soft/50" : undefined}>
+                  <TD>
+                    <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
+                      <span className="font-medium text-fg" title={s.userAgent ?? undefined}>
+                        {device}
                       </span>
-                      {current && <Badge variant="info">This session</Badge>}
+                      {current && <Badge tone="accent">This session</Badge>}
                     </div>
-                  </TableCell>
-                  <TableCell className="font-mono text-xs">
+                  </TD>
+                  <TD className="font-mono text-xs whitespace-nowrap text-muted">
                     {s.ip === "local" ? (
-                      <span title="Not available: the dashboard is not behind a trusted proxy, so it cannot tell clients apart.">Not available</span>
+                      <Tooltip content={NO_IP}>
+                        <span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-4">
+                          Not available
+                        </span>
+                      </Tooltip>
                     ) : (
                       (s.ip ?? "Unknown")
                     )}
-                  </TableCell>
-                  <TableCell>{METHOD[s.method] ?? s.method}</TableCell>
-                  <TableCell className="text-muted-foreground">
+                  </TD>
+                  <TD className="whitespace-nowrap">{METHOD[s.method] ?? s.method}</TD>
+                  <TD className="whitespace-nowrap text-muted">
                     <RelativeTime at={s.createdAt} />
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
+                  </TD>
+                  <TD className="whitespace-nowrap text-muted">
                     <RelativeTime at={s.lastSeenAt} />
-                  </TableCell>
-                  <TableCell className="text-right">
+                  </TD>
+                  <TD className="text-right">
                     {!current && (
                       <Button
-                        variant="outline"
-                        size="sm"
+                        variant="ghost"
+                        size="xs"
                         onClick={() => {
                           setError(null);
                           setTarget(s);
                         }}
-                        aria-label={`Sign out session ${parseUserAgent(s.userAgent)}`}
+                        aria-label={`Sign out session ${device}`}
                       >
-                        Sign out
+                        <LogOutIcon /> Sign out
                       </Button>
                     )}
-                  </TableCell>
-                </TableRow>
+                  </TD>
+                </TR>
               );
             })}
-          </TableBody>
+          </TBody>
         </Table>
-      </CardContent>
+      </div>
       <ConfirmDialog
         open={target !== null}
         onOpenChange={(next) => {

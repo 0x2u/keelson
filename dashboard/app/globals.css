@@ -1,182 +1,285 @@
 @import "tailwindcss";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
 
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Design tokens (see docs/design.md). Semantic names, one light and one dark value each.
+ * Keelson design tokens (docs/design.md). Dark is the reference theme; light mirrors it.
  *
- * Warm neutrals, no tint of blue: the page is paper and ink, and separation comes from hairlines rather than from
- * filled surfaces. One restrained accent (petrol) marks focus, links and the current place; it is never a state.
- * Colour is otherwise reserved for state (success, warning, destructive). Each state colour has a -text shade that
- * passes WCAG AA on its theme's background.
+ * Layers, from back to front: canvas (the page) < surface (cards, panels) < raised (hover, nested) < overlay (menus,
+ * dialogs). Separation comes from the surface steps plus one hairline; shadows only lift overlays. One accent (iris)
+ * carries focus, selection and the primary action. State colours are reserved for state: each has a solid (dots, bars),
+ * a soft (badge fill) and a text shade that passes WCAG AA on its theme.
+ */
+/*
+ * Keelson design tokens (docs/design.md). Dark is the reference theme; light mirrors it.
+ *
+ * The palette comes from the mark: a hull's navy for the neutrals (every grey is tinted toward it), the keel's cyan for the
+ * one accent. Layers, from back to front: canvas < surface (cards) < raised (hover, nested) < overlay (menus, dialogs);
+ * inputs and code are sunken. Edges are one hairline; only overlays cast a shadow, and it is grey. State colours are for
+ * state only, each with a solid, a soft fill and a text shade that passes WCAG AA.
  */
 :root {
-  --radius: 0.5rem;
+  --canvas: #f3f5f7;
+  --surface: #ffffff;
+  --raised: #eef1f4;
+  --sunken: #f7f9fa;
+  --overlay: #ffffff;
+  --line: #dde2e8;
+  --line-strong: #c9d0d8;
 
-  /* The accent: focus ring, current place, links. --brand is a fill, --brand-text the shade that passes AA as text. */
-  --brand: #2f6f6b;
-  --brand-foreground: #f6f9f8;
-  --brand-text: #285f5b;
+  --fg: #121a23;
+  --muted: #4e5b69;
+  --faint: #6b7784;
 
-  --background: #fbfbf9;
-  --foreground: #1b1b19;
-  --card: #fbfbf9;
-  --card-foreground: #1b1b19;
-  --popover: #ffffff;
-  --popover-foreground: #1b1b19;
-  --primary: #1b1b19;
-  --primary-foreground: #fbfbf9;
-  --secondary: #f2f2ee;
-  --secondary-foreground: #2a2a27;
-  --muted: #f3f3ef;
-  --muted-foreground: #65655f;
-  --accent: #ecece7;
-  --accent-foreground: #1b1b19;
-  --border: #e4e4de;
-  --input: #d3d3cb;
-  --ring: #2f6f6b;
+  --accent: #0b6a8a;
+  --accent-hover: #095a75;
+  --on-accent: #ffffff;
+  --accent-soft: #e3f1f6;
+  --accent-text: #0a5f7c;
 
-  --success: #2f7d4f;
-  --warning: #a8620a;
-  --destructive: #b3382c;
-  /* Information is not a state worth a colour: it is slate, so the interface has no blue. */
-  --info: #5b6670;
+  --success: #1f9d6a;
+  --success-soft: #e3f4ec;
+  --success-text: #146b48;
+  --warning: #d48a0b;
+  --warning-soft: #fbf0dc;
+  --warning-text: #8a5500;
+  --danger: #d7383b;
+  --danger-soft: #fbe6e6;
+  --danger-text: #b1262a;
+  --info: #2f7ad6;
+  --info-soft: #e5eefa;
+  --info-text: #1f5fae;
+  --neutral: #94a0ad;
+  --neutral-soft: #eceff2;
+  --neutral-text: #4e5b69;
 
-  --success-text: #266a42;
-  --warning-text: #8c5208;
-  --destructive-text: #9e2f24;
-  --info-text: #4a545e;
-
-  --sidebar: #f6f6f2;
-  --sidebar-foreground: #3a3a36;
-  --sidebar-primary: #1b1b19;
-  --sidebar-primary-foreground: #fbfbf9;
-  --sidebar-accent: #ebebe5;
-  --sidebar-accent-foreground: #1b1b19;
-  --sidebar-border: #e4e4de;
-  --sidebar-ring: #2f6f6b;
+  --shadow-card: 0 0 0 1px var(--line);
+  --shadow-pop: 0 12px 32px -8px rgb(18 26 35 / 0.18), 0 0 0 1px var(--line-strong);
+  color-scheme: light;
 }
 
 .dark {
-  --background: #121211;
-  --foreground: #ebeae5;
-  --card: #121211;
-  --card-foreground: #ebeae5;
-  --popover: #1a1a18;
-  --popover-foreground: #ebeae5;
-  --primary: #ebeae5;
-  --primary-foreground: #121211;
-  --secondary: #1c1c1a;
-  --secondary-foreground: #ebeae5;
-  --muted: #1a1a18;
-  --muted-foreground: #9a9a92;
-  --accent: #232321;
-  --accent-foreground: #ebeae5;
-  --border: #272725;
-  --input: #353532;
-  --ring: #6fb0aa;
+  --canvas: #0b0f14;
+  --surface: #10161d;
+  --raised: #161e27;
+  --sunken: #0d1218;
+  --overlay: #141b23;
+  --line: #1e2731;
+  --line-strong: #2b3540;
 
-  --brand: #5fa39d;
-  --brand-foreground: #0d1716;
-  --brand-text: #7dbcb6;
+  --fg: #e5eaf0;
+  --muted: #98a4b1;
+  --faint: #76828f;
 
-  --success: #5fb985;
-  --warning: #d9a441;
-  --destructive: #e5766b;
-  --info: #9aa4ae;
+  --accent: #5bbcdc;
+  --accent-hover: #74c8e4;
+  --on-accent: #06202b;
+  --accent-soft: #12303c;
+  --accent-text: #7ccbe6;
 
-  --success-text: var(--success);
-  --warning-text: var(--warning);
-  --destructive-text: var(--destructive);
-  --info-text: var(--info);
+  --success: #3fbf86;
+  --success-soft: #11291f;
+  --success-text: #6fd3a6;
+  --warning: #e5a83a;
+  --warning-soft: #2b2212;
+  --warning-text: #edc275;
+  --danger: #ec6467;
+  --danger-soft: #2f1719;
+  --danger-text: #f39a9c;
+  --info: #5b9ee8;
+  --info-soft: #142338;
+  --info-text: #93bff2;
+  --neutral: #5f6b78;
+  --neutral-soft: #19212a;
+  --neutral-text: #98a4b1;
 
-  --sidebar: #0e0e0d;
-  --sidebar-foreground: #b4b4ac;
-  --sidebar-primary: #ebeae5;
-  --sidebar-primary-foreground: #121211;
-  --sidebar-accent: #1c1c1a;
-  --sidebar-accent-foreground: #ebeae5;
-  --sidebar-border: #232321;
-  --sidebar-ring: #6fb0aa;
+  --shadow-card: 0 0 0 1px var(--line);
+  --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.6), 0 0 0 1px var(--line-strong);
+  color-scheme: dark;
 }
 
 @theme inline {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
 
-  /* One corner radius for everything that is a surface (card, table, panel): the scale does not climb with size. */
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: var(--radius);
-  --radius-2xl: var(--radius);
-
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-overlay: var(--overlay);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
   --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
+  --color-faint: var(--faint);
   --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
   --color-success: var(--success);
-  --color-warning: var(--warning);
-  --color-destructive: var(--destructive);
-  --color-info: var(--info);
-  --color-brand: var(--brand);
-  --color-brand-foreground: var(--brand-foreground);
-  --color-brand-text: var(--brand-text);
+  --color-success-soft: var(--success-soft);
   --color-success-text: var(--success-text);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
   --color-warning-text: var(--warning-text);
-  --color-destructive-text: var(--destructive-text);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-text: var(--danger-text);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
   --color-info-text: var(--info-text);
+  --color-neutral: var(--neutral);
+  --color-neutral-soft: var(--neutral-soft);
+  --color-neutral-text: var(--neutral-text);
 
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
+  --shadow-card: var(--shadow-card);
+  --shadow-pop: var(--shadow-pop);
+
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
+
+  --animate-pop-in: pop-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-pop-out: pop-out 100ms ease-in forwards;
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-fade-out: fade-out 120ms ease-in forwards;
+  --animate-slide-in-right: slide-in-right 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-slide-out-right: slide-out-right 160ms ease-in forwards;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-ping-soft: ping-soft 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+  --animate-indeterminate: indeterminate 1.4s ease-in-out infinite;
+
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.97);
+    }
+  }
+  @keyframes pop-out {
+    to {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes slide-in-right {
+    from {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes slide-out-right {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+  @keyframes ping-soft {
+    75%,
+    100% {
+      transform: scale(2.4);
+      opacity: 0;
+    }
+  }
+  @keyframes indeterminate {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(300%);
+    }
+  }
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    border-color: var(--line);
   }
   html {
+    font-size: 14px;
     -webkit-text-size-adjust: 100%;
+    scrollbar-gutter: stable;
   }
   body {
-    @apply bg-background text-foreground antialiased;
-    font-feature-settings: "cv11", "ss01";
+    background: var(--canvas);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
   ::selection {
-    background: color-mix(in srgb, var(--ring) 30%, transparent);
+    background: var(--accent-soft);
+    color: var(--fg);
   }
-  /* Numbers line up in tables and metrics. */
-  table,
-  .tabular {
-    font-variant-numeric: tabular-nums;
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--font-mono);
+    font-feature-settings: "calt" 0;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 1ms !important;
+    }
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+/* Numbers that line up in columns and do not jump while they change. */
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A skeleton block. */
+@utility skeleton {
+  border-radius: var(--radius-md);
+  background: linear-gradient(90deg, var(--raised) 0%, var(--line-strong) 50%, var(--raised) 100%);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+}
+
+/* Hides a scrollbar while keeping the element scrollable (tab bars on small screens). */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
   }
 }

@@ -1,18 +1,21 @@
 "use client";
 
-import { PlusIcon } from "lucide-react";
+import { PlusIcon, SparklesIcon } from "lucide-react";
 import { ConnectionPicker } from "@/components/connections/ConnectionPicker";
-import { CheckboxField, SegmentedControl, TextField } from "@/components/forms/fields";
-import { ProjectCard } from "@/components/new-project/ProjectCard";
 import { OptionList } from "@/components/new-project/OptionList";
-import { Notice } from "@/components/states";
+import { ProjectCard } from "@/components/new-project/ProjectCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Callout, EmptyState } from "@/components/ui/feedback";
+import { Checkbox, Segmented, TextField } from "@/components/ui/form";
+import { ICONS } from "@/components/ui/icons";
+import { Section } from "@/components/ui/page";
 import type { PickerData } from "@/lib/connections-core";
 import { connectionNeeds, hostIssue, pickerOfType, type Option, type WizardServer } from "@/lib/new-project-wizard-core";
 import type { TriggerChoice } from "@/lib/project-file-core";
 import { MANUAL_STACKS, type ServiceDraft } from "@/lib/stack-detect-core";
+import { cn } from "@/lib/utils";
 
 export interface ShapeState {
   name: string;
@@ -24,9 +27,49 @@ export interface ShapeState {
   branch: string;
 }
 
+/** One proposed service: kept or dropped, why it was proposed, and its host when it answers HTTP. */
+function ServiceCard({ service: s, included, host, onInclude, onHost }: { service: ServiceDraft; included: boolean; host: string; onInclude: (on: boolean) => void; onHost: (host: string) => void }) {
+  return (
+    <li data-service={s.name}>
+      <Card className={cn("h-full transition-opacity", !included && "opacity-60")}>
+        <div className="flex items-start gap-3 px-5 pt-4 pb-3">
+          <Checkbox id={`keep-${s.name}`} checked={included} onCheckedChange={(on) => onInclude(on === true)} className="mt-1" aria-label={`Include ${s.name}`} />
+          <div className="min-w-0 flex-1">
+            <label htmlFor={`keep-${s.name}`} className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-sm font-semibold text-fg">{s.name}</span>
+              <Badge tone="outline">{s.kind}</Badge>
+              <Badge>{s.stack}</Badge>
+            </label>
+            <p className="mt-1.5 flex items-start gap-1.5 text-[13px] leading-5 text-muted">
+              <SparklesIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-accent-text" />
+              <span>{s.why}</span>
+            </p>
+          </div>
+        </div>
+        {included && s.routed && (
+          <CardBody>
+            <TextField
+              id={`host-${s.name}`}
+              label="Host"
+              optional
+              value={host}
+              onChange={(e) => onHost(e.target.value)}
+              placeholder="app.example.com"
+              autoComplete="off"
+              mono
+              error={hostIssue(host) ?? undefined}
+              hint="Where visitors reach it. Empty: no route yet."
+            />
+          </CardBody>
+        )}
+      </Card>
+    </li>
+  );
+}
+
 /**
- * The second step: what was found, as services the operator keeps or drops, the host of each that answers HTTP, what deploys
- * it, and the connections the services read. Every answer changes the proposed file; the file itself is the next step.
+ * The step "What it is": what was found, as services the operator keeps or drops, the host of each that answers HTTP, what
+ * deploys it, and the connections the services read. Every answer changes the proposed file; the file itself is the next step.
  */
 export function ShapeStep({
   state,
@@ -55,106 +98,100 @@ export function ShapeStep({
   const set = (patch: Partial<ShapeState>) => onState({ ...state, ...patch });
 
   return (
-    <div className="grid max-w-3xl gap-6">
+    <div className="grid gap-10">
       <ProjectCard name={state.name} onName={(name) => set({ name })} server={state.server} onServer={(id) => set({ server: id })} servers={servers} />
 
-      <section aria-labelledby="found" className="space-y-3">
-        <h2 id="found" className="text-base font-semibold">
-          Services
-        </h2>
-        {notes.map((n) => (
-          <Notice key={n} tone="info">
-            {n}
-          </Notice>
-        ))}
-        {services.length === 0 && <p className="text-sm text-muted-foreground">Nothing was recognised. Add what this is, or go on and write the file by hand.</p>}
-        <ul className="grid gap-3">
-          {services.map((s) => {
-            const included = !state.excluded.includes(s.name);
-            return (
-              <li key={s.name} data-service={s.name}>
-                <Card className={included ? undefined : "opacity-60"}>
-                  <CardHeader>
-                    <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="font-mono">{s.name}</span>
-                      <Badge variant="outline">{s.kind}</Badge>
-                      <Badge variant="muted">{s.stack}</Badge>
-                    </CardTitle>
-                    <CardDescription>{s.why}</CardDescription>
-                  </CardHeader>
-                  <CardContent className="grid gap-3">
-                    <CheckboxField id={`keep-${s.name}`} label="Include this service" checked={included} onChange={(on) => set({ excluded: on ? state.excluded.filter((n) => n !== s.name) : [...state.excluded, s.name] })} />
-                    {included && s.routed && (
-                      <TextField id={`host-${s.name}`} label="Host" optional value={state.hosts[s.name] ?? ""} onChange={(host) => set({ hosts: { ...state.hosts, [s.name]: host } })} placeholder="app.example.com" mono error={hostIssue(state.hosts[s.name] ?? "") ?? undefined} help="Where visitors reach it. Empty: no route yet." />
-                    )}
-                  </CardContent>
-                </Card>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-muted-foreground">Add by hand:</span>
-          {MANUAL_STACKS.map((m) => (
-            <Button key={m.id} variant="outline" size="sm" title={m.hint} onClick={() => onAddManual(m.id)}>
-              <PlusIcon /> {m.label}
-            </Button>
+      <Section
+        id="found"
+        title="Services"
+        description={services.length === 0 ? undefined : `${kept.length} of ${services.length} kept. Each says what made Keelson propose it.`}
+      >
+        <div className="grid gap-4">
+          {notes.map((n) => (
+            <Callout key={n} tone="info">
+              {n}
+            </Callout>
           ))}
-        </div>
-        <OptionList label="Kinds of service" options={kinds} />
-      </section>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>What deploys it</CardTitle>
-          <CardDescription>For the services built from the repository.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <SegmentedControl
-            label="Trigger"
-            value={state.trigger.kind}
-            onChange={(kind) => set({ trigger: kind === "tag" ? { kind: "tag", glob: "v*" } : { kind: kind === "push" ? "push" : "auto" } })}
-            options={[
-              { value: "auto", label: "As suggested" },
-              { value: "push", label: "Every push" },
-              { value: "tag", label: "A release tag" },
-            ]}
-          />
-          {state.trigger.kind !== "tag" && <TextField id="deploy-branch" label="Branch" value={state.branch} onChange={(branch) => set({ branch })} mono className="max-w-xs" />}
-          {state.trigger.kind === "tag" && <TextField id="deploy-tag" label="Tag pattern" value={state.trigger.glob} onChange={(glob) => set({ trigger: { kind: "tag", glob } })} mono className="max-w-xs" help="A glob: v* matches v1.2.0." />}
-          <OptionList label="Triggers" options={triggers} />
-        </CardContent>
-      </Card>
-
-      {needs.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Connections</CardTitle>
-            <CardDescription>What the services read: their secrets stay in the connection, never in the file.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            {needs.map((n) => {
-              const data = state.server === null ? undefined : pickers[state.server];
-              return data === undefined ? (
-                <p key={n.type} className="text-sm text-muted-foreground">
-                  {n.type}: choose a server to pick a connection for {n.services.join(", ")}.
-                </p>
-              ) : (
-                <ConnectionPicker
-                  key={n.type}
-                  id={`connection-${n.type}`}
-                  label={`${n.type} connection for ${n.services.join(", ")}`}
-                  data={pickerOfType(data, n.type)}
-                  value={state.connections[n.type] ?? null}
-                  onChange={(ref) => set({ connections: { ...state.connections, [n.type]: ref } })}
-                  addLabel={`Add a ${n.type} connection`}
-                  help="Without one, the file is written without it: add it to the service's uses later."
+          {services.length === 0 ? (
+            <Card>
+              <EmptyState icon={<ICONS.services />} title="Nothing was recognised" description="Add what this is below, or go on and write the file by hand." />
+            </Card>
+          ) : (
+            <ul className="grid gap-3 md:grid-cols-2">
+              {services.map((s) => (
+                <ServiceCard
+                  key={s.name}
+                  service={s}
+                  included={!state.excluded.includes(s.name)}
+                  host={state.hosts[s.name] ?? ""}
+                  onInclude={(on) => set({ excluded: on ? state.excluded.filter((n) => n !== s.name) : [...state.excluded, s.name] })}
+                  onHost={(host) => set({ hosts: { ...state.hosts, [s.name]: host } })}
                 />
-              );
-            })}
-          </CardContent>
+              ))}
+            </ul>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13px] text-muted">Add by hand:</span>
+            {MANUAL_STACKS.map((m) => (
+              <Button key={m.id} size="sm" title={m.hint} onClick={() => onAddManual(m.id)}>
+                <PlusIcon /> {m.label}
+              </Button>
+            ))}
+          </div>
+          <OptionList label="Kinds of service" options={kinds} />
+        </div>
+      </Section>
+
+      <div className={cn("grid gap-4", needs.length > 0 && "lg:grid-cols-2 lg:items-start")}>
+        <Card>
+          <CardHeader title="What deploys it" titleAs="h3" description="For the services built from the repository." />
+          <CardBody className="grid gap-4">
+            <Segmented
+              label="Trigger"
+              value={state.trigger.kind}
+              onChange={(kind) => set({ trigger: kind === "tag" ? { kind: "tag", glob: "v*" } : { kind } })}
+              options={[
+                { value: "auto", label: "As suggested" },
+                { value: "push", label: "Every push" },
+                { value: "tag", label: "A release tag" },
+              ]}
+            />
+            {state.trigger.kind !== "tag" ? (
+              <TextField id="deploy-branch" label="Branch" value={state.branch} onChange={(e) => set({ branch: e.target.value })} autoComplete="off" mono className="max-w-xs" />
+            ) : (
+              <TextField id="deploy-tag" label="Tag pattern" value={state.trigger.glob} onChange={(e) => set({ trigger: { kind: "tag", glob: e.target.value } })} autoComplete="off" mono className="max-w-xs" hint="A glob: v* matches v1.2.0." />
+            )}
+            <OptionList label="Triggers" options={triggers} />
+          </CardBody>
         </Card>
-      )}
+
+        {needs.length > 0 && (
+          <Card>
+            <CardHeader title="Connections" titleAs="h3" description="What the services read: their secrets stay in the connection, never in the file." />
+            <CardBody className="grid gap-4">
+              {needs.map((n) => {
+                const data = state.server === null ? undefined : pickers[state.server];
+                return data === undefined ? (
+                  <p key={n.type} className="text-[13px] text-muted">
+                    <span className="font-mono text-fg">{n.type}</span>: choose a server to pick a connection for {n.services.join(", ")}.
+                  </p>
+                ) : (
+                  <ConnectionPicker
+                    key={n.type}
+                    id={`connection-${n.type}`}
+                    label={`${n.type} connection for ${n.services.join(", ")}`}
+                    data={pickerOfType(data, n.type)}
+                    value={state.connections[n.type] ?? null}
+                    onChange={(ref) => set({ connections: { ...state.connections, [n.type]: ref } })}
+                    addLabel={`Add a ${n.type} connection`}
+                    help="Without one, the file is written without it: add it to the service's uses later."
+                  />
+                );
+              })}
+            </CardBody>
+          </Card>
+        )}
+      </div>
     </div>
   );
 }

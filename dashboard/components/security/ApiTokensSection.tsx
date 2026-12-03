@@ -1,21 +1,22 @@
 "use client";
 
-import { CopyIcon } from "lucide-react";
-import { ICONS } from "@/lib/icons";
+import { CopyIcon, KeyRoundIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
 import { createApiTokenAction, revokeApiTokenAction, type ApiTokenState, type CreatedToken } from "@/app/api-token-actions";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { RelativeTime } from "@/components/relative-time";
-import { EmptyState } from "@/components/states";
-import { Badge } from "@/components/ui/badge";
+import { PasswordField } from "@/components/auth/forms";
+import { ConfirmDialog, StepUpAction } from "@/components/kit/actions";
+import { copyWithToast } from "@/components/security/RecoveryCodesDialog";
+import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { FieldShell, TextField, describeField } from "@/components/forms/fields";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Card, CardHeader } from "@/components/ui/card";
+import { Code, CodeBlock, CopyField } from "@/components/ui/code";
+import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
+import { Callout, EmptyState } from "@/components/ui/feedback";
+import { Checkbox, CheckboxField, ChoiceCards, Field, Segmented, TextField } from "@/components/ui/form";
+import { Tooltip } from "@/components/ui/overlay";
+import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
+import { RelativeTime } from "@/components/ui/time";
 import { DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS, NAME_MAX, SCOPES, SCOPE_HELP, SCOPE_LABEL, type ApiScope, type TokenStatus } from "@/lib/api-tokens-core";
 import { mcpConfig } from "@/lib/mcp-config";
 import { toastCopy } from "@/lib/toast-core";
@@ -46,64 +47,87 @@ const STATUS = {
   revoked: { label: "Revoked", tone: "danger" },
 } as const;
 
+/** The more a scope may do, the louder its badge. */
+const SCOPE_TONE = { read: "info", deploy: "warning", config: "danger" } as const;
+
+/** What each scope is called in the short form of a badge and a choice. */
+const SCOPE_SHORT: Record<ApiScope, string> = { read: "read", deploy: "deploy", config: "config" };
+
 export function ApiTokensSection({ tokens, servers, origin }: { tokens: ApiTokenView[]; servers: ServerOption[]; origin: string | null }) {
   const [created, setCreated] = useState<CreatedToken | null>(null);
   const names = new Map(servers.map((s) => [s.id, s.name]));
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>API tokens</CardTitle>
-        <CardDescription>
-          Let a script, a CI job or an AI assistant (through the MCP server) read this dashboard, and optionally deploy. A token is shown once, expires, and can
-          be limited to some servers. It can never manage tokens, change configuration, restore a database or read a secret.
-        </CardDescription>
-        <CardAction>
-          <CreateTokenDialog servers={servers} onCreated={setCreated} />
-        </CardAction>
-      </CardHeader>
-      <CardContent>
-        {tokens.length === 0 ? (
-          <div className="rounded-md border border-dashed">
-            <EmptyState icon={ICONS.secret} title="No API token yet">
-              Create one to call the REST API under <code className="font-mono text-xs">/api/v1</code> or to connect the MCP server.
-            </EmptyState>
-          </div>
-        ) : (
+      <CardHeader
+        title="API tokens"
+        description="A token is shown once, expires, and can be limited to some servers. It can never manage tokens, restore a database or read a secret."
+        actions={<CreateTokenDialog servers={servers} onCreated={setCreated} />}
+      />
+      {tokens.length === 0 ? (
+        <div className="border-t">
+          <EmptyState
+            icon={<KeyRoundIcon />}
+            title="No API token yet"
+            description={
+              <>
+                Create one to call the REST API under <Code>/api/v1</Code> or to connect the MCP server.
+              </>
+            }
+          />
+        </div>
+      ) : (
+        <div className="border-t">
           <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Scope</TableHead>
-                <TableHead>Servers</TableHead>
-                <TableHead>Created</TableHead>
-                <TableHead>Expires</TableHead>
-                <TableHead>Last used</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">
+            <THead>
+              <TR>
+                <TH>Name</TH>
+                <TH>Scope</TH>
+                <TH>Servers</TH>
+                <TH>Created</TH>
+                <TH>Expires</TH>
+                <TH>Last used</TH>
+                <TH>Status</TH>
+                <TH className="text-right">
                   <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
+                </TH>
+              </TR>
+            </THead>
+            <TBody>
               {tokens.map((t) => {
                 const status = STATUS[t.status];
                 return (
-                  <TableRow key={t.id}>
-                    <TableCell>
-                      <div className="font-medium">{t.name}</div>
-                      <div className="font-mono text-xs text-muted-foreground">{t.prefix}…</div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={t.scope === "read" ? "info" : "warning"}>{SCOPE_LABEL[t.scope]}</Badge>
-                    </TableCell>
-                    <TableCell className="max-w-48 text-muted-foreground">
-                      {t.servers === null ? "All servers" : t.servers.map((id) => names.get(id) ?? "removed server").join(", ")}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                  <TR key={t.id} data-token={t.id} data-status={t.status} className={t.status === "active" ? undefined : "text-muted"}>
+                    <TD>
+                      <div className="font-medium whitespace-nowrap text-fg">{t.name}</div>
+                      <div className="font-mono text-xs text-faint">{t.prefix}…</div>
+                    </TD>
+                    <TD>
+                      <Tooltip content={SCOPE_HELP[t.scope]}>
+                        <span tabIndex={0} className="inline-flex rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent" aria-label={`Scope: ${SCOPE_LABEL[t.scope]}`}>
+                          <Badge tone={SCOPE_TONE[t.scope]} className="font-mono">
+                            {SCOPE_SHORT[t.scope]}
+                          </Badge>
+                        </span>
+                      </Tooltip>
+                    </TD>
+                    <TD className="max-w-56 text-muted">
+                      {t.servers === null ? (
+                        "All servers"
+                      ) : (
+                        <span className="flex flex-wrap gap-1">
+                          {t.servers.map((id) => (
+                            <Badge key={id} tone="outline" className="font-mono">
+                              {names.get(id) ?? "removed server"}
+                            </Badge>
+                          ))}
+                        </span>
+                      )}
+                    </TD>
+                    <TD className="whitespace-nowrap text-muted">
                       <RelativeTime at={t.createdAt} />
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                    </TD>
+                    <TD className="whitespace-nowrap text-muted">
                       {t.revokedAt === null ? (
                         <RelativeTime at={t.expiresAt} future={t.status === "active"} />
                       ) : (
@@ -112,28 +136,28 @@ export function ApiTokensSection({ tokens, servers, origin }: { tokens: ApiToken
                           Revoked <RelativeTime at={t.revokedAt} />
                         </>
                       )}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
+                    </TD>
+                    <TD className="whitespace-nowrap text-muted">
                       {t.lastUsedAt === null ? (
                         "Never"
                       ) : (
                         <>
                           <RelativeTime at={t.lastUsedAt} />
-                          {t.lastUsedIp && t.lastUsedIp !== "local" && <span className="block font-mono text-xs">{t.lastUsedIp}</span>}
+                          {t.lastUsedIp && t.lastUsedIp !== "local" && <span className="block font-mono text-xs text-faint">{t.lastUsedIp}</span>}
                         </>
                       )}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={status.tone}>{status.label}</Badge>
-                    </TableCell>
-                    <TableCell className="text-right">{t.revokedAt === null && <RevokeButton token={t} />}</TableCell>
-                  </TableRow>
+                    </TD>
+                    <TD>
+                      <StatusBadge view={status} />
+                    </TD>
+                    <TD className="text-right">{t.revokedAt === null && <RevokeButton token={t} />}</TD>
+                  </TR>
                 );
               })}
-            </TableBody>
+            </TBody>
           </Table>
-        )}
-      </CardContent>
+        </div>
+      )}
       <TokenCreatedDialog created={created} origin={origin} onDone={() => setCreated(null)} />
     </Card>
   );
@@ -163,7 +187,7 @@ function RevokeButton({ token }: { token: ApiTokenView }) {
         if (next) setError(null);
       }}
       trigger={
-        <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" aria-label={`Revoke token ${token.name}`}>
+        <Button variant="danger-ghost" size="xs" aria-label={`Revoke token ${token.name}`}>
           Revoke
         </Button>
       }
@@ -183,10 +207,10 @@ function CreateTokenDialog({ servers, onCreated }: { servers: ServerOption[]; on
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <Button onClick={() => setOpen(true)}>
-        <ICONS.add /> Create a token
+      <Button variant="primary" size="sm" onClick={() => setOpen(true)}>
+        <PlusIcon /> Create a token
       </Button>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent size="lg">
         {open && (
           <CreateForm
             servers={servers}
@@ -201,10 +225,12 @@ function CreateTokenDialog({ servers, onCreated }: { servers: ServerOption[]; on
   );
 }
 
+type Problems = { name?: string; days?: string; password?: string; servers?: string };
+
 function CreateForm({ servers, onCreated }: { servers: ServerOption[]; onCreated: (c: CreatedToken) => void }) {
   const id = useId();
-  // Every field is controlled and the form is submitted by hand: a form action would reset the fields when it returns,
-  // and a refused password must not cost what was typed.
+  // Every field is controlled and the form is sent by hand: a form action would reset the fields when it returns, and a
+  // refused password must not cost what was typed.
   const [name, setName] = useState("");
   const [scope, setScope] = useState<ApiScope>("read");
   const [limited, setLimited] = useState(false);
@@ -213,21 +239,26 @@ function CreateForm({ servers, onCreated }: { servers: ServerOption[]; onCreated
   const [password, setPassword] = useState("");
   const [state, setState] = useState<ApiTokenState>({});
   const [pending, start] = useTransition();
-  const [local, setLocal] = useState<{ name?: string; days?: string; password?: string }>({});
+  const [local, setLocal] = useState<Problems>({});
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     // All the missing fields are reported at once, next to each field.
-    const problems: { name?: string; days?: string; password?: string } = {};
+    const problems: Problems = {};
     if (name.trim() === "") problems.name = "Enter a name";
     const parsed = Number(days);
-    if (days.trim() === "" || !Number.isInteger(parsed) || parsed < 1 || parsed > MAX_EXPIRY_DAYS) {
-      problems.days = `Enter a whole number of days between 1 and ${MAX_EXPIRY_DAYS}`;
-    }
+    if (days.trim() === "" || !Number.isInteger(parsed) || parsed < 1 || parsed > MAX_EXPIRY_DAYS) problems.days = `Enter a whole number of days between 1 and ${MAX_EXPIRY_DAYS}`;
+    if (limited && chosen.length === 0) problems.servers = "Choose at least one server, or let the token use all of them";
     if (password === "") problems.password = "Enter your password";
     setLocal(problems);
     if (Object.keys(problems).length > 0) return;
-    const form = new FormData(event.currentTarget);
+    const form = new FormData();
+    form.set("name", name);
+    form.set("scope", scope);
+    form.set("limit", limited ? "some" : "all");
+    if (limited) for (const s of chosen) form.append("server", s);
+    form.set("days", days);
+    form.set("password", password);
     start(async () => {
       const next = await createApiTokenAction({}, form);
       setState(next);
@@ -237,105 +268,84 @@ function CreateForm({ servers, onCreated }: { servers: ServerOption[]; onCreated
   }
 
   return (
-    <form onSubmit={submit} noValidate className="grid gap-4">
-      <DialogHeader>
-        <DialogTitle>Create an API token</DialogTitle>
-        <DialogDescription>The token is shown once, right after you confirm with your password.</DialogDescription>
-      </DialogHeader>
+    <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
+      <DialogHeader title="Create an API token" description="The token is shown once, right after you confirm with your password." />
+      <DialogBody className="grid gap-5">
+        <TextField id={`${id}-name`} name="name" label="Name" error={local.name} value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX} placeholder="ci, claude-desktop…" autoFocus />
 
-      <TextField
-        id={`${id}-name`}
-        name="name"
-        label="Name"
-        error={local.name}
-        value={name}
-        onChange={setName}
-        maxLength={NAME_MAX}
-        placeholder="ci, claude-desktop…"
-        autoFocus
-      />
+        <Field id={`${id}-scope`} label="Scope" group>
+          <ChoiceCards
+            label="Scope"
+            value={scope}
+            onChange={setScope}
+            className="sm:grid-cols-1"
+            options={SCOPES.map((value) => ({ value, title: SCOPE_LABEL[value], description: SCOPE_HELP[value].replace(/^[^:]+: /, "") }))}
+          />
+          {scope !== "read" && (
+            <Callout tone="warning" icon={<TriangleAlertIcon />} role="status">
+              Anyone holding this token can change what runs on the servers below{scope === "config" ? ", including their configuration and secrets" : ""}. Give it only to something you trust, and keep it short-lived.
+            </Callout>
+          )}
+        </Field>
 
-      <FieldShell id={`${id}-scope`} label="Scope" group>
-        {SCOPES.map((value) => (
-          <label key={value} className="flex items-start gap-2 text-sm">
-            <input type="radio" name="scope" value={value} checked={scope === value} onChange={() => setScope(value)} className="mt-1 size-4 accent-primary" />
-            <span>
-              <span className="font-medium">{SCOPE_LABEL[value]}</span>
-              <span className="block text-muted-foreground">{SCOPE_HELP[value]}</span>
-            </span>
-          </label>
-        ))}
-        {scope !== "read" && (
-          <p role="note" className="rounded-md border border-warning/25 bg-warning/10 px-3 py-2 text-sm text-warning">
-            Anyone holding this token can change what runs on the servers below{scope === "config" ? ", including their configuration and secrets" : ""}. Give it only to something you trust, and keep it short-lived.
-          </p>
-        )}
-      </FieldShell>
+        <Field id={`${id}-servers`} label="Servers" group error={local.servers}>
+          <Segmented
+            label="Servers"
+            value={limited ? "some" : "all"}
+            onChange={(v) => setLimited(v === "some")}
+            options={[
+              { value: "all", label: "All servers" },
+              { value: "some", label: "Only these" },
+            ]}
+            className="justify-self-start"
+          />
+          {limited ? (
+            servers.length === 0 ? (
+              <p className="text-[13px] text-muted">No server yet.</p>
+            ) : (
+              <ul className="grid gap-1 rounded-lg bg-sunken p-2 shadow-[inset_0_0_0_1px_var(--line)] sm:grid-cols-2">
+                {servers.map((s) => (
+                  <li key={s.id}>
+                    <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] hover:bg-raised">
+                      <Checkbox checked={chosen.includes(s.id)} onCheckedChange={(next) => setChosen(next === true ? [...chosen, s.id] : chosen.filter((x) => x !== s.id))} aria-label={s.name} />
+                      <span className="font-mono">{s.name}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : (
+            <p className="text-xs text-muted">Including servers added later.</p>
+          )}
+        </Field>
 
-      <FieldShell id={`${id}-servers`} label="Servers" group>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="radio" name="limit" value="all" checked={!limited} onChange={() => setLimited(false)} className="size-4 accent-primary" />
-          All servers (including ones added later)
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="radio" name="limit" value="some" checked={limited} onChange={() => setLimited(true)} className="size-4 accent-primary" />
-          Only these
-        </label>
-        {limited && (
-          <ul className="ml-6 grid gap-1">
-            {servers.length === 0 && <li className="text-sm text-muted-foreground">No server yet.</li>}
-            {servers.map((s) => (
-              <li key={s.id}>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    name="server"
-                    value={s.id}
-                    checked={chosen.includes(s.id)}
-                    onChange={(event) => setChosen(event.target.checked ? [...chosen, s.id] : chosen.filter((x) => x !== s.id))}
-                    className="size-4 accent-primary"
-                  />
-                  {s.name}
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
-      </FieldShell>
+        <TextField
+          id={`${id}-days`}
+          name="days"
+          type="number"
+          min={1}
+          max={MAX_EXPIRY_DAYS}
+          step={1}
+          label="Expires after (days)"
+          hint={`Between 1 and ${MAX_EXPIRY_DAYS}. A token cannot be extended: create a new one.`}
+          error={local.days}
+          value={days}
+          onChange={(e) => setDays(e.target.value)}
+          inputClassName="w-32 tabular"
+        />
 
-      <TextField
-        id={`${id}-days`}
-        name="days"
-        type="number"
-        min={1}
-        max={MAX_EXPIRY_DAYS}
-        step={1}
-        label="Expires after (days)"
-        help={`Between 1 and ${MAX_EXPIRY_DAYS}. A token cannot be extended: create a new one.`}
-        error={local.days}
-        value={days}
-        onChange={setDays}
-        inputClassName="w-32"
-      />
-
-      <TextField
-        id={`${id}-password`}
-        name="password"
-        type="password"
-        label="Current password"
-        error={local.password ?? state.error}
-        value={password}
-        onChange={setPassword}
-        autoComplete="current-password"
-      />
-
+        <div className="grid gap-2">
+          <PasswordField id={`${id}-password`} name="password" label="Current password" error={local.password ?? state.error} value={password} onChange={setPassword} autoComplete="current-password" />
+          <StepUpAction error={state.error} />
+        </div>
+      </DialogBody>
       <DialogFooter>
         <DialogClose asChild>
-          <Button type="button" variant="outline">
+          <Button type="button" variant="ghost">
             Cancel
           </Button>
         </DialogClose>
-        <Button type="submit" loading={pending}>
+        <Button type="submit" variant="primary" loading={pending}>
           Create token
         </Button>
       </DialogFooter>
@@ -343,22 +353,13 @@ function CreateForm({ servers, onCreated }: { servers: ServerOption[]; onCreated
   );
 }
 
-async function copy(value: string, done: string) {
-  try {
-    await navigator.clipboard.writeText(value);
-    toast.success(done);
-  } catch {
-    toast.error(toastCopy.failed("copied", "to the clipboard"), { description: "The browser refused clipboard access" });
-  }
-}
-
 /** Shows the token exactly once. It cannot be dismissed until the operator confirms they saved it: closing loses it for good. */
 function TokenCreatedDialog({ created, origin, onDone }: { created: CreatedToken | null; origin: string | null; onDone: () => void }) {
   return (
     <Dialog open={created !== null}>
       <DialogContent
-        showCloseButton={false}
-        className="sm:max-w-xl"
+        size="lg"
+        hideClose
         onEscapeKeyDown={(event) => event.preventDefault()}
         onPointerDownOutside={(event) => event.preventDefault()}
         onInteractOutside={(event) => event.preventDefault()}
@@ -369,55 +370,43 @@ function TokenCreatedDialog({ created, origin, onDone }: { created: CreatedToken
   );
 }
 
-function CreatedBody({ created, origin, onDone }: { created: CreatedToken; origin: string | null; onDone: () => void }) {
+/** The token, the MCP block that uses it, and the confirmation that closes. Exported for tests: use ApiTokensSection. */
+export function CreatedBody({ created, origin, onDone }: { created: CreatedToken; origin: string | null; onDone: () => void }) {
   const id = useId();
   const [saved, setSaved] = useState(false);
   const config = mcpConfig(origin ?? "https://<your dashboard>", created.token);
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>Token &ldquo;{created.name}&rdquo; created</DialogTitle>
-        <DialogDescription>
-          Copy it now. It is shown once and cannot be recovered: only a fingerprint is stored here. It expires <RelativeTime at={created.expiresAt} future />.
-        </DialogDescription>
-      </DialogHeader>
-      <FieldShell id={`${id}-token`} label="Token">
-        <div className="flex gap-2">
-          <Input
-            readOnly
-            value={created.token}
-            className="font-mono text-xs"
-            onFocus={(event) => event.currentTarget.select()}
-            {...describeField(`${id}-token`, false, undefined)}
-          />
-          <Button type="button" variant="outline" onClick={() => copy(created.token, toastCopy.copied("token"))}>
-            <CopyIcon /> Copy
-          </Button>
+      <DialogHeader
+        title={<>Token &ldquo;{created.name}&rdquo; created</>}
+        description={
+          <>
+            Copy it now. It is shown once and cannot be recovered: only a fingerprint is stored here. It expires <RelativeTime at={created.expiresAt} future />.
+          </>
+        }
+      />
+      <DialogBody className="grid gap-5">
+        <div className="grid gap-2">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[13px] font-medium text-fg">Token</p>
+            <Button type="button" size="xs" onClick={() => void copyWithToast(created.token, toastCopy.copied("token"))}>
+              <CopyIcon /> Copy
+            </Button>
+          </div>
+          <CopyField value={created.token} label="token" className="h-10" />
         </div>
-      </FieldShell>
-      <div className="grid gap-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor={`${id}-mcp`}>MCP client configuration</Label>
-          <Button type="button" variant="ghost" size="sm" onClick={() => copy(config, toastCopy.copied("configuration"))}>
-            <CopyIcon /> Copy
-          </Button>
+        <div className="grid gap-2">
+          <p className="text-[13px] font-medium text-fg">MCP client configuration</p>
+          <CodeBlock value={config} label="configuration" title="claude_desktop_config.json" />
+          <p className="text-xs text-muted">
+            Replace <Code>/path/to/keelson</Code> with where you built the MCP server (<Code>cd mcp &amp;&amp; pnpm install &amp;&amp; pnpm build</Code>).
+          </p>
         </div>
-        <pre id={`${id}-mcp`} className="overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-xs">
-          {config}
-        </pre>
-        <p className="text-xs text-muted-foreground">
-          Replace <code className="font-mono">/path/to/keelson</code> with where you built the MCP server (<code className="font-mono">cd mcp &amp;&amp; pnpm install &amp;&amp; pnpm build</code>).
-        </p>
-      </div>
-      <div className="flex items-start gap-2">
-        <input id={`${id}-saved`} type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} className="mt-0.5 size-4 accent-primary" />
-        <Label htmlFor={`${id}-saved`} className="font-normal">
-          I saved this token
-        </Label>
-      </div>
+        <CheckboxField id={`${id}-saved`} label="I saved this token" checked={saved} onCheckedChange={(next) => setSaved(next === true)} />
+      </DialogBody>
       <DialogFooter>
-        <Button type="button" disabled={!saved} onClick={onDone}>
+        <Button type="button" variant="primary" disabled={!saved} onClick={onDone}>
           Close
         </Button>
       </DialogFooter>

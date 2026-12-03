@@ -1,15 +1,15 @@
 "use client";
 
 import { ArrowRightIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { promoteAction } from "@/app/deployment-actions";
-import { GatedButton } from "@/components/GatedButton";
-import { useOpAction } from "@/components/useOpAction";
-import { Notice } from "@/components/states";
-import { StepUpAction } from "@/components/unlock";
-import { useOpenOutcome } from "@/components/outcome-toast";
+import { ActionError, GatedButton, useOpAction, useOpenOutcome } from "@/components/kit/actions";
+import { VersionTag } from "@/components/kit/version";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
+import { Callout } from "@/components/ui/feedback";
+import { SelectField } from "@/components/ui/form";
+import { ICONS } from "@/components/ui/icons";
 import type { Ref } from "@/contract/types";
 import { shortRef } from "@/lib/format";
 import { deploymentToast } from "@/lib/toast-core";
@@ -20,11 +20,22 @@ export interface PromoteTarget {
   version?: string;
 }
 
+/** One side of the plan: what serves in the target environment, now or after. */
+function Side({ label, version }: { label: string; version?: string }) {
+  return (
+    <div className="min-w-0 flex-1 rounded-lg bg-sunken px-3 py-2.5 shadow-[inset_0_0_0_1px_var(--line)]">
+      <div className="truncate text-xs text-muted">{label}</div>
+      <div className="mt-1.5">{version ? <VersionTag image={version} /> : <span className="text-xs text-faint">Nothing serves</span>}</div>
+    </div>
+  );
+}
+
 /**
  * Deploys to another environment exactly what serves in this one, with no rebuild (the same digest, the same version
  * identifier). The plan is shown before it is asked: which version replaces which.
  */
 export function PromoteDialog({ serverId, source, version, targets, initialTo, open, onOpenChange }: { serverId: string; source: Ref; version: string; targets: PromoteTarget[]; initialTo?: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const id = useId();
   const [to, setTo] = useState(initialTo ?? targets[0]?.env ?? "");
   const op = useOpAction();
   const openOutcome = useOpenOutcome();
@@ -33,47 +44,36 @@ export function PromoteDialog({ serverId, source, version, targets, initialTo, o
   return (
     <Dialog open={open} onOpenChange={(next) => !op.pending && onOpenChange(next)}>
       <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            Promote {source.service} from {source.env}
-          </DialogTitle>
-          <DialogDescription>The version that serves in {source.env} goes to the environment you choose, as it is: nothing is rebuilt.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
+        <DialogHeader
+          title={`Promote ${source.service} from ${source.env}`}
+          description={`The version that serves in ${source.env} goes to the environment you choose, as it is: nothing is rebuilt.`}
+        />
+        <DialogBody className="grid gap-4">
           {targets.length > 1 && (
-            <div className="space-y-2">
-              <label htmlFor="promote-to" className="text-sm font-medium">
-                Promote to
-              </label>
-              <select id="promote-to" value={to} onChange={(e) => setTo(e.target.value)} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
-                {targets.map((t) => (
-                  <option key={t.env} value={t.env}>
-                    {t.env}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <SelectField id={`${id}-to`} label="Promote to" value={to} onValueChange={setTo} options={targets.map((t) => ({ value: t.env, label: t.env, hint: t.version ? shortRef(t.version) : "nothing serves" }))} />
           )}
-          <p className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 p-3 font-mono text-xs" aria-live="polite">
-            <span>{target?.version ? shortRef(target.version) : "nothing"}</span>
-            <ArrowRightIcon aria-hidden className="size-3.5 text-muted-foreground" />
-            <span>{shortRef(version)}</span>
-            <span className="font-sans text-muted-foreground">in {to}</span>
-          </p>
-          {same && <Notice tone="info">{to} already runs this version. Promoting deploys it again.</Notice>}
-          {op.error && (
-            <Notice title="Not promoted">
-              {op.error}
-              <StepUpAction error={op.error} />
-            </Notice>
+          <div className="flex items-stretch gap-2" aria-live="polite">
+            <Side label={to ? `In ${to} now` : "Now"} version={target?.version} />
+            <span className="flex shrink-0 items-center text-faint">
+              <ArrowRightIcon className="size-4" aria-label="becomes" />
+            </span>
+            <Side label={`After, from ${source.env}`} version={version} />
+          </div>
+          {same && (
+            <Callout tone="info">
+              {to} already runs this version. Promoting deploys it again.
+            </Callout>
           )}
-        </div>
+          <ActionError error={op.error} />
+        </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={op.pending}>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={op.pending}>
             Cancel
           </Button>
           <Button
-            disabled={op.pending || to === ""}
+            variant="primary"
+            loading={op.pending}
+            disabled={to === ""}
             onClick={() =>
               op.run(
                 () => promoteAction(serverId, source, to),
@@ -84,6 +84,7 @@ export function PromoteDialog({ serverId, source, version, targets, initialTo, o
               )
             }
           >
+            <ICONS.promote />
             {op.pending ? "Promoting…" : `Promote to ${to}`}
           </Button>
         </DialogFooter>
@@ -97,7 +98,7 @@ export function PromoteButton({ serverId, source, version, target, canDeploy }: 
   const [open, setOpen] = useState(false);
   return (
     <>
-      <GatedButton canDeploy={canDeploy} variant="link" size="sm" className="h-auto p-0" onClick={() => setOpen(true)}>
+      <GatedButton canDeploy={canDeploy} variant="link" size="sm" className="h-auto" onClick={() => setOpen(true)}>
         Promote {source.env} to {target.env}
       </GatedButton>
       {open && <PromoteDialog serverId={serverId} source={source} version={version} targets={[target]} open={open} onOpenChange={setOpen} />}

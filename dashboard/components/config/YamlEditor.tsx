@@ -1,6 +1,7 @@
 "use client";
 
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { yaml } from "@codemirror/lang-yaml";
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { Annotation, Compartment, EditorState } from "@codemirror/state";
@@ -17,7 +18,6 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view";
-import { yaml } from "@codemirror/lang-yaml";
 import { tags } from "@lezer/highlight";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import type { Issue } from "@/contract/types";
@@ -33,49 +33,56 @@ interface Style {
 }
 
 /**
- * Builds a theme from the design tokens. CodeMirror ships its own light and dark base styles, which a theme rule
- * only beats when it is more specific, so every value is marked important. The colours are CSS variables, so
- * the editor follows the `.dark` class without being rebuilt.
+ * A theme made of the design tokens. CodeMirror ships its own light and dark base styles, which a theme rule only beats when
+ * it is more specific, so every value is marked important. The colours are CSS variables: the editor follows the theme
+ * (the `.dark` class) without being rebuilt.
  */
 function themed(styles: Record<string, Style>) {
-  const important = (style: Style): Style =>
-    Object.fromEntries(Object.entries(style).map(([property, value]) => [property, typeof value === "string" ? `${value} !important` : value]));
+  const important = (style: Style): Style => Object.fromEntries(Object.entries(style).map(([property, value]) => [property, typeof value === "string" ? `${value} !important` : value]));
   const spec: Record<string, Style> = {};
   for (const [selector, style] of Object.entries(styles)) spec[`&${selector}`] = important(style);
   return EditorView.theme(spec);
 }
 
-const SELECTION = "color-mix(in srgb, var(--ring) 28%, transparent)";
-
+const SELECTION = "color-mix(in oklab, var(--accent) 30%, transparent)";
+const wavy = (colour: string) => ({ backgroundImage: "none", textDecoration: `underline wavy ${colour}`, textDecorationSkipInk: "none", textUnderlineOffset: "3px" });
 const theme = themed({
-  "": { height: "100%", backgroundColor: "var(--background)", color: "var(--foreground)", fontSize: "13px" },
+  // Transparent: the frame (sunken, with its hairline and focus ring) shows through.
+  "": { height: "100%", backgroundColor: "transparent", color: "var(--fg)", fontSize: "13px" },
   ".cm-focused": { outline: "none" },
-  " .cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6", overflow: "auto" },
-  " .cm-content": { caretColor: "var(--foreground)", padding: "8px 0" },
-  " .cm-cursor": { borderLeftColor: "var(--foreground)" },
+  " .cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.65", overflow: "auto" },
+  " .cm-content": { caretColor: "var(--accent)", padding: "10px 0" },
+  " .cm-line": { padding: "0 12px 0 6px" },
+  " .cm-cursor": { borderLeftColor: "var(--accent)", borderLeftWidth: "2px" },
   " .cm-selectionBackground": { backgroundColor: SELECTION },
   ".cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": { backgroundColor: SELECTION },
-  " .cm-activeLine": { backgroundColor: "color-mix(in srgb, var(--accent) 70%, transparent)" },
-  " .cm-gutters": { backgroundColor: "var(--muted)", color: "var(--muted-foreground)", border: "none", borderRight: "1px solid var(--border)" },
-  " .cm-lineNumbers .cm-gutterElement": { padding: "0 8px 0 12px", fontVariantNumeric: "tabular-nums" },
-  " .cm-activeLineGutter": { backgroundColor: "var(--accent)", color: "var(--foreground)" },
-  " .cm-foldPlaceholder": { backgroundColor: "var(--muted)", border: "1px solid var(--border)", color: "var(--muted-foreground)" },
-  ".cm-focused .cm-matchingBracket": { backgroundColor: "color-mix(in srgb, var(--info) 25%, transparent)", outline: "none" },
-  ".cm-focused .cm-nonmatchingBracket": { backgroundColor: "color-mix(in srgb, var(--destructive) 25%, transparent)" },
-  " .cm-tooltip": { backgroundColor: "var(--card)", color: "var(--foreground)", border: "1px solid var(--border)", borderRadius: "6px", overflow: "hidden" },
-  " .cm-diagnostic": { fontFamily: "var(--font-sans)", fontSize: "12px" },
-  " .cm-diagnostic-error": { borderLeftColor: "var(--destructive)" },
-  " .cm-diagnostic-warning": { borderLeftColor: "var(--warning)" },
-  " .cm-yaml-scalar": { color: "var(--warning)" },
+  " .cm-content ::selection": { backgroundColor: SELECTION },
+  " .cm-activeLine": { backgroundColor: "color-mix(in oklab, var(--fg) 4%, transparent)" },
+  " .cm-gutters": { backgroundColor: "transparent", color: "var(--faint)", border: "none", borderRight: "1px solid var(--line)" },
+  " .cm-lineNumbers .cm-gutterElement": { padding: "0 6px 0 14px", fontVariantNumeric: "tabular-nums", fontSize: "12px" },
+  " .cm-activeLineGutter": { backgroundColor: "color-mix(in oklab, var(--fg) 4%, transparent)", color: "var(--fg)" },
+  " .cm-foldGutter .cm-gutterElement": { color: "var(--faint)", padding: "0 4px" },
+  " .cm-foldPlaceholder": { backgroundColor: "var(--raised)", border: "1px solid var(--line-strong)", color: "var(--muted)", borderRadius: "4px", padding: "0 4px" },
+  ".cm-focused .cm-matchingBracket": { backgroundColor: "color-mix(in oklab, var(--accent) 22%, transparent)", outline: "none" },
+  ".cm-focused .cm-nonmatchingBracket": { backgroundColor: "var(--danger-soft)" },
+  " .cm-tooltip": { backgroundColor: "var(--overlay)", color: "var(--fg)", border: "none", boxShadow: "var(--shadow-pop)", borderRadius: "10px", overflow: "hidden" },
+  " .cm-tooltip-lint": { padding: "4px" },
+  " .cm-diagnostic": { fontFamily: "var(--font-sans)", fontSize: "12.5px", lineHeight: "1.5", padding: "6px 10px", borderRadius: "6px", borderLeftWidth: "3px" },
+  " .cm-diagnostic-error": { borderLeftColor: "var(--danger)", backgroundColor: "var(--danger-soft)" },
+  " .cm-diagnostic-warning": { borderLeftColor: "var(--warning)", backgroundColor: "var(--warning-soft)" },
+  " .cm-lintRange-error": wavy("var(--danger)"),
+  " .cm-lintRange-warning": wavy("var(--warning)"),
+  " .cm-lint-marker": { width: "0.9em", height: "0.9em" },
+  " .cm-yaml-scalar": { color: "var(--warning-text)" },
 });
 
 const highlight = syntaxHighlighting(
   HighlightStyle.define([
-    { tag: tags.propertyName, color: "var(--info)" },
-    { tag: tags.string, color: "var(--success)" },
-    { tag: [tags.lineComment, tags.meta], color: "var(--muted-foreground)", fontStyle: "italic" },
-    { tag: [tags.separator, tags.punctuation, tags.squareBracket, tags.brace], color: "var(--muted-foreground)" },
-    { tag: [tags.labelName, tags.typeName], fontWeight: "600" },
+    { tag: tags.propertyName, color: "var(--accent-text)" },
+    { tag: tags.string, color: "var(--success-text)" },
+    { tag: [tags.lineComment, tags.meta], color: "var(--faint)", fontStyle: "italic" },
+    { tag: [tags.separator, tags.punctuation, tags.squareBracket, tags.brace], color: "var(--muted)" },
+    { tag: [tags.labelName, tags.typeName], color: "var(--info-text)", fontWeight: "600" },
   ]),
 );
 
@@ -238,8 +245,10 @@ export function YamlEditor({
   return (
     <div
       ref={host}
+      data-slot="yaml-editor"
       className={cn(
-        "overflow-hidden rounded-md border bg-background focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50",
+        "overflow-hidden rounded-xl bg-sunken shadow-[inset_0_0_0_1px_var(--line-strong)] transition-shadow",
+        "focus-within:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_var(--accent-soft)]",
         className,
       )}
     />

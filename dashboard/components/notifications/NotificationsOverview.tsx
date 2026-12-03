@@ -1,37 +1,46 @@
+import { PlusIcon } from "lucide-react";
+import Link from "next/link";
 import { ProjectOverrides } from "@/components/notifications/ProjectOverrides";
 import { ServerNotificationsCard } from "@/components/notifications/ServerNotificationsCard";
-import { EmptyState } from "@/components/states";
-import { ICONS } from "@/lib/icons";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/feedback";
+import { ICONS } from "@/components/ui/icons";
+import { PageBody, Section } from "@/components/ui/page";
 import type { ServerCard } from "@/lib/notifications-core";
 
-/** The page: a card per server, then the projects that override their server's channels. */
+/** The page's body: a card per server, then the projects that override their server's channels. */
 export function NotificationsOverview({ cards }: { cards: readonly ServerCard[] }) {
   if (cards.length === 0) {
     return (
-      <EmptyState icon={ICONS.server} title="No server yet" bordered>
-        Notifications are set per server. Add a server first.
-      </EmptyState>
+      <Card>
+        <EmptyState
+          icon={<ICONS.server />}
+          title="No server yet"
+          description="Notifications are set per server. Add a server first."
+          actions={
+            <Button asChild variant="primary">
+              <Link href="/servers/new">
+                <PlusIcon aria-hidden /> Add a server
+              </Link>
+            </Button>
+          }
+        />
+      </Card>
     );
   }
   return (
-    <div className="space-y-10">
-      <section aria-labelledby="notifications-servers" className="space-y-4">
-        <h2 id="notifications-servers" className="text-base font-semibold">
-          Servers
-        </h2>
-        {cards.map((card) => (
-          <ServerNotificationsCard key={card.serverId} card={card} />
-        ))}
-      </section>
-      <section aria-labelledby="notifications-projects" className="space-y-4">
-        <div className="space-y-1">
-          <h2 id="notifications-projects" className="text-base font-semibold">
-            Per-project overrides
-          </h2>
-          <p className="text-sm text-muted-foreground">A project can send its events somewhere else than its server does.</p>
+    <PageBody>
+      <Section id="notifications-servers" title="Servers" description="Each server sends its events to the channels its file names, by the rules it sets.">
+        <div className="grid gap-4">
+          {cards.map((card) => (
+            <ServerNotificationsCard key={card.serverId} card={card} />
+          ))}
         </div>
+      </Section>
+      <Section id="notifications-projects" title="Per-project overrides" description="A project can send its events somewhere else than its server does.">
         <ProjectOverrides cards={cards} />
-      </section>
-    </div>
+      </Section>
+    </PageBody>
   );
 }

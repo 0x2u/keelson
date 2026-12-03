@@ -1,17 +1,22 @@
 import type { Metadata } from "next";
-import { PageSection } from "@/components/layout";
-import { DeploymentRail } from "@/components/projects/DeploymentRail";
-import { ServiceControls } from "@/components/projects/ServiceControls";
-import { ServiceFacts } from "@/components/projects/ServiceFacts";
-import { HandoffNotice } from "@/components/projects/HandoffNotice";
-import { ServiceLive } from "@/components/projects/ServiceLive";
-import { servicePage } from "@/components/projects/service-page";
-import { actionIntent } from "@/lib/action-intent-core";
+import Link from "next/link";
+import { DeploymentList } from "@/components/service/DeploymentList";
+import { HandoffNotice } from "@/components/service/HandoffNotice";
+import { serviceTabHref } from "@/components/service/nav";
+import { HeaderActions } from "@/components/service/header-actions";
+import { servicePage } from "@/components/service/service-page";
+import { ServiceLive } from "@/components/service/ServiceLive";
+import { ServingCard } from "@/components/service/ServingCard";
+import { Callout, EmptyState } from "@/components/ui/feedback";
+import { Card } from "@/components/ui/card";
+import { ICONS } from "@/components/ui/icons";
+import { PageBody, Section } from "@/components/ui/page";
 import { refKey } from "@/lib/agent-core";
 import { handoffForPage } from "@/lib/handoff";
 import { noticeOf } from "@/lib/handoff-core";
+import { activityHref } from "@/lib/nav-core";
 import { loadCapabilities, loadServiceDeployments } from "@/lib/project-data";
-import { deploymentRail, healthProbe, recentVersions, serviceActions } from "@/lib/service-view-core";
+import { deploymentRail, healthProbe } from "@/lib/service-view-core";
 
 export const dynamic = "force-dynamic";
 
@@ -22,37 +27,56 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title: `${service} · ${project}` };
 }
 
-/** A service in one environment: what serves, what was deployed, its logs. How it is set up is the Configuration tab. */
+/** A service in one environment: what serves, what was deployed, its live readings and logs. How it is set up is the Configuration tab. */
 export default function ServicePage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  return servicePage(params, searchParams, "overview", async ({ query, generatedAt, serverId, view, ref, canDeploy, having }) => {
+  return servicePage(params, searchParams, "overview", async (ctx) => {
+    const { query, generatedAt, serverId, view, ref, canDeploy } = ctx;
     const [deployments, capabilities] = await Promise.all([loadServiceDeployments(serverId, ref), loadCapabilities(serverId)]);
-    const otherEnvs = having.filter((e) => e.server.id === serverId && e.env.name !== view.env);
-    const targets = otherEnvs.map((e) => ({ env: e.env.name, version: e.services.find((s) => s.service === ref.service)?.version }));
-    const actions = serviceActions(view, { canDeploy, otherEnvironments: targets.map((t) => t.env) });
-    const intent = actionIntent(query);
     const rail = deploymentRail(deployments, view.version, generatedAt);
     // A service that builds on another server: where its latest build is, or why it was not deployed (the dashboard's own record).
     const handoff = handoffForPage(serverId, ref, generatedAt);
     const notice = noticeOf(handoff, generatedAt);
+    const server = Array.isArray(query.server) ? query.server[0] : query.server;
+    const configHref = serviceTabHref(ref, "configuration", server);
     return {
-      actions: <ServiceControls key={`${intent.deploy}-${intent.rollback}-${intent.promote}`} serverId={serverId} service={view} actions={actions} recent={recentVersions(deployments)} targets={targets} intent={intent} />,
+      actions: <HeaderActions ctx={ctx} deployments={deployments} />,
       children: (
-        <div className="space-y-10">
+        <PageBody>
           {handoff && notice && <HandoffNotice serverId={serverId} project={ref.project} handoffId={handoff.id} notice={notice} canDeploy={canDeploy} />}
-          <PageSection title="Serving">
-            <ServiceFacts service={view} probe={healthProbe(view.health, capabilities)} />
-          </PageSection>
-          {rail.length > 0 && (
-            <PageSection title="Deployments">
-              <DeploymentRail items={rail} />
-            </PageSection>
+          {view.stale.length > 0 && (
+            <Callout tone="warning" title="Needs a redeploy">
+              {view.stale.map((s) => s.name).join(", ")} changed since {view.service} last deployed, and it does not see {view.stale.length === 1 ? "it" : "them"} yet.{" "}
+              <Link href={configHref}>See where the values come from</Link>
+            </Callout>
           )}
+          <Section title="Serving" description={`What answers in ${view.env} now.`}>
+            <ServingCard service={view} probe={healthProbe(view.health, capabilities)} serverId={serverId} />
+          </Section>
+          <Section
+            title="Deployments"
+            description="The latest first; each opens its steps and log."
+            actions={
+              rail.length > 0 && (
+                <Link href={activityHref({ server: serverId, project: ref.project, service: ref.service })} className="text-[13px] font-medium text-accent-text underline-offset-4 hover:underline">
+                  All activity
+                </Link>
+              )
+            }
+          >
+            {rail.length > 0 ? (
+              <DeploymentList items={rail} />
+            ) : (
+              <Card>
+                <EmptyState icon={<ICONS.deployment />} title="No deployment yet" description={`Nothing was deployed to ${view.env}. Deploy a version from the header, or push to a branch its triggers watch.`} />
+              </Card>
+            )}
+          </Section>
           {view.kind === "container" && (
-            <PageSection title="Logs and stats">
+            <Section title="Live" description="CPU, memory and network over the last minute, and the container's log as it is written.">
               <ServiceLive serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} />
-            </PageSection>
+            </Section>
           )}
-        </div>
+        </PageBody>
       ),
     };
   });

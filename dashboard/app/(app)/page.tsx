@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { HomeView } from "@/components/home/HomeView";
+import { OverviewSkeleton } from "@/components/home/OverviewSkeleton";
 import { listPasskeys, totpEnabled } from "@/lib/auth/store";
 import { lastBackupAt } from "@/lib/dashboard-backup";
 import { fleetSnapshots } from "@/lib/fleet-cache";
 import { githubAppSummary, githubConnection } from "@/lib/integrations";
 
-export const metadata: Metadata = { title: "Home" };
+export const metadata: Metadata = { title: "Overview" };
 export const dynamic = "force-dynamic";
 
-export default async function HomePage() {
+async function Overview() {
   const snapshots = await fleetSnapshots();
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
   const setup = {
@@ -16,5 +18,14 @@ export default async function HomePage() {
     github: githubAppSummary() !== null || githubConnection() !== null,
     backedUp: lastBackupAt() !== null,
   };
-  return <HomeView snapshots={snapshots} now={now} generatedAt={now} setup={setup} />;
+  return <HomeView snapshots={snapshots} now={now} setup={setup} />;
+}
+
+/** The shared loading shape of the app is generic; the Overview streams in behind its own (tiles, attention, project cards). */
+export default function OverviewPage() {
+  return (
+    <Suspense fallback={<OverviewSkeleton />}>
+      <Overview />
+    </Suspense>
+  );
 }

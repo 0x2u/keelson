@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { PageHeader } from "@/components/page-header";
-import { AddServerTabs } from "@/components/servers/AddServerTabs";
+import { AddServer } from "@/components/servers/AddServer";
+import { PageHeader } from "@/components/ui/page";
 import { enrolParam } from "@/lib/enroll-core";
 
 export const metadata: Metadata = { title: "Add server" };
@@ -16,11 +16,12 @@ export default async function NewServerPage({ searchParams }: { searchParams: Pr
   return (
     <>
       <PageHeader
-        breadcrumbs={[{ label: "Servers", href: "/servers" }, { label: "Add server" }]}
+        className="mx-auto max-w-3xl"
+        crumbs={[{ label: "Servers", href: "/servers" }, { label: "Add server" }]}
         title="Add a server"
         description="Run one command on the server: its agent installs itself and connects out to this dashboard, with nothing to open on the server."
       />
-      <AddServerTabs key={`${enrol ?? ""}/${prefill.name}/${prefill.host}/${prefill.port}/${prefill.user}`} prefill={prefill} enrol={enrol} />
+      <AddServer key={`${enrol ?? ""}/${prefill.name}/${prefill.host}/${prefill.port}/${prefill.user}`} prefill={prefill} enrol={enrol} />
     </>
   );
 }

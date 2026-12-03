@@ -1,38 +1,60 @@
+import { CloudOffIcon } from "lucide-react";
 import Link from "next/link";
-import { Fact, Facts, Ledger, LedgerRow, Section, TEXT_LINK } from "@/components/servers/ledger";
-import { InlineLink } from "@/components/layout";
-import { RelativeTime } from "@/components/relative-time";
-import { Notice } from "@/components/states";
-import { DeploymentBadge, ServiceStateBadge, StatusBadge } from "@/components/status";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { refKey } from "@/lib/agent-core";
-import { agentUpdate, offersUpdate } from "@/lib/agent-binaries-core";
-import { databasesHref } from "@/lib/database-view-core";
 import type { ServiceView } from "@/contract/types";
+import { DeploymentBadge, ServiceStateBadge } from "@/components/kit/status";
+import { Version } from "@/components/servers/parts";
+import { StatusBadge } from "@/components/ui/badge";
+import { Card, CardList, CardRow } from "@/components/ui/card";
+import { Callout } from "@/components/ui/feedback";
+import { ICONS } from "@/components/ui/icons";
+import { Section, TextLink } from "@/components/ui/page";
+import { RelativeTime } from "@/components/ui/time";
+import { refKey } from "@/lib/agent-core";
+import { databasesHref } from "@/lib/database-view-core";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
-import { formatBytes, shortRef } from "@/lib/format";
 import { jobsHref } from "@/lib/job-view-core";
+import { canRunServices } from "@/lib/machine-core";
 import { activityHref, deploymentHref, serverHref, serverTabHref, serviceHref } from "@/lib/nav-core";
 import { syncView } from "@/lib/proxy-view-core";
-import { buildView, platformFacts, storageRows } from "@/lib/server-overview-core";
 import { serverServices, serviceTitle } from "@/lib/server-containers-core";
 
 // The sections of a server's overview, each reading the fleet cache's snapshot: nothing here asks an agent.
 
-/** How many services the overview lists before it points to the full page. */
+/** How many services the overview lists before it points to the containers page. */
 const SHOWN = 6;
 
 /** Is the server fine? Only an agent that does not answer says so here: it blocks everything below. A problem of a service shows on its own row. */
 export function StatusSection({ snapshot }: { snapshot: ServerSnapshot }) {
+  const settings = `${serverHref(snapshot.server.id)}/settings`;
   if (snapshot.reach === "down") {
+    const machine = !canRunServices(snapshot.server);
     return (
-      <Notice title="The agent does not answer">
-        {snapshot.error ?? "No answer."} {snapshot.lastSeen === null ? "This dashboard has never had an answer from it." : <>It last answered <RelativeTime at={snapshot.lastSeen} />.</>} See{" "}
-        <InlineLink href={`${serverHref(snapshot.server.id)}/settings`}>the server&apos;s settings</InlineLink> for its address and credentials.
-      </Notice>
+      <Callout tone={machine ? "muted" : "danger"} icon={<CloudOffIcon />} title="The agent does not answer" role="alert">
+        <span className="font-mono text-xs break-all text-fg">{snapshot.error ?? "No answer."}</span>{" "}
+        {snapshot.lastSeen === null ? (
+          "This dashboard has never had an answer from it."
+        ) : (
+          <>
+            It last answered <RelativeTime at={snapshot.lastSeen} />.
+          </>
+        )}{" "}
+        {machine ? (
+          "A machine that connects out answers again once its agent runs and connects."
+        ) : (
+          <>
+            See <Link href={settings}>the server&apos;s settings</Link> for its address and credentials.
+          </>
+        )}
+      </Callout>
     );
   }
-  if (snapshot.reach === "loading") return <p className="text-sm text-muted-foreground">Waiting for the agent: this dashboard has not heard from this server yet.</p>;
+  if (snapshot.reach === "loading") {
+    return (
+      <Callout tone="muted" role="status" title="Waiting for the agent">
+        This dashboard has not heard from this server yet.
+      </Callout>
+    );
+  }
   return null;
 }
 
@@ -54,6 +76,8 @@ export function serviceCause(s: ServiceView): string | null {
   }
 }
 
+const CAUSE_TONE: Partial<Record<ServiceView["state"], string>> = { down: "text-danger-text", blocked: "text-danger-text", degraded: "text-warning-text", stale: "text-warning-text" };
+
 /** The services the projects' files place on this server, each with its state and, when it is not fine, why. Nothing when none is placed here. */
 export function ServicesSection({ snapshot }: { snapshot: ServerSnapshot }) {
   const id = snapshot.server.id;
@@ -61,45 +85,63 @@ export function ServicesSection({ snapshot }: { snapshot: ServerSnapshot }) {
   if (services.length === 0) return null;
   const jobs = services.filter((s) => s.kind === "job").length;
   const databases = services.filter((s) => s.kind === "database").length;
-  const action = (
-    <>
-      {jobs > 0 && (
-        <Link href={jobsHref(id)} className={TEXT_LINK}>
-          {jobs} {jobs === 1 ? "job" : "jobs"}
-        </Link>
-      )}
-      {databases > 0 && (
-        <Link href={databasesHref(id)} className={TEXT_LINK}>
-          {databases} {databases === 1 ? "database" : "databases"}
-        </Link>
-      )}
-      <Link href={`${serverHref(id)}/containers`} className={TEXT_LINK}>
-        All containers
-      </Link>
-    </>
-  );
+  const notFine = services.filter((s) => s.state !== "live").length;
+  // The ones that need a look first, then the order of the files.
+  const shown = [...services].sort((a, b) => Number(a.state === "live") - Number(b.state === "live")).slice(0, SHOWN);
   return (
-    <Section title="Services here" action={action}>
-      <Ledger>
-        {services.slice(0, SHOWN).map((s) => {
-          const cause = serviceCause(s);
-          return (
-            <LedgerRow key={refKey(s)} className="justify-between">
-              <span className="min-w-0">
-                <Link href={serviceHref(s)} className={`${TEXT_LINK} block truncate`}>
-                  {serviceTitle(s)}
-                </Link>
-                {cause && <span className="block truncate text-xs text-muted-foreground" title={cause}>{cause}</span>}
-              </span>
-              <span className="flex items-center gap-4">
+    <Section
+      title="Services here"
+      description={`${services.length} ${services.length === 1 ? "service" : "services"} across the projects of this server${notFine > 0 ? `, ${notFine} not live` : ""}.`}
+      actions={
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+          {jobs > 0 && (
+            <TextLink href={jobsHref(id)}>
+              {jobs} {jobs === 1 ? "job" : "jobs"}
+            </TextLink>
+          )}
+          {databases > 0 && (
+            <TextLink href={databasesHref(id)}>
+              {databases} {databases === 1 ? "database" : "databases"}
+            </TextLink>
+          )}
+          <TextLink href={serverTabHref(id, "containers")}>All containers</TextLink>
+        </div>
+      }
+    >
+      <Card>
+        <ul className="divide-y">
+          {shown.map((s) => {
+            const cause = serviceCause(s);
+            return (
+              <li key={refKey(s)} className="relative flex items-center gap-3 px-5 py-3 transition-colors hover:bg-raised/50">
+                <span className="min-w-0 flex-1">
+                  <Link href={serviceHref(s)} className="block truncate text-[13px] font-medium text-fg outline-none after:absolute after:inset-0 hover:text-accent-text focus-visible:underline">
+                    {serviceTitle(s)}
+                  </Link>
+                  {cause && (
+                    <span className={`block truncate text-xs ${CAUSE_TONE[s.state] ?? "text-muted"}`} title={cause}>
+                      {cause}
+                    </span>
+                  )}
+                </span>
+                <span className="hidden max-w-36 sm:inline-flex">
+                  <Version value={s.version} />
+                </span>
                 <ServiceStateBadge state={s.state} />
-                <span className="hidden w-20 text-right font-mono text-xs text-muted-foreground tabular sm:inline">{s.version ? shortRef(s.version) : "Not deployed"}</span>
-              </span>
-            </LedgerRow>
-          );
-        })}
-        {services.length > SHOWN && <LedgerRow className="text-xs text-muted-foreground">{services.length - SHOWN} more on the containers page.</LedgerRow>}
-      </Ledger>
+              </li>
+            );
+          })}
+        </ul>
+        {services.length > SHOWN && (
+          <div className="rounded-b-xl border-t bg-raised/30 px-5 py-2.5 text-xs text-muted">
+            {services.length - SHOWN} more on the{" "}
+            <Link href={serverTabHref(id, "containers")} className="font-medium text-accent-text hover:underline">
+              containers page
+            </Link>
+            .
+          </div>
+        )}
+      </Card>
     </Section>
   );
 }
@@ -109,124 +151,24 @@ export function DeploymentsSection({ snapshot }: { snapshot: ServerSnapshot }) {
   const latest = snapshot.deployments.slice(0, 3);
   if (latest.length === 0) return null;
   return (
-    <Section
-      title="Latest deployments"
-      action={
-        <Link href={activityHref({ server: snapshot.server.id })} className={TEXT_LINK}>
-          All activity
-        </Link>
-      }
-    >
-      <Ledger>
-        {latest.map((d) => (
-          <LedgerRow key={d.id} className="justify-between">
-            <span className="flex min-w-0 items-baseline gap-3">
-              <Link href={deploymentHref(d.id)} className={`${TEXT_LINK} truncate`}>
+    <Section title="Latest deployments" actions={<TextLink href={activityHref({ server: snapshot.server.id })}>All activity</TextLink>}>
+      <Card>
+        <CardList className="border-t-0">
+          {latest.map((d) => (
+            <CardRow key={d.id} className="relative flex-wrap gap-y-1 transition-colors hover:bg-raised/50">
+              <ICONS.deployment aria-hidden className="size-4 shrink-0 text-faint" />
+              <Link href={deploymentHref(d.id)} className="min-w-0 truncate text-[13px] font-medium text-fg outline-none after:absolute after:inset-0 hover:text-accent-text focus-visible:underline">
                 {serviceTitle(d)}
               </Link>
-              <span className="font-mono text-xs text-muted-foreground">{shortRef(d.version)}</span>
-            </span>
-            <span className="flex items-center gap-4">
-              <DeploymentBadge status={d.status} trigger={d.trigger} version={d.version} waitingFor={d.waiting_for} />
-              <span className="w-24 text-right text-muted-foreground">
-                <RelativeTime at={d.started_at ?? d.created_at} />
+              <Version value={d.version} className="hidden sm:inline-flex" />
+              <span className="ml-auto flex items-center gap-4">
+                <DeploymentBadge status={d.status} trigger={d.trigger} version={d.version} waitingFor={d.waiting_for} />
+                <RelativeTime at={d.started_at ?? d.created_at} className="w-20 text-right text-xs text-muted" />
               </span>
-            </span>
-          </LedgerRow>
-        ))}
-      </Ledger>
-    </Section>
-  );
-}
-
-/** The build queue: one line unless it is busy; builds are shared by the deployments that build and by other servers' pipelines. */
-export function BuildSection({ snapshot }: { snapshot: ServerSnapshot }) {
-  if (!snapshot.system) return null;
-  const build = buildView(snapshot.system.build);
-  const busy = build.running > 0 || build.queued > 0;
-  return (
-    <Section title="Build queue">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <StatusBadge view={{ tone: build.tone, label: build.text }} />
-        <span className="text-muted-foreground tabular">
-          {build.parallel} at once, {build.queueCapacity} may wait
-        </span>
-      </div>
-      {busy && (
-        <Facts>
-          {build.limits.map((l) => (
-            <Fact key={l.label} label={l.label}>
-              <span className="tabular">{l.value}</span>
-            </Fact>
+            </CardRow>
           ))}
-        </Facts>
-      )}
-    </Section>
-  );
-}
-
-/** What the agent keeps, by kind, and for how long: nothing is kept forever. */
-export function StorageSection({ snapshot }: { snapshot: ServerSnapshot }) {
-  if (!snapshot.system) return null;
-  const { storage } = snapshot.system;
-  return (
-    <Section title="Storage and retention">
-      <div className="overflow-hidden rounded-lg border bg-card [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Kept</TableHead>
-              <TableHead className="text-right">Size</TableHead>
-              <TableHead>For</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {storageRows(storage).map((r) => (
-              <TableRow key={r.label}>
-                <TableCell>{r.label}</TableCell>
-                <TableCell className="text-right tabular">{r.bytes === undefined ? <span className="text-muted-foreground">in the database</span> : formatBytes(r.bytes)}</TableCell>
-                <TableCell className="min-w-40 whitespace-normal text-muted-foreground">{r.retention}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        {storage.tables.length > 0 && (
-          <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-            Largest tables of the agent&apos;s database: {storage.tables.slice(0, 3).map((t) => `${t.name} ${formatBytes(t.bytes)}`).join(", ")}.
-          </p>
-        )}
-      </div>
-    </Section>
-  );
-}
-
-/** The machine, the engine and the agent: what it runs on, and whether its agent can be updated from this dashboard. */
-export function PlatformSection({ snapshot, bundledVersion, machine }: { snapshot: ServerSnapshot; bundledVersion: string | null; machine: boolean }) {
-  if (!snapshot.system || !snapshot.info) return null;
-  const update = machine ? "unknown" : agentUpdate(snapshot.info.version, bundledVersion);
-  return (
-    <Section
-      title="Platform"
-      action={
-        offersUpdate(update) ? (
-          <Link href={`${serverHref(snapshot.server.id)}/update`} className={TEXT_LINK}>
-            Agent update available
-          </Link>
-        ) : update === "newer" ? (
-          <span className="text-muted-foreground">Agent newer than this dashboard</span>
-        ) : undefined
-      }
-    >
-      <Facts>
-        {platformFacts(snapshot.system, snapshot.info).map((f) => (
-          <Fact key={f.label} label={f.label}>
-            <span className="font-mono text-xs">{f.value}</span>
-          </Fact>
-        ))}
-        <Fact label="Running since">
-          <RelativeTime at={snapshot.info.started_at} />
-        </Fact>
-      </Facts>
+        </CardList>
+      </Card>
     </Section>
   );
 }
@@ -238,22 +180,22 @@ export function ProxySection({ snapshot }: { snapshot: ServerSnapshot }) {
   const sync = syncView(proxy);
   const down = proxy.routes.filter((r) => !r.running).length;
   return (
-    <Section
-      title="Proxy"
-      action={
-        <Link href={serverTabHref(snapshot.server.id, "proxy")} className={TEXT_LINK}>
-          Open the proxy
-        </Link>
-      }
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <StatusBadge view={sync.status ?? { tone: "muted", label: "Not readable" }} />
-        <span className="text-muted-foreground tabular">
-          {proxy.routes.length} {proxy.routes.length === 1 ? "route" : "routes"}
-          {down > 0 && `, ${down} not running`}
-          {proxy.unrouted.length > 0 && `, ${proxy.unrouted.length} service${proxy.unrouted.length === 1 ? "" : "s"} without a route`}
-        </span>
-      </div>
+    <Section title="Proxy">
+      <Card interactive>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+          <ICONS.proxy aria-hidden className="size-4 text-faint" />
+          <span className="text-[13px] font-medium text-fg capitalize">{proxy.type}</span>
+          <StatusBadge view={sync.status ?? { tone: "muted", label: "Not readable" }} />
+          <span className="text-[13px] text-muted tabular">
+            {proxy.routes.length} {proxy.routes.length === 1 ? "route" : "routes"}
+            {down > 0 && <span className="text-danger-text">, {down} not running</span>}
+            {proxy.unrouted.length > 0 && <span className="text-warning-text">, {proxy.unrouted.length} service{proxy.unrouted.length === 1 ? "" : "s"} without a route</span>}
+          </span>
+          <Link href={serverTabHref(snapshot.server.id, "proxy")} className="ml-auto inline-flex items-center gap-1 text-[13px] font-medium text-accent-text outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:underline">
+            Open the proxy
+          </Link>
+        </div>
+      </Card>
     </Section>
   );
 }

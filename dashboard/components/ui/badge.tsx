@@ -1,52 +1,68 @@
-import * as React from "react"
-import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@/lib/utils"
-import { Slot } from "radix-ui"
+import { cva, type VariantProps } from "class-variance-authority";
+import type { ComponentProps } from "react";
+import type { StatusView, Tone } from "@/lib/status-core";
+import { cn } from "@/lib/utils";
 
-const badgeVariants = cva(
-  "inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3",
+export const badgeVariants = cva(
+  "inline-flex h-5 shrink-0 items-center gap-1.5 rounded-sm px-1.5 text-xs font-medium whitespace-nowrap [&_svg]:size-3 [&_svg]:shrink-0",
   {
     variants: {
-      variant: {
-        default: "bg-primary text-primary-foreground [a&]:hover:bg-primary/90",
-        secondary:
-          "bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90",
-        destructive:
-          "bg-destructive text-white focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40 [a&]:hover:bg-destructive/90",
-        outline:
-          "border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
-        ghost: "[a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
-        link: "text-primary underline-offset-4 [a&]:hover:underline",
-        success: "border-border text-success-text",
-        warning: "border-border text-warning-text",
-        danger: "border-border text-destructive-text",
-        info: "border-border text-muted-foreground",
-        muted: "border-border text-muted-foreground",
+      tone: {
+        success: "bg-success-soft text-success-text",
+        warning: "bg-warning-soft text-warning-text",
+        danger: "bg-danger-soft text-danger-text",
+        info: "bg-info-soft text-info-text",
+        muted: "bg-neutral-soft text-neutral-text",
+        accent: "bg-accent-soft text-accent-text",
+        outline: "text-muted shadow-[inset_0_0_0_1px_var(--line-strong)]",
       },
     },
-    defaultVariants: {
-      variant: "default",
-    },
-  }
-)
+    defaultVariants: { tone: "muted" },
+  },
+);
 
-function Badge({
-  className,
-  variant = "default",
-  asChild = false,
-  ...props
-}: React.ComponentProps<"span"> &
-  VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot.Root : "span"
-
-  return (
-    <Comp
-      data-slot="badge"
-      data-variant={variant}
-      className={cn(badgeVariants({ variant }), className)}
-      {...props}
-    />
-  )
+/** A small label: a kind, a count, a tag. For a state use StatusBadge. */
+export function Badge({ className, tone, ...props }: ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+  return <span data-slot="badge" className={cn(badgeVariants({ tone }), className)} {...props} />;
 }
 
-export { Badge, badgeVariants }
+const DOT: Record<Tone, string> = {
+  success: "bg-success",
+  warning: "bg-warning",
+  danger: "bg-danger",
+  info: "bg-info",
+  muted: "bg-neutral",
+};
+
+/**
+ * The colour of a state as a dot. `live` (something in motion) adds a soft ripple; a dot never stands alone for a state that
+ * matters: put the label beside it or in its `label` (read by screen readers and shown as a tooltip).
+ */
+export function StatusDot({ tone, live, label, className }: { tone: Tone; live?: boolean; label?: string; className?: string }) {
+  return (
+    <span className={cn("relative inline-flex size-2 shrink-0", className)} role={label ? "img" : undefined} aria-label={label} title={label} aria-hidden={label ? undefined : true}>
+      {live && <span className={cn("absolute inset-0 animate-ping-soft rounded-full opacity-60", DOT[tone])} />}
+      <span className={cn("relative inline-flex size-full rounded-full", DOT[tone])} />
+    </span>
+  );
+}
+
+/** A state from lib/status-core: dot and word in the state's tone. */
+export function StatusBadge({ view, className }: { view: StatusView; className?: string }) {
+  return (
+    <span data-slot="status" data-tone={view.tone} className={cn(badgeVariants({ tone: view.tone }), "pl-1.5", className)}>
+      <StatusDot tone={view.tone} live={view.live} className="size-1.5" />
+      {view.label}
+    </span>
+  );
+}
+
+/** A state as dot + plain text (rows, dense tables). */
+export function StatusText({ view, className }: { view: StatusView; className?: string }) {
+  return (
+    <span data-slot="status" data-tone={view.tone} className={cn("inline-flex items-center gap-2 text-[13px] whitespace-nowrap", className)}>
+      <StatusDot tone={view.tone} live={view.live} />
+      <span className={cn(view.tone === "muted" ? "text-muted" : "text-fg")}>{view.label}</span>
+    </span>
+  );
+}

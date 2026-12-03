@@ -1,17 +1,14 @@
 "use client";
 
-import { ArrowDownIcon, ArrowUpIcon, CircleAlertIcon, EyeIcon, EyeOffIcon, SaveIcon } from "lucide-react";
-import { ICONS } from "@/lib/icons";
+import { ArrowDownIcon, ArrowUpIcon, CircleAlertIcon, EyeIcon, EyeOffIcon, KeyRoundIcon, PlusIcon, SaveIcon, Undo2Icon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { describeField, FieldShell, TextField } from "@/components/forms/fields";
-import { Notice } from "@/components/states";
+import { ProjectIssues } from "@/components/projects/ProjectIssues";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { ProjectIssues } from "@/components/projects/ProjectIssues";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Callout } from "@/components/ui/feedback";
+import { describeField, Field, Input, Textarea, TextField } from "@/components/ui/form";
 import type { Issue } from "@/contract/types";
 import { cn } from "@/lib/utils";
 
@@ -71,7 +68,7 @@ export function toInteger(value: string): number | undefined {
   return /^\d+$/.test(text) ? Number(text) : undefined;
 }
 
-/** Why a string list has an empty entry between filled ones, or is empty when it must not be. */
+/** Why a string list is empty when it must not be. */
 export function listRequiredError(values: string[], what: string): string | undefined {
   return compact(values).length === 0 ? `Add at least one ${what}.` : undefined;
 }
@@ -130,40 +127,36 @@ export function focusFirstInvalid(form: HTMLFormElement | null) {
  * One card of a form. `flagged` marks it as holding fields the agent complained about; `problems` is for complaints
  * that no single field shows, and is printed in the header.
  */
-export function FormSection({
-  title,
-  description,
-  flagged,
-  problems,
-  children,
-}: {
-  title: string;
-  description?: ReactNode;
-  flagged?: boolean;
-  problems?: string;
-  children: ReactNode;
-}) {
+export function FormSection({ title, description, flagged, problems, children }: { title: string; description?: ReactNode; flagged?: boolean; problems?: string; children: ReactNode }) {
   const marked = flagged || Boolean(problems);
   return (
-    <Card className={cn(marked && "border-destructive/60")}>
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
-          {title}
-          {marked && (
-            <Badge variant="danger">
-              <CircleAlertIcon aria-hidden />
-              Needs attention
-            </Badge>
-          )}
-        </CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
-        {problems && (
-          <p role="alert" className="text-sm font-medium text-destructive-text">
-            {problems}
-          </p>
-        )}
-      </CardHeader>
-      <CardContent className="space-y-5">{children}</CardContent>
+    <Card className={cn(marked && "shadow-[0_0_0_1px_color-mix(in_oklab,var(--danger)_55%,transparent)]")}>
+      <CardHeader
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            {title}
+            {marked && (
+              <Badge tone="danger">
+                <CircleAlertIcon aria-hidden />
+                Needs attention
+              </Badge>
+            )}
+          </span>
+        }
+        description={
+          description || problems ? (
+            <>
+              {description}
+              {problems && (
+                <p role="alert" className="mt-1 font-medium text-danger-text">
+                  {problems}
+                </p>
+              )}
+            </>
+          ) : undefined
+        }
+      />
+      <CardBody className="grid gap-5">{children}</CardBody>
     </Card>
   );
 }
@@ -171,11 +164,11 @@ export function FormSection({
 /** Save and Cancel, stuck to the bottom of the viewport so they stay reachable on a long form. */
 export function FormFooter({ pending, saveLabel, cancelHref }: { pending: boolean; saveLabel: string; cancelHref: string }) {
   return (
-    <div className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t bg-background/90 py-3 backdrop-blur">
-      <Button asChild variant="outline">
+    <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-2 border-t bg-canvas px-1 py-3">
+      <Button asChild variant="ghost">
         <Link href={cancelHref}>Cancel</Link>
       </Button>
-      <Button type="submit" loading={pending}>
+      <Button type="submit" variant="primary" loading={pending}>
         <SaveIcon />
         {pending ? "Saving…" : saveLabel}
       </Button>
@@ -187,18 +180,18 @@ export function FormFooter({ pending, saveLabel, cancelHref }: { pending: boolea
 export function SaveProblems({ issues, message }: { issues: Issue[]; message?: string }) {
   if (issues.length === 0 && !message) return null;
   return (
-    <Notice title="The agent did not accept this configuration">
+    <Callout tone="danger" title="The agent did not accept this configuration">
       {issues.length > 0 ? <ProjectIssues issues={issues} /> : message}
-    </Notice>
+    </Callout>
   );
 }
 
 /** Shown after a save attempt with errors in the form itself. */
 export function FixFieldsNotice({ count }: { count: number }) {
   return (
-    <Notice title="Not saved yet">
+    <Callout tone="danger" title="Not saved yet">
       {count === 1 ? "One field needs attention." : `${count} fields need attention.`} Fix the fields marked below, then save again.
-    </Notice>
+    </Callout>
   );
 }
 
@@ -224,19 +217,7 @@ export function DurationField({
   onBlur?: () => void;
   placeholder?: string;
 }) {
-  return (
-    <TextField
-      id={id}
-      label={label}
-      help={help ?? DURATION_HINT}
-      error={error}
-      value={value}
-      onChange={onChange}
-      onBlur={onBlur}
-      placeholder={placeholder}
-      mono
-    />
-  );
+  return <TextField id={id} label={label} hint={help ?? DURATION_HINT} error={error} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} placeholder={placeholder} autoComplete="off" mono />;
 }
 
 // ---- Lists ------------------------------------------------------------------------------------------------------------
@@ -268,13 +249,14 @@ export function StringListField({
   mono?: boolean;
 }) {
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
-
+  const describedBy = describeField(id, Boolean(help), error)["aria-describedby"];
   return (
-    <FieldShell id={id} label={label} help={help} error={error} required={required} group>
-      <div className="space-y-2">
+    <Field id={id} label={label} hint={help} error={error} required={required} group>
+      <div className="grid gap-2">
         {values.map((value, i) => (
           <div key={i} className="flex items-center gap-2">
             <Input
+              id={`${id}-${i}`}
               value={value}
               onChange={(event) => onChange(values.map((v, j) => (j === i ? event.target.value : v)))}
               onBlur={onBlur}
@@ -283,36 +265,30 @@ export function StringListField({
               autoComplete="off"
               spellCheck={false}
               autoFocus={i === focusIndex}
-              className={cn(mono && "font-mono")}
-              id={`${id}-${i}`}
+              className={cn(mono && "font-mono text-[13px]")}
               aria-invalid={error ? true : undefined}
-              aria-describedby={describeField(id, Boolean(help), error)["aria-describedby"]}
+              aria-describedby={describedBy}
             />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Remove ${label} ${i + 1}`}
-              onClick={() => onChange(values.filter((_, j) => j !== i))}
-            >
-              <ICONS.remove />
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${label} ${i + 1}`} onClick={() => onChange(values.filter((_, j) => j !== i))}>
+              <XIcon />
             </Button>
           </div>
         ))}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setFocusIndex(values.length);
-            onChange([...values, ""]);
-          }}
-        >
-          <ICONS.add />
-          {addLabel}
-        </Button>
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              setFocusIndex(values.length);
+              onChange([...values, ""]);
+            }}
+          >
+            <PlusIcon />
+            {addLabel}
+          </Button>
+        </div>
       </div>
-    </FieldShell>
+    </Field>
   );
 }
 
@@ -326,29 +302,17 @@ export function moveItem<T>(list: T[], index: number, delta: number): T[] {
 }
 
 /** Up, down and remove for one entry of an ordered list. */
-export function ReorderButtons({
-  noun,
-  index,
-  count,
-  onMove,
-  onRemove,
-}: {
-  noun: string;
-  index: number;
-  count: number;
-  onMove: (delta: number) => void;
-  onRemove: () => void;
-}) {
+export function ReorderButtons({ noun, index, count, onMove, onRemove }: { noun: string; index: number; count: number; onMove: (delta: number) => void; onRemove: () => void }) {
   return (
-    <div className="flex shrink-0 items-center gap-1">
-      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${noun} up`} disabled={index === 0} onClick={() => onMove(-1)}>
+    <div className="flex shrink-0 items-center gap-0.5">
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Move ${noun} up`} disabled={index === 0} onClick={() => onMove(-1)}>
         <ArrowUpIcon />
       </Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Move ${noun} down`} disabled={index === count - 1} onClick={() => onMove(1)}>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Move ${noun} down`} disabled={index === count - 1} onClick={() => onMove(1)}>
         <ArrowDownIcon />
       </Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${noun}`} onClick={onRemove}>
-        <ICONS.remove />
+      <Button type="button" variant="ghost" size="icon-xs" aria-label={`Remove ${noun}`} onClick={onRemove}>
+        <XIcon />
       </Button>
     </div>
   );
@@ -391,66 +355,54 @@ export function SecretValueInput({
   if (stored && value === HIDDEN) {
     return (
       <div className="flex min-h-9 items-center gap-3">
-        <Badge variant="success">
-          <ICONS.secret aria-hidden />
+        <Badge tone="success">
+          <KeyRoundIcon aria-hidden />
           Set
         </Badge>
-        <Button type="button" variant="outline" size="sm" aria-label={`Replace ${label}`} onClick={() => onChange("")}>
+        <Button type="button" size="sm" aria-label={`Replace ${label}`} onClick={() => onChange("")}>
           Replace
         </Button>
       </div>
     );
   }
 
+  const common = {
+    id,
+    value,
+    onBlur,
+    placeholder,
+    "aria-label": label,
+    "aria-invalid": invalid ? true : undefined,
+    "aria-describedby": describedBy,
+    autoComplete: "off",
+    spellCheck: false,
+    autoFocus: stored,
+  } as const;
+
   return (
-    <div className="flex items-start gap-2">
+    <div className="flex min-w-0 items-start gap-1.5">
       {multiline ? (
-        <Textarea
-          id={id}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onBlur={onBlur}
-          rows={4}
-          placeholder={placeholder}
-          aria-label={label}
-          aria-invalid={invalid ? true : undefined}
-          aria-describedby={describedBy}
-          autoComplete="off"
-          spellCheck={false}
-          autoFocus={stored}
-          className="font-mono text-xs"
-        />
+        <Textarea {...common} onChange={(event) => onChange(event.target.value)} rows={4} className="font-mono text-xs" />
       ) : (
-        <Input
-          id={id}
-          type={masked && !shown ? "password" : "text"}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onBlur={onBlur}
-          placeholder={placeholder}
-          aria-label={label}
-          aria-invalid={invalid ? true : undefined}
-          aria-describedby={describedBy}
-          autoComplete="off"
-          spellCheck={false}
-          autoFocus={stored}
-          className="font-mono"
-        />
-      )}
-      {masked && !multiline && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`${shown ? "Hide" : "Show"} ${label}`}
-          aria-pressed={shown}
-          onClick={() => setShown(!shown)}
-        >
-          {shown ? <EyeOffIcon /> : <EyeIcon />}
-        </Button>
+        <div className="relative min-w-0 flex-1">
+          <Input {...common} type={masked && !shown ? "password" : "text"} onChange={(event) => onChange(event.target.value)} className={cn("font-mono text-[13px]", masked && "pr-10")} />
+          {masked && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="absolute top-1 right-1"
+              aria-label={`${shown ? "Hide" : "Show"} ${label}`}
+              aria-pressed={shown}
+              onClick={() => setShown(!shown)}
+            >
+              {shown ? <EyeOffIcon /> : <EyeIcon />}
+            </Button>
+          )}
+        </div>
       )}
       {stored && (
-        <Button type="button" variant="ghost" size="sm" aria-label={`Keep the stored ${label}`} onClick={() => onChange(HIDDEN)}>
+        <Button type="button" variant="ghost" size="md" aria-label={`Keep the stored ${label}`} onClick={() => onChange(HIDDEN)}>
           Keep current
         </Button>
       )}
@@ -534,17 +486,17 @@ export function KeyValueField({
   }
 
   return (
-    <FieldShell id={id} label={label} help={help} error={error} group>
-      <div className="space-y-2">
+    <Field id={id} label={label} hint={help} error={error} group>
+      <div className="grid gap-2">
         {rows.map((row, i) =>
           row.removed ? (
-            <div key={i} className="flex items-center justify-between gap-2 rounded-md border border-dashed px-3 py-1.5 text-sm">
+            <div key={i} className="flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-[13px] shadow-[inset_0_0_0_1px_var(--line-strong)] [border-style:dashed]">
               <span className="min-w-0">
-                <span className="font-mono line-through">{row.key}</span>
-                <span className="ml-2 text-muted-foreground">will be removed when you save</span>
+                <span className="font-mono text-muted line-through">{row.key}</span>
+                <span className="ml-2 text-faint">will be removed when you save</span>
               </span>
-              <Button type="button" variant="ghost" size="sm" aria-label={`Keep ${noun} ${row.key}`} onClick={() => update(i, { removed: false })}>
-                <ICONS.rollback />
+              <Button type="button" variant="ghost" size="xs" aria-label={`Keep ${noun} ${row.key}`} onClick={() => update(i, { removed: false })}>
+                <Undo2Icon />
                 Undo
               </Button>
             </div>
@@ -563,7 +515,7 @@ export function KeyValueField({
                 autoComplete="off"
                 spellCheck={false}
                 autoFocus={i === focusIndex}
-                className={cn("font-mono", row.stored && "bg-muted text-muted-foreground")}
+                className={cn("font-mono text-[13px]", row.stored && "text-muted")}
               />
               <SecretValueInput
                 id={`${id}-value-${i}`}
@@ -579,28 +531,29 @@ export function KeyValueField({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label={`Remove ${noun} ${row.key || i + 1}`}
                 onClick={() => (row.stored ? update(i, { removed: true }) : onChange(rows.filter((_, j) => j !== i)))}
               >
-                <ICONS.remove />
+                <XIcon />
               </Button>
             </div>
           ),
         )}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setFocusIndex(rows.length);
-            onChange([...rows, { key: "", value: "", stored: false, removed: false }]);
-          }}
-        >
-          <ICONS.add />
-          {addLabel}
-        </Button>
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              setFocusIndex(rows.length);
+              onChange([...rows, { key: "", value: "", stored: false, removed: false }]);
+            }}
+          >
+            <PlusIcon />
+            {addLabel}
+          </Button>
+        </div>
       </div>
-    </FieldShell>
+    </Field>
   );
 }

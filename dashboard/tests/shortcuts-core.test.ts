@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHORD_TIMEOUT_MS, GO_SHORTCUTS, PALETTE_FOOTER, SHORTCUT_SHEET, createShortcuts, isTypingTarget, type KeyLike } from "@/lib/shortcuts-core";
+import { CHORD_TIMEOUT_MS, GO_SHORTCUTS, SHORTCUT_SHEET, createShortcuts, isTypingTarget, type KeyLike } from "@/lib/shortcuts-core";
 
 function keys() {
   let t = 1_000;
@@ -95,11 +95,9 @@ describe("shortcuts leave typing alone", () => {
 });
 
 describe("documentation of the shortcuts", () => {
-  it("lists every go-to shortcut in the sheet, and the footer mentions them", () => {
+  it("lists every go-to shortcut in the sheet", () => {
     const goTo = SHORTCUT_SHEET.find((s) => s.title === "Go to")?.items ?? [];
     expect(goTo.map((i) => i.keys.join(" "))).toEqual(GO_SHORTCUTS.map((g) => `g ${g.key}`));
     expect(SHORTCUT_SHEET.flatMap((s) => s.items).some((i) => i.keys[0] === "?")).toBe(true);
-    expect(PALETTE_FOOTER).toContain("g then h p e s a c");
-    expect(PALETTE_FOOTER).toContain("? shortcuts");
   });
 });

@@ -2,15 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
-import { reportOutcome } from "@/components/connections/report";
 import { createConnectionAction, rotateConnectionAction, updateConnectionAction } from "@/app/connections-actions";
 import { ConnectionFields } from "@/components/connections/ConnectionFields";
 import { GithubConnectForm } from "@/components/connections/GithubConnectForm";
-import { CheckboxField, FieldShell, SelectField, TextField } from "@/components/forms/fields";
-import { Notice } from "@/components/states";
+import { TypeIcon } from "@/components/connections/parts";
+import { reportOutcome } from "@/components/connections/report";
+import { StepUpAction } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { StepUpAction } from "@/components/unlock";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
+import { Callout } from "@/components/ui/feedback";
+import { CheckboxField, Field, SelectField, TextField } from "@/components/ui/form";
 import type { ConnectionType } from "@/contract/types";
 import { draftOf, emptyDraft, messagesByField, messagesOfRefusal, submission, type Draft } from "@/lib/connection-form-core";
 import { connectionRef, type AssignableServer, type ConnectionRow, type GithubStart } from "@/lib/connections-core";
@@ -57,31 +58,58 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
 
   if (!type) return null;
 
+  function close(open: boolean) {
+    if (!open && !pending) props.onClose();
+  }
+
   const pickType = (v: string) => {
     setTypeName(v);
     setManual(false);
     setDraft({ ...emptyDraft(), name: draft.name });
     setErrors({});
+    setSubmitted(false);
+    setFailure(null);
   };
   const typeSelect =
-    creating && props.types.length > 1 ? <SelectField id={`${base}-type`} label="Type" value={typeName} onChange={pickType} options={props.types.map((t) => ({ value: t.name, label: t.name }))} /> : null;
+    creating && props.types.length > 1 ? (
+      <SelectField
+        id={`${base}-type`}
+        label="Type"
+        value={typeName}
+        onValueChange={pickType}
+        options={props.types.map((t) => ({
+          value: t.name,
+          label: (
+            <span className="flex items-center gap-2">
+              <TypeIcon type={t.name} size="sm" className="size-5 rounded-md [&_svg]:size-3" />
+              <span className="font-mono">{t.name}</span>
+            </span>
+          ),
+          hint: t.summary,
+        }))}
+      />
+    ) : null;
+
+  const githubFlow = creating && props.github !== undefined && type.name === "github";
 
   // GitHub is connected through its own flow: one button, no field to fill. The manual form stays one click away.
-  if (creating && props.github && type.name === "github" && !manual) {
+  if (githubFlow && !manual && props.github) {
     return (
       <Dialog open onOpenChange={close}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>Add a connection</DialogTitle>
-            <DialogDescription>Connect GitHub to build and deploy from your repositories. Keelson creates the GitHub App for you and asks you to approve it on GitHub.</DialogDescription>
-          </DialogHeader>
-          {typeSelect}
-          <GithubConnectForm replacing={props.github.replacing} disabledReason={props.github.disabledReason} />
-          <DialogFooter className="sm:justify-between">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setManual(true)}>
+        <DialogContent size="lg">
+          <DialogHeader
+            title="Add a connection"
+            description="Connect GitHub to build and deploy from your repositories. Keelson creates the GitHub App for you and asks you to approve it on GitHub."
+          />
+          <DialogBody className="grid gap-5">
+            {typeSelect}
+            <GithubConnectForm replacing={props.github.replacing} disabledReason={props.github.disabledReason} />
+          </DialogBody>
+          <DialogFooter className="justify-between">
+            <Button type="button" variant="link" size="sm" onClick={() => setManual(true)}>
               Enter a token or App details by hand
             </Button>
-            <Button type="button" variant="outline" onClick={() => props.onClose()}>
+            <Button type="button" variant="ghost" onClick={() => props.onClose()}>
               Cancel
             </Button>
           </DialogFooter>
@@ -89,14 +117,13 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
       </Dialog>
     );
   }
-  const visible = (field: string): string | undefined => (submitted ? errors[field] : undefined);
 
-  function close(open: boolean) {
-    if (!open && !pending) props.onClose();
-  }
+  const visible = (field: string): string | undefined => (submitted ? errors[field] : undefined);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // A dialog opened from a picker sits in a portal: its submit must not reach a form around the picker.
+    event.stopPropagation();
     if (!type) return;
     setSubmitted(true);
     setFailure(null);
@@ -140,70 +167,93 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
 
   const stored = props.mode === "edit" ? props.row.secretNames : [];
   const problems = submitted ? Object.keys(errors).length : 0;
+  const ref = connectionRef(type.name, creating ? draft.name.trim() || "<name>" : props.mode === "edit" ? props.row.name : "");
 
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-        <form noValidate onSubmit={(e) => void save(e)} className="grid gap-5">
-          <DialogHeader>
-            <DialogTitle>{creating ? "Add a connection" : `Edit ${connectionRef(type.name, props.mode === "edit" ? props.row.name : "")}`}</DialogTitle>
-            <DialogDescription>
-              {type.summary.charAt(0).toUpperCase() + type.summary.slice(1)}. Secrets are stored encrypted and are never shown again; leave a secret empty to keep it.
-            </DialogDescription>
-          </DialogHeader>
+      <DialogContent size="lg">
+        <form noValidate onSubmit={(e) => void save(e)} className="flex min-h-0 flex-1 flex-col">
+          <DialogHeader
+            title={creating ? "Add a connection" : `Edit ${ref}`}
+            description={`${type.summary.charAt(0).toUpperCase()}${type.summary.slice(1)}. Secrets are stored encrypted and are never shown again; leave a secret empty to keep it.`}
+          />
+          <DialogBody className="grid gap-5">
+            {failure !== null && (
+              <Callout tone="danger" title="Not saved" actions={<StepUpAction error={failure} />}>
+                {failure}
+              </Callout>
+            )}
+            {problems > 0 && failure === null && (
+              <Callout tone="danger" title="Not saved yet">
+                {problems === 1 ? "One field needs attention." : `${problems} fields need attention.`}
+              </Callout>
+            )}
 
-          {failure !== null && (
-            <Notice title="Not saved" action={<StepUpAction error={failure} />}>
-              {failure}
-            </Notice>
-          )}
-          {problems > 0 && failure === null && <Notice title="Not saved yet">{problems === 1 ? "One field needs attention." : `${problems} fields need attention.`}</Notice>}
+            {typeSelect}
+            {githubFlow && (
+              <Callout
+                tone="info"
+                title="You can connect GitHub in one click instead"
+                actions={
+                  <Button type="button" size="sm" onClick={() => setManual(false)}>
+                    Connect with GitHub
+                  </Button>
+                }
+              >
+                Keelson creates the GitHub App for you, so there is nothing to paste.
+              </Callout>
+            )}
 
-          {typeSelect}
-          {creating && props.github && type.name === "github" && (
-            <Notice tone="info" title="You can connect GitHub in one click instead" action={<Button type="button" variant="outline" size="sm" onClick={() => setManual(false)}>Connect with GitHub</Button>}>
-              Keelson creates the GitHub App for you, so there is nothing to paste.
-            </Notice>
-          )}
+            {creating && (
+              <TextField
+                id={`${base}-name`}
+                label="Name"
+                hint={
+                  <>
+                    Written <span className="font-mono text-fg">{ref}</span> in files.
+                  </>
+                }
+                error={visible("name")}
+                value={draft.name}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                placeholder="ops"
+                autoComplete="off"
+                mono
+                autoFocus
+              />
+            )}
 
-          {creating && (
-            <TextField
-              id={`${base}-name`}
-              label="Name"
-              help={`Written ${type.name}/<name> in files: for example ${type.name}/ops.`}
-              error={visible("name")}
-              value={draft.name}
-              onChange={(v) => setDraft({ ...draft, name: v })}
-              mono
-              autoFocus
-            />
-          )}
+            <ConnectionFields key={type.name} type={type} draft={draft} onChange={setDraft} errors={submitted ? errors : {}} stored={stored} idBase={`${base}-f`} />
 
-          <ConnectionFields key={type.name} type={type} draft={draft} onChange={setDraft} errors={submitted ? errors : {}} stored={stored} idBase={`${base}-f`} />
-
-          {creating && type.scope === "agent" && props.servers.length > 0 && (
-            <FieldShell id={`${base}-servers`} label="Assign to servers" group optional help="The connection is written into each server's file and its secrets are sent to that server, signed. You can assign it later.">
-              <div className="grid gap-2">
-                {props.servers.map((s) => (
-                  <CheckboxField
-                    key={s.id}
-                    id={`${base}-server-${s.id}`}
-                    label={s.name}
-                    help={s.reachable ? undefined : "Does not answer now: it will show as out of date until you push again."}
-                    checked={chosen.includes(s.id)}
-                    onChange={(on) => setChosen(on ? [...chosen, s.id] : chosen.filter((id) => id !== s.id))}
-                  />
-                ))}
-              </div>
-            </FieldShell>
-          )}
-          {creating && type.scope === "dashboard" && <p className="text-xs text-muted-foreground">The dashboard uses this one itself: it is never sent to a server.</p>}
-
+            {creating && type.scope === "agent" && props.servers.length > 0 && (
+              <Field
+                id={`${base}-servers`}
+                label="Assign to servers"
+                group
+                optional
+                hint="The connection is written into each server's file and its secrets are sent to that server, signed. You can assign it later."
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {props.servers.map((s) => (
+                    <CheckboxField
+                      key={s.id}
+                      id={`${base}-server-${s.id}`}
+                      label={s.name}
+                      hint={s.reachable ? undefined : "Does not answer now: it will show as out of date until you push again."}
+                      checked={chosen.includes(s.id)}
+                      onCheckedChange={(on) => setChosen(on === true ? [...chosen, s.id] : chosen.filter((id) => id !== s.id))}
+                    />
+                  ))}
+                </div>
+              </Field>
+            )}
+            {creating && type.scope === "dashboard" && <p className="text-xs text-muted">The dashboard uses this one itself: it is never sent to a server.</p>}
+          </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={pending} onClick={() => props.onClose()}>
+            <Button type="button" variant="ghost" disabled={pending} onClick={() => props.onClose()}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" variant="primary" loading={pending}>
               {pending ? "Saving…" : creating ? "Add connection" : "Save"}
             </Button>
           </DialogFooter>

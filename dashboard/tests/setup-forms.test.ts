@@ -26,8 +26,12 @@ describe("the setup form", () => {
     expect(html).toMatch(/<label[^>]*for="token"[^>]*>Setup token/);
     expect(html).toMatch(/<label[^>]*for="password"[^>]*>Admin password/);
     expect(html).toMatch(/<label[^>]*for="confirm"[^>]*>Repeat the password/);
-    expect(html).toMatch(/<input[^>]*id="token"[^>]*aria-describedby="token-help"/);
-    expect(html).toMatch(/<input[^>]*id="password"[^>]*aria-describedby="password-help"/);
+    for (const [field, text] of [["token", "Keelson setup token"], ["password", "At least 12 characters"]]) {
+      const input = new RegExp(`<input[^>]*\\sid="${field}"[^>]*>`).exec(html)?.[0] ?? "";
+      const hint = /aria-describedby="([^"]+)"/.exec(input)?.[1] ?? "";
+      expect(hint, field).not.toBe("");
+      expect(html, field).toMatch(new RegExp(`id="${hint}"[^>]*>[\\s\\S]*?${text}`));
+    }
     expect(html).not.toMatch(/<input[^>]*\srequired/);
   });
 
@@ -57,7 +61,7 @@ describe("the recovery form", () => {
     const html = renderToStaticMarkup(createElement(RecoveryForm, { fromFile: true, downloaded: false }));
     expect(html).toContain("Download keelson-recovery.txt");
     expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*\sdisabled=""/);
-    expect(html).toMatch(/<button[^>]*\sdisabled=""[^>]*>Continue/);
+    expect(/<button[^>]*>(?:<svg[\s\S]*?<\/svg>)?Continue/.exec(html)?.[0]).toContain('disabled=""');
     expect(html).toContain("I saved it");
   });
 

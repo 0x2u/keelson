@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { ArrowLeftIcon } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ImageStep } from "@/components/new-project/ImageStep";
 import { ProjectCard } from "@/components/new-project/ProjectCard";
 import { ProposalFile } from "@/components/new-project/ProposalFile";
@@ -27,10 +28,35 @@ const STEPS: Record<Exclude<DoorId, "import">, readonly { id: StepId; label: str
   ],
 };
 
+/** The heading of each step: what it asks, in one line under it. */
+const HEADINGS: Record<StepId, { title: string; text: string }> = {
+  source: { title: "Where is the code?", text: "Keelson reads a GitHub repository and proposes what to run. A checkout on the server is described by you." },
+  shape: { title: "What it is", text: "Keep or drop what was found, give a host to what answers HTTP, choose what deploys it." },
+  image: { title: "Which image?", text: "The image, the port it listens on and the domain it answers to." },
+  file: { title: "The project file", text: "Everything you answered, as the file the server will hold. Edit it freely: the agent checks it as you type." },
+};
+
 /** What was read or chosen about where the code comes from. */
 type Origin = { kind: "repo"; found: Found } | { kind: "checkout"; dir: string };
 
 const FIRST: Record<DoorId, StepId> = { repository: "source", image: "image", import: "file" };
+
+/** Back and the way on, at the bottom of a step. */
+function StepNav({ back, children }: { back?: () => void; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-5">
+      {back ? (
+        <Button variant="ghost" onClick={back}>
+          <ArrowLeftIcon />
+          Back
+        </Button>
+      ) : (
+        <span />
+      )}
+      {children}
+    </div>
+  );
+}
 
 /**
  * The new-project wizard, for its three doors. Every door ends at the project file: the answers of the earlier steps write a
@@ -70,12 +96,13 @@ export function NewProjectWizard({
 
   // The image door names the project after the image until the operator says otherwise.
   const projectName = door === "image" && shape.name === "" ? imageName(image.image) : shape.name;
-  const hosts = door === "image" ? { [imageName(image.image)]: imageHost } : shape.hosts;
+  const hosts = useMemo(() => (door === "image" ? { [imageName(image.image)]: imageHost } : shape.hosts), [door, image.image, imageHost, shape.hosts]);
 
   const steps = door === "import" ? null : STEPS[door];
   const go = (id: StepId) => {
     setStep(id);
     if (steps) setFurthest((f) => Math.max(f, steps.findIndex((s) => s.id === id)));
+    window.scrollTo({ top: 0 });
   };
 
   // The services the proposal writes: the ones kept, with a database reference dropped when its database was dropped.
@@ -86,25 +113,25 @@ export function NewProjectWizard({
     return kept.map((s) => (s.usesDatabase ? { ...s, usesDatabase: s.usesDatabase.filter((n) => names.has(n)) } : s));
   }, [door, drafts, shape.excluded, image]);
 
-  const source: SourceSpec | undefined = origin?.kind === "repo" ? { repo: origin.found.repo, ...(origin.found.branch !== origin.found.defaultBranch ? { branch: origin.found.branch } : {}) } : origin?.kind === "checkout" ? { dir: origin.dir } : undefined;
-  const proposal = useMemo(
-    () =>
-      door === "import"
-        ? ""
-        : renderProject({
-            project: projectName === "" ? "my-project" : projectName,
-            ...(source === undefined ? {} : { source }),
-            branch: shape.branch,
-            trigger: shape.trigger,
-            services,
-            hosts,
-            connections: shape.connections,
-            origin: origin?.kind === "repo" ? `Proposed by Keelson from ${origin.found.repo}@${origin.found.branch}. Edit freely: the agent checks the text as you type.` : "Proposed by Keelson. Edit freely: the agent checks the text as you type.",
-          }),
-    // `source` is derived from `origin`, so listing the origin covers it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [door, projectName, shape.branch, shape.trigger, hosts, shape.connections, services, origin],
-  );
+  const proposal = useMemo(() => {
+    if (door === "import") return "";
+    const source: SourceSpec | undefined =
+      origin?.kind === "repo"
+        ? { repo: origin.found.repo, ...(origin.found.branch !== origin.found.defaultBranch ? { branch: origin.found.branch } : {}) }
+        : origin?.kind === "checkout"
+          ? { dir: origin.dir }
+          : undefined;
+    return renderProject({
+      project: projectName === "" ? "my-project" : projectName,
+      ...(source === undefined ? {} : { source }),
+      branch: shape.branch,
+      trigger: shape.trigger,
+      services,
+      hosts,
+      connections: shape.connections,
+      origin: origin?.kind === "repo" ? `Proposed by Keelson from ${origin.found.repo}@${origin.found.branch}. Edit freely: the agent checks the text as you type.` : "Proposed by Keelson. Edit freely: the agent checks the text as you type.",
+    });
+  }, [door, projectName, shape.branch, shape.trigger, hosts, shape.connections, services, origin]);
   const content = text ?? proposal;
   const name = door === "import" ? (projectNameOf(content) ?? "") : projectName;
   const chosen = servers.find((s) => s.id === shape.server) ?? null;
@@ -126,69 +153,95 @@ export function NewProjectWizard({
     setDrafts([...drafts, manualDraft(id, n)]);
   }
 
+  const heading = HEADINGS[step];
   return (
-    <div className="space-y-6">
-      {steps && <Stepper steps={steps} step={step} furthest={furthest} onGo={go} />}
-
-      {step === "source" && (
-        <SourceStep
-          repos={repos}
-          providers={providers}
-          initialRepo={initialRepo}
-          onFound={(f) => found(f, f.detection)}
-          onCheckout={(dir) => {
-            setOrigin({ kind: "checkout", dir });
-            setDrafts([]);
-            setNotes([]);
-            setShape((s) => ({ ...s, name: slugName(dir), excluded: [], hosts: {}, connections: {} }));
-            setText(null);
-            go("shape");
-          }}
-        />
+    <div className="grid gap-8">
+      {steps && (
+        <div className="rounded-xl bg-surface px-4 py-3 shadow-card">
+          <Stepper steps={steps} step={step} furthest={furthest} onGo={go} />
+        </div>
       )}
 
-      {step === "image" && (
-        <div className="space-y-6">
-          <ImageStep input={image} onChange={setImage} host={imageHost} onHost={setImageHost} />
-          <ProjectCard name={projectName} onName={(n) => setShape({ ...shape, name: n })} server={shape.server} onServer={(id) => setShape({ ...shape, server: id })} servers={servers} />
-          <Button
-            onClick={() => {
-              setShape({ ...shape, name: projectName });
-              go("file");
+      <div key={step} className="grid gap-6">
+        {/* The import door has one step: the page's own header already says it. */}
+        {steps && (
+          <div>
+            <h2 className="text-lg font-semibold text-fg">{heading.title}</h2>
+            <p className="mt-1 max-w-3xl text-[13px] leading-5 text-muted">{heading.text}</p>
+          </div>
+        )}
+
+        {step === "source" && (
+          <SourceStep
+            repos={repos}
+            providers={providers}
+            initialRepo={initialRepo}
+            onFound={(f) => found(f, f.detection)}
+            onCheckout={(dir) => {
+              setOrigin({ kind: "checkout", dir });
+              setDrafts([]);
+              setNotes([]);
+              setShape((s) => ({ ...s, name: slugName(dir), excluded: [], hosts: {}, connections: {} }));
+              setText(null);
+              go("shape");
             }}
-            disabled={image.image.trim() === "" || services.length === 0}
-          >
-            Review the file
-          </Button>
-        </div>
-      )}
-
-      {step === "shape" && (
-        <div className="space-y-6">
-          <ShapeStep state={shape} onState={setShape} servers={servers} pickers={pickers} services={drafts} notes={notes} triggers={triggers} kinds={kinds} onAddManual={addManual} />
-          <Button onClick={() => go("file")}>Review the file</Button>
-        </div>
-      )}
-
-      {step === "file" && (
-        <div className="space-y-6">
-          {door === "import" && <ProjectCard server={shape.server} onServer={(id) => setShape({ ...shape, server: id })} servers={servers} />}
-          <ProposalFile
-            name={name}
-            server={shape.server}
-            content={content}
-            onChange={(t) => setText(t)}
-            {...(door === "import" ? {} : { proposed: { edited: text !== null }, onRegenerate: () => setText(null) })}
-            blockers={problems}
-            warnings={door === "import" ? [] : unroutedServices(services, hosts)}
           />
-          {steps && (
-            <Button variant="ghost" onClick={() => go(door === "image" ? "image" : "shape")}>
-              Back
-            </Button>
-          )}
-        </div>
-      )}
+        )}
+
+        {step === "image" && (
+          <>
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
+              <ImageStep input={image} onChange={setImage} host={imageHost} onHost={setImageHost} />
+              <ProjectCard name={projectName} onName={(n) => setShape({ ...shape, name: n })} server={shape.server} onServer={(id) => setShape({ ...shape, server: id })} servers={servers} compact />
+            </div>
+            <StepNav>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setShape({ ...shape, name: projectName });
+                  go("file");
+                }}
+                disabled={image.image.trim() === "" || services.length === 0}
+              >
+                Review the file
+              </Button>
+            </StepNav>
+          </>
+        )}
+
+        {step === "shape" && (
+          <>
+            <ShapeStep state={shape} onState={setShape} servers={servers} pickers={pickers} services={drafts} notes={notes} triggers={triggers} kinds={kinds} onAddManual={addManual} />
+            <StepNav back={() => go("source")}>
+              <Button variant="primary" onClick={() => go("file")}>
+                Review the file
+              </Button>
+            </StepNav>
+          </>
+        )}
+
+        {step === "file" && (
+          <>
+            <ProposalFile
+              name={name}
+              server={shape.server}
+              content={content}
+              onChange={(t) => setText(t)}
+              {...(door === "import" ? {} : { proposed: { edited: text !== null }, onRegenerate: () => setText(null) })}
+              blockers={problems}
+              warnings={door === "import" ? [] : unroutedServices(services, hosts)}
+              side={
+                door === "import" ? (
+                  <ProjectCard server={shape.server} onServer={(id) => setShape({ ...shape, server: id })} servers={servers} compact />
+                ) : (
+                  <ProjectCard name={shape.name} onName={(n) => setShape({ ...shape, name: n })} server={shape.server} onServer={(id) => setShape({ ...shape, server: id })} servers={servers} compact />
+                )
+              }
+            />
+            {steps && <StepNav back={() => go(door === "image" ? "image" : "shape")} />}
+          </>
+        )}
+      </div>
     </div>
   );
 }

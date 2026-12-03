@@ -1,21 +1,22 @@
 "use client";
 
-import { ArchiveRestoreIcon, TriangleAlertIcon } from "lucide-react";
+import { DatabaseIcon, TriangleAlertIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
 import { restoreDatabaseAction } from "@/app/database-actions";
 import type { Backup, Ref } from "@/contract/types";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { SecretValueInput } from "@/components/config/FormParts";
-import { CheckboxField, FieldShell, SelectField, TextField } from "@/components/forms/fields";
-import { GatedButton } from "@/components/GatedButton";
-import { showOutcomeToast } from "@/components/outcome-toast";
-import { Notice } from "@/components/states";
+import { AgeKeyField } from "@/components/databases/AgeKeyField";
+import { ActionError, ConfirmDialog, GatedButton, showOutcomeToast } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
+import { Callout } from "@/components/ui/feedback";
+import { ChoiceCards, SelectField, TextField } from "@/components/ui/form";
+import { ICONS } from "@/components/ui/icons";
 import { refKey } from "@/lib/agent-core";
 import { backupLabel, defaultRestoreTarget, OVERWRITE_HELP, overwriteConfirmation, restoreProblems, restoreRequest, type RestoreDraft } from "@/lib/database-restore-core";
 import { databaseRunToast } from "@/lib/database-view-core";
+
+type Mode = "new" | "overwrite";
 
 /**
  * Restores a backup into a new database, or over the live one after typing its name. The age secret key lives in this
@@ -30,7 +31,7 @@ export function RestoreDialog({
   canDeploy,
   initialBackup,
   size = "sm",
-  variant = "outline",
+  variant = "secondary",
 }: {
   serverId: string;
   service: Ref;
@@ -41,8 +42,8 @@ export function RestoreDialog({
   canDeploy: boolean;
   /** The backup selected when the dialog opens; the newest by default. */
   initialBackup?: string;
-  size?: "sm" | "xs";
-  variant?: "outline" | "ghost";
+  size?: "sm" | "xs" | "md";
+  variant?: "secondary" | "ghost";
 }) {
   const router = useRouter();
   const base = useId();
@@ -59,6 +60,7 @@ export function RestoreDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [tried, setTried] = useState(false);
 
   // Overwriting asks for the database's name in the confirmation dialog, so the draft's own `confirm` is the name once it passes.
   const checked: RestoreDraft = { ...draft, confirm: draft.overwrite ? database : "" };
@@ -71,6 +73,7 @@ export function RestoreDialog({
     if (pending) return;
     setOpen(next);
     setError(null);
+    setTried(false);
     setDraft(fresh());
   }
 
@@ -96,6 +99,7 @@ export function RestoreDialog({
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setTried(true);
     if (!ready || pending) return;
     // Over live data the name is asked for first, in its own dialog; into a new database it goes straight out.
     if (draft.overwrite) {
@@ -106,87 +110,74 @@ export function RestoreDialog({
     void run();
   }
 
+  const mode: Mode = draft.overwrite ? "overwrite" : "new";
+
   return (
     <>
       <GatedButton canDeploy={canDeploy} type="button" variant={variant} size={size} aria-label={initialBackup ? `Restore ${initialBackup}` : `Restore ${name}`} onClick={() => setOpen(true)}>
-        <ArchiveRestoreIcon />
+        <ICONS.backup />
         Restore
       </GatedButton>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
-          <form onSubmit={onSubmit} noValidate className="grid gap-4">
-            <DialogHeader>
-              <DialogTitle>Restore {name}</DialogTitle>
-              <DialogDescription>The agent downloads the backup, decrypts it with your key in memory, and restores it. The key is never stored or logged.</DialogDescription>
-            </DialogHeader>
-
-            {error && !confirming && <Notice title="The restore did not start">{error}</Notice>}
-
-            <SelectField
-              id={id("backup")}
-              label="Backup"
-              value={draft.backup}
-              onChange={(v) => set("backup", v)}
-              options={backups.map((b) => ({ value: b.key, label: backupLabel(b) }))}
-              placeholder="Choose a backup"
-              error={problems.backup}
+        <DialogContent size="lg">
+          <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
+            <DialogHeader
+              title={`Restore ${name}`}
+              description="The agent downloads the backup, decrypts it with your key in memory, and restores it. The key is never stored or logged."
             />
+            <DialogBody className="grid gap-5">
+              {error && !confirming && (
+                <Callout tone="danger" title="The restore did not start">
+                  <ActionError error={error} />
+                </Callout>
+              )}
 
-            <FieldShell
-              id={id("identity")}
-              label="Age secret key"
-              required
-              help="The key that matches a recipient of the backup (AGE-SECRET-KEY-1…). Paste it here; it is sent once and forgotten."
-              error={draft.identity !== "" ? problems.identity : undefined}
-            >
-              <SecretValueInput
-                id={id("identity")}
-                label="age secret key"
-                value={draft.identity}
-                onChange={(v) => set("identity", v)}
-                stored={false}
-                invalid={draft.identity !== "" && Boolean(problems.identity)}
-                describedBy={`${id("identity")}-help`}
+              <SelectField
+                id={id("backup")}
+                label="Backup"
+                value={draft.backup}
+                onValueChange={(v) => set("backup", v)}
+                options={backups.map((b) => ({ value: b.key, label: backupLabel(b) }))}
+                placeholder="Choose a backup"
+                error={tried ? problems.backup : undefined}
               />
-            </FieldShell>
 
-            <TextField
-              id={id("target")}
-              label="Restore into a new database"
-              help="The agent creates it and fails if it already exists, so nothing existing is touched."
-              error={!draft.overwrite ? problems.target : undefined}
-              value={draft.overwrite ? database : draft.target}
-              onChange={(v) => set("target", v)}
-              readOnly={draft.overwrite}
-              mono
-            />
+              <AgeKeyField id={id("identity")} value={draft.identity} onChange={(v) => set("identity", v)} problem={problems.identity} showError={tried} />
 
-            <CheckboxField
-              id={id("overwrite")}
-              label={
-                <>
-                  Overwrite the live database <span className="font-mono">{database}</span>
-                </>
-              }
-              help={OVERWRITE_HELP}
-              checked={draft.overwrite}
-              onChange={(v) => setDraft((d) => ({ ...d, overwrite: v, confirm: "" }))}
-            />
+              <ChoiceCards<Mode>
+                label="Where to restore"
+                value={mode}
+                onChange={(m) => setDraft((d) => ({ ...d, overwrite: m === "overwrite", confirm: "" }))}
+                options={[
+                  { value: "new", icon: <DatabaseIcon />, title: "Into a new database", description: "Created by the agent; it fails if the name exists, so nothing existing is touched." },
+                  { value: "overwrite", icon: <TriangleAlertIcon />, title: <>Over the live database</>, description: <>Replaces what is in <span className="font-mono">{database}</span>, after a safety backup.</> },
+                ]}
+              />
 
-            {draft.overwrite && (
-              <p className="flex items-start gap-2 rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
-                <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-                Everything in {database} that is not in the backup is lost, and services connected to it will see the change. You are asked to type its name before anything is sent.
-              </p>
-            )}
-
+              {draft.overwrite ? (
+                <Callout tone="danger" title={`Everything in ${database} that is not in the backup is lost`}>
+                  Services connected to it will see the change. You are asked to type its name before anything is sent. {OVERWRITE_HELP}
+                </Callout>
+              ) : (
+                <TextField
+                  id={id("target")}
+                  label="Name of the new database"
+                  hint="Letters, digits and _, not starting with a digit."
+                  error={problems.target}
+                  value={draft.target}
+                  onChange={(e) => set("target", e.target.value)}
+                  autoComplete="off"
+                  mono
+                />
+              )}
+            </DialogBody>
             <DialogFooter>
-              <Button type="button" variant="outline" disabled={pending} onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="ghost" disabled={pending} onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit" variant={draft.overwrite ? "destructive" : "default"} loading={pending} disabled={!ready}>
-                <ArchiveRestoreIcon />
-                {draft.overwrite ? "Overwrite and restore" : "Restore"}
+              <Button type="submit" variant={draft.overwrite ? "danger" : "primary"} loading={pending && !confirming}>
+                <ICONS.backup />
+                {draft.overwrite ? "Overwrite and restore…" : "Restore into a new database"}
               </Button>
             </DialogFooter>
           </form>

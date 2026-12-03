@@ -9,5 +9,5 @@ export async function generateMetadata({ params }: { params: Promise<{ project: 
 }
 
 export default function ProjectActivityPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  return projectTabPage(params, searchParams, "activity", ({ snapshot, placement }) => <ActivityTab project={placement.project.name} deployments={snapshot.deployments.filter((d) => d.project === placement.project.name)} />);
+  return projectTabPage(params, searchParams, "activity", ({ snapshot, placement }) => <ActivityTab project={placement.project.name} serverId={placement.server.id} deployments={snapshot.deployments.filter((d) => d.project === placement.project.name)} />);
 }

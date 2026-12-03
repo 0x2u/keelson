@@ -1,19 +1,19 @@
 "use client";
 
-import { ArchiveRestoreIcon } from "lucide-react";
+import { FlaskConicalIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { restoreTestAction, restoreTestStatusAction } from "@/app/database-actions";
 import type { Backup, Ref } from "@/contract/types";
-import { GatedButton } from "@/components/GatedButton";
-import { SecretValueInput } from "@/components/config/FormParts";
-import { FieldShell, SelectField } from "@/components/forms/fields";
-import { Notice } from "@/components/states";
-import { Badge } from "@/components/ui/badge";
+import { AgeKeyField } from "@/components/databases/AgeKeyField";
+import { ActionError, GatedButton } from "@/components/kit/actions";
+import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
+import { Callout, Indeterminate } from "@/components/ui/feedback";
+import { SelectField } from "@/components/ui/form";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { refKey } from "@/lib/agent-core";
 import { backupLabel, defaultTestBackup, keyInput } from "@/lib/database-restore-core";
 import { readinessToast, TEST_GIVE_UP_MS, TEST_POLL_MS, testProgress, VERDICT_RULE, type TestProgress } from "@/lib/readiness-run-core";
@@ -26,7 +26,7 @@ type Phase = { name: "idle" } | { name: "starting" } | { name: "running"; testId
  * The age secret key lives in this component's state until the request is sent and is cleared at that moment; it is
  * never stored. No unlock is needed: nothing existing is touched.
  */
-export function TestRestoreDialog({ serverId, service, backups, canDeploy, label = "Test restore" }: { serverId: string; service: Ref; backups: Backup[]; canDeploy: boolean; label?: string }) {
+export function TestRestoreDialog({ serverId, service, backups, canDeploy, label = "Test restore", variant = "secondary" }: { serverId: string; service: Ref; backups: Backup[]; canDeploy: boolean; label?: string; variant?: "secondary" | "ghost" }) {
   const router = useRouter();
   const base = useId();
   const name = refKey(service);
@@ -35,6 +35,7 @@ export function TestRestoreDialog({ serverId, service, backups, canDeploy, label
   const [identity, setIdentity] = useState("");
   const [phase, setPhase] = useState<Phase>({ name: "idle" });
   const [error, setError] = useState<string | null>(null);
+  const [tried, setTried] = useState(false);
   const started = useRef(false);
   const problem = keyInput(identity).problem;
   const busy = phase.name === "starting" || phase.name === "running";
@@ -80,6 +81,7 @@ export function TestRestoreDialog({ serverId, service, backups, canDeploy, label
     if (next) return;
     setIdentity("");
     setError(null);
+    setTried(false);
     setBackup(defaultTestBackup(backups));
     setPhase({ name: "idle" });
     // The test goes on in the agent whatever the dialog does: the page shows how it ended.
@@ -89,6 +91,7 @@ export function TestRestoreDialog({ serverId, service, backups, canDeploy, label
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setTried(true);
     if (problem !== undefined || backup === "" || busy) return;
     const sent = identity;
     setIdentity("");
@@ -105,103 +108,100 @@ export function TestRestoreDialog({ serverId, service, backups, canDeploy, label
   }
 
   const result = phase.name === "done" ? phase.progress : null;
+  const asking = result === null && phase.name !== "running" && phase.name !== "stalled";
 
   return (
     <>
-      <GatedButton canDeploy={canDeploy} type="button" variant="outline" size="sm" aria-label={`${label} of ${name}`} onClick={() => setOpen(true)}>
-        <ArchiveRestoreIcon />
+      <GatedButton canDeploy={canDeploy} type="button" variant={variant} size="sm" aria-label={`${label} of ${name}`} onClick={() => setOpen(true)}>
+        <FlaskConicalIcon />
         {label}
       </GatedButton>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-          <form onSubmit={(e) => void onSubmit(e)} noValidate className="grid gap-4">
-            <DialogHeader>
-              <DialogTitle>Test a restore of {name}</DialogTitle>
-              <DialogDescription>
-                The agent restores the backup into a scratch database on the server, compares its row counts with the live database, and drops the scratch database. Nothing existing is touched, and your key is never stored or logged.
-              </DialogDescription>
-            </DialogHeader>
+        <DialogContent size="lg">
+          <form onSubmit={(e) => void onSubmit(e)} noValidate className="flex min-h-0 flex-1 flex-col">
+            <DialogHeader
+              title={`Test a restore of ${name}`}
+              description="The agent restores the backup into a scratch database on the server, compares its row counts with the live database, and drops the scratch database. Nothing existing is touched, and your key is never stored or logged."
+            />
+            <DialogBody className="grid gap-5">
+              {error !== null && (
+                <Callout tone="danger" title="The test did not run">
+                  <ActionError error={error} />
+                </Callout>
+              )}
 
-            {error !== null && <Notice title="The test did not run">{error}</Notice>}
-
-            {result === null && (
-              <>
-                <SelectField
-                  id={`${base}-backup`}
-                  label="Backup"
-                  value={backup}
-                  onChange={setBackup}
-                  options={backups.map((b) => ({ value: b.key, label: backupLabel(b) }))}
-                  placeholder="Choose a backup"
-                  help="The newest scheduled backup unless you choose another."
-                />
-                <FieldShell
-                  id={`${base}-identity`}
-                  label="Age secret key"
-                  required
-                  help="The key that matches a recipient of the backup (AGE-SECRET-KEY-1…). Paste it here; it is sent once and forgotten."
-                  error={identity !== "" ? problem : undefined}
-                >
-                  <SecretValueInput
-                    id={`${base}-identity`}
-                    label="age secret key"
-                    value={identity}
-                    onChange={setIdentity}
-                    stored={false}
-                    invalid={identity !== "" && problem !== undefined}
-                    describedBy={`${base}-identity-help`}
+              {asking && (
+                <>
+                  <SelectField
+                    id={`${base}-backup`}
+                    label="Backup"
+                    value={backup}
+                    onValueChange={setBackup}
+                    options={backups.map((b) => ({ value: b.key, label: backupLabel(b) }))}
+                    placeholder="Choose a backup"
+                    hint="The newest scheduled backup unless you choose another."
+                    error={tried && backup === "" ? "Choose the backup to test." : undefined}
                   />
-                </FieldShell>
-              </>
-            )}
+                  <AgeKeyField id={`${base}-identity`} value={identity} onChange={setIdentity} problem={problem} showError={tried} disabled={busy} />
+                </>
+              )}
 
-            {busy && (
-              <p role="status" className="text-sm text-muted-foreground" data-testid="restore-test-running">
-                {phase.name === "starting" ? "Starting the test…" : "Restoring into a scratch database and counting rows…"}
-              </p>
-            )}
-            {phase.name === "stalled" && <Notice tone="warning" title="The test is taking very long">The agent has not finished it yet. Close this and look at the database again later: it records how the test ended.</Notice>}
+              {(phase.name === "starting" || phase.name === "running") && (
+                <div className="grid gap-3 rounded-xl bg-sunken px-4 py-4 shadow-[inset_0_0_0_1px_var(--line)]">
+                  <p role="status" className="text-[13px] text-muted" data-testid="restore-test-running">
+                    {phase.name === "starting" ? "Starting the test…" : "Restoring into a scratch database and counting rows…"}
+                  </p>
+                  <Indeterminate label="Restore test running" />
+                </div>
+              )}
+              {phase.name === "stalled" && (
+                <Callout tone="warning" title="The test is taking very long">
+                  The agent has not finished it yet. Close this and look at the database again later: it records how the test ended.
+                </Callout>
+              )}
 
-            {result !== null && (
-              <div className="space-y-3" data-testid="restore-test-result">
-                <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                  <Badge variant={result.phase === "passed" ? "success" : "destructive"}>{result.phase === "passed" ? "Passed" : "Failed"}</Badge>
-                  {result.headline}
-                </p>
-                {result.phase === "failed" && result.error !== undefined && <p className="text-sm break-words text-destructive-text">{result.error}</p>}
-                {result.rows.length > 0 ? (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Table</TableHead>
-                        <TableHead className="text-right">In the backup</TableHead>
-                        <TableHead className="text-right">Now</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {result.rows.map((r) => (
-                        <TableRow key={r.table}>
-                          <TableCell className="font-mono text-xs">{r.table}</TableCell>
-                          <TableCell className="text-right tabular">{r.backup}</TableCell>
-                          <TableCell className="text-right tabular">{r.live}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                ) : (
-                  <p className="text-sm text-muted-foreground">No table was counted.</p>
-                )}
-                <p className="text-xs text-muted-foreground">{VERDICT_RULE}</p>
-              </div>
-            )}
-
+              {result !== null && (
+                <div className="grid gap-4" data-testid="restore-test-result">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <StatusBadge view={result.phase === "passed" ? { tone: "success", label: "Passed" } : { tone: "danger", label: "Failed" }} />
+                    <p className="text-sm font-medium text-fg">{result.headline}</p>
+                  </div>
+                  {result.phase === "failed" && result.error !== undefined && <p className="text-[13px] text-danger-text [overflow-wrap:anywhere]">{result.error}</p>}
+                  {result.rows.length > 0 ? (
+                    <div className="overflow-hidden rounded-xl bg-surface shadow-[inset_0_0_0_1px_var(--line)]">
+                      <Table>
+                        <THead>
+                          <TR>
+                            <TH>Table</TH>
+                            <TH className="text-right">In the backup</TH>
+                            <TH className="text-right">Now</TH>
+                          </TR>
+                        </THead>
+                        <TBody>
+                          {result.rows.map((r) => (
+                            <TR key={r.table}>
+                              <TD className="font-mono text-xs">{r.table}</TD>
+                              <TD className="tabular text-right">{r.backup}</TD>
+                              <TD className="tabular text-right">{r.live}</TD>
+                            </TR>
+                          ))}
+                        </TBody>
+                      </Table>
+                    </div>
+                  ) : (
+                    <p className="text-[13px] text-muted">No table was counted.</p>
+                  )}
+                  <p className="text-xs leading-5 text-muted">{VERDICT_RULE}</p>
+                </div>
+              )}
+            </DialogBody>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                {result !== null || phase.name === "running" ? "Close" : "Cancel"}
+              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+                {asking ? "Cancel" : "Close"}
               </Button>
-              {result === null && (
-                <Button type="submit" loading={busy} disabled={problem !== undefined || backup === ""}>
-                  <ArchiveRestoreIcon />
+              {asking && (
+                <Button type="submit" variant="primary" loading={busy}>
+                  <FlaskConicalIcon />
                   Start the test
                 </Button>
               )}

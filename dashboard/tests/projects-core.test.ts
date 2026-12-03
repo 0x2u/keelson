@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Issue } from "@/contract/types";
 import { environmentState, groupProjects, nextJob, planPromotion, previewsOf, projectServices, servingVersion, soleService, versionMatrix, worstState } from "@/lib/projects-core";
 import { HOUR, NOW, ago, deployment, environment, project, service, snapshot } from "./fixtures";
 
@@ -30,6 +31,30 @@ describe("grouping the projects of every server", () => {
     const [p] = shop();
     expect(p.environments.map((e) => e.state)).toEqual(["live", "degraded"]);
     expect(p.state).toBe("degraded");
+  });
+
+  it("keeps the copy of an environment that runs elsewhere out of a project several servers hold, and counts one file's issues once", () => {
+    const issue: Issue = { path: "landing/web.run.health", message: "no health check", severity: "warning" };
+    const file = (env: string, runsOn: string) => ({ hash: "same-file", issues: [issue], environments: [environment({ name: "eu", server: "vps-1" }), environment({ name: "us", server: "vps-2", state: "unknown" as const })].map((e) => (e.name === env ? { ...e, state: "live" as const } : { ...e, state: "unknown" as const })), services: [service({ env, version: runsOn })] });
+    const eu = snapshot({ projects: [project({ name: "landing", ...file("eu", "v-eu") })] });
+    const us = snapshot({ server: meta2, projects: [project({ name: "landing", ...file("us", "v-us") })] });
+    const [p] = groupProjects([eu, us]);
+    expect(p.environments.map((e) => [e.env.name, e.server.name, e.state])).toEqual([
+      ["eu", "vps-1", "live"],
+      ["us", "vps-2", "live"],
+    ]);
+    expect(p.state).toBe("live");
+    expect(p.issues).toBe(1);
+  });
+
+  it("keeps the copy that says it runs elsewhere when the server it names does not list the environment: it is all that is known", () => {
+    const only = snapshot({ projects: [project({ name: "landing", environments: [environment({ name: "eu" }), environment({ name: "us", server: "vps-2", state: "unknown" })], services: [service({ env: "eu" })] })] });
+    const other = snapshot({ server: meta2, projects: [project({ name: "landing", environments: [environment({ name: "eu", server: "vps-1", state: "unknown" })], services: [] })] });
+    const [p] = groupProjects([only, other]);
+    expect(p.environments.map((e) => [e.env.name, e.server.name])).toEqual([
+      ["eu", "vps-1"],
+      ["us", "vps-1"],
+    ]);
   });
 
   it("leaves a disabled environment out of the project's state, and falls back on the environment's own state when it has no services", () => {

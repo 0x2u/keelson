@@ -4,10 +4,11 @@ import { DownloadIcon } from "lucide-react";
 import { useActionState, useId, useState } from "react";
 import { toast } from "sonner";
 import { finishRecoveryAction, type RecoveryState } from "@/app/setup/actions";
-import { Notice } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { Callout } from "@/components/ui/feedback";
+import { Label } from "@/components/ui/form";
 import { RECOVERY_FILE_NAME } from "@/lib/setup-core";
+import { cn } from "@/lib/utils";
 
 /**
  * The second setup step. With a generated key: the download of the recovery file, then the confirmation that unlocks Continue
@@ -51,19 +52,29 @@ export function RecoveryForm({ fromFile, downloaded }: { fromFile: boolean; down
   return (
     <div className="grid gap-5">
       {fromFile && (
-        <div className="grid gap-2">
-          <Button type="button" variant={fetched ? "outline" : "default"} loading={downloading} onClick={() => void download()} className="w-full">
+        <div className="grid gap-3 rounded-xl bg-surface p-4 shadow-card">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0">
+              <p className="truncate font-mono text-[13px] text-fg">{RECOVERY_FILE_NAME}</p>
+              <p className="text-xs text-muted" aria-live="polite">
+                {fetched ? "Downloaded. Check that the file is where you expect it, then confirm below." : "The confirmation below unlocks once the file is downloaded."}
+              </p>
+            </div>
+          </div>
+          <Button type="button" variant={fetched ? "secondary" : "primary"} loading={downloading} onClick={() => void download()} className="w-full">
             <DownloadIcon />
             {fetched ? "Download it again" : `Download ${RECOVERY_FILE_NAME}`}
           </Button>
-          <p className="text-xs text-muted-foreground" aria-live="polite">
-            {fetched ? "Downloaded. Check that the file is where you expect it, then confirm below." : "The confirmation below unlocks once the file is downloaded."}
-          </p>
         </div>
       )}
       <form action={action} noValidate className="grid gap-4">
-        {state.error && <Notice title="Not yet">{state.error}</Notice>}
-        <div className="flex items-start gap-3">
+        {state.error && (
+          <Callout tone="danger" title="Not yet">
+            {state.error}
+          </Callout>
+        )}
+        <div className={cn("flex items-start gap-3", !canConfirm && "opacity-60")}>
+          {/* A native checkbox: the action reads `saved=on` from the form. */}
           <input
             id={id}
             name="saved"
@@ -71,13 +82,13 @@ export function RecoveryForm({ fromFile, downloaded }: { fromFile: boolean; down
             checked={saved && canConfirm}
             disabled={!canConfirm}
             onChange={(event) => setSaved(event.target.checked)}
-            className="mt-0.5 size-4 shrink-0 accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+            className="mt-0.5 size-4 shrink-0 cursor-pointer rounded accent-[var(--accent)] disabled:cursor-not-allowed"
           />
-          <Label htmlFor={id} className="font-normal">
+          <Label htmlFor={id} className="leading-5 font-normal">
             {fromFile ? "I saved it" : "I know where my master key is kept"}
           </Label>
         </div>
-        <Button type="submit" loading={pending} disabled={!(saved && canConfirm)} className="w-full">
+        <Button type="submit" variant="primary" size="lg" loading={pending} disabled={!(saved && canConfirm)} className="w-full">
           Continue
         </Button>
       </form>

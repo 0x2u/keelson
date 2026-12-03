@@ -1,76 +1,90 @@
+import { Suspense } from "react";
 import { RefreshWhile } from "@/components/databases/RefreshWhile";
-import { InlineLink } from "@/components/layout";
-import { ResourceBody, ResourceCell, ResourceHead, ResourceHeadCell, ResourceRow, ResourceTable } from "@/components/resource-table";
-import { RunJobButton } from "@/components/RunJobButton";
-import { lastRunText, nextRunText } from "@/components/run-text";
-import { StatusBadge } from "@/components/status";
+import { RecentRuns, RecentRunsSkeleton } from "@/components/jobs/RecentRuns";
+import { RunJobButton } from "@/components/jobs/RunJobButton";
+import { nextRunText, RefName } from "@/components/jobs/run-text";
+import { StatusBadge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { RowLink, Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { RelativeTime } from "@/components/ui/time";
 import { refKey } from "@/lib/agent-core";
 import { describeSchedule } from "@/lib/cron-describe";
 import { JOB_STATES, jobActionLabel, jobHref, runNowBlocked, type JobRow } from "@/lib/job-view-core";
 
 /**
- * The jobs of one server, the ones that need a look first (failed, missed, running). Run now is gated like every action
- * that changes a server: a read-only server's is disabled and says why, and a job that is switched off or already running
- * says why it cannot start.
+ * The jobs of one server, the ones that need a look first (failed, missed, running): each with its state, its schedule in
+ * words, the strip of its recent runs and when it runs next. Run now is gated like every action that changes a server: a
+ * read-only server's is disabled and says why, and a job that is switched off or already running says why it cannot start.
+ * `history` false leaves the strips out (they read each job's runs from the agent).
  */
-export function JobsTable({ serverId, rows, canDeploy }: { serverId: string; rows: JobRow[]; canDeploy: boolean }) {
+export function JobsTable({ serverId, rows, canDeploy, history = true }: { serverId: string; rows: JobRow[]; canDeploy: boolean; history?: boolean }) {
   return (
     <>
       <RefreshWhile active={rows.some((r) => r.state === "running")} />
-      <ResourceTable data-testid="jobs-table">
-        <ResourceHead>
-          <ResourceHeadCell>Job</ResourceHeadCell>
-          <ResourceHeadCell>State</ResourceHeadCell>
-          <ResourceHeadCell from="md">Schedule</ResourceHeadCell>
-          <ResourceHeadCell from="sm">Last run</ResourceHeadCell>
-          <ResourceHeadCell from="lg">Next run</ResourceHeadCell>
-          <ResourceHeadCell className="text-right">
-            <span className="sr-only">Actions</span>
-          </ResourceHeadCell>
-        </ResourceHead>
-        <ResourceBody>
-          {rows.map((row) => {
-            const blocked = runNowBlocked(row);
-            return (
-              <ResourceRow key={refKey(row.ref)} state={row.state}>
-                <ResourceCell className="max-w-48 sm:max-w-72">
-                  <InlineLink href={jobHref(serverId, row.ref)} className="block truncate">
-                    {refKey(row.ref)}
-                  </InlineLink>
-                  <p className="truncate text-xs text-muted-foreground">{jobActionLabel(row.action)}</p>
-                </ResourceCell>
-                <ResourceCell label="State">
-                  <StatusBadge view={JOB_STATES[row.state]} />
-                </ResourceCell>
-                <ResourceCell from="md" label="Schedule">
-                  {row.schedule ? (
-                    <>
-                      <p>{describeSchedule(row.schedule)}</p>
-                      <p className="font-mono text-xs text-muted-foreground">
+      <Card className="overflow-hidden">
+        <Table data-testid="jobs-table">
+          <THead>
+            <TR>
+              <TH>Job</TH>
+              <TH className="hidden sm:table-cell">State</TH>
+              <TH className="hidden md:table-cell">Schedule</TH>
+              {history && <TH className="hidden lg:table-cell">Recent runs</TH>}
+              <TH className="hidden md:table-cell">Next run</TH>
+              <TH className="text-right">
+                <span className="sr-only">Actions</span>
+              </TH>
+            </TR>
+          </THead>
+          <TBody>
+            {rows.map((row) => {
+              const view = JOB_STATES[row.state];
+              const words = row.schedule ? describeSchedule(row.schedule) : "On demand";
+              return (
+                <TR key={refKey(row.ref)} data-state={row.state}>
+                  <TD className="max-w-80">
+                    <RowLink href={jobHref(serverId, row.ref)} aria-label={refKey(row.ref)}>
+                      <RefName value={row.ref} />
+                    </RowLink>
+                    <p className="mt-0.5 truncate text-xs text-muted">
+                      {jobActionLabel(row.action)}
+                      <span className="md:hidden"> · {words}</span>
+                    </p>
+                    <div className="mt-2 sm:hidden">
+                      <StatusBadge view={view} />
+                    </div>
+                  </TD>
+                  <TD className="hidden sm:table-cell">
+                    <div className="grid justify-items-start gap-1">
+                      <StatusBadge view={view} />
+                      {row.lastRun && <RelativeTime at={row.lastRun.started_at} className="text-xs text-faint" />}
+                    </div>
+                  </TD>
+                  <TD className="hidden max-w-64 md:table-cell">
+                    <p className={row.schedule ? "text-fg" : "text-muted"}>{words}</p>
+                    {row.schedule && (
+                      <p className="mt-0.5 truncate font-mono text-[11.5px] text-faint">
                         {row.schedule}
-                        {row.timezone ? ` (${row.timezone})` : ""}
+                        {row.timezone ? ` · ${row.timezone}` : ""}
                       </p>
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground">On demand</span>
+                    )}
+                  </TD>
+                  {history && (
+                    <TD className="relative z-10 hidden lg:table-cell">
+                      <Suspense fallback={<RecentRunsSkeleton />}>
+                        <RecentRuns serverId={serverId} service={row.ref} />
+                      </Suspense>
+                    </TD>
                   )}
-                </ResourceCell>
-                <ResourceCell from="sm" label="Last run">
-                  {lastRunText(row.lastRun)}
-                </ResourceCell>
-                <ResourceCell from="lg" label="Next run" className="text-muted-foreground">
-                  {nextRunText({ running: row.state === "running", paused: row.paused, next_run: row.nextRun })}
-                </ResourceCell>
-                <ResourceCell className="sm:text-right">
-                  <div className="flex flex-wrap items-center gap-1 sm:justify-end" title={blocked ?? undefined}>
-                    <RunJobButton serverId={serverId} service={row.ref} disabled={blocked !== null} canDeploy={canDeploy} size="xs" />
-                  </div>
-                </ResourceCell>
-              </ResourceRow>
-            );
-          })}
-        </ResourceBody>
-      </ResourceTable>
+                  <TD className="hidden whitespace-nowrap text-muted md:table-cell">{nextRunText({ running: row.state === "running", paused: row.paused, next_run: row.nextRun })}</TD>
+                  <TD className="relative z-10 text-right">
+                    <RunJobButton serverId={serverId} service={row.ref} blocked={runNowBlocked(row)} canDeploy={canDeploy} size="xs" />
+                  </TD>
+                </TR>
+              );
+            })}
+          </TBody>
+        </Table>
+      </Card>
     </>
   );
 }

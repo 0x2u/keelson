@@ -1,11 +1,18 @@
 import type { Metadata } from "next";
-import { CantTell } from "@/components/fleet/Unreachable";
 import { DatabasesTable } from "@/components/databases/DatabasesTable";
-import { PageHeader } from "@/components/page-header";
+import { LiveRefresh } from "@/components/kit/live";
+import { CantTell } from "@/components/kit/unanswered";
+import { ServerHeader } from "@/components/servers/ServerHeader";
+import { Card } from "@/components/ui/card";
+import { Stat, STAT_GROUP } from "@/components/ui/data";
+import { EmptyState } from "@/components/ui/feedback";
+import { ICONS } from "@/components/ui/icons";
+import { PageBody, Section } from "@/components/ui/page";
+import { RelativeTime } from "@/components/ui/time";
+import { refKey } from "@/lib/agent-core";
 import { loadServer } from "@/lib/data";
-import { databaseRows } from "@/lib/database-view-core";
+import { databaseRows, isProblem } from "@/lib/database-view-core";
 import { entityTitle } from "@/lib/metadata";
-import { serverCrumbs } from "@/lib/nav-core";
 import { serverSnapshot } from "@/lib/server-data";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -19,18 +26,48 @@ export default async function ServerDatabasesPage({ params }: { params: Promise<
   const server = loadServer(id);
   const snapshot = await serverSnapshot(id);
   const rows = databaseRows(snapshot.projects);
-  const crumbs = serverCrumbs(server, { label: "Databases" });
+  const look = rows.filter((r) => isProblem(r.state)).length;
+  const managed = rows.filter((r) => r.database.managed).length;
+  const backedUp = rows.filter((r) => r.state === "ok").length;
+  const next = rows
+    .filter((r) => r.database.backups?.next_run && !r.database.backups.paused)
+    .sort((a, b) => Date.parse(a.database.backups?.next_run as string) - Date.parse(b.database.backups?.next_run as string))[0];
 
   return (
     <>
-      <PageHeader title="Databases" breadcrumbs={crumbs} />
-      {snapshot.reach !== "up" ? (
-        <CantTell servers={[{ id, name: server.name, reason: snapshot.error }]} what="Databases" />
-      ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No databases on this server. A service of kind database in a project&apos;s file is backed up on a schedule and can be restored from here.</p>
-      ) : (
-        <DatabasesTable serverId={id} rows={rows} canDeploy={snapshot.server.canDeploy} />
-      )}
+      <LiveRefresh servers={[id]} slices={["status", "projects", "services"]} />
+      <ServerHeader serverId={id} />
+      <PageBody>
+        {snapshot.reach !== "up" ? (
+          <Card>
+            <CantTell servers={[{ id, name: server.name, reason: snapshot.error }]} what="Its databases" />
+          </Card>
+        ) : rows.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={<ICONS.database />}
+              title="No databases on this server"
+              description="A service of kind database in a project's file is backed up on a schedule, can be restored and tested from here, and shows up in this list."
+            />
+          </Card>
+        ) : (
+          <>
+            <div className={STAT_GROUP} role="group" aria-label="Database summary">
+              <Stat label="Databases" value={rows.length} hint={`${managed} managed, ${rows.length - managed} external`} />
+              <Stat label="Need a look" value={look} tone={look > 0 ? "danger" : "success"} hint={look > 0 ? `${look === 1 ? "A backup" : "Backups"} failed, overdue, paused or missing` : "Every backup is in order"} />
+              <Stat label="Backed up" value={backedUp} unit={`of ${rows.length}`} tone={backedUp === rows.length ? "success" : undefined} hint="Last backup succeeded" />
+              <Stat
+                label="Next backup"
+                value={next?.database.backups?.next_run ? <RelativeTime at={next.database.backups.next_run} future /> : "–"}
+                hint={next ? <span className="font-mono [overflow-wrap:anywhere]">{refKey(next.ref)}</span> : "Nothing scheduled"}
+              />
+            </div>
+            <Section title="Databases" description="Those whose backup needs a look first. Open one to restore it, test a restore or prove its key.">
+              <DatabasesTable serverId={id} rows={rows} canDeploy={snapshot.server.canDeploy} />
+            </Section>
+          </>
+        )}
+      </PageBody>
     </>
   );
 }

@@ -1,10 +1,7 @@
 import type { Metadata } from "next";
-import { AgentCard } from "@/components/servers/AgentCard";
-import { DeleteServerButton } from "@/components/DeleteServerButton";
-import { PublicAddressCard } from "@/components/servers/PublicAddressCard";
-import { ServerForm } from "@/components/ServerForm";
-import { ServicesDomainCard } from "@/components/servers/ServicesDomainCard";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DeleteServerButton, AgentCard, PublicAddressCard, ServicesDomainCard } from "@/components/servers/SettingsCards";
+import { ServerForm } from "@/components/servers/ServerForm";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { agentUpdate } from "@/lib/agent-binaries-core";
 import { bundledAgentVersion } from "@/lib/agent-binaries";
 import { loadServer } from "@/lib/data";
@@ -17,7 +14,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return entityMetadata("Server settings", loadServer(id).name);
 }
 
-/** How the dashboard reaches the server (address and certificates, or the connection the server keeps open), its agent, the domain its projects get, and removing it. */
+/** How the dashboard reaches the server (address and certificates, or the connection it keeps open), its agent, the domain its projects get, and removing it. */
 export default async function SettingsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const server = loadServer(id);
@@ -26,63 +23,62 @@ export default async function SettingsPage({ params }: { params: Promise<{ id: s
   const relay = server.transport === "relay";
   const running = snapshot.info?.version ?? null;
   const carried = bundledAgentVersion();
+  const link = machine ? "machine" : relay ? "server" : "direct";
 
   return (
-    <div className="space-y-8">
-      {machine ? (
-        <section className="max-w-prose space-y-1">
-          <h2 className="text-sm font-medium">A computer that connects to Keelson</h2>
-          <p className="text-sm text-muted-foreground">
-            This machine opened the connection itself and keeps it open, so it has no address, certificates, public IP or services domain here. It does not serve traffic. To update its agent, download the new one on the machine and run{" "}
-            <span className="font-mono">keelson-agent connect</span> again; there is nothing to install over SSH.
-          </p>
-        </section>
-      ) : (
-        <>
-          <AgentCard serverId={id} running={running} carried={carried} state={agentUpdate(running ?? "", carried)} relay={relay} />
-          {relay ? (
-            <>
-              <section className="max-w-prose space-y-1">
-                <h2 className="text-sm font-medium">Connects to Keelson</h2>
-                <p className="text-sm text-muted-foreground">
-                  This server opened the connection itself and keeps it open, so it has no URL, certificates or token to manage here. It runs what you deploy to it and receives images built on other servers.
-                </p>
-              </section>
-              <PublicAddressCard serverId={id} current={server.publicIp} />
-            </>
-          ) : (
-            <ServerForm
-              serverId={id}
-              initial={{
-                name: server.name,
-                url: server.url,
-                caCert: server.caCert ?? "",
-                clientCert: server.clientCert ?? "",
-                canDeploy: server.canDeploy,
-                hasClientKey: server.hasClientKey,
-                publicIp: server.publicIp ?? "",
-              }}
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid min-w-0 gap-6">
+        {machine ? (
+          <Card>
+            <CardHeader
+              title="A computer that connects to Keelson"
+              description={
+                <>
+                  This machine opened the connection itself and keeps it open, so it has no address, certificates, public IP or services domain here. It does not serve traffic. To update its agent, download the new one on the machine and run <span className="font-mono text-fg">keelson-agent connect</span> again; there is nothing to install over SSH.
+                </>
+              }
             />
-          )}
-          <ServicesDomainCard serverId={id} current={server.servicesDomain} />
-        </>
-      )}
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>Remove this server</CardTitle>
-          <CardDescription>
-            {machine
-              ? "Removing the machine revokes its connection: its agent is refused and stops. Nothing is deleted on the computer; delete ~/.keelson there to connect it again as a new machine."
-              : relay
-                ? "Removing the server revokes its connection: its agent is refused. Running sites, its containers and its files are not affected; to connect it again, run the install command with a new code."
-                : "Removing the server only makes this dashboard forget it. Running sites, the agent and its containers are not affected."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-center justify-between gap-4">
-          <p className="text-sm">Remove {server.name} from the dashboard.</p>
-          <DeleteServerButton serverId={id} name={server.name} link={machine ? "machine" : relay ? "server" : "direct"} />
-        </CardContent>
-      </Card>
+          </Card>
+        ) : (
+          <>
+            <AgentCard serverId={id} running={running} carried={carried} state={agentUpdate(running ?? "", carried)} relay={relay} />
+            {relay ? (
+              <>
+                <Card>
+                  <CardHeader
+                    title="Connects to Keelson"
+                    description="This server opened the connection itself and keeps it open, so it has no URL, certificates or token to manage here. It runs what you deploy to it and receives images built on other servers."
+                  />
+                </Card>
+                <PublicAddressCard serverId={id} current={server.publicIp} />
+              </>
+            ) : (
+              <ServerForm
+                  serverId={id}
+                  initial={{ name: server.name, url: server.url, caCert: server.caCert ?? "", clientCert: server.clientCert ?? "", canDeploy: server.canDeploy, hasClientKey: server.hasClientKey, publicIp: server.publicIp ?? "" }}
+              />
+            )}
+            <ServicesDomainCard serverId={id} current={server.servicesDomain} />
+          </>
+        )}
+      </div>
+      <aside className="min-w-0">
+        <Card className="shadow-[0_0_0_1px_color-mix(in_oklab,var(--danger)_35%,transparent)] lg:sticky lg:top-32">
+          <CardHeader title="Danger zone" description={`Remove ${server.name} from the dashboard.`} />
+          <CardBody className="grid gap-4">
+            <p className="text-[13px] leading-5 text-muted">
+              {machine
+                ? "Removing the machine revokes its connection: its agent is refused and stops. Nothing is deleted on the computer; delete ~/.keelson there to connect it again as a new machine."
+                : relay
+                  ? "Removing the server revokes its connection: its agent is refused. Running sites, its containers and its files are not affected; to connect it again, run the install command with a new code."
+                  : "Removing the server only makes this dashboard forget it. Running sites, the agent and its containers are not affected."}
+            </p>
+            <div>
+              <DeleteServerButton serverId={id} name={server.name} link={link} />
+            </div>
+          </CardBody>
+        </Card>
+      </aside>
     </div>
   );
 }

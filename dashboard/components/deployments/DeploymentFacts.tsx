@@ -1,26 +1,30 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { INLINE_LINK } from "@/components/layout";
-import { RelativeTime } from "@/components/relative-time";
+import { Version } from "@/components/deployments/Version";
+import { Callout } from "@/components/ui/feedback";
+import { RelativeTime } from "@/components/ui/time";
 import { servingAfter, waitedSince, whenFact, type DeploymentFacts as Facts } from "@/lib/deployment-view-core";
 import { shortRef } from "@/lib/format";
+import type { Tone } from "@/lib/status-core";
 
-const V = ({ children }: { children: ReactNode }) => <span className="font-mono text-xs">{children}</span>;
+const V = ({ value }: { value: string }) => <Version value={shortRef(value)} className="align-middle" />;
 
 /** A cause is a sentence of its own: the full stop it may end with is dropped so the paragraph punctuates it once. */
-const cause = (error?: string) => (error ? <span className="font-mono text-xs break-words text-destructive-text">{error.replace(/[.\s]+$/, "")}</span> : null);
+const cause = (error?: string) => (error ? <span className="font-mono text-xs break-words text-danger-text">{error.replace(/[.\s]+$/, "")}</span> : null);
+
+const CALLOUT_TONE: Record<Tone, "success" | "info" | "warning" | "danger" | "muted"> = { success: "success", info: "info", warning: "warning", danger: "danger", muted: "muted" };
 
 /**
- * The deployment in one paragraph. One that did not go out says why, at which step, and what still serves; one that did says
- * what serves since when. A pending one says what it waits for; one waiting for a decision has its own block above the steps.
+ * The deployment in one paragraph, as a callout in its tone. One that did not go out says why, at which step, and what still
+ * serves; one that did says what serves since when; a pending one says what it waits for.
  */
 export function DeploymentSummary({ facts, status, env, waiting, failedStep }: { facts: Facts; status: string; env: string; waiting?: string; failedStep?: string }) {
-  const version = <V>{shortRef(facts.version)}</V>;
+  const version = <V value={facts.version} />;
   const serving = facts.servingVersion ?? facts.previousVersion;
   const stillServing = serving ? (
     <>
       {" "}
-      <V>{shortRef(serving)}</V> still serves {env}.
+      <V value={serving} /> still serves {env}.
     </>
   ) : null;
   const why = cause(facts.error);
@@ -30,7 +34,7 @@ export function DeploymentSummary({ facts, status, env, waiting, failedStep }: {
   else if (status === "running")
     body = (
       <>
-        Deploying {version} to {env}.{serving ? <> <V>{shortRef(serving)}</V> keeps serving until it is healthy.</> : " Nothing serves yet."}
+        Deploying {version} to {env}.{serving ? <> <V value={serving} /> keeps serving until it is healthy.</> : " Nothing serves yet."}
       </>
     );
   else if (status === "succeeded")
@@ -72,40 +76,45 @@ export function DeploymentSummary({ facts, status, env, waiting, failedStep }: {
       </>
     );
   else body = `${facts.view.label}.`;
-  return <p className="max-w-prose text-sm leading-relaxed">{body}</p>;
+  return (
+    <Callout tone={CALLOUT_TONE[facts.view.tone]} role="status">
+      <span className="text-[14px] leading-6 text-fg">{body}</span>
+    </Callout>
+  );
 }
 
-/**
- * What a deployment waiting for a decision asks: who wants what, what changes and what would serve afterwards. Approve and
- * Reject are the header's actions.
- */
+/** What a deployment waiting for a decision asks: who wants what, what changes, what serves until then. Approve and Reject are the header's actions. */
 export function ApprovalBlock({ facts, env }: { facts: Facts; env: string }) {
   const requestedAt = facts.approval?.requestedAt ?? facts.createdAt;
   return (
-    <section aria-label="Approval requested" className="space-y-1.5 border-l-2 border-warning pl-4 text-sm leading-relaxed">
-      <p className="font-medium">Waiting for your decision</p>
-      <p className="max-w-prose">
-        {facts.actor ?? "Somebody"} asked <RelativeTime at={requestedAt} /> to deploy <V>{shortRef(facts.version)}</V> to {env}
-        {facts.previousVersion ? (
-          <>
-            , replacing <V>{shortRef(facts.previousVersion)}</V>
-          </>
-        ) : null}
-        .
-      </p>
-      <p className="max-w-prose text-muted-foreground">
-        {facts.previousVersion ? <>{shortRef(facts.previousVersion)} keeps serving until you approve. </> : "Nothing serves until you approve. "}
-        Approving starts it and switches traffic once it is healthy; rejecting cancels it and changes nothing.
-      </p>
+    <section aria-label="Approval requested" className="relative overflow-hidden rounded-xl bg-warning-soft p-5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--warning)_35%,transparent)]">
+      <div className="flex items-start gap-3.5">
+        <div className="min-w-0 space-y-1.5 text-[13px] leading-6">
+          <p className="text-[15px] font-semibold text-fg">Waiting for your decision</p>
+          <p className="text-fg">
+            {facts.actor ?? "Somebody"} asked <RelativeTime at={requestedAt} /> to deploy <V value={facts.version} /> to {env}
+            {facts.previousVersion ? (
+              <>
+                , replacing <V value={facts.previousVersion} />
+              </>
+            ) : null}
+            .
+          </p>
+          <p className="text-muted">
+            {facts.previousVersion ? <>{shortRef(facts.previousVersion)} keeps serving until you approve. </> : "Nothing serves until you approve. "}
+            Approving starts it and switches traffic once it is healthy; rejecting cancels it and changes nothing.
+          </p>
+        </div>
+      </div>
     </section>
   );
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[7.5rem_1fr] gap-x-4 py-2 text-sm sm:grid-cols-[10rem_1fr]">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
+    <div className="flex items-baseline justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
+      <dt className="shrink-0 text-[13px] text-muted">{label}</dt>
+      <dd className="min-w-0 text-right text-[13px] break-words text-fg">{children}</dd>
     </div>
   );
 }
@@ -117,53 +126,53 @@ export function DeploymentFacts({ facts, repoHref }: { facts: Facts; repoHref?: 
   const serving = servingAfter(facts);
   const decision = facts.approval?.decision;
   return (
-    <dl className="divide-y border-y">
-      <Fact label="Trigger">{facts.trigger}</Fact>
-      {facts.actor && <Fact label="By">{facts.actor}</Fact>}
+    <dl className="divide-y">
+      <Row label="Trigger">{facts.trigger}</Row>
+      {facts.actor && <Row label="By">{facts.actor}</Row>}
       {facts.commit && (
-        <Fact label="Commit">
+        <Row label="Commit">
           {repoHref ? (
-            <Link href={repoHref} className={`${INLINE_LINK} font-mono text-xs`}>
+            <Link href={repoHref} className="font-mono text-xs text-accent-text hover:underline">
               {facts.commit.short}
             </Link>
           ) : (
-            <V>{facts.commit.short}</V>
+            <span className="font-mono text-xs">{facts.commit.short}</span>
           )}
-          {facts.commit.branch && <span className="text-muted-foreground"> on {facts.commit.branch}</span>}
-        </Fact>
+          {facts.commit.branch && <span className="text-muted"> on {facts.commit.branch}</span>}
+        </Row>
       )}
-      <Fact label="Version">
-        <V>{shortRef(facts.version)}</V>
-      </Fact>
+      <Row label="Version">
+        <V value={facts.version} />
+      </Row>
       {facts.previousVersion && (
-        <Fact label="Previous version">
-          <V>{shortRef(facts.previousVersion)}</V>
-        </Fact>
+        <Row label="Previous version">
+          <V value={facts.previousVersion} />
+        </Row>
       )}
       {serving && (
-        <Fact label="Serving after">
-          <V>{shortRef(serving)}</V>
-        </Fact>
+        <Row label="Serving after">
+          <V value={serving} />
+        </Row>
       )}
       {waited && (
-        <Fact label="Created">
+        <Row label="Created">
           <RelativeTime at={waited} />
-        </Fact>
+        </Row>
       )}
-      <Fact label={facts.startedAt ? "Started" : "Created"}>
+      <Row label={facts.startedAt ? "Started" : "Created"}>
         <RelativeTime at={when.at} />
-        {when.took && <span className="text-muted-foreground tabular-nums"> · took {when.took}</span>}
-      </Fact>
+        {when.took && <span className="text-muted tabular"> · took {when.took}</span>}
+      </Row>
       {decision && (
-        <Fact label="Approval">
+        <Row label="Approval">
           {decision}
           {facts.approval?.decidedBy ? ` by ${facts.approval.decidedBy}` : ""}
-        </Fact>
+        </Row>
       )}
       {facts.changeId && (
-        <Fact label="Change">
+        <Row label="Change">
           <span className="font-mono text-xs break-all">{facts.changeId}</span>
-        </Fact>
+        </Row>
       )}
     </dl>
   );

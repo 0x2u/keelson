@@ -5,16 +5,18 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { cloneDatabaseAction } from "@/app/database-actions";
 import type { Ref } from "@/contract/types";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { SelectField } from "@/components/forms/fields";
-import { GatedButton } from "@/components/GatedButton";
-import { showOutcomeToast } from "@/components/outcome-toast";
+import { ConfirmDialog, DisabledWithReason, GatedButton, showOutcomeToast } from "@/components/kit/actions";
+import { Button } from "@/components/ui/button";
+import { SelectField } from "@/components/ui/form";
 import { refKey } from "@/lib/agent-core";
 import { databaseRunToast } from "@/lib/database-view-core";
 
+const NO_SOURCE = "No other database of the same engine on this server to copy from";
+
 /**
  * Replaces the data of this database with a copy of another one's, dumped now. The target's reference is typed out first:
- * a clone is not undone. `sources` are the other databases of the same engine on this server.
+ * a clone is not undone, and it needs an unlocked session. `sources` are the other databases of the same engine on this
+ * server.
  */
 export function CloneDialog({ serverId, service, sources, canDeploy }: { serverId: string; service: Ref; sources: { ref: Ref; label: string }[]; canDeploy: boolean }) {
   const router = useRouter();
@@ -47,12 +49,26 @@ export function CloneDialog({ serverId, service, sources, canDeploy }: { serverI
     router.refresh();
   }
 
+  const label = (
+    <>
+      <CopyIcon />
+      Clone from another database
+    </>
+  );
+
   return (
     <>
-      <GatedButton canDeploy={canDeploy} stepUp type="button" variant="outline" size="sm" disabled={sources.length === 0} onClick={() => onOpenChange(true)}>
-        <CopyIcon />
-        Clone from another database
-      </GatedButton>
+      {canDeploy && sources.length === 0 ? (
+        <DisabledWithReason reason={NO_SOURCE}>
+          <Button type="button" variant="danger-ghost" size="sm" disabled>
+            {label}
+          </Button>
+        </DisabledWithReason>
+      ) : (
+        <GatedButton canDeploy={canDeploy} stepUp type="button" variant="danger-ghost" size="sm" onClick={() => onOpenChange(true)}>
+          {label}
+        </GatedButton>
+      )}
       <ConfirmDialog
         open={open}
         onOpenChange={onOpenChange}
@@ -65,7 +81,7 @@ export function CloneDialog({ serverId, service, sources, canDeploy }: { serverI
         error={error}
         onConfirm={() => void run()}
       >
-        <SelectField id={`${field}-from`} label="Copy from" value={from} onChange={setFrom} options={sources.map((s) => ({ value: s.label, label: s.label }))} placeholder="Choose a database" />
+        <SelectField id={`${field}-from`} label="Copy from" value={from} onValueChange={setFrom} options={sources.map((s) => ({ value: s.label, label: <span className="font-mono text-[12.5px]">{s.label}</span> }))} placeholder="Choose a database" />
       </ConfirmDialog>
     </>
   );

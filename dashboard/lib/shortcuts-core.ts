@@ -4,7 +4,7 @@
 
 /** The pages "g" goes to, by the letter that follows. */
 export const GO_SHORTCUTS: { key: string; label: string; href: string }[] = [
-  { key: "h", label: "Home", href: "/" },
+  { key: "h", label: "Overview", href: "/" },
   { key: "p", label: "Projects", href: "/projects" },
   { key: "e", label: "Environments", href: "/environments" },
   { key: "s", label: "Servers", href: "/servers" },
@@ -34,8 +34,6 @@ export const SHORTCUT_SHEET: { title: string; items: { keys: string[]; label: st
     ],
   },
 ];
-
-export const PALETTE_FOOTER = "↑↓ move · ↵ open · esc close · g then h p e s a c go to · ? shortcuts";
 
 /** What of a key event the shortcuts read: an event, or a stand-in for one. */
 export interface KeyLike {

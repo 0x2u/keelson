@@ -1,84 +1,55 @@
 "use client";
 
-import type { InstallValues, FieldErrors } from "@/app/server-install-actions";
-import { FieldShell, SegmentedControl, TextField, describeField } from "@/components/forms/fields";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import type { FieldErrors, InstallValues } from "@/app/server-install-actions";
+import { Field, Segmented, TextAreaField, TextField } from "@/components/ui/form";
 
 type Login = Pick<InstallValues, "host" | "port" | "username" | "authKind" | "privateKey" | "passphrase" | "password" | "sudoPassword">;
 
 /**
- * Where to log in and how: address, port, user, then a key or a password, and a sudo password for a user that is not root. Shared
- * by every flow that logs in over SSH once and keeps nothing; `purpose` completes "… is used for ___ and never stored".
+ * Where to log in and how: address, port, user, then a key or a password, and a sudo password for a user that is not root.
+ * Shared by every flow that logs in over SSH once and keeps nothing; `purpose` completes "… is used for ___ and never stored".
  */
-export function SshLoginFields({
-  values,
-  errors,
-  onChange,
-  purpose,
-}: {
-  values: Login;
-  errors: FieldErrors;
-  /** Receives the field that changed. */
-  onChange: (patch: Partial<Login>) => void;
-  purpose: string;
-}) {
+export function SshLoginFields({ values, errors, onChange, purpose }: { values: Login; errors: FieldErrors; onChange: (patch: Partial<Login>) => void; purpose: string }) {
   const isRoot = values.username.trim() === "root";
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-[1fr_7rem_10rem]">
-        <TextField id="ssh-host" label="Address" required value={values.host} onChange={(v) => onChange({ host: v })} error={errors.host} placeholder="203.0.113.10 or server.example.com" help="What you type after ssh." />
-        <TextField id="ssh-port" label="SSH port" inputMode="numeric" value={values.port} onChange={(v) => onChange({ port: v })} error={errors.port} />
-        <TextField id="ssh-user" label="User" value={values.username} onChange={(v) => onChange({ username: v })} error={errors.username} help={isRoot ? undefined : "Needs sudo."} />
+        <TextField id="ssh-host" label="Address" value={values.host} onChange={(e) => onChange({ host: e.target.value })} error={errors.host} placeholder="203.0.113.10 or server.example.com" hint="What you type after ssh." mono />
+        <TextField id="ssh-port" label="SSH port" inputMode="numeric" value={values.port} onChange={(e) => onChange({ port: e.target.value })} error={errors.port} mono />
+        <TextField id="ssh-user" label="User" value={values.username} onChange={(e) => onChange({ username: e.target.value })} error={errors.username} hint={isRoot ? undefined : "Needs sudo."} mono />
       </div>
-
-      <FieldShell id="auth-kind" label="Sign in with" group>
-        <SegmentedControl
+      <Field id="auth-kind" label="Sign in with" group>
+        <Segmented
           label="Authentication"
           value={values.authKind}
+          onChange={(v) => onChange({ authKind: v })}
           options={[
             { value: "key", label: "SSH key" },
             { value: "password", label: "Password" },
           ]}
-          onChange={(v) => onChange({ authKind: v === "password" ? "password" : "key" })}
         />
-      </FieldShell>
-
+      </Field>
       {values.authKind === "key" ? (
-        <div className="space-y-4">
-          <FieldShell
+        <>
+          <TextAreaField
             id="ssh-key"
             label="Private key"
-            required
+            value={values.privateKey}
+            onChange={(e) => onChange({ privateKey: e.target.value })}
+            rows={6}
+            autoComplete="off"
+            spellCheck={false}
+            mono
+            placeholder={"-----BEGIN OPENSSH PRIVATE KEY-----\n…\n-----END OPENSSH PRIVATE KEY-----"}
+            hint={`The whole private key file, for example ~/.ssh/id_ed25519. It is used for ${purpose} and never stored.`}
             error={errors.privateKey}
-            help={`The whole private key file, for example ~/.ssh/id_ed25519. It is used for ${purpose} and never stored.`}
-          >
-            <Textarea
-              value={values.privateKey}
-              onChange={(e) => onChange({ privateKey: e.target.value })}
-              rows={6}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={"-----BEGIN OPENSSH PRIVATE KEY-----\n…\n-----END OPENSSH PRIVATE KEY-----"}
-              className="font-mono text-xs"
-              {...describeField("ssh-key", true, errors.privateKey)}
-            />
-          </FieldShell>
-          <FieldShell id="ssh-passphrase" label="Key passphrase" help="Only if the key is protected by one.">
-            <Input id="ssh-passphrase" type="password" autoComplete="new-password" value={values.passphrase} onChange={(e) => onChange({ passphrase: e.target.value })} />
-          </FieldShell>
-        </div>
+          />
+          <TextField id="ssh-passphrase" label="Key passphrase" optional type="password" autoComplete="new-password" value={values.passphrase} onChange={(e) => onChange({ passphrase: e.target.value })} hint="Only if the key is protected by one." />
+        </>
       ) : (
-        <FieldShell id="ssh-password" label="Password" required error={errors.password} help={`Used for ${purpose} and never stored.`}>
-          <Input type="password" autoComplete="new-password" value={values.password} onChange={(e) => onChange({ password: e.target.value })} {...describeField("ssh-password", true, errors.password)} />
-        </FieldShell>
+        <TextField id="ssh-password" label="Password" type="password" autoComplete="new-password" value={values.password} onChange={(e) => onChange({ password: e.target.value })} hint={`Used for ${purpose} and never stored.`} error={errors.password} />
       )}
-
-      {!isRoot && (
-        <FieldShell id="sudo-password" label="sudo password" help="Only if sudo asks for one. Not stored.">
-          <Input id="sudo-password" type="password" autoComplete="new-password" value={values.sudoPassword} onChange={(e) => onChange({ sudoPassword: e.target.value })} />
-        </FieldShell>
-      )}
+      {!isRoot && <TextField id="sudo-password" label="sudo password" optional type="password" autoComplete="new-password" value={values.sudoPassword} onChange={(e) => onChange({ sudoPassword: e.target.value })} hint="Only if sudo asks for one. Not stored." />}
     </>
   );
 }

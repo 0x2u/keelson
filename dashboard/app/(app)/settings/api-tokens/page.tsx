@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { PageHeader } from "@/components/page-header";
 import { ApiTokensSection } from "@/components/security/ApiTokensSection";
+import { Code } from "@/components/ui/code";
+import { MetaItem, PageBody, PageHeader } from "@/components/ui/page";
 import { listApiTokensWithStatus } from "@/lib/api-tokens";
 import { publicUrl, secureCookies, trustProxy } from "@/lib/env";
 import { dashboardOrigin } from "@/lib/github-webhook-core";
 import { listServers } from "@/lib/servers";
 
 export const metadata: Metadata = { title: "API tokens" };
+export const dynamic = "force-dynamic";
 
 export default async function ApiTokensPage() {
   const h = await headers();
@@ -19,16 +21,25 @@ export default async function ApiTokensPage() {
     trustProxy: trustProxy(),
     secure: secureCookies(),
   });
+  const tokens = listApiTokensWithStatus();
+  const active = tokens.filter((t) => t.status === "active").length;
   return (
     <>
       <PageHeader
-        breadcrumbs={[{ label: "Settings", href: "/settings" }, { label: "API tokens" }]}
         title="API tokens"
-        description="Access for machines: the REST API under /api/v1 and the MCP server. Each token has a scope, an expiry and can be limited to some servers."
+        description="Access for machines: a script, a CI job or an AI assistant through the MCP server. Each token has a scope, an expiry and can be limited to some servers."
+        meta={
+          <>
+            <MetaItem>{active === 1 ? "1 active token" : `${active} active tokens`}</MetaItem>
+            <MetaItem>
+              REST API under <Code>/api/v1</Code>
+            </MetaItem>
+          </>
+        }
       />
-      <div className="grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-6">
-        <ApiTokensSection tokens={listApiTokensWithStatus()} servers={listServers().map((s) => ({ id: s.id, name: s.name }))} origin={origin} />
-      </div>
+      <PageBody>
+        <ApiTokensSection tokens={tokens} servers={listServers().map((s) => ({ id: s.id, name: s.name }))} origin={origin} />
+      </PageBody>
     </>
   );
 }

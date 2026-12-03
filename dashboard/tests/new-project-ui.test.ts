@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { WizardServer } from "@/lib/new-project-wizard-core";
@@ -11,11 +11,16 @@ vi.mock("@/app/project-config-actions", () => ({ validateProjectConfigAction: as
 vi.mock("@/app/connections-actions", () => ({}));
 vi.mock("@/components/connections/ConnectionPicker", () => ({ ConnectionPicker: ({ id }: { id: string }) => createElement("div", { "data-picker": id }) }));
 
+const { TooltipProvider } = await import("@/components/ui/overlay");
 const { NewProjectDoors } = await import("@/components/new-project/NewProjectDoors");
 const { OptionList } = await import("@/components/new-project/OptionList");
 const { ShapeStep } = await import("@/components/new-project/ShapeStep");
 const { ProposalFile } = await import("@/components/new-project/ProposalFile");
 const { SourceStep } = await import("@/components/new-project/SourceStep");
+const { ProjectCard } = await import("@/components/new-project/ProjectCard");
+
+const h = createElement as unknown as (type: unknown, props: object | null) => ReactElement;
+const html = (type: unknown, props: object) => renderToStaticMarkup(createElement(TooltipProvider, null, h(type, props)));
 
 const caps = {
   capabilities: [
@@ -32,26 +37,41 @@ const caps = {
 const servers: WizardServer[] = [{ id: "a", name: "alpha", projects: [] }];
 
 describe("the doors", () => {
-  it("shows the three ways in, with the planned providers greyed", () => {
-    const html = renderToStaticMarkup(createElement(NewProjectDoors, { githubConnected: false, providers: optionsOf(caps, "source_provider", ["github"]) }));
-    expect(html).toContain("From a repository");
-    expect(html).toContain("From an image");
-    expect(html).toContain("Import a project file");
-    expect(html).toContain("door=image");
-    expect(html).toContain("door=import");
-    expect(html).toContain('data-state="planned"');
-    expect(html).toContain("gitlab");
-    expect(html).toContain("GitHub is not connected");
+  it("shows the three ways in, each a link that keeps the server asked for, with the planned providers faded", () => {
+    const markup = html(NewProjectDoors, { githubConnected: false, server: "a", providers: optionsOf(caps, "source_provider", ["github"]) });
+    expect(markup).toContain("From a repository");
+    expect(markup).toContain("From an image");
+    expect(markup).toContain("Import a project file");
+    expect(markup).toContain('href="/projects/new?door=repository&amp;server=a"');
+    expect(markup).toContain('href="/projects/new?door=image&amp;server=a"');
+    expect(markup).toContain('href="/projects/new?door=import&amp;server=a"');
+    expect(markup).toContain('data-state="planned"');
+    expect(markup).toContain("gitlab");
+    expect(markup).toContain("GitHub is not connected");
+    expect(html(NewProjectDoors, { githubConnected: true, providers: [] })).not.toContain("GitHub is not connected");
   });
 });
 
 describe("option lists", () => {
   it("marks written, set-in-the-file and planned entries", () => {
-    const html = renderToStaticMarkup(createElement(OptionList, { label: "Triggers", options: optionsOf(caps, "trigger", ["push"]) }));
-    expect(html).toContain('data-state="offered"');
-    expect(html).toContain('data-state="planned"');
-    expect(html).toContain("Planned");
+    const markup = renderToStaticMarkup(createElement(OptionList, { label: "Triggers", options: optionsOf(caps, "trigger", ["push"]) }));
+    expect(markup).toContain('data-state="offered"');
+    expect(markup).toContain('data-state="planned"');
+    expect(markup).toContain("Planned");
     expect(renderToStaticMarkup(createElement(OptionList, { label: "x", options: [] }))).toBe("");
+  });
+});
+
+describe("the project card", () => {
+  it("says a taken name would replace the server's project", () => {
+    const markup = html(ProjectCard, { name: "shop", onName: () => undefined, server: "a", onServer: () => undefined, servers: [{ id: "a", name: "alpha", projects: ["shop"] }] });
+    expect(markup).toContain("already has a project called shop");
+  });
+
+  it("says why a server is not offered", () => {
+    const markup = html(ProjectCard, { server: null, onServer: () => undefined, servers: [...servers, { id: "b", name: "beta", projects: [], unusable: "the agent does not answer" }] });
+    expect(markup).toContain("Not offered");
+    expect(markup).toContain("the agent does not answer");
   });
 });
 
@@ -59,43 +79,45 @@ describe("the shape step", () => {
   it("lists the detected services with their reason, a host field for the routed ones and a picker for the connections they need", () => {
     const files = { "package.json": JSON.stringify({ dependencies: { "discord.js": "1" }, scripts: { start: "node ." } }) };
     const d = detectStack({ files: Object.keys(files), texts: files });
-    const html = renderToStaticMarkup(
-      createElement(ShapeStep, {
-        state: { name: "helper", server: "a", excluded: [], hosts: {}, connections: {}, trigger: { kind: "auto" }, branch: "main" },
-        onState: () => undefined,
-        servers,
-        pickers: { a: { slot: "service", serverId: "a", types: [], options: [] } },
-        services: d.services,
-        notes: ["a note"],
-        triggers: optionsOf(caps, "trigger", ["push"]),
-        kinds: optionsOf(caps, "kind", []),
-        onAddManual: () => undefined,
-      }),
-    );
-    expect(html).toContain('data-service="bot"');
-    expect(html).toContain("a bot that connects out to discord");
-    expect(html).toContain('data-picker="connection-discord"');
-    expect(html).not.toContain('id="host-bot"');
-    expect(html).toContain("a note");
-    expect(html).toContain("Planned");
+    const markup = html(ShapeStep, {
+      state: { name: "helper", server: "a", excluded: [], hosts: {}, connections: {}, trigger: { kind: "auto" }, branch: "main" },
+      onState: () => undefined,
+      servers,
+      pickers: { a: { slot: "service", serverId: "a", types: [], options: [] } },
+      services: d.services,
+      notes: ["a note"],
+      triggers: optionsOf(caps, "trigger", ["push"]),
+      kinds: optionsOf(caps, "kind", []),
+      onAddManual: () => undefined,
+    });
+    expect(markup).toContain('data-service="bot"');
+    expect(markup).toContain("a bot that connects out to discord");
+    expect(markup).toContain('data-picker="connection-discord"');
+    expect(markup).not.toContain('id="host-bot"');
+    expect(markup).toContain("a note");
+    expect(markup).toContain("Planned");
   });
 });
 
 describe("the file step and the source step", () => {
-  it("shows the editor, what stops the creation and the unreachable services", () => {
-    const html = renderToStaticMarkup(
-      createElement(ProposalFile, { name: "blog", server: null, content: "schema: 2\n", onChange: () => undefined, proposed: { edited: true }, onRegenerate: () => undefined, blockers: [{ field: "server", message: "Choose the server it runs on." }], warnings: ["web"] }),
-    );
-    expect(html).toContain("Choose the server it runs on.");
-    expect(html).toContain("Take the proposal back");
-    expect(html).toContain("Reachable by nobody");
-    expect(html).toContain("Edited by hand");
-    expect(html).toContain("disabled");
+  it("shows the editor, what stops the creation and the unreachable services, with Create disabled", () => {
+    const markup = html(ProposalFile, { name: "blog", server: null, content: "schema: 2\n", onChange: () => undefined, proposed: { edited: true }, onRegenerate: () => undefined, blockers: [{ field: "server", message: "Choose the server it runs on." }], warnings: ["web"] });
+    expect(markup).toContain("Choose the server it runs on.");
+    expect(markup).toContain("Take the proposal back");
+    expect(markup).toContain("Reachable by nobody");
+    expect(markup).toContain("Edited by hand");
+    expect(markup).toMatch(/<button[^>]* disabled=""[^>]*>(?:(?!<\/button>).)*Create blog/);
+  });
+
+  it("offers no proposal to take back for an imported file", () => {
+    const markup = html(ProposalFile, { name: "", server: "a", content: "", onChange: () => undefined, blockers: [], warnings: [] });
+    expect(markup).not.toContain("Take the proposal back");
+    expect(markup).toContain("Paste the file");
   });
 
   it("asks for a repository, offering the ones that can be read", () => {
-    const html = renderToStaticMarkup(createElement(SourceStep, { repos: [{ fullName: "acme/shop", defaultBranch: "main", private: true }], providers: [], onFound: () => undefined, onCheckout: () => undefined }));
-    expect(html).toContain('value="acme/shop"');
-    expect(html).toContain("Read the repository");
+    const markup = html(SourceStep, { repos: [{ fullName: "acme/shop", defaultBranch: "main", private: true }], providers: [], onFound: () => undefined, onCheckout: () => undefined });
+    expect(markup).toContain('value="acme/shop"');
+    expect(markup).toContain("Read the repository");
   });
 });

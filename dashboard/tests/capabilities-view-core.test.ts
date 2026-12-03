@@ -62,15 +62,15 @@ describe("the capabilities list", () => {
     expect(html).toContain("This server registers nothing in this family.");
   });
 
-  it("greys a planned entry and says Planned in words, never hiding it", () => {
-    const planned = /<li[^>]*data-capability="function"[^>]*>/.exec(html)?.[0] ?? "";
+  it("shows a planned entry as Planned in words, never hiding it", () => {
+    const planned = /<li[^>]*data-capability="function"[^>]*>[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
     expect(planned).toContain('data-state="planned"');
-    expect(planned).toContain("opacity-60");
-    expect(html).toContain("Serverless functions.");
-    expect(html).toContain("Planned");
-    const active = /<li[^>]*data-capability="container"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(planned).toContain("Serverless functions.");
+    expect(planned).toContain("Planned");
+    expect(planned).not.toContain("Active");
+    const active = /<li[^>]*data-capability="container"[^>]*>[\s\S]*?<\/li>/.exec(html)?.[0] ?? "";
     expect(active).toContain('data-state="active"');
-    expect(active).not.toContain("opacity-60");
+    expect(active).toContain("Active");
   });
 
   it("explains what reserved means, with the counts", () => {

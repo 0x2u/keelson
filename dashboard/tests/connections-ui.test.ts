@@ -1,9 +1,10 @@
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/overlay";
 import type { ConnectionView } from "@/contract/types";
-import { connectionRows, pickerData, withDashboardTypes, type ConnectionsPage, type StoredConnection } from "@/lib/connections-core";
 import { emptyDraft } from "@/lib/connection-form-core";
+import { connectionRows, pickerData, withDashboardTypes, type ConnectionsPage, type StoredConnection } from "@/lib/connections-core";
 import { expectedFingerprint } from "@/lib/fingerprint";
 import { CONNECTION_TYPES, typeNamed } from "./connection-types";
 
@@ -19,11 +20,13 @@ vi.mock("@/app/connections-actions", () => ({
   deleteConnectionAction: vi.fn(),
   testConnectionAction: vi.fn(),
 }));
+vi.mock("@/app/github-connect-actions", () => ({ startGithubConnectAction: vi.fn(), refreshInstallationsAction: vi.fn() }));
 
 const { ConnectionsList } = await import("@/components/connections/ConnectionsList");
 const { ConnectionPicker } = await import("@/components/connections/ConnectionPicker");
 const { ConnectionFields } = await import("@/components/connections/ConnectionFields");
 
+const html = (node: ReactNode): string => renderToStaticMarkup(createElement(TooltipProvider, null, node));
 const types = withDashboardTypes(CONNECTION_TYPES);
 
 const stored = (over: Partial<StoredConnection> & Pick<StoredConnection, "type" | "name">): StoredConnection => ({
@@ -43,73 +46,80 @@ function page(rows: StoredConnection[], presences: Parameters<typeof connectionR
   return { types, rows: connectionRows(rows, types, presences), foreign, servers: [{ id: "s1", name: "vps-1", reachable: true }], github: { replacing: false, disabledReason: null } };
 }
 
-describe("the list of connections", () => {
+describe("the library of connections", () => {
   it("says there is none yet", () => {
-    const html = renderToStaticMarkup(createElement(ConnectionsList, { page: page([]) }));
-    expect(html).toContain("No connections yet");
+    expect(html(createElement(ConnectionsList, { page: page([]) }))).toContain("No connections yet");
   });
 
-  it("groups by type, and shows who uses a connection, its state on each server and its last test", () => {
+  it("shows who uses a connection, its state on each server, its secrets and its last test, ordered by type", () => {
     const ops = stored({ type: "telegram", name: "ops", fields: { chat_id: "42" }, secretNames: ["token"], assigned: ["s1"], lastTest: { at: 5, ok: true } });
     const fingerprint = expectedFingerprint("deploy-secret", "telegram/ops", { token: "t" });
-    const html = renderToStaticMarkup(
+    const out = html(
       createElement(ConnectionsList, {
         page: page([ops, stored({ type: "github", name: "token", fields: { account: "octo" }, secretNames: ["token"] })], (c) =>
           c.type === "telegram" ? [{ id: "s1", name: "vps-1", reachable: true, view: view({ fingerprint, used_by: [{ project: "shop", service: "", env: "" }] }), expected: fingerprint }] : [],
         ),
       }),
     );
-    expect(html).toContain("ops");
-    expect(html).toContain("vps-1");
-    expect(html).toContain("vps-1: up to date");
-    expect(html).toContain("Passed");
-    expect(html).toContain("Used by the dashboard");
-    expect(html.indexOf("github")).toBeLessThan(html.indexOf("telegram"));
+    expect(out).toContain('data-connection="telegram/ops"');
+    expect(out).toContain("vps-1: up to date");
+    expect(out).toContain("project shop");
+    expect(out).toContain("Passed");
+    expect(out).toContain("Used by the dashboard");
+    expect(out.indexOf('data-connection="github/token"')).toBeLessThan(out.indexOf('data-connection="telegram/ops"'));
   });
 
   it("marks a server that holds other secrets than the dashboard pushed, and one that holds none", () => {
     const ops = stored({ type: "telegram", name: "ops", fields: { chat_id: "42" }, secretNames: ["token"], assigned: ["s1"] });
-    const stale = renderToStaticMarkup(createElement(ConnectionsList, { page: page([ops], () => [{ id: "s1", name: "vps-1", reachable: true, view: view({ fingerprint: "other" }), expected: "mine" }]) }));
+    const stale = html(createElement(ConnectionsList, { page: page([ops], () => [{ id: "s1", name: "vps-1", reachable: true, view: view({ fingerprint: "other" }), expected: "mine" }]) }));
     expect(stale).toContain("vps-1: out of date");
-    const absent = renderToStaticMarkup(createElement(ConnectionsList, { page: page([ops], () => [{ id: "s1", name: "vps-1", reachable: true, expected: "mine" }]) }));
+    const absent = html(createElement(ConnectionsList, { page: page([ops], () => [{ id: "s1", name: "vps-1", reachable: true, expected: "mine" }]) }));
     expect(absent).toContain("vps-1: absent");
   });
 
-  it("warns that no types are known when no server answers, instead of a form that cannot work", () => {
-    const html = renderToStaticMarkup(createElement(ConnectionsList, { page: { ...page([]), types: [] } }));
-    expect(html).toContain("No connection types yet");
+  it("names the required value a connection still lacks", () => {
+    const out = html(createElement(ConnectionsList, { page: page([stored({ type: "telegram", name: "ops", fields: { chat_id: "42" }, assigned: [] })]) }));
+    expect(out).toContain("Missing token");
+  });
+
+  it("warns that no types are known when no server answers, and offers no Add that cannot work", () => {
+    const out = html(createElement(ConnectionsList, { page: { ...page([]), types: [] } }));
+    expect(out).toContain("No connection types yet");
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*Add connection/);
   });
 
   it("lists what a server holds that the library does not know", () => {
-    const html = renderToStaticMarkup(createElement(ConnectionsList, { page: page([], () => [], [{ ref: "telegram/legacy", type: "telegram", servers: [{ id: "s1", name: "vps-1" }], usedBy: [] }]) }));
-    expect(html).toContain("telegram/legacy");
+    const out = html(createElement(ConnectionsList, { page: page([], () => [], [{ ref: "telegram/legacy", type: "telegram", servers: [{ id: "s1", name: "vps-1" }], usedBy: [] }]) }));
+    expect(out).toContain("Only on servers");
+    expect(out).toContain("legacy");
   });
 });
 
 describe("the form of a type, made from the registry", () => {
-  const render = (type: string, stored: string[] = []) => renderToStaticMarkup(createElement(ConnectionFields, { type: types.find((t) => t.name === type)!, draft: emptyDraft(), onChange: () => {}, errors: {}, stored, idBase: "f" }));
+  const render = (type: string, held: string[] = []) => html(createElement(ConnectionFields, { type: types.find((t) => t.name === type)!, draft: emptyDraft(), onChange: () => {}, errors: {}, stored: held, idBase: "f" }));
 
   it("has a field per registry field, and a masked input for a secret", () => {
-    const html = render("telegram");
-    for (const label of ["Chat id", "Api url", "Token"]) expect(html).toContain(label);
-    expect(html).toMatch(/<input[^>]*type="password"/);
+    const out = render("telegram");
+    for (const label of ["Chat id", "Api url", "Token"]) expect(out).toContain(label);
+    expect(out).toMatch(/<input[^>]*type="password"/);
   });
 
   it("asks for a PEM key in a text area, so its newlines survive", () => {
-    const html = render("github");
-    expect(html).toMatch(/<textarea[^>]*>/);
-    expect(html).toContain("Private key");
-    expect(html).toContain("Webhook secret");
+    const out = render("github");
+    expect(out).toMatch(/<textarea[^>]*>/);
+    expect(out).toContain("Private key");
+    expect(out).toContain("Webhook secret");
   });
 
   it("shows a stored secret as set, never a field holding it", () => {
-    const html = render("telegram", ["token"]);
-    expect(html).toContain("Set");
-    expect(html).not.toMatch(/<input[^>]*type="password"/);
+    const out = render("telegram", ["token"]);
+    expect(out).toContain("Set");
+    expect(out).toContain("Replace");
+    expect(out).not.toMatch(/<input[^>]*type="password"/);
   });
 
   it("takes variables of its own for a free type", () => {
-    expect(render("variables")).toMatch(/variable/i);
+    expect(render("variables")).toContain("Add a variable");
   });
 });
 
@@ -133,16 +143,17 @@ describe("the picker", () => {
     expect(data.options.find((o) => o.ref === "telegram/other")!.assigned).toBe(false);
   });
 
-  it("renders with a label and the slot's own accepted types", () => {
+  it("renders with its label and the chosen connection", () => {
     const data = pickerData(library, types, "backup_destination", "s1");
     expect(data.options.map((o) => o.ref)).toEqual(["s3/backups"]);
-    const html = renderToStaticMarkup(createElement(ConnectionPicker, { id: "p", label: "Destination", data, value: "s3/backups", onChange: () => {}, addLabel: "Add a bucket" }));
-    expect(html).toContain("Destination");
+    const out = html(createElement(ConnectionPicker, { id: "p", label: "Destination", data, value: "s3/backups", onChange: () => {}, addLabel: "Add a bucket" }));
+    expect(out).toContain("Destination");
+    expect(out).toMatch(/<label[^>]*for="p"/);
   });
 
   it("is disabled when asked", () => {
     const data = pickerData(library, types, "notifications");
-    const html = renderToStaticMarkup(createElement(ConnectionPicker, { id: "p", label: "Channel", data, value: null, onChange: () => {}, disabled: true }));
-    expect(html).toContain("disabled");
+    const out = html(createElement(ConnectionPicker, { id: "p", label: "Channel", data, value: null, onChange: () => {}, disabled: true }));
+    expect(out).toMatch(/<button[^>]*id="p"[^>]*disabled=""|<button[^>]*disabled=""[^>]*id="p"/);
   });
 });

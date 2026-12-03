@@ -3,13 +3,12 @@
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { setThresholdsAction } from "@/app/notifications-actions";
-import { SwitchField, TextField } from "@/components/forms/fields";
 import { EventsField } from "@/components/notifications/EventsField";
-import { Notice } from "@/components/states";
+import { StepUpAction, useOpAction } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { StepUpAction } from "@/components/unlock";
-import { useOpAction } from "@/components/useOpAction";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
+import { Callout } from "@/components/ui/feedback";
+import { SwitchField, TextField } from "@/components/ui/form";
 import {
   CERT_DAYS_RANGE,
   DEFAULT_CERT_WARN_DAYS,
@@ -34,8 +33,6 @@ export function RulesDialog({ serverId, serverName, hash, block, onClose }: { se
   const [submitted, setSubmitted] = useState(false);
   const parsed = parseRules(draft);
   const errors = parsed.ok ? {} : parsed.errors;
-  const shown = (field: keyof RulesDraft) => (submitted ? errors[field] : undefined);
-  const set = (key: keyof RulesDraft) => (value: string) => setDraft((d) => ({ ...d, [key]: value }));
 
   function save() {
     setSubmitted(true);
@@ -49,79 +46,72 @@ export function RulesDialog({ serverId, serverName, hash, block, onClose }: { se
     );
   }
 
+  const threshold = (key: keyof RulesDraft, label: string, hint: string, placeholder: string, numeric = true) => (
+    <TextField
+      id={`${base}-${key}`}
+      label={label}
+      optional
+      hint={hint}
+      error={submitted ? errors[key] : undefined}
+      value={draft[key]}
+      onChange={(e) => {
+        const value = e.target.value;
+        setDraft((d) => ({ ...d, [key]: value }));
+      }}
+      placeholder={placeholder}
+      inputMode={numeric ? "numeric" : undefined}
+      autoComplete="off"
+      mono
+    />
+  );
+
   return (
     <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Alert rules of {serverName}</DialogTitle>
-          <DialogDescription>Which events this server sends to its channels, and when it raises a host alert. A project can replace the events with its own.</DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-5">
-          {error !== null && (
-            <Notice title="Not saved" action={<StepUpAction error={error} />}>
-              {error}
-            </Notice>
-          )}
-          <SwitchField id={`${base}-custom`} label="Choose the events" help={custom ? undefined : `Off: the agent's default events (${DEFAULT_EVENTS.length}): what needs attention, without every routine success.`} checked={custom} onChange={setCustom} />
-          {custom && <EventsField id={`${base}-events`} label="Events" help="An empty choice sends nothing." selected={events} onChange={setEvents} />}
-          <div className="grid gap-5 sm:grid-cols-2">
-            <TextField
-              id={`${base}-disk`}
-              label="Disk full at (%)"
-              optional
-              help={`Default ${DEFAULT_DISK_PERCENT}. Between ${PERCENT_RANGE.min} and ${PERCENT_RANGE.max}.`}
-              error={shown("diskPercent")}
-              value={draft.diskPercent}
-              onChange={set("diskPercent")}
-              placeholder={String(DEFAULT_DISK_PERCENT)}
-              inputMode="numeric"
-              mono
-            />
-            <TextField
-              id={`${base}-memory`}
-              label="Memory low at (% in use)"
-              optional
-              help={`Default ${DEFAULT_MEMORY_PERCENT}. Between ${PERCENT_RANGE.min} and ${PERCENT_RANGE.max}.`}
-              error={shown("memoryPercent")}
-              value={draft.memoryPercent}
-              onChange={set("memoryPercent")}
-              placeholder={String(DEFAULT_MEMORY_PERCENT)}
-              inputMode="numeric"
-              mono
-            />
-            <TextField
-              id={`${base}-cert`}
-              label="Warn about a certificate (days before)"
-              optional
-              help={`Default ${DEFAULT_CERT_WARN_DAYS}. Between ${CERT_DAYS_RANGE.min} and ${CERT_DAYS_RANGE.max}.`}
-              error={shown("certWarnDays")}
-              value={draft.certWarnDays}
-              onChange={set("certWarnDays")}
-              placeholder={String(DEFAULT_CERT_WARN_DAYS)}
-              inputMode="numeric"
-              mono
-            />
-            <TextField
-              id={`${base}-cooldown`}
-              label="Alert cooldown"
-              optional
-              help={`Default ${DEFAULT_COOLDOWN}. The same alert is not repeated within it. A number and a unit, for example 90s, 5m or 1h30m.`}
-              error={shown("cooldown")}
-              value={draft.cooldown}
-              onChange={set("cooldown")}
-              placeholder={DEFAULT_COOLDOWN}
-              mono
-            />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="button" loading={pending} onClick={save}>
-            Save
-          </Button>
-        </DialogFooter>
+      <DialogContent size="lg">
+        <form
+          noValidate
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+        >
+          <DialogHeader
+            title={`Alert rules of ${serverName}`}
+            description="Which events this server sends to its channels, and when it raises a host alert. A project can replace the events with its own."
+          />
+          <DialogBody className="grid gap-6">
+            {error !== null && (
+              <Callout tone="danger" title="Not saved" actions={<StepUpAction error={error} />}>
+                {error}
+              </Callout>
+            )}
+            <div className="grid gap-4">
+              <SwitchField
+                id={`${base}-custom`}
+                label="Choose the events"
+                hint={custom ? undefined : `Off: the agent's default events (${DEFAULT_EVENTS.length}): what needs attention, without every routine success.`}
+                checked={custom}
+                onCheckedChange={setCustom}
+              />
+              {custom && <EventsField id={`${base}-events`} label="Events" help="An empty choice sends nothing." selected={events} onChange={setEvents} />}
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2">
+              {threshold("diskPercent", "Disk full at (%)", `Default ${DEFAULT_DISK_PERCENT}. Between ${PERCENT_RANGE.min} and ${PERCENT_RANGE.max}.`, String(DEFAULT_DISK_PERCENT))}
+              {threshold("memoryPercent", "Memory low at (% in use)", `Default ${DEFAULT_MEMORY_PERCENT}. Between ${PERCENT_RANGE.min} and ${PERCENT_RANGE.max}.`, String(DEFAULT_MEMORY_PERCENT))}
+              {threshold("certWarnDays", "Warn about a certificate (days before)", `Default ${DEFAULT_CERT_WARN_DAYS}. Between ${CERT_DAYS_RANGE.min} and ${CERT_DAYS_RANGE.max}.`, String(DEFAULT_CERT_WARN_DAYS))}
+              {threshold("cooldown", "Alert cooldown", `Default ${DEFAULT_COOLDOWN}. The same alert is not repeated within it. A number and a unit, for example 90s, 5m or 1h30m.`, DEFAULT_COOLDOWN, false)}
+            </div>
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={pending}>
+              Save
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

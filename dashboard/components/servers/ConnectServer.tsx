@@ -1,35 +1,67 @@
 "use client";
 
-import { LoaderCircleIcon } from "lucide-react";
+import { TerminalIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { connectAddressAction } from "@/app/relay-actions";
-import { CodeBlock } from "@/components/servers/install-outcome";
+import { ActionError } from "@/components/kit/actions";
+import { SuccessCard } from "@/components/servers/install";
+import { Points } from "@/components/servers/parts";
 import { useConnectCode } from "@/components/servers/useConnectCode";
-import { Notice } from "@/components/states";
-import { StepUpAction } from "@/components/unlock";
+import { StatusDot } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import { CodeBlock } from "@/components/ui/code";
+import { Callout } from "@/components/ui/feedback";
 import { newProjectHref } from "@/lib/nav-core";
 import { PUBLIC_URL_HOW } from "@/lib/public-url-help-core";
 
-const STEPS = [
+const DOES = [
   <>
-    Downloads the Keelson agent from this dashboard and installs it as a <span className="font-mono">systemd</span> service, with its own service account.
+    Downloads the Keelson agent from this dashboard and installs it as a <span className="font-mono text-fg">systemd</span> service, with its own service account.
   </>,
-  <>The agent opens one outbound HTTPS connection to this dashboard and keeps it open. It makes its secrets on the server and hands them to this dashboard once.</>,
-  <>Nothing is opened on the server: no port, no certificate, no firewall rule and no SSH login.</>,
+  "Opens one outbound HTTPS connection to this dashboard and keeps it open. The agent makes its secrets on the server and hands them over once.",
+  "Opens nothing on the server: no port, no certificate, no firewall rule, no SSH login.",
 ];
 
-const NEEDS = [
-  "A Linux server with systemd (amd64 or arm64) and Docker installed",
-  "Root: the command starts with sudo",
-  "Outbound HTTPS from the server to this dashboard",
-];
+const NEEDS = ["A Linux server with systemd (amd64 or arm64) and Docker", "Root: the command starts with sudo", "Outbound HTTPS from the server to this dashboard", "No inbound port"];
+
+/** A connected machine: what it is now, and where to go. */
+function Connected({ name, serverId, serves }: { name: string; serverId: string; serves: boolean }) {
+  const open = `/servers/${encodeURIComponent(serverId)}`;
+  return (
+    <SuccessCard
+      title={`${name} connected`}
+      actions={
+        <>
+          {serves ? (
+            <>
+              <Button variant="primary" asChild>
+                <Link href={newProjectHref({ server: serverId })}>New project on {name}</Link>
+              </Button>
+              <Button asChild>
+                <Link href={open}>Open {name}</Link>
+              </Button>
+            </>
+          ) : (
+            <Button variant="primary" asChild>
+              <Link href={open}>Open {name}</Link>
+            </Button>
+          )}
+          <Button variant="ghost" asChild>
+            <Link href="/servers">All servers</Link>
+          </Button>
+        </>
+      }
+    >
+      {serves ? "The server is online. Create a project on it, or add services to an existing one." : "The machine is online and does not serve traffic: choose it under Build on in a service's Source page to build on it."}
+    </SuccessCard>
+  );
+}
 
 /**
  * The way to add a server: one command with a one-time code, run on the server. The agent installs itself and connects out,
- * so the dashboard needs no address, certificate or login for it. The page waits for the connection and says when it came.
+ * so the dashboard needs no address, certificate or login for it. The card waits for the connection and says when it came.
  */
 export function ConnectServer() {
   const { code, error, pending, create, progress, expired } = useConnectCode("server");
@@ -47,106 +79,64 @@ export function ConnectServer() {
     };
   }, []);
 
-  if (progress?.connected) {
-    return (
-      <Card data-testid="connect-server">
-        <CardHeader>
-          <CardTitle role="status">{progress.name} connected</CardTitle>
-          <CardDescription>
-            {progress.serves
-              ? "The server is online. Create a project on it, or add services to an existing one."
-              : "The machine is online and does not serve traffic: choose it under Build on in a service's Source page to build on it."}
-          </CardDescription>
-        </CardHeader>
-        <CardFooter className="flex-wrap gap-2">
-          {progress.serves ? (
-            <>
-              <Button asChild>
-                <Link href={newProjectHref({ server: progress.serverId })}>New project on {progress.name}</Link>
-              </Button>
-              <Button asChild variant="outline">
-                <Link href={`/servers/${progress.serverId}`}>Open {progress.name}</Link>
-              </Button>
-            </>
-          ) : (
-            <Button asChild>
-              <Link href={`/servers/${progress.serverId}`}>Open {progress.name}</Link>
-            </Button>
-          )}
-          <Button asChild variant="ghost">
-            <Link href="/servers">All servers</Link>
-          </Button>
-        </CardFooter>
-      </Card>
-    );
-  }
+  if (progress?.connected) return <Connected name={progress.name} serverId={progress.serverId} serves={progress.serves} />;
+  const waiting = code !== null && !expired;
 
   return (
-    <Card data-testid="connect-server">
-      <CardHeader>
-        <CardTitle>Connect with one command</CardTitle>
-        <CardDescription>Run one command on the server. The agent installs itself and connects out to this dashboard.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="space-y-3">
-          {local && (
-            <Notice tone="warning" title="This command only works on the machine that runs this dashboard">
-              To connect another server, give the dashboard a public https address first. {PUBLIC_URL_HOW}
-            </Notice>
-          )}
-          {error && (
-            <Notice title="Could not make a code" action={<StepUpAction error={error} />}>
-              {error}
-            </Notice>
-          )}
-          {code && !expired ? (
-            <>
-              <p className="text-sm">Run this on the server, as a user that can use sudo:</p>
-              <CodeBlock value={code.line} label="Copy the command" />
-              <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-                <LoaderCircleIcon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
-                Waiting for the server to connect…
-              </p>
-              <p className="text-xs text-muted-foreground">The code in this command works once and expires in 30 minutes. It is not shown again: make another one if you lose it.</p>
-            </>
-          ) : (
-            code && expired && <Notice tone="warning" title="The code expired">A code works for 30 minutes and once. Make a new one.</Notice>
-          )}
-          <div>
-            <Button type="button" onClick={create} loading={pending} variant={code && !expired ? "outline" : "default"}>
-              {code ? "Make another command" : "Make the command"}
-            </Button>
+    <Card data-testid="connect-server" className="overflow-hidden">
+      <div className="border-b px-6 pt-5 pb-4">
+        <h2 className="text-base font-semibold">Connect with one command</h2>
+        <p className="mt-1 text-[13px] leading-5 text-muted">Run one command on the server. The agent installs itself and connects out to this dashboard.</p>
+      </div>
+      <div className="grid gap-5 px-6 py-6">
+        {local && (
+          <Callout tone="warning" title="This command only works on the machine that runs this dashboard">
+            To connect another server, give the dashboard a public https address first. {PUBLIC_URL_HOW}
+          </Callout>
+        )}
+        {error && <ActionError error={error} />}
+        {waiting ? (
+          <div className="grid gap-3">
+            <p className="flex items-center gap-2 text-[13px] font-medium">
+              <TerminalIcon className="size-4 text-faint" aria-hidden />
+              Run this on the server, as a user that can use sudo
+            </p>
+            <CodeBlock value={code.line} label="the command" title="shell" wrap />
+            <div role="status" className="flex items-center gap-3 rounded-xl bg-accent-soft px-4 py-3 text-[13px] text-fg">
+              <StatusDot tone="info" live />
+              Waiting for the server to connect…
+            </div>
+            <p className="text-xs text-muted">The code in this command works once and expires in 30 minutes. It is not shown again: make another one if you lose it.</p>
           </div>
+        ) : (
+          code && expired && (
+            <Callout tone="warning" title="The code expired">
+              A code works for 30 minutes and once. Make a new one.
+            </Callout>
+          )
+        )}
+        <div>
+          <Button type="button" onClick={create} loading={pending} variant={waiting ? "secondary" : "primary"}>
+            <TerminalIcon />
+            {code ? "Make another command" : "Make the command"}
+          </Button>
         </div>
-
-        <div className="grid gap-6 sm:grid-cols-2">
-          <section className="space-y-2" aria-labelledby="connect-does">
-            <h3 id="connect-does" className="text-sm font-medium">
-              What the command does
-            </h3>
-            <ol className="list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground marker:text-muted-foreground/60">
-              {STEPS.map((step, i) => (
-                <li key={i}>{step}</li>
-              ))}
-            </ol>
-          </section>
-          <section className="space-y-2" aria-labelledby="connect-needs">
-            <h3 id="connect-needs" className="text-sm font-medium">
-              What the server needs
-            </h3>
-            <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground marker:text-muted-foreground/60">
-              {NEEDS.map((need) => (
-                <li key={need}>{need}</li>
-              ))}
-              <li>No inbound port opened</li>
-            </ul>
-          </section>
-        </div>
-
-        <p className="text-xs text-muted-foreground">
-          A server connected this way builds on itself, pulls from registries, deploys, runs jobs and databases, and receives images built on other servers.
-        </p>
-      </CardContent>
+      </div>
+      <div className="grid gap-6 border-t px-6 py-5 sm:grid-cols-2">
+        <section aria-labelledby="connect-does">
+          <h3 id="connect-does" className="mb-2.5 text-[13px] font-semibold">
+            What the command does
+          </h3>
+          <Points items={DOES} />
+        </section>
+        <section aria-labelledby="connect-needs">
+          <h3 id="connect-needs" className="mb-2.5 text-[13px] font-semibold">
+            What the server needs
+          </h3>
+          <Points items={NEEDS} />
+        </section>
+        <p className="text-xs leading-5 text-faint sm:col-span-2">A server connected this way builds on itself, pulls from registries, deploys, runs jobs and databases, and receives images built on other servers.</p>
+      </div>
     </Card>
   );
 }

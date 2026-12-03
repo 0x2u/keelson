@@ -1,31 +1,69 @@
+import { ExternalLinkIcon } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { LiveRefresh } from "@/components/LiveRefresh";
-import { PageHeader } from "@/components/page-header";
+import { LiveRefresh } from "@/components/kit/live";
+import { ServiceStateBadge } from "@/components/kit/status";
+import { tabBadges } from "@/components/projects/project-model";
 import { ServerPicker } from "@/components/projects/ServerPicker";
-import { ProjectTabs } from "@/components/projects/ProjectTabs";
-import { StatusBadge } from "@/components/status";
+import { ProjectTabBadges } from "@/components/shell/scope";
+import { StatusBadge } from "@/components/ui/badge";
+import { MetaItem, PageHeader } from "@/components/ui/page";
 import type { ConnectionView } from "@/contract/types";
-import { projectCrumbs, projectTabHref, type ProjectTabId } from "@/lib/nav-core";
-import { projectTabsOf } from "@/lib/project-view-core";
+import { projectTabHref, serverHref, type ProjectTabId } from "@/lib/nav-core";
 import type { FleetProject, Placement } from "@/lib/projects-core";
-import { serviceStatus } from "@/lib/status-core";
 
-/** The frame every tab of a project sits in: the header (state, then server and what it is built from in one muted line), the server that is shown when several hold the project, the tab bar. */
-export function ProjectFrame({ project, placement, connections, active, generatedAt, children }: { project: FleetProject; placement: Placement; connections: readonly ConnectionView[]; active: ProjectTabId; generatedAt: number; children: ReactNode }) {
+const LINK = "rounded-sm text-muted transition-colors hover:text-fg";
+
+/**
+ * The head of every tab of a project: its state over every server that holds it, where it runs and what it is built from,
+ * and, when several servers hold it, which one's copy the page shows. It feeds the header's tabs their counts and dots.
+ */
+export function ProjectFrame({ project, placement, connections, active, children }: { project: FleetProject; placement: Placement; connections: readonly ConnectionView[]; active: ProjectTabId; children: ReactNode }) {
   const source = placement.project.source;
-  // The server picker below already names the servers when several hold the project.
-  const line = [project.placements.length < 2 ? placement.server.name : undefined, source?.repo ? `${source.repo}${source.branch ? ` (${source.branch})` : ""}` : undefined].filter(Boolean).join(" · ");
+  const github = source?.repo && (source.provider === undefined || source.provider === "github");
+  const badges = tabBadges(placement, connections);
   return (
     <>
       <PageHeader
         title={project.name}
-        breadcrumbs={projectCrumbs(project.name)}
-        status={<StatusBadge view={project.enabled ? serviceStatus(project.state) : { tone: "muted", label: "Disabled" }} />}
-        description={line || undefined}
+        status={project.enabled ? <ServiceStateBadge state={project.state} /> : <StatusBadge view={{ tone: "muted", label: "Disabled" }} />}
+        meta={
+          <>
+            <MetaItem>
+              {project.placements.map((pl, i) => (
+                <span key={pl.server.id}>
+                  {i > 0 && <span className="text-faint"> + </span>}
+                  <Link href={serverHref(pl.server.id)} className={LINK}>
+                    {pl.server.name}
+                  </Link>
+                </span>
+              ))}
+            </MetaItem>
+            {source?.repo && (
+              <MetaItem>
+                {github ? (
+                  <a href={`https://github.com/${source.repo}`} target="_blank" rel="noreferrer" className={`${LINK} inline-flex items-center gap-1 font-mono text-xs`}>
+                    {source.repo}
+                    <ExternalLinkIcon className="size-3" aria-hidden />
+                  </a>
+                ) : (
+                  <span className="font-mono text-xs">{source.repo}</span>
+                )}
+                {source.branch && <span className="font-mono text-xs text-faint"> · {source.branch}</span>}
+              </MetaItem>
+            )}
+            {source?.dir && (
+              <MetaItem>
+                <span className="font-mono text-xs">{source.dir}</span>
+              </MetaItem>
+            )}
+            {!source?.repo && !source?.dir && <MetaItem>Runs images</MetaItem>}
+          </>
+        }
+        actions={<ServerPicker project={project} current={placement.server.id} hrefOf={(id) => `${projectTabHref(project.name, active)}?server=${encodeURIComponent(id)}`} />}
       />
-      <LiveRefresh generatedAt={generatedAt} servers={[placement.server.id]} slices={["projects", "services", "deployments", "connections"]} />
-      <ServerPicker servers={project.placements.map((p) => p.server)} current={placement.server.id} hrefOf={(id) => `${projectTabHref(project.name, active)}?server=${encodeURIComponent(id)}`} />
-      <ProjectTabs project={project.name} tabs={projectTabsOf(placement, connections)} />
+      <ProjectTabBadges counts={badges.counts} attention={badges.attention} />
+      <LiveRefresh servers={project.placements.map((pl) => pl.server.id)} slices={["projects", "services", "deployments", "connections"]} />
       {children}
     </>
   );

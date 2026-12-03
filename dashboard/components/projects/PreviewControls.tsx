@@ -1,22 +1,17 @@
 "use client";
 
-import { PlusIcon } from "lucide-react";
+import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { deletePreviewAction, putPreviewAction } from "@/app/preview-actions";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { GatedButton } from "@/components/GatedButton";
+import { ActionError, ConfirmDialog, GatedButton, useOpAction } from "@/components/kit/actions";
 import { DeployFields, initialDeploy, type DeployValue } from "@/components/projects/DeployFields";
-import { Notice } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { useOpAction } from "@/components/useOpAction";
-import { StepUpAction } from "@/components/unlock";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
+import { SelectField, TextField } from "@/components/ui/form";
 import type { DeployRequest } from "@/contract/types";
-import { deployBodyOf, deployInputError } from "@/lib/service-view-core";
 import type { PreviewTemplate } from "@/lib/project-view-core";
+import { deployBodyOf, deployInputError } from "@/lib/service-view-core";
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
@@ -51,52 +46,47 @@ export function CreatePreviewButton({ serverId, project, templates, canDeploy }:
   if (templates.length === 0) return null;
   return (
     <>
-      <GatedButton canDeploy={canDeploy} variant="outline" size="sm" onClick={() => setOpen(true)}>
+      <GatedButton canDeploy={canDeploy} variant="primary" size="sm" onClick={() => setOpen(true)}>
         <PlusIcon /> New preview
       </GatedButton>
       <Dialog open={open} onOpenChange={(next) => !op.pending && setOpen(next)}>
         <DialogContent>
-          <DialogHeader>
-            <DialogTitle>New preview</DialogTitle>
-            <DialogDescription>A preview is a copy of {project} made from a template, with the versions you name. It is removed when it expires.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="preview-name">Name</Label>
-              <Input id="preview-name" value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} autoComplete="off" aria-invalid={tried && nameError !== undefined} className="font-mono" />
-              {tried && nameError && <p className="text-sm text-destructive">{nameError}</p>}
-            </div>
-            {templates.length > 1 && (
-              <div className="space-y-2">
-                <Label htmlFor="preview-template">Template</Label>
-                <select id="preview-template" value={template} onChange={(e) => setTemplate(e.target.value)} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
-                  {templates.map((t) => (
-                    <option key={t.name} value={t.name}>
-                      {t.name}
-                    </option>
+          <form
+            noValidate
+            className="flex min-h-0 flex-col"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit();
+            }}
+          >
+            <DialogHeader title="New preview" description={`A copy of ${project} made from a template, with the versions you name. It is removed when it expires.`} />
+            <DialogBody className="space-y-5">
+              <TextField id="preview-name" label="Name" mono value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} autoComplete="off" error={tried ? nameError : undefined} hint="Usually the pull request: pr-42." />
+              {templates.length > 1 && (
+                <SelectField id="preview-template" label="Template" value={template} onValueChange={setTemplate} options={templates.map((t) => ({ value: t.name, label: t.name, hint: t.per === "pull_request" ? "per pull request" : t.per }))} />
+              )}
+              {(current?.services ?? []).length === 0 ? (
+                <p className="text-[13px] text-muted">The environment this template copies has no service to deploy into a preview.</p>
+              ) : (
+                <fieldset className="space-y-4">
+                  <legend className="mb-1 text-xs font-medium text-faint">Versions (leave a service empty to skip it)</legend>
+                  {(current?.services ?? []).map((s) => (
+                    <DeployFields key={`${template}-${s.name}`} id={`preview-${s.name}`} kind={s.kind} label={s.name} state={values[s.name] ?? initialDeploy(s.kind)} onChange={(v) => setValues((all) => ({ ...all, [s.name]: v }))} showError={tried} />
                   ))}
-                </select>
-              </div>
-            )}
-            {(current?.services ?? []).map((s) => (
-              <DeployFields key={`${template}-${s.name}`} id={`preview-${s.name}`} kind={s.kind} label={s.name} state={values[s.name] ?? initialDeploy(s.kind)} onChange={(v) => setValues((all) => ({ ...all, [s.name]: v }))} showError={tried} />
-            ))}
-            {tried && missing && <p className="text-sm text-destructive">{missing}</p>}
-            {op.error && (
-              <Notice title="The preview was not created">
-                {op.error}
-                <StepUpAction error={op.error} />
-              </Notice>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)} disabled={op.pending}>
-              Cancel
-            </Button>
-            <Button onClick={submit} disabled={op.pending}>
-              {op.pending ? "Creating…" : "Create preview"}
-            </Button>
-          </DialogFooter>
+                </fieldset>
+              )}
+              {tried && missing && <p className="text-[13px] font-medium text-danger-text">{missing}</p>}
+              <ActionError error={op.error} />
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={op.pending}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary" loading={op.pending}>
+                Create preview
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </>
@@ -109,8 +99,8 @@ export function DeletePreviewButton({ serverId, project, name, canDeploy }: { se
   const op = useOpAction();
   return (
     <>
-      <GatedButton canDeploy={canDeploy} variant="ghost" size="sm" onClick={() => setOpen(true)} aria-label={`Delete the preview ${name}`}>
-        Delete
+      <GatedButton canDeploy={canDeploy} variant="danger-ghost" size="xs" onClick={() => setOpen(true)} aria-label={`Delete the preview ${name}`}>
+        <Trash2Icon /> Delete
       </GatedButton>
       <ConfirmDialog
         open={open}

@@ -1,16 +1,16 @@
 "use client";
 
+import { FileDiffIcon, Undo2Icon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DiffView } from "@/components/config/DiffView";
-import { GatedButton } from "@/components/GatedButton";
-import { RelativeTime } from "@/components/relative-time";
+import { ActionError, ConfirmDialog, GatedButton, useOpAction } from "@/components/kit/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useOpAction } from "@/components/useOpAction";
+import { Card, CardHeader, CardList } from "@/components/ui/card";
+import { EmptyState, Spinner } from "@/components/ui/feedback";
+import { Sheet, SheetContent } from "@/components/ui/overlay";
+import { RelativeTime } from "@/components/ui/time";
 import type { ConfigOutcome } from "@/contract/types";
 import type { ActionOutcome } from "@/lib/ops/outcome";
 import type { VersionRow } from "@/lib/project-config-core";
@@ -24,6 +24,9 @@ export interface VersionsTarget {
   /** What a restore changes, for the confirmation: it differs by file. */
   restoreEffect: string;
 }
+
+/** How many versions show before "Show all". */
+const FIRST = 6;
 
 function Row({ target, version, currentContent, baseHash, canEdit }: { target: VersionsTarget; version: VersionRow; currentContent: string; baseHash: string; canEdit: boolean }) {
   const [sheet, setSheet] = useState(false);
@@ -39,84 +42,102 @@ function Row({ target, version, currentContent, baseHash, canEdit }: { target: V
     setText(r.ok ? { state: "ready", content: r.content } : { state: "error", message: r.error });
   }
 
+  const restore = !version.current && canEdit && (
+    <GatedButton canDeploy variant="ghost" size="xs" onClick={() => setConfirm(true)}>
+      <Undo2Icon />
+      Restore
+    </GatedButton>
+  );
+
   return (
-    <TableRow>
-      <TableCell className="tabular-nums">
-        v{version.id} {version.current && <Badge variant="success">In force</Badge>}
-      </TableCell>
-      <TableCell>
-        <RelativeTime at={version.at} />
-      </TableCell>
-      <TableCell>
+    <li className="grid gap-1 px-5 py-3" data-version={version.id}>
+      <div className="flex items-center gap-2">
+        <span className="font-mono text-[13px] font-semibold text-fg tabular">v{version.id}</span>
+        {version.current && <Badge tone="success">In force</Badge>}
+        <RelativeTime at={version.at} className="ml-auto text-xs text-faint" />
+      </div>
+      <p className="truncate text-xs text-muted">
         {version.source}
         {version.actor ? ` · ${version.actor}` : ""}
-        {version.comment && <p className="text-xs text-muted-foreground">{version.comment}</p>}
-      </TableCell>
-      <TableCell className="space-x-1 text-right">
-        <Button variant="ghost" size="sm" onClick={open}>
+      </p>
+      {version.comment && <p className="text-xs break-words text-faint">{version.comment}</p>}
+      <div className="-ml-2 flex flex-wrap items-center gap-1 pt-1">
+        <Button variant="ghost" size="xs" onClick={open}>
+          <FileDiffIcon />
           View changes
         </Button>
-        {!version.current && canEdit && (
-          <GatedButton canDeploy variant="ghost" size="sm" onClick={() => setConfirm(true)}>
-            Restore
-          </GatedButton>
-        )}
-        <Sheet open={sheet} onOpenChange={setSheet}>
-          <SheetContent className="w-full overflow-y-auto sm:max-w-3xl">
-            <SheetHeader>
-              <SheetTitle>Version {version.id}</SheetTitle>
-              <SheetDescription>What restoring it would change: the file now, then this version.</SheetDescription>
-            </SheetHeader>
-            <div className="px-4 pb-4">
-              {text.state === "loading" && <p className="text-sm text-muted-foreground">Reading the version…</p>}
-              {text.state === "error" && <p className="text-sm text-destructive">{text.message}</p>}
-              {text.state === "ready" && <DiffView before={currentContent} after={text.content} identical="This version is the file as it is now." />}
-            </div>
-          </SheetContent>
-        </Sheet>
-        <ConfirmDialog
-          open={confirm}
-          onOpenChange={setConfirm}
-          title={`Restore version ${version.id}?`}
-          description={`The file becomes this version, saved as a new one. ${target.restoreEffect} Nothing is lost: you can restore the one you leave.`}
-          confirmLabel="Restore"
-          pending={op.pending}
-          error={op.error}
-          onConfirm={() =>
-            op.run(
-              () => target.restore(version.id, baseHash),
-              (o) => {
-                toast.success(`Restored as version ${o.version}`);
-                setConfirm(false);
-              },
+        {restore}
+      </div>
+      <Sheet open={sheet} onOpenChange={setSheet}>
+        <SheetContent
+          width="max-w-3xl"
+          title={`Version ${version.id}`}
+          description="What restoring it would change: the file now, then this version."
+          actions={
+            !version.current &&
+            canEdit && (
+              <GatedButton canDeploy variant="primary" size="sm" onClick={() => setConfirm(true)}>
+                <Undo2Icon />
+                Restore
+              </GatedButton>
             )
           }
-        />
-      </TableCell>
-    </TableRow>
+        >
+          <div className="p-5">
+            {text.state === "loading" && <Spinner label="Reading the version…" />}
+            {text.state === "error" && <ActionError error={text.message} />}
+            {text.state === "ready" && <DiffView before={currentContent} after={text.content} identical="This version is the file as it is now." />}
+          </div>
+        </SheetContent>
+      </Sheet>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={`Restore version ${version.id}?`}
+        description={`The file becomes this version, saved as a new one. ${target.restoreEffect} Nothing is lost: you can restore the one you leave.`}
+        confirmLabel={`Restore version ${version.id}`}
+        pending={op.pending}
+        error={op.error}
+        onConfirm={() =>
+          op.run(
+            () => target.restore(version.id, baseHash),
+            (o) => {
+              toast.success(`Restored as version ${o.version}`);
+              setConfirm(false);
+              setSheet(false);
+            },
+          )
+        }
+      />
+    </li>
   );
 }
 
-/** The versions a file has had, newest first: see what a version changes, put one back. */
+/** The versions a file has had, newest first, as a card: see what a version changes, put one back. */
 export function ConfigVersions({ target, versions, currentContent, baseHash, canEdit }: { target: VersionsTarget; versions: VersionRow[]; currentContent: string; baseHash: string; canEdit: boolean }) {
-  if (versions.length === 0) return <p className="p-4 text-sm text-muted-foreground">No version is kept yet.</p>;
+  const [all, setAll] = useState(false);
+  const shown = all ? versions : versions.slice(0, FIRST);
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Version</TableHead>
-          <TableHead>When</TableHead>
-          <TableHead>From</TableHead>
-          <TableHead>
-            <span className="sr-only">Actions</span>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {versions.map((v) => (
-          <Row key={v.id} target={target} version={v} currentContent={currentContent} baseHash={baseHash} canEdit={canEdit} />
-        ))}
-      </TableBody>
-    </Table>
+    <Card>
+      <CardHeader title="Versions" titleAs="h3" description="Every change is kept. See what one changes, or put it back." />
+      {versions.length === 0 ? (
+        <EmptyState size="row" title="No version is kept yet." />
+      ) : (
+        <>
+          <CardList>
+            {shown.map((v) => (
+              <Row key={v.id} target={target} version={v} currentContent={currentContent} baseHash={baseHash} canEdit={canEdit} />
+            ))}
+          </CardList>
+          {versions.length > FIRST && (
+            <div className="border-t px-3 py-2">
+              <Button variant="ghost" size="xs" onClick={() => setAll(!all)} aria-expanded={all}>
+                {all ? "Show fewer" : `Show all ${versions.length}`}
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </Card>
   );
 }

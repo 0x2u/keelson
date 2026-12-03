@@ -213,7 +213,7 @@ describe("the link never submits", () => {
     expect(src).not.toMatch(/<form/);
   });
   it("makes the tab the default only when the link carries a string", () => {
-    const src = read("components/servers/AddServerTabs.tsx");
+    const src = read("components/servers/AddServer.tsx");
     expect(src).toContain('defaultValue={enrol ? "enrol" : "ssh"}');
     expect(read("app/(app)/servers/new/page.tsx")).toContain("enrolParam(q.enrol)");
   });

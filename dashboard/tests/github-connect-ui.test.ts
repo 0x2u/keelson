@@ -2,6 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,6 +24,7 @@ const integrations = await import("@/lib/integrations");
 const github = await import("@/lib/github-app");
 const actions = await import("@/app/github-actions");
 const { default: IntegrationsPage } = await import("@/app/(app)/settings/integrations/page");
+const { TooltipProvider } = await import("@/components/ui/overlay");
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -53,7 +55,8 @@ function stubGithub(installations: { id: number; repos: { full_name: string; pri
 }
 
 async function render(query: Record<string, string> = {}): Promise<string> {
-  return renderToStaticMarkup(await IntegrationsPage({ searchParams: Promise.resolve(query) }));
+  // The root layout holds the tooltip provider the relative times use.
+  return renderToStaticMarkup(createElement(TooltipProvider, null, await IntegrationsPage({ searchParams: Promise.resolve(query) })));
 }
 
 /** An App as the manifest flow stores it. */
@@ -155,8 +158,9 @@ describe("the Integrations page", () => {
     expect(await actions.saveGithubAppAction({}, f)).toEqual({ ok: true });
     expect(integrations.githubAppSummary()).toMatchObject({ appId: "999", slug: "my-keelson" });
     const html = await render();
-    expect(advanced(html)).toContain("App ID <span");
+    expect(advanced(html)).toContain("App ID");
     expect(advanced(html)).toContain("999");
+    expect(advanced(html)).toContain("private key set");
     expect(main(html)).toContain("Install the App to choose repositories");
   });
 

@@ -4,22 +4,26 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { adoptAction } from "@/app/adopt-actions";
-import { SelectField, TextField } from "@/components/forms/fields";
-import { Notice } from "@/components/states";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { StepUpAction } from "@/components/unlock";
-import { useOpAction } from "@/components/useOpAction";
 import type { AdoptResult } from "@/contract/types";
+import { ActionError, GatedButton, useOpAction } from "@/components/kit/actions";
+import { Button } from "@/components/ui/button";
+import { CodeBlock } from "@/components/ui/code";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTrigger } from "@/components/ui/dialog";
+import { Callout } from "@/components/ui/feedback";
+import { SelectField, TextField } from "@/components/ui/form";
+import { ICONS } from "@/components/ui/icons";
 import { projectHref } from "@/lib/nav-core";
 import { adoptChoice, adoptOutcome, NEW_PROJECT, suggestedService, type AdoptTarget } from "@/lib/observed-core";
+
+/** The select's value for "a new project": radix refuses an empty value. */
+const NEW = "__new__";
 
 /**
  * Adopts an observed container: the agent writes a service from the container's real state into a project's file, and the
  * dialog then shows the service as it was written, with the problems the agent found. The container stays as it is until the
- * service is deployed; the observation disappears once the file declares it.
+ * service is deployed; the observation disappears once the file declares it. A read-only server disables the button.
  */
-export function AdoptDialog({ serverId, container, targets }: { serverId: string; container: string; targets: AdoptTarget[] }) {
+export function AdoptDialog({ serverId, container, targets, canDeploy = true }: { serverId: string; container: string; targets: AdoptTarget[]; canDeploy?: boolean }) {
   const base = useId();
   const op = useOpAction();
   const [open, setOpen] = useState(false);
@@ -40,6 +44,7 @@ export function AdoptDialog({ serverId, container, targets }: { serverId: string
     if (!next) {
       setProblem(null);
       setDone(null);
+      op.clear();
     }
   }
 
@@ -63,81 +68,76 @@ export function AdoptDialog({ serverId, container, targets }: { serverId: string
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={`Adopt ${container}`}>
-          Adopt
-        </Button>
+        <GatedButton canDeploy={canDeploy} variant="secondary" size="sm" aria-label={`Adopt ${container}`}>
+          <ICONS.config /> Adopt
+        </GatedButton>
       </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Adopt {container}</DialogTitle>
-          <DialogDescription>Keelson writes a service from this container&apos;s real state into a project&apos;s file. The container keeps running as it is until the service is deployed.</DialogDescription>
-        </DialogHeader>
-
+      <DialogContent size="lg">
+        <DialogHeader title={`Adopt ${container}`} description="Keelson writes a service from this container's real state into a project's file. The container keeps running as it is until the service is deployed." />
         {done && outcome ? (
-          <div className="space-y-3">
-            <Notice tone={outcome.errors > 0 ? "warning" : "info"} title={outcome.title}>
-              {outcome.errors + outcome.warnings === 0 ? "The file has no problem." : `${outcome.errors} error${outcome.errors === 1 ? "" : "s"} and ${outcome.warnings} warning${outcome.warnings === 1 ? "" : "s"} to read below.`}
-            </Notice>
-            {done.issues.length > 0 && (
-              <ul className="space-y-1 text-sm">
-                {done.issues.map((i, n) => (
-                  <li key={`${i.path}-${n}`} className="break-words">
-                    <span className="font-mono text-xs">{i.path}</span> {i.message}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <pre className="max-h-72 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs">{done.content}</pre>
+          <>
+            <DialogBody className="space-y-4">
+              <Callout tone={outcome.errors > 0 ? "warning" : "success"} title={outcome.title}>
+                {outcome.errors + outcome.warnings === 0 ? "The file has no problem." : `${outcome.errors} error${outcome.errors === 1 ? "" : "s"} and ${outcome.warnings} warning${outcome.warnings === 1 ? "" : "s"} to read below.`}
+              </Callout>
+              {done.issues.length > 0 && (
+                <ul className="space-y-1.5 text-[13px]">
+                  {done.issues.map((i, n) => (
+                    <li key={`${i.path}-${n}`} className="break-words">
+                      <span className="font-mono text-xs text-muted">{i.path}</span> {i.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <CodeBlock value={done.content} label="the project file" title={`${done.project}.yaml`} className="[&_pre]:max-h-72" />
+            </DialogBody>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
                 Close
               </Button>
-              <Button asChild>
+              <Button variant="primary" asChild>
                 <Link href={projectHref(done.project)}>Open {done.project}</Link>
               </Button>
             </DialogFooter>
-          </div>
+          </>
         ) : (
           <form
             noValidate
-            className="grid gap-4"
+            className="contents"
             onSubmit={(e) => {
               e.preventDefault();
               submit();
             }}
           >
-            {op.error && (
-              <Notice title="Not adopted">
-                {op.error}
-                <StepUpAction error={op.error} />
-              </Notice>
-            )}
-            <SelectField
-              id={`${base}-project`}
-              label="Add it to"
-              value={project}
-              onChange={setProject}
-              options={[...targets.map((t) => ({ value: t.project, label: t.project })), { value: NEW_PROJECT, label: "A new project" }]}
-              help="The projects whose file is on this server."
-            />
-            {project === NEW_PROJECT && (
-              <TextField id={`${base}-new`} label="New project's name" value={newProject} onChange={setNewProject} error={problem?.field === "newProject" ? problem.message : undefined} required mono />
-            )}
-            <TextField id={`${base}-service`} label="Service's name" value={service} onChange={setService} error={problem?.field === "service" ? problem.message : undefined} required mono />
-            <SelectField
-              id={`${base}-env`}
-              label="Environment"
-              value={chosenEnv}
-              onChange={setEnv}
-              options={environments.map((e) => ({ value: e, label: e }))}
-              error={problem?.field === "env" ? problem.message : undefined}
-            />
+            <DialogBody className="grid gap-4">
+              <SelectField
+                id={`${base}-project`}
+                label="Add it to"
+                value={project === NEW_PROJECT ? NEW : project}
+                onValueChange={(v) => setProject(v === NEW ? NEW_PROJECT : v)}
+                options={[...targets.map((t) => ({ value: t.project, label: t.project })), { value: NEW, label: "A new project" }]}
+                hint="The projects whose file is on this server."
+              />
+              {project === NEW_PROJECT && (
+                <TextField id={`${base}-new`} label="New project's name" value={newProject} onChange={(e) => setNewProject(e.target.value)} error={problem?.field === "newProject" ? problem.message : undefined} mono autoComplete="off" />
+              )}
+              <TextField id={`${base}-service`} label="Service's name" value={service} onChange={(e) => setService(e.target.value)} error={problem?.field === "service" ? problem.message : undefined} mono autoComplete="off" />
+              <SelectField
+                id={`${base}-env`}
+                label="Environment"
+                value={chosenEnv}
+                onValueChange={setEnv}
+                options={environments.map((e) => ({ value: e, label: e }))}
+                error={problem?.field === "env" || problem?.field === "project" ? problem.message : undefined}
+              />
+              <ActionError error={op.error} />
+            </DialogBody>
             <DialogFooter>
-              <Button type="button" variant="outline" disabled={op.pending} onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="ghost" disabled={op.pending} onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit" loading={op.pending}>
-                Adopt
+              <Button type="submit" variant="primary" loading={op.pending}>
+                Adopt {container}
               </Button>
             </DialogFooter>
           </form>

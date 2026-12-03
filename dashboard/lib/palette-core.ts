@@ -77,7 +77,7 @@ export const ACTION_HREFS = {
 
 /** The pages every operator goes to, with the shortcut that goes there from anywhere. */
 export const GO_TO: { id: string; label: string; href: string; keywords: string }[] = [
-  { id: "home", label: "Home", href: "/", keywords: "overview dashboard attention" },
+  { id: "home", label: "Overview", href: "/", keywords: "home dashboard attention" },
   { id: "projects", label: "Projects", href: "/projects", keywords: "services environments production staging" },
   { id: "environments", label: "Environments", href: environmentsHref(), keywords: "versions production staging promote previews drift" },
   { id: "servers", label: "Servers", href: "/servers", keywords: "agents hosts machines builds storage observed" },

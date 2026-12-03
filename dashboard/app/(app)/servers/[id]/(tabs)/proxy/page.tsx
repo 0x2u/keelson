@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { CantTell } from "@/components/fleet/Unreachable";
+import { CantTell } from "@/components/kit/unanswered";
 import { ProxyOverview } from "@/components/servers/ProxyOverview";
+import { Card } from "@/components/ui/card";
+import { Callout } from "@/components/ui/feedback";
 import { loadCapabilities } from "@/lib/capabilities";
 import { canRunServices } from "@/lib/machine-core";
 import { entityMetadata } from "@/lib/metadata";
@@ -21,9 +23,13 @@ export default async function ProxyPage({ params }: { params: Promise<{ id: stri
   if (!canRunServices(snapshot.server)) redirect(serverHref(id));
   if (!snapshot.proxy) {
     return snapshot.reach === "up" ? (
-      <p className="text-sm text-muted-foreground">The proxy has not answered: the agent answers but did not give its proxy yet. Reload in a moment.</p>
+      <Callout tone="muted" role="status" title="The proxy has not answered">
+        The agent answers but did not give its proxy yet. Reload in a moment.
+      </Callout>
     ) : (
-      <CantTell servers={[{ id, name: snapshot.server.name, reason: snapshot.error }]} what="The proxy" />
+      <Card>
+        <CantTell servers={[{ id, name: snapshot.server.name, reason: snapshot.error }]} what="The proxy" />
+      </Card>
     );
   }
   const capabilities = (await loadCapabilities())?.capabilities;

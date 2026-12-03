@@ -1,11 +1,12 @@
+import { KeyRoundIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { DownloadCopyButton } from "@/components/settings/DownloadCopyButton";
-import { DefinitionItem, DefinitionList } from "@/components/layout";
-import { PageHeader } from "@/components/page-header";
-import { RelativeTime } from "@/components/relative-time";
-import { Notice } from "@/components/states";
-import { StatusDot } from "@/components/status";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatusBadge } from "@/components/ui/badge";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Code } from "@/components/ui/code";
+import { Callout } from "@/components/ui/feedback";
+import { MetaItem, PageBody, PageHeader, Section } from "@/components/ui/page";
+import { RelativeTime } from "@/components/ui/time";
 import { lastBackupAt } from "@/lib/dashboard-backup";
 import { keySource, masterKeyFile } from "@/lib/env";
 import { dashboardBackupItem, STALE_AFTER_DAYS } from "@/lib/readiness-core";
@@ -21,64 +22,83 @@ export default function BackupSettingsPage() {
   return (
     <>
       <PageHeader
-        breadcrumbs={[{ label: "Settings", href: "/settings" }, { label: "Backup" }]}
         title="Backup"
+        status={
+          <span data-testid="backup-state" data-state={item.state}>
+            <StatusBadge view={view} />
+          </span>
+        }
         description="This dashboard keeps its servers, tokens and settings in one file on one machine. Download a copy now and then: without one, losing that machine means adding every server again."
+        meta={<MetaItem>{last === null ? "Never downloaded" : <>Last copy <RelativeTime at={last} /></>}</MetaItem>}
       />
-      <div className="grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Download a copy</CardTitle>
-            <CardDescription>
-              A consistent copy of the dashboard&apos;s database, made while it runs. It needs your password and an authenticator code (unlock changes first), and is recorded in the audit log. A copy older than {STALE_AFTER_DAYS.dashboardBackup} days counts as out of date in the readiness checklist.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <DefinitionList className="sm:grid-cols-2 lg:grid-cols-2">
-              <DefinitionItem label="Last copy">
-                {last === null ? (
-                  "Never downloaded"
-                ) : (
-                  <RelativeTime at={last} />
-                )}
-              </DefinitionItem>
-              <DefinitionItem label="Readiness">
-                <span className="flex items-center gap-2" data-testid="backup-state" data-state={item.state}>
-                  <StatusDot tone={view.tone} />
-                  {view.label}
-                </span>
-              </DefinitionItem>
-            </DefinitionList>
-            <DownloadCopyButton label={last === null ? "Download a copy" : "Download a new copy"} />
-          </CardContent>
-        </Card>
+      <PageBody>
+        <Section id="download" title="Download a copy">
+          <Card>
+            <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] leading-5 text-muted">
+                  A consistent copy of the dashboard&apos;s database, made while it runs. It needs your password and an authenticator code (unlock changes first), and is recorded in the audit log. A copy older than {STALE_AFTER_DAYS.dashboardBackup} days counts as out of date in the readiness checklist.
+                </p>
+                <p className="mt-2 text-[13px] text-fg">{item.detail}</p>
+              </div>
+              <div className="shrink-0">
+                <DownloadCopyButton label={last === null ? "Download a copy" : "Download a new copy"} />
+              </div>
+            </div>
+          </Card>
+        </Section>
 
-        <Notice tone="warning" title="The key is not in the copy">
+        <Callout tone="warning" icon={<KeyRoundIcon />} title="The key is not in the copy">
           Server credentials and secrets in the copy are encrypted with the master key, which is never part of the download: a copy cannot be opened without it.{" "}
           {keySource() === "environment" ? (
             <>
-              Here the key is the <span className="font-mono">KEELSON_DASHBOARD_KEY</span> environment variable of the dashboard: save its value separately (a password manager is fine).
+              Here the key is the <Code>KEELSON_DASHBOARD_KEY</Code> environment variable of the dashboard: save its value separately (a password manager is fine).
             </>
           ) : (
             <>
-              Keelson generated the key and keeps it in <span className="font-mono">{masterKeyFile()}</span>, next to the database. The recovery file offered at setup holds a copy: keep it apart from the data volume, so that losing the volume does not lose the key.
+              Keelson generated the key and keeps it in <Code>{masterKeyFile()}</Code>, next to the database. The recovery file offered at setup holds a copy: keep it apart from the data volume, so that losing the volume does not lose the key.
             </>
           )}{" "}
           Signed-in sessions are not in the copy either, so sign in again after a restore.
-        </Notice>
+        </Callout>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Restoring a copy</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm text-muted-foreground">
-            <p>
-              Stop the dashboard, put the copy in the data directory as <span className="font-mono text-foreground">dashboard.db</span> (the directory named by <span className="font-mono text-foreground">KEELSON_DASHBOARD_DATA_DIR</span>), and start it with the same master key: the{" "}
-              <span className="font-mono text-foreground">KEELSON_DASHBOARD_KEY</span> variable, or <span className="font-mono text-foreground">master.key</span> in that directory. Every server, token and setting is back. The admin password set in the browser is not in the copy: set it again at the first visit, or start with <span className="font-mono text-foreground">KEELSON_ADMIN_PASSWORD_HASH</span>.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+        <Section id="restore" title="Restoring a copy">
+          <Card>
+            <CardHeader title="Three steps on the host" description="Every server, token and setting is back afterwards." />
+            <CardBody>
+              <ol className="grid gap-3 text-[13px] leading-6 text-muted">
+                <li className="flex gap-3">
+                  <Num n={1} />
+                  <span>Stop the dashboard.</span>
+                </li>
+                <li className="flex gap-3">
+                  <Num n={2} />
+                  <span>
+                    Put the copy in the data directory as <Code>dashboard.db</Code> (the directory named by <Code>KEELSON_DASHBOARD_DATA_DIR</Code>).
+                  </span>
+                </li>
+                <li className="flex gap-3">
+                  <Num n={3} />
+                  <span>
+                    Start it with the same master key: the <Code>KEELSON_DASHBOARD_KEY</Code> variable, or <Code>master.key</Code> in that directory.
+                  </span>
+                </li>
+              </ol>
+              <p className="mt-4 border-t pt-4 text-xs leading-5 text-muted">
+                The admin password set in the browser is not in the copy: set it again at the first visit, or start with <Code>KEELSON_ADMIN_PASSWORD_HASH</Code>.
+              </p>
+            </CardBody>
+          </Card>
+        </Section>
+      </PageBody>
     </>
+  );
+}
+
+function Num({ n }: { n: number }) {
+  return (
+    <span aria-hidden className="tabular mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent-text">
+      {n}
+    </span>
   );
 }

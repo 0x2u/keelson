@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { PageHeader } from "@/components/page-header";
 import { ReleaseStatus } from "@/components/settings/ReleaseSummary";
-import { Skeleton } from "@/components/ui/skeleton";
 import { SettingsIndex } from "@/components/settings/SettingsIndex";
+import { Skeleton } from "@/components/ui/feedback";
+import { MetaItem, PageBody, PageHeader } from "@/components/ui/page";
 import { agentFor } from "@/lib/agent";
 import { bundledAgentVersion, dashboardVersion } from "@/lib/agent-binaries";
 import { releaseNotesUrl } from "@/lib/agent-binaries-core";
@@ -11,11 +11,11 @@ import { listApiTokensWithStatus } from "@/lib/api-tokens";
 import { listPasskeys, totpEnabled } from "@/lib/auth/store";
 import { loadCapabilities } from "@/lib/capabilities";
 import { capabilityCounts, familyGroups } from "@/lib/capabilities-view-core";
+import { lastBackupAt } from "@/lib/dashboard-backup";
 import { load } from "@/lib/data";
 import { fleetSnapshots } from "@/lib/fleet-cache";
-import { lastBackupAt } from "@/lib/dashboard-backup";
-import { dashboardBackupItem } from "@/lib/readiness-core";
 import { cloudflareSummary, githubAppSummary, githubConnection } from "@/lib/integrations";
+import { dashboardBackupItem } from "@/lib/readiness-core";
 import { getCredentials, listServers } from "@/lib/servers";
 import { notificationState, settingsCards, type NotificationState } from "@/lib/settings-core";
 
@@ -47,20 +47,34 @@ export default async function SettingsPage() {
   });
   const version = dashboardVersion();
   const notifications = await Promise.all(listServers().map(async (s) => ({ id: s.id, name: s.name, state: await notificationsOf(s.id) })));
+  const attention = cards.filter((c) => c.status.tone === "warning" || c.status.tone === "danger").length;
 
   return (
     <>
-      <PageHeader title="Settings" description="This dashboard's own settings: who can sign in, what can call its API, and the outside services it talks to." />
-      <SettingsIndex
-        cards={cards}
-        notifications={notifications}
-        about={{ version, agent: bundledAgentVersion(), releaseNotes: releaseNotesUrl(version) }}
-        release={
-          <Suspense fallback={<Skeleton className="h-20 w-full max-w-3xl rounded-xl" />}>
-            <ReleaseStatus />
-          </Suspense>
+      <PageHeader
+        title="Settings"
+        description="This dashboard's own settings: who can sign in, what can call its API, and the outside services it talks to."
+        meta={
+          <>
+            <MetaItem>
+              Keelson <span className="font-mono">{version}</span>
+            </MetaItem>
+            <MetaItem>{attention === 0 ? "Nothing needs a look" : attention === 1 ? "1 section needs a look" : `${attention} sections need a look`}</MetaItem>
+          </>
         }
       />
+      <PageBody>
+        <SettingsIndex
+          cards={cards}
+          notifications={notifications}
+          about={{ version, agent: bundledAgentVersion(), releaseNotes: releaseNotesUrl(version) }}
+          release={
+            <Suspense fallback={<Skeleton className="h-20 w-full rounded-xl" />}>
+              <ReleaseStatus />
+            </Suspense>
+          }
+        />
+      </PageBody>
     </>
   );
 }

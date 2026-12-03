@@ -1,33 +1,27 @@
-import type { Crumb } from "@/components/page-header";
 import type { Ref } from "@/contract/types";
 
-// Where things are: the sidebar's entries and which one is lit for a path, the addresses of the pages (the routes of the
-// design: spec §19), the tabs of a project and of a server, and the breadcrumbs. Pure: components and pages only render
-// what this decides.
+// Where things are: the scopes of the header (the fleet, a project, a server) and their tabs, the addresses of the pages,
+// and the breadcrumbs. Pure: components and pages only render what this decides.
+
+/** One step of a breadcrumb: a link, or the current place (no href). */
+export interface Crumb {
+  label: string;
+  href?: string;
+}
 
 export interface NavEntry {
   href: string;
   label: string;
-  /** Other prefixes that light this entry. */
-  also?: string[];
 }
 
-/**
- * The sidebar's main group, in order. Projects is where you operate (a deployment belongs to a service of a project, so
- * its page lights Projects); Environments is the table of what runs where.
- */
-export const NAV: NavEntry[] = [
-  { href: "/", label: "Home" },
-  { href: "/projects", label: "Projects", also: ["/deployments"] },
-  { href: "/environments", label: "Environments" },
+/** The tabs of the fleet scope (the header's second row on every page that is not a project's or a server's), in order. */
+export const FLEET_TABS: NavEntry[] = [
+  { href: "/", label: "Overview" },
+  { href: "/projects", label: "Projects" },
   { href: "/servers", label: "Servers" },
-  { href: "/delivery", label: "Delivery" },
+  { href: "/environments", label: "Environments" },
   { href: "/activity", label: "Activity" },
-];
-
-/** The sidebar's footer group, above the account menu. Connections are a library of their own, under Settings. */
-export const FOOTER_NAV: NavEntry[] = [
-  { href: "/settings/connections", label: "Connections" },
+  { href: "/delivery", label: "Delivery" },
   { href: "/settings", label: "Settings" },
 ];
 
@@ -69,19 +63,7 @@ export function newProjectHref(query: Record<string, string | string[] | undefin
 
 const within = (pathname: string, base: string): boolean => pathname === base || pathname.startsWith(`${base}/`);
 
-/** The entry that is lit for this path: the most specific one, never two. "/" lights only itself. */
-export function activeNav(pathname: string): string | null {
-  let best: { href: string; length: number } | null = null;
-  for (const entry of [...NAV, ...FOOTER_NAV]) {
-    for (const base of [entry.href, ...(entry.also ?? [])]) {
-      const hit = base === "/" ? pathname === "/" : within(pathname, base);
-      if (hit && (best === null || base.length > best.length)) best = { href: entry.href, length: base.length };
-    }
-  }
-  return best?.href ?? null;
-}
-
-/** The project a path of the hub is on (`/projects/shop/services/web` gives "shop"); null for the list and "new". */
+/** The project a path is on (`/projects/shop/services/web` gives "shop"); null for the list and "new". */
 export function activeProjectName(pathname: string): string | null {
   const m = /^\/projects\/([^/]+)/.exec(pathname);
   if (!m || m[1] === "new") return null;
@@ -92,7 +74,7 @@ export function activeProjectName(pathname: string): string | null {
   }
 }
 
-/** The server whose pages this path belongs to, for the sidebar's list; "new" is the enrolment page, not a server. */
+/** The server whose pages this path belongs to; "new" is the enrolment page, not a server. */
 export function activeServerId(pathname: string): string | null {
   const m = /^\/servers\/([^/]+)/.exec(pathname);
   if (!m || m[1] === "new") return null;
@@ -103,31 +85,29 @@ export function activeServerId(pathname: string): string | null {
   }
 }
 
+/** What the header is about: the whole fleet, one project, or one server. */
+export type Scope = { kind: "fleet" } | { kind: "project"; project: string } | { kind: "server"; server: string };
+
 /**
- * What the sidebar lights for a path: one section, and within Projects the project, within Servers the server (or the
- * enrolment page) the path is on. A page about a project's thing that does not say its project in its address (a deployment)
- * tells it through `owner`, from its own breadcrumb.
+ * The scope of a path. A page about a project's thing whose address does not say the project (a deployment) passes
+ * `owner`, the project it belongs to.
  */
-export function sidebarActive(pathname: string, owner: string | null = null): { section: string | null; server: string | null; project: string | null; addServer: boolean; addProject: boolean } {
-  const section = activeNav(pathname);
-  return {
-    section,
-    server: activeServerId(pathname),
-    project: activeProjectName(pathname) ?? (section === "/projects" ? owner : null),
-    addServer: pathname === "/servers/new",
-    addProject: pathname === "/projects/new",
-  };
+export function scopeOf(pathname: string, owner: string | null = null): Scope {
+  const project = activeProjectName(pathname) ?? owner;
+  if (project !== null) return { kind: "project", project };
+  const server = activeServerId(pathname);
+  if (server !== null) return { kind: "server", server };
+  return { kind: "fleet" };
 }
 
-/** Whether the Servers entry itself is lit. On the list page, yes; on a server's page the server under it is lit instead, unless that list is not showing (folded away, or an icon-only sidebar): then the entry stands for the place. */
-export function serversEntryLit(pathname: string, listShown: boolean): boolean {
-  return activeNav(pathname) === "/servers" && (!listShown || pathname === "/servers");
-}
-
-/** Same for the Projects entry: lit on the list page, while the list under it marks New project or the project the path is on, unless that list is not showing. */
-export function projectsEntryLit(pathname: string, listShown: boolean, owner: string | null = null): boolean {
-  if (activeNav(pathname) !== "/projects") return false;
-  return !listShown || (pathname !== "/projects/new" && activeProjectName(pathname) === null && owner === null);
+/** The fleet tab a path is on: the most specific one; "/" lights only itself, a deployment lights Projects. */
+export function activeFleetTab(pathname: string): string | null {
+  let best: string | null = null;
+  for (const { href } of FLEET_TABS) {
+    const hit = href === "/" ? pathname === "/" : within(pathname, href) || (href === "/projects" && within(pathname, "/deployments"));
+    if (hit && (best === null || href.length > best.length)) best = href;
+  }
+  return best;
 }
 
 // --- Tabs of a project ---------------------------------------------------------------------------------------------------
@@ -171,21 +151,28 @@ export function activeProjectTab(pathname: string, project: string): ProjectTabI
 
 // --- Tabs of a server ----------------------------------------------------------------------------------------------------
 
-export type ServerTabId = "overview" | "proxy" | "system" | "observed" | "settings";
+export type ServerTabId = "overview" | "containers" | "jobs" | "databases" | "proxy" | "system" | "observed" | "config" | "settings";
 
 const SERVER_TABS: { id: ServerTabId; label: string }[] = [
   { id: "overview", label: "Overview" },
+  { id: "containers", label: "Containers" },
+  { id: "jobs", label: "Jobs" },
+  { id: "databases", label: "Databases" },
   { id: "proxy", label: "Proxy" },
   { id: "system", label: "System" },
   { id: "observed", label: "Observed" },
+  { id: "config", label: "Configuration" },
   { id: "settings", label: "Settings" },
 ];
 
+/** The tabs a machine that only builds has: it serves nothing, so it has no containers of projects, proxy, jobs or databases to show. */
+const MACHINE_TABS: readonly ServerTabId[] = ["overview", "system", "settings"];
+
 export const serverTabHref = (id: string, tab: ServerTabId): string => (tab === "overview" ? serverHref(id) : `${serverHref(id)}/${tab}`);
 
-/** The tabs of a server. A machine that only builds has an overview, its system and its settings: it has no proxy and nothing to observe. */
+/** The tabs of a server, in order. */
 export function serverTabs(id: string, machine = false): { id: ServerTabId; label: string; href: string }[] {
-  return SERVER_TABS.filter((t) => !machine || t.id === "overview" || t.id === "system" || t.id === "settings").map(({ id: tab, label }) => ({ id: tab, label, href: serverTabHref(id, tab) }));
+  return SERVER_TABS.filter((t) => !machine || MACHINE_TABS.includes(t.id)).map(({ id: tab, label }) => ({ id: tab, label, href: serverTabHref(id, tab) }));
 }
 
 /** The tab a path of this server is on. */

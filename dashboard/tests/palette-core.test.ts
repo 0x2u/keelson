@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { RECENT_MAX, addRecent, buildIndex, buildRegistry, contextActions, contextOf, emptyIndex, fuzzyScore, groupRanked, initialGroups, parseRecent, rank, scoreEntry, type PaletteEntry, type PaletteIndex } from "@/lib/palette-core";
-import { PALETTE_FOOTER } from "@/lib/shortcuts-core";
 import { deployment, environment, project, service, snapshot } from "./fixtures";
 
 const prod = { id: "s1", name: "prod", canDeploy: true };
@@ -68,7 +67,6 @@ describe("buildRegistry", () => {
     expect(find("go:connections")).toMatchObject({ href: "/settings/connections", shortcut: ["g", "c"] });
     expect(find("go:home")?.shortcut).toEqual(["g", "h"]);
     expect(find("go:security")?.shortcut).toBeUndefined();
-    for (const key of ["h", "p", "e", "s", "a", "c"]) expect(PALETTE_FOOTER).toContain(key);
   });
 
   it("lists a project's tabs, each linking to its tab, and no Pipelines", () => {
