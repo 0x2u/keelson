@@ -57,6 +57,8 @@ type fakeDocker struct {
 	failOp map[string]error
 	// pullErr makes the pull of a reference fail.
 	pullErr map[string]error
+	// imageEnv is the environment each image sets, by image id.
+	imageEnv map[string][]string
 }
 
 func newFakeDocker() *fakeDocker {
@@ -76,6 +78,12 @@ func (f *fakeDocker) find(key string) *fakeContainer {
 		}
 	}
 	return nil
+}
+
+func (f *fakeDocker) ImageEnv(_ context.Context, id string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.imageEnv[id]), nil
 }
 
 // record notes a call and returns the error a test wants it to fail with; the caller holds f.mu.

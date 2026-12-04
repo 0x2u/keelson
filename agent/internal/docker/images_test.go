@@ -60,6 +60,22 @@ func TestCreateRunsAsAUserOnlyWhenAsked(t *testing.T) {
 	}
 }
 
+func TestImageEnvReadsTheImageConfig(t *testing.T) {
+	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"Id":"sha256:a","Config":{"Env":["PATH=/bin","PORT=3140"]}}`)
+	}}
+	env, err := newClient(t, f).ImageEnv(context.Background(), "sha256:a")
+	if err != nil || len(env) != 2 || env[1] != "PORT=3140" {
+		t.Fatalf("got %v, %v", env, err)
+	}
+	if u, _ := url.Parse("http://x" + f.requests()[0][len("GET "):]); u.Path != "/images/sha256:a/json" {
+		t.Errorf("unexpected request %q", f.requests()[0])
+	}
+	if _, err := newClient(t, f).ImageEnv(context.Background(), "../x"); err != ErrInvalidImageRef {
+		t.Errorf("an invalid reference: %v", err)
+	}
+}
+
 func TestListImagesFiltersByRepository(t *testing.T) {
 	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `[{"Id":"sha256:a","RepoTags":["o/web:v1"],"RepoDigests":["o/web@sha256:d"],"Created":5}]`)
