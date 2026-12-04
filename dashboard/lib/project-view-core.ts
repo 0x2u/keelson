@@ -94,9 +94,15 @@ export function projectRows(projects: readonly FleetProject[], now: number): Pro
 
 // --- The project page ------------------------------------------------------------------------------------------------------
 
-/** The placement to show: the one on `serverId` when it is given and holds the project, the first otherwise. */
+/**
+ * The placement to show: the one on `serverId` when it is given and holds the project; otherwise the one that runs the most
+ * of it. A server that only builds the project (`build.on`) holds its file and runs none of its services: opening there
+ * would show an empty project.
+ */
 export function pickPlacement(p: FleetProject, serverId?: string): Placement {
-  return p.placements.find((pl) => pl.server.id === serverId) ?? p.placements[0];
+  const asked = p.placements.find((pl) => pl.server.id === serverId);
+  if (asked) return asked;
+  return p.placements.reduce((best, pl) => (pl.project.services.length > best.project.services.length ? pl : best), p.placements[0]);
 }
 
 /** The services of a placement, one row per service name, one cell per declared environment. */

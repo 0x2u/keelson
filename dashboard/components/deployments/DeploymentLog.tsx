@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { streamView, StreamState, useEventStream, usePageVisible } from "@/components/kit/live";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/code";
-import type { Event } from "@/contract/types";
+import type { Event, StepName } from "@/contract/types";
 import { mergeEvents, sectionsOf } from "@/lib/deployment-view-core";
 import { cn } from "@/lib/utils";
 
@@ -19,11 +19,10 @@ const isEvent = (data: unknown): data is Event => typeof data === "object" && da
  * log from its start and the lines already held are dropped by their number. When the stream ends the page reads the
  * deployment again, so the steps and the status say how it ended.
  */
-export function DeploymentLog({ serverId, id, live, failedStep, collapsed = false }: { serverId: string; id: string; live: boolean; failedStep?: string; collapsed?: boolean }) {
+export function DeploymentLog({ serverId, id, live, failedStep, collapsed = false, steps }: { serverId: string; id: string; live: boolean; failedStep?: string; collapsed?: boolean; steps?: readonly StepName[] }) {
   const router = useRouter();
   const [events, setEvents] = useState<Event[]>([]);
   const [streamError, setStreamError] = useState<string | undefined>(undefined);
-  const buffer = useRef<Event[]>([]);
   const visible = usePageVisible();
 
   const { status, reconnecting } = useEventStream(
@@ -39,14 +38,18 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
         return;
       }
       if (!isEvent(data)) return;
-      buffer.current.push(data);
-      setEvents((held) => mergeEvents(held, buffer.current.splice(0)));
+      // The updater stays pure (React may call it twice): the line is taken here, not inside it.
+      setEvents((held) => mergeEvents(held, [data]));
     },
     ["end"],
     { enabled: visible, autoReconnect: live },
   );
 
-  const sections = sectionsOf(events);
+  // A job of a delivery shows the lines of its own steps, and those the deployment wrote outside any step (its start, its end).
+  const own = steps ? events.filter((e) => e.step === undefined || steps.includes(e.step)) : events;
+  const sections = sectionsOf(own);
+  // Open: the last step's lines (the outcome line after them alone would hide them), the last section, and a failed step.
+  const lastStep = sections.findLastIndex((s) => s.step !== undefined);
   const [shown, setShown] = useState(!collapsed);
   const lineCount = sections.reduce((n, s) => n + s.lines.length, 0);
   const end = useRef<HTMLDivElement>(null);
@@ -64,7 +67,7 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
     return () => observer.disconnect();
   }, [live, hasLines]);
 
-  const text = events.map((e) => `${e.time} ${e.level.toUpperCase().padEnd(5)} ${e.message}`).join("\n");
+  const text = own.map((e) => `${e.time} ${e.level.toUpperCase().padEnd(5)} ${e.message}`).join("\n");
   const download = () => {
     const url = URL.createObjectURL(new Blob([`${text}\n`], { type: "text/plain" }));
     const a = document.createElement("a");
@@ -108,7 +111,7 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
         <div className="relative">
           <div className="max-h-[36rem] divide-y divide-white/[0.05] overflow-y-auto">
             {sections.map((section, i) => (
-              <details key={`${section.step ?? "none"}-${i}`} open={i === sections.length - 1 || (failedStep !== undefined && section.step === failedStep) || undefined} className="group/section">
+              <details key={`${section.step ?? "none"}-${i}`} open={i === lastStep || i === sections.length - 1 || (failedStep !== undefined && section.step === failedStep) || undefined} className="group/section">
                 <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 text-xs font-medium text-white/80 outline-none select-none hover:bg-white/[0.03] focus-visible:bg-white/[0.05] [&::-webkit-details-marker]:hidden">
                   <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-white/40 transition-transform group-open/section:rotate-90" />
                   {section.label}

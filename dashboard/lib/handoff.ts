@@ -87,6 +87,12 @@ export function getHandoff(id: string): HandoffRow | undefined {
   return row ? toRow(row) : undefined;
 }
 
+/** The handoff a deployment belongs to: as the builder's build or as the serving server's deployment of the image. */
+export function handoffOfDeployment(deploymentId: string): HandoffRow | undefined {
+  const row = db().prepare(`SELECT ${COLUMNS} FROM handoffs WHERE serving_deployment_id = ? OR builder_deployment_id = ? ORDER BY created_at DESC LIMIT 1`).get(deploymentId, deploymentId);
+  return row ? toRow(row) : undefined;
+}
+
 /** The handoffs that still have work to do, oldest first. */
 export function inFlightHandoffs(): HandoffRow[] {
   return db().prepare(`SELECT ${COLUMNS} FROM handoffs WHERE ${IN_FLIGHT_SQL} ORDER BY created_at, id`).all().map(toRow);
