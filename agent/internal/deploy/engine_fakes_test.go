@@ -59,12 +59,10 @@ type fakeDocker struct {
 	pullErr map[string]error
 	// imageEnv is the environment each image sets, by image id.
 	imageEnv map[string][]string
-	// handBuilt are images on the engine that no registry gave: they have no repository digest.
-	handBuilt map[string]bool
 }
 
 func newFakeDocker() *fakeDocker {
-	return &fakeDocker{cs: map[string]*fakeContainer{}, images: map[string]bool{}, port: 40000, failOp: map[string]error{}, pullErr: map[string]error{}, handBuilt: map[string]bool{}}
+	return &fakeDocker{cs: map[string]*fakeContainer{}, images: map[string]bool{}, port: 40000, failOp: map[string]error{}, pullErr: map[string]error{}}
 }
 
 var errNotFound = &docker.Error{Status: 404, Message: "no such container"}
@@ -187,9 +185,6 @@ func (f *fakeDocker) Inspect(_ context.Context, id string) (*docker.Detail, erro
 func (f *fakeDocker) ImageRepoDigests(_ context.Context, id string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.handBuilt[id] {
-		return []string{}, nil
-	}
 	if !f.images[id] {
 		for _, c := range f.cs {
 			if "img-"+c.image == id {
