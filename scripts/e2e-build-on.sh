@@ -173,7 +173,7 @@ id=$(jq -r .id <<<"$OUT")
 assert "the build ends succeeded" test "$(wait_deployment "$P_BUILD" "$id")" = succeeded
 d=$(get "$P_BUILD" "/v2/deployments/$id")
 assert "its version is the image of the commit" test "$(jq -r .version <<<"$d")" = "$IMAGE:$SHA"
-assert "it built" test "$(jq -r '.steps[] | select(.name=="build") | .status' <<<"$d")" = done
+assert "it built" test "$(jq -r '.steps[] | select(.name=="build") | .status' <<<"$d")" = "done"
 assert "it activated nothing" test "$(jq -r '.steps[] | select(.name=="activate") | .status' <<<"$d")" = skipped
 assert "it serves nothing" test "$(jq -r '.serving_version // ""' <<<"$d")" = ""
 assert "no container was started by the builder" test -z "$(own_containers)"
