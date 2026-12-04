@@ -745,9 +745,10 @@ export class FakeAgent {
     "GET /v2/services/{ref}/logs": () => ({}) as LogLine,
     "POST /v2/services/{ref}/deployments": ({ params, body, actor }) => {
       const svc = this.serviceOf(params.ref);
-      // A build-only service builds the commit into an image and stops there; its version is the image's reference.
-      const version = svc.build_only && body.sha ? `keelson-local/${svc.service}:${body.sha}` : (body.version ?? body.tag ?? body.digest ?? body.sha);
-      if (!version) throw new Fail("invalid", "a version, a tag, a digest or a commit is needed");
+      // A build-only service builds the commit into an image and stops there; its version is the image's reference. Nothing
+      // named deploys what the file names (here: what the service runs).
+      const version = svc.build_only && body.sha ? `keelson-local/${svc.service}:${body.sha}` : (body.version ?? body.tag ?? body.digest ?? body.sha ?? svc.version);
+      if (!version) throw new Fail("invalid", "the file names no version of this service: say one, or a commit to build");
       if (this.state.deployRefusal) throw new Fail(this.state.deployRefusal.code, this.state.deployRefusal.message);
       // What was built elsewhere is deployed from the engine: an image that was never imported is not there to start.
       if (svc.build_on && body.version?.startsWith("keelson-local/") && !this.state.artifacts.has(`${svc.project}/${svc.service}@${svc.env} ${body.version}`)) throw new Fail("not_found", `the image ${body.version} is not on this server`);

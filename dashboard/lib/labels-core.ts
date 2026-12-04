@@ -6,6 +6,8 @@ export function humanise(code: string): string {
 
 const TRIGGERS: Record<string, string> = {
   api: "Dashboard or API",
+  mcp: "MCP",
+  cli: "Command line",
   manual: "Run now",
   push: "Push to the branch",
   tag: "Tag",

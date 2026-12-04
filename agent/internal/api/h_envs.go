@@ -132,7 +132,7 @@ func (s *Server) putEnvironment(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		out.Deployments = append(out.Deployments, summaryOf(d))
+		out.Deployments = append(out.Deployments, apitypes.SummaryOf(d))
 	}
 	snap, err := s.snapshot(c, name)
 	if err != nil {

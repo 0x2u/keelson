@@ -13,21 +13,13 @@ import (
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
-// This file is the one place where the types of the packages become the types of the API. A store struct that apitypes
-// does not name is never put in an answer: the shapes can then change on one side without the other noticing.
-
-func summaryOf(d store.Deployment) apitypes.DeploymentSummary {
-	return apitypes.DeploymentSummary{
-		ID: d.ID, Ref: d.Ref, Kind: apitypes.ServiceKind(d.Kind), Version: d.Version, PreviousVersion: d.PreviousVersion,
-		ServingVersion: d.ServingVersion, Status: apitypes.DeploymentStatus(d.Status), WaitingFor: apitypes.WaitingFor(d.WaitingFor),
-		Trigger: d.Trigger, Actor: d.Actor, ChangeID: d.ChangeID, CommitSHA: d.CommitSHA, Branch: d.Branch, Error: d.Error,
-		CreatedAt: d.CreatedAt.UTC(), StartedAt: utc(d.StartedAt), FinishedAt: utc(d.FinishedAt),
-	}
-}
+// This file is the one place where the types of the packages become the types of the API (with apitypes.SummaryOf, which
+// the engine also needs for the events of a deployment). A store struct that apitypes does not name is never put in an
+// answer: the shapes can then change on one side without the other noticing.
 
 func deploymentOf(d store.Deployment, approval *store.Approval) apitypes.Deployment {
 	out := apitypes.Deployment{
-		DeploymentSummary: summaryOf(d), Detail: d.Detail, CommittedAt: utc(d.CommittedAt),
+		DeploymentSummary: apitypes.SummaryOf(d), Detail: d.Detail, CommittedAt: utc(d.CommittedAt),
 		Steps: make([]apitypes.Step, 0, len(d.Steps)), Approval: approval,
 	}
 	for _, st := range d.Steps {

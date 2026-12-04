@@ -71,7 +71,7 @@ func (s *Server) listDeployments(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, convPage(page, summaryOf))
+	writeJSON(w, r, http.StatusOK, convPage(page, apitypes.SummaryOf))
 }
 
 // deployment reads one deployment with its approval.

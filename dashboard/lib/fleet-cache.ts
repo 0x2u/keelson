@@ -30,7 +30,10 @@ import { getCredentials, lastSeen, listServers, markSeen, type ServerSummary } f
 
 /** Events that arrive together ask for the same reads: they are done once, after this pause. */
 const REFRESH_DELAY_MS = 150;
-/** The host's load and memory are not events: the system is read again at this pace, for the whole dashboard, not per page. */
+/**
+ * What no event tells is read again at this pace, for the whole dashboard, not per page: the host's load and memory, and
+ * the services and deployments (a service's health, a job's run, anything an event was lost for).
+ */
 const SYSTEM_EVERY_MS = 30_000;
 /** How many projects are read at once on a full load. */
 const PROJECT_READS = 4;
@@ -108,7 +111,9 @@ export class ServerFeed {
     this.firstLoad.resolve();
     const every = this.deps.systemEveryMs ?? SYSTEM_EVERY_MS;
     this.systemTimer = setInterval(() => {
-      if (this.current.reach === "up" && this.current.server.serves) void this.refresh([{ kind: "system" }]);
+      if (this.current.reach !== "up" || !this.current.server.serves) return;
+      // One after the other: a reconcile drops itself when the snapshot moved during its read.
+      void this.refresh([{ kind: "system" }]).then(() => this.reconcile());
     }, every);
     this.systemTimer.unref?.();
     const signal = this.abort.signal;
@@ -132,6 +137,27 @@ export class ServerFeed {
         }
       },
     });
+  }
+
+  /**
+   * Reads the services and the deployments again and keeps them when they changed; a page hears of a change only. A pass
+   * that overlaps an event or another read is dropped, so an older answer never replaces what the stream just said.
+   */
+  private async reconcile(): Promise<void> {
+    const before = this.current;
+    const client = this.deps.client();
+    let projects: ProjectView[];
+    let deployments: DeploymentSummary[];
+    try {
+      [projects, deployments] = await Promise.all([readProjects(client), client.get("GET /v2/deployments", { query: { limit: DEPLOYMENTS_KEPT } }).then((p) => p.items)]);
+    } catch {
+      return; // the stream's state is the verdict on the agent
+    }
+    if (this.current !== before) return;
+    const changed: Slice[] = [];
+    if (JSON.stringify(projects) !== JSON.stringify(before.projects)) changed.push("projects", "services");
+    if (JSON.stringify(deployments) !== JSON.stringify(before.deployments)) changed.push("deployments");
+    if (changed.length > 0) this.set({ ...before, projects, deployments }, changed);
   }
 
   private onEvent(event: ServerEvent): void {

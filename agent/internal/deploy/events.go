@@ -8,34 +8,37 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
-// DeploymentEvent is the data of the events of the server's stream that tell a deployment moved: type
-// "deployment.<status>", "deployment.pending_approval" for one that waits for an approval.
-type DeploymentEvent struct {
-	Status     string `json:"status"`
-	WaitingFor string `json:"waiting_for,omitempty"`
-	Version    string `json:"version"`
-	Trigger    string `json:"trigger"`
-	Error      string `json:"error,omitempty"`
-}
-
-// publish appends the state of a deployment to the server's event stream, for the clients that follow it.
-func (e *Engine) publish(dep store.Deployment) {
-	typ := "deployment." + dep.Status
-	if dep.Status == store.StatusPending && dep.WaitingFor == store.WaitApproval {
-		typ = "deployment.pending_approval"
-	}
-	data, err := json.Marshal(DeploymentEvent{Status: dep.Status, WaitingFor: dep.WaitingFor, Version: dep.Version, Trigger: dep.Trigger, Error: dep.Error})
+// publish appends a deployment to the server's event stream, as the contract names it (deployment.created, .updated,
+// .finished, with the deployment as the lists show it): the dashboard keeps its lists and its pages current from it.
+func (e *Engine) publish(typ apitypes.EventType, dep store.Deployment) {
+	data, err := json.Marshal(apitypes.SummaryOf(dep))
 	if err == nil {
-		_, err = e.st.AddServerEvent(context.Background(), store.ServerEvent{Time: e.now(), Type: typ, Ref: dep.Ref, DeploymentID: dep.ID, Data: data})
+		_, err = e.st.AddServerEvent(context.Background(), store.ServerEvent{Time: e.now(), Type: string(typ), Ref: dep.Ref, DeploymentID: dep.ID, Data: data})
 	}
 	if err != nil {
 		e.log.Error("record a server event", "type", typ, "id", dep.ID, "err", err)
 	}
+}
+
+// publishMoved reads a deployment that moved (it waits for something else, it ended) and publishes it: finished when its
+// status is final, updated otherwise.
+func (e *Engine) publishMoved(id string) {
+	dep, err := e.st.GetDeployment(context.Background(), id)
+	if err != nil {
+		e.log.Error("read a deployment to publish it", "id", id, "err", err)
+		return
+	}
+	typ := apitypes.EventDeploymentUpdated
+	if store.Final(dep.Status) {
+		typ = apitypes.EventDeploymentFinished
+	}
+	e.publish(typ, dep)
 }
 
 // emit sends one event, if there is anywhere to send it.

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/build"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/proxy"
@@ -682,6 +683,53 @@ func TestPromotionDeploysTheSameVersionElsewhere(t *testing.T) {
 	}
 	if _, _, err := r.e.Promote(context.Background(), webRef, model.EnvProduction, "me"); !errors.Is(err, ErrInvalidTarget) {
 		t.Errorf("promoting into the same environment: %v", err)
+	}
+}
+
+// The dashboard keeps its lists current from the server's stream: a deployment is there from its creation to its end, under
+// the types and with the data the contract names.
+func TestTheStreamTellsADeploymentFromItsCreationToItsEnd(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{}))
+	d := r.deploy(webRef, Request{Tag: "v1"})
+	evs, err := r.st.EventsAfter(context.Background(), 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var types []string
+	var last apitypes.DeploymentSummary
+	for _, e := range evs {
+		if e.DeploymentID != d.ID {
+			continue
+		}
+		types = append(types, e.Type)
+		if err := json.Unmarshal(e.Data, &last); err != nil {
+			t.Fatalf("%s: %v", e.Type, err)
+		}
+	}
+	if want := []string{"deployment.created", "deployment.updated", "deployment.finished"}; !slices.Equal(types, want) {
+		t.Fatalf("events %v, want %v", types, want)
+	}
+	if last.ID != d.ID || last.Status != apitypes.DeploymentSucceeded || last.Version != webV1 || last.Project != "shop" || last.FinishedAt == nil {
+		t.Errorf("the last event says %+v", last)
+	}
+}
+
+// An image built by hand on the server (an adopted container's `name:local`) is in no registry: deploying it uses it as it
+// is. An image a registry gave is pulled again, its tag may have moved.
+func TestAnImageNoRegistryGaveIsDeployedWithoutAPull(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{}))
+	const local = "ghcr.io/x/web:local"
+	r.dk.handBuilt[local] = true
+	r.dk.pullErr[local] = errors.New("pull access denied")
+	wantStatus(t, r.deploy(webRef, Request{Tag: "local"}), store.StatusSucceeded)
+	if slices.Contains(r.dk.calls, "pull "+local) {
+		t.Errorf("the image was pulled: %v", r.dk.calls)
+	}
+
+	r.dk.images[webV1] = true
+	wantStatus(t, r.deploy(webRef, Request{Tag: "v1"}), store.StatusSucceeded)
+	if !slices.Contains(r.dk.calls, "pull "+webV1) {
+		t.Errorf("an image from a registry was not pulled again: %v", r.dk.calls)
 	}
 }
 

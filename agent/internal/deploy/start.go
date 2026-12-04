@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
@@ -129,7 +130,7 @@ func (e *Engine) start(ctx context.Context, in Instance, req Request, res *Resol
 	e.waiters[dep.ID] = done
 	e.requests[dep.ID] = queued{req: req, res: *res}
 	e.mu.Unlock()
-	e.publish(dep)
+	e.publish(apitypes.EventDeploymentCreated, dep)
 
 	if gated(in) && !in.BuildOnly && req.Trigger != TriggerRollback {
 		if err := e.st.RequestApproval(ctx, dep.ID, e.now()); err != nil {
@@ -137,6 +138,7 @@ func (e *Engine) start(ctx context.Context, in Instance, req Request, res *Resol
 			return "", nil, err
 		}
 		e.event(dep.ID, "info", "waiting for an approval")
+		e.publishMoved(dep.ID)
 		e.emitPendingApproval(in, dep)
 		return dep.ID, done, nil
 	}

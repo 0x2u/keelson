@@ -17,7 +17,7 @@ const ENVIRONMENT = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 export interface DeployInput {
   ref: Ref;
-  /** Exactly one of these says what to deploy. */
+  /** At most one of these says what to deploy; none deploys what the project file names (the tag of its image, the head of its branch, its directory). */
   version?: string;
   tag?: string;
   digest?: string;
@@ -32,17 +32,19 @@ export interface DeployInput {
   idempotencyKey?: string;
 }
 
-/** Checks the input of a deploy: one thing to deploy, and a well-formed one. Returns what to send. */
+/** Checks the input of a deploy: at most one thing to deploy, and a well-formed one. Returns what to send. */
 function deployBody(input: DeployInput): OpResult<{ version?: string; tag?: string; digest?: string; sha?: string; branch?: string }> {
   const given = (["version", "tag", "digest", "sha"] as const).filter((k) => (input[k] ?? "").trim() !== "");
-  if (given.length !== 1) return invalid("version", given.length === 0 ? "Say what to deploy: a version, a tag, a digest or a commit." : "Say one thing to deploy: a version, a tag, a digest or a commit, not several.");
+  if (given.length > 1) return invalid("version", "Say one thing to deploy: a version, a tag, a digest or a commit, not several.");
+  const branch = input.branch?.trim();
+  // Nothing named: the agent deploys what the project file names, and refuses what it cannot do so (a service built elsewhere).
+  if (given.length === 0) return ok(branch ? { branch } : {});
   const key = given[0];
   const value = (input[key] as string).trim();
   if (key === "digest" && !DIGEST.test(value)) return invalid("digest", "A digest looks like sha256: followed by 64 hexadecimal characters.");
   if (key === "tag" && !TAG.test(value)) return invalid("tag", "A tag has letters, digits, dots, dashes and underscores, and no spaces.");
   if (key === "sha" && !COMMIT.test(value)) return invalid("sha", "A commit is 7 to 64 hexadecimal characters.");
   if (key === "version" && (value.length > 200 || /\s/.test(value))) return invalid("version", "A version has no spaces.");
-  const branch = input.branch?.trim();
   return ok({ [key]: value, ...(branch ? { branch } : {}) });
 }
 

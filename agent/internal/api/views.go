@@ -147,7 +147,7 @@ func (s *Server) serviceView(ctx context.Context, snap *snapshot, in model.Insta
 		v.StateReason = st.Reason
 		v.Version = st.Version
 		if st.LastDeployment != nil {
-			sum := summaryOf(*st.LastDeployment)
+			sum := apitypes.SummaryOf(*st.LastDeployment)
 			v.LastDeployment = &sum
 			v.PreviousVersion = st.LastDeployment.PreviousVersion
 		}
