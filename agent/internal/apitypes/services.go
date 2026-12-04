@@ -129,6 +129,9 @@ type TriggerSummary struct {
 	PullRequest bool `json:"pull_request"`
 	// Workflow is the CI workflow whose success deploys.
 	Workflow string `json:"workflow,omitempty"`
+	// Watch is true when a change of the files in the project's source directory publishes them again. Absent from an
+	// agent that does not have the trigger.
+	Watch bool `json:"watch,omitempty"`
 }
 
 // JobAction is what a job does.
