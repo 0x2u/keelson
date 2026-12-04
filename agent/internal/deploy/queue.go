@@ -70,6 +70,7 @@ func (e *Engine) enqueue(in Instance, id string) error {
 		e.log.Error("record that a deployment waits for its turn", "id", id, "err", err)
 	}
 	e.event(id, "info", "waiting for %s: a deployment of it is running", ref)
+	e.publishMoved(id)
 	for _, old := range replaced {
 		e.cancelQueued(old, "replaced by a newer deployment of "+ref.String()+" ("+id+")")
 	}
@@ -147,9 +148,10 @@ func (e *Engine) busyRef(ref model.Ref) bool {
 	return e.slots[ref] != nil
 }
 
-// announce closes the channel of whoever waits for the deployment to end, and forgets what the engine kept in memory
-// for it.
+// announce publishes how the deployment ended, closes the channel of whoever waits for it to end, and forgets what the
+// engine kept in memory for it. The event comes first: whoever the end wakes finds it in the stream.
 func (e *Engine) announce(id string) {
+	e.publishMoved(id)
 	e.mu.Lock()
 	ch := e.waiters[id]
 	delete(e.waiters, id)
@@ -159,9 +161,6 @@ func (e *Engine) announce(id string) {
 	e.mu.Unlock()
 	if ch != nil {
 		close(ch)
-	}
-	if dep, err := e.st.GetDeployment(context.Background(), id); err == nil {
-		e.publish(dep)
 	}
 }
 

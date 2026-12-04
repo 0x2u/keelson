@@ -109,6 +109,24 @@ type DeploymentSummary struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
+// SummaryOf is a stored deployment as the API names it: in the lists, and in the events of the server's stream.
+func SummaryOf(d store.Deployment) DeploymentSummary {
+	return DeploymentSummary{
+		ID: d.ID, Ref: d.Ref, Kind: ServiceKind(d.Kind), Version: d.Version, PreviousVersion: d.PreviousVersion,
+		ServingVersion: d.ServingVersion, Status: DeploymentStatus(d.Status), WaitingFor: WaitingFor(d.WaitingFor),
+		Trigger: d.Trigger, Actor: d.Actor, ChangeID: d.ChangeID, CommitSHA: d.CommitSHA, Branch: d.Branch, Error: d.Error,
+		CreatedAt: d.CreatedAt.UTC(), StartedAt: utcOf(d.StartedAt), FinishedAt: utcOf(d.FinishedAt),
+	}
+}
+
+func utcOf(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
+}
+
 // Deployment is GET /v2/deployments/{id}: the summary with its steps and its approval.
 type Deployment struct {
 	DeploymentSummary

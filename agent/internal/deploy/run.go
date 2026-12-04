@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/steps"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -51,7 +52,7 @@ func (e *Engine) execute(id string) {
 		e.log.Error("plan the steps of a deployment", "id", id, "err", err)
 	}
 	if started, err := e.st.GetDeployment(bg, id); err == nil {
-		e.publish(started)
+		e.publish(apitypes.EventDeploymentUpdated, started)
 	}
 
 	ctx, cancel := context.WithCancel(bg)

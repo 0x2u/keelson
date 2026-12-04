@@ -104,6 +104,18 @@ describe("following the event stream", () => {
     expect(changes.some((c) => c.slices.includes("deployments"))).toBe(true);
   });
 
+  it("finds at its regular pass what no event told (a service gone down), and tells pages nothing when nothing changed", async () => {
+    const f = startFeed({ systemEveryMs: 40 });
+    await f.ready;
+    changes.length = 0;
+    await until("a quiet pass", () => fake.requests.filter((r) => r.path === "/v2/deployments" && r.method === "GET").length >= 2);
+    expect(changes.filter((c) => c.slices.includes("services"))).toEqual([]);
+
+    fake.state.projects[0].services[0].state = "down";
+    await until("the service down in the snapshot", () => f.snapshot.projects[0].services[0].state === "down");
+    expect(changes.some((c) => c.slices.includes("services"))).toBe(true);
+  });
+
   it("reads a project again when its configuration changed, once for a burst of events", async () => {
     const f = startFeed();
     await f.ready;

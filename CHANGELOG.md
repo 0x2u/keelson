@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 - A deployment that names nothing to deploy deploys what the project file names (the tag of its image, the head of its branch, its directory), as the agent and the MCP tool say. The dashboard's operator API refused it with *Say what to deploy*, which also stopped deploying a database service. A service built on another server (`build.on`) still needs a commit.
+- **The dashboard missed every deployment that started or ended after it loaded a server.** The agent wrote them to its event stream as `deployment.<status>` with a few fields, while the contract (and the dashboard) expects `deployment.created`, `deployment.updated` and `deployment.finished` with the deployment as the lists show it. The Overview, the project pages and the counts of deployments and failures kept what they had read at the last connection: a failed deployment could show as running, and *Failures, 24 h* stay at 0. The agent now sends the contract's events, before it wakes whoever waits for the deployment.
+- **What no event tells now reaches the dashboard within 30 seconds**: a service's health, a job's run. The dashboard reads the services and the deployments of each server again at the pace it already read the system, and tells the pages only when something changed.
+- **An image built by hand on the server is deployed as it is.** A container service whose image no registry gave (built with `docker build`, loaded with `docker load`, such as an adopted container's `name:local`) failed with *pull access denied*: the agent pulled every tag it had not built itself. An image on the engine without a repository digest is now used without a pull; an image a registry gave is still pulled again, since its tag may have moved.
+- A deployment started from the MCP server or the command line is shown as *MCP* or *Command line*, not *Mcp* or *Cli*.
 
 ## [0.3.0] - 2026-12-04
 
