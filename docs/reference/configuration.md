@@ -319,7 +319,7 @@ See [Scheduled jobs](./jobs.md).
 | `version` | none | The PostgreSQL major version. |
 | `network` | `host` | The Docker network an external database is reached on. |
 | `ssl_mode` | none | The connection's SSL mode. |
-| `volume`, `path` | none | The volume of a SQLite file and the file's path in it. |
+| `volume`, `path` | none | A SQLite file: `path` relative inside the declared `volume`, or `path` alone, the absolute path of the file on the server. See [Databases](./databases.md#sqlite). |
 | `backups.schedule` | none | Cron expression, as for a job. |
 | `backups.timezone`, `.timeout`, `.alert_after`, `.realert_after`, `.catch_up`, `.paused` | `UTC`, `30m`, `1`, `24h`, `false`, `false` | As for a job. |
 | `backups.keep` | `14` | Newest scheduled backups kept. |

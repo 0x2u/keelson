@@ -38,7 +38,7 @@ A project has a name, optionally a `source` (a repository and a branch), `servic
 | `static` | A folder of files served by the proxy, versioned behind a `current` link. | Builds the files, stores them as a version, flips the link. No Docker at runtime. |
 | `files` | Versioned files built and published: a browser extension, a release, an archive. | Runs the steps, publishes the result as a version. |
 | `job` | A scheduled or on-demand run: an HTTP call, a container, a host command, a backup. | Records that the definition is in force; the scheduler runs it. |
-| `database` | A data store with backups: PostgreSQL (managed on the platform, or an existing server) or a SQLite file on a volume. | Makes sure the database exists and records the definition. |
+| `database` | A data store with backups: PostgreSQL (managed on the platform, or an existing server) or a SQLite file (on a volume, or at a path on the server). | Makes sure the database exists and records the definition. |
 
 A kind decides which keys exist. A service that is not one of these kinds, or a key the schema only reserves, is refused with a message that says so (see [Capabilities](#capabilities-implemented-and-planned)).
 

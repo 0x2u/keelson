@@ -225,7 +225,8 @@ func jobAction(a model.Action) apitypes.JobAction {
 }
 
 func databaseInfo(d *model.Database, view databases.View, job jobs.Status) *apitypes.DatabaseInfo {
-	info := &apitypes.DatabaseInfo{Engine: d.Engine, Managed: d.Managed, Host: d.Host, Port: d.Port, Database: d.Database, User: d.User, Version: d.Version}
+	info := &apitypes.DatabaseInfo{Engine: d.Engine, Managed: d.Managed, Host: d.Host, Port: d.Port, Database: d.Database, User: d.User, Version: d.Version,
+		Volume: d.Volume, Path: d.Path}
 	if view.Engine != "" {
 		info.Managed, info.Host, info.Port, info.Database, info.User, info.Version = view.Managed, view.Host, view.Port, view.Database, view.User, view.Version
 		info.HasPassword = view.HasPassword

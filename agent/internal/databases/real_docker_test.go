@@ -2,6 +2,7 @@ package databases
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/sqlitesnap"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -242,6 +245,143 @@ services:
 		t.Errorf("a restore leaked volumes: %v", got)
 	}
 	// No throwaway container is left either.
+	if left := dockerOut(t, "ps", "-a", "-q", "--filter", "label=keelson.job=true"); left != "" {
+		t.Errorf("throwaway containers left: %s", left)
+	}
+}
+
+// TestRealDockerSqliteBackupLiveAndRestoreTest backs up a WAL-mode SQLite file that a writer holds open, through a real
+// engine and the real agent binary (built here, static), then probes it and runs a restore test. The copy must hold the
+// rows still in the write-ahead log, nothing in the database's directory may be left owned by root, and no container or
+// volume may be left. It needs Docker and only runs when KEELSON_DOCKER_TEST is set.
+func TestRealDockerSqliteBackupLiveAndRestoreTest(t *testing.T) {
+	if os.Getenv("KEELSON_DOCKER_TEST") == "" {
+		t.Skip("set KEELSON_DOCKER_TEST=1 to run against a real Docker engine")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "keelson-agent")
+	build := exec.Command("go", "build", "-o", bin, "../../cmd/keelson-agent")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build the agent: %v\n%s", err, out)
+	}
+
+	appDir := filepath.Join(dir, "app")
+	os.MkdirAll(appDir, 0o755)
+	file := filepath.Join(appDir, "app.sqlite")
+	w, err := sql.Open("sqlite", "file:"+file+"?_pragma=journal_mode(WAL)&_pragma=wal_autocheckpoint(0)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.SetMaxOpenConns(1)
+	if _, err := w.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 42 {
+		if _, err := w.Exec("INSERT INTO users (name) VALUES (?)", fmt.Sprint("user ", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if info, err := os.Stat(file + "-wal"); err != nil || info.Size() == 0 {
+		t.Fatalf("the rows must be in the write-ahead log: %v", err)
+	}
+
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	backups := filepath.Join(dir, "backups")
+	projects, issues := model.ParseProjects([]byte(fmt.Sprintf(`schema: 2
+project: shop
+services:
+  db:
+    kind: database
+    engine: sqlite
+    path: %s
+    backups:
+      schedule: "0 3 * * *"
+      recipients: ["%s"]
+      destinations: [{local: %s}]
+`, file, id.Recipient(), backups)), "shop.yaml")
+	if projects == nil {
+		t.Fatalf("project: %+v", issues)
+	}
+	st, err := store.Open(filepath.Join(dir, "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	eng := &countingEngine{Admin: docker.NewAdmin("/var/run/docker.sock")}
+	svc := New(Options{Store: st, Engine: eng, DataDir: filepath.Join(dir, "data"), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), AgentBinary: bin})
+	svc.Reload((&model.Config{Projects: projects}).Instances(), nil)
+	defer svc.Shutdown(time.Minute)
+	ctx := context.Background()
+	if err := svc.ensureImage(ctx, sqliteImage, nil); err != nil {
+		t.Fatal(err)
+	}
+	before := danglingVolumes(t)
+
+	var out []string
+	if err := svc.Backup(ctx, shopRef, func(l string) { out = append(out, l) }); err != nil {
+		t.Fatalf("%v\n%s", err, strings.Join(out, "\n"))
+	}
+	t.Log(out[len(out)-1])
+	list, err := svc.Backups(ctx, shopRef)
+	if err != nil || len(list) != 1 || !strings.HasSuffix(list[0].Key, ".sqlite.age") {
+		t.Fatalf("backups: %+v %v", list, err)
+	}
+	plain := filepath.Join(dir, "restored.sqlite")
+	if err := decryptFile(filepath.Join(backups, list[0].Key), plain, id); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := sqlitesnap.Check(ctx, plain, sqlitesnap.Options{Integrity: true, Rows: true})
+	if err != nil || len(sum.Rows) != 1 || sum.Rows[0].Rows != 42 {
+		t.Fatalf("the backup holds the 42 rows of the log: %+v %v", sum, err)
+	}
+
+	live, err := svc.Live(ctx, shopRef)
+	if err != nil || live.ServerVersion == "" || live.SizeBytes == 0 {
+		t.Fatalf("live: %+v %v", live, err)
+	}
+	test, err := svc.StartRestoreTest(ctx, RestoreTestRequest{Database: shopRef, Identity: id.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.wg.Wait()
+	tests, err := svc.RestoreTests(ctx, shopRef, 1)
+	if err != nil || len(tests) != 1 || tests[0].ID != test.ID || tests[0].Status != store.TestPassed {
+		t.Fatalf("restore test: %+v %v", tests, err)
+	}
+
+	// The application keeps writing, and nothing beside its file belongs to root.
+	if _, err := w.Exec("INSERT INTO users (name) VALUES ('after')"); err != nil {
+		t.Errorf("the application writes after the backup: %v", err)
+	}
+	// Once the application closed the file (its log and index are gone), a backup creates the index as root: SQLite hands
+	// it to the owner of the file.
+	w.Close()
+	if _, err := os.Stat(file + "-shm"); !os.IsNotExist(err) {
+		t.Fatalf("the last writer removes the index when it closes: %v", err)
+	}
+	svc.now = func() time.Time { return time.Now().Add(time.Hour) }
+	if err := svc.Backup(ctx, shopRef, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(appDir)
+	t.Logf("in the database's directory after a backup of the closed file: %d entries", len(entries))
+	for _, e := range entries {
+		info, _ := e.Info()
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+			t.Errorf("%s belongs to uid %d", e.Name(), st.Uid)
+		}
+	}
+	if got := newVolumes(before, danglingVolumes(t)); len(got) != 0 {
+		t.Errorf("volumes leaked: %v", got)
+	}
 	if left := dockerOut(t, "ps", "-a", "-q", "--filter", "label=keelson.job=true"); left != "" {
 		t.Errorf("throwaway containers left: %s", left)
 	}

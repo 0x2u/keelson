@@ -9,11 +9,6 @@ import (
 	"github.com/0x2u/keelson/agent/internal/model"
 )
 
-// volumeName is the Docker volume of a volume the project declares: keelson-<project>-<env>-<name>.
-func volumeName(ref model.Ref, name string) string {
-	return "keelson-" + ref.Project + "-" + ref.Env + "-" + name
-}
-
 // bindsOf turns the volumes of a service into Docker binds: a declared volume name becomes the project's volume, an
 // absolute path is a bind mount of the host as it is.
 func bindsOf(ref model.Ref, volumes []string) []string {
@@ -21,7 +16,7 @@ func bindsOf(ref model.Ref, volumes []string) []string {
 	for _, v := range volumes {
 		src, rest, _ := strings.Cut(v, ":")
 		if !strings.HasPrefix(src, "/") {
-			src = volumeName(ref, src)
+			src = ref.Volume(src)
 		}
 		out = append(out, src+":"+rest)
 	}

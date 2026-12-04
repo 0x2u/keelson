@@ -69,6 +69,9 @@ func (s *Service) Restore(ctx context.Context, req RestoreRequest) (RestoreStart
 	if db, err = s.connect(db); err != nil {
 		return RestoreStarted{}, err
 	}
+	if db.Engine != enginePostgres {
+		return RestoreStarted{}, fmt.Errorf("restore of %s: %w: stop the services that use the file, decrypt the backup with age and put it in place of the file (see the manual restore in the documentation)", db.Ref, ErrEngineNotImplemented)
+	}
 	if db.Backups == nil {
 		return RestoreStarted{}, &RequestError{fmt.Sprintf("database %s has no backup section: there is nothing to restore from", db.Ref)}
 	}
@@ -233,20 +236,7 @@ func (s *Service) stageDump(ctx context.Context, db resolved, key string, identi
 		}
 	}()
 
-	encrypted := filepath.Join(d.dir, "dump.age")
-	var getErr error
-	for _, dest := range dests { // every destination holds every backup: the first that answers will do
-		if getErr = dest.dest.Get(ctx, key, encrypted); getErr == nil {
-			break
-		}
-	}
-	if getErr != nil {
-		return d, nil, fmt.Errorf("fetch %s: %w", key, getErr)
-	}
-	if err = decryptFile(encrypted, filepath.Join(d.dir, "dump"), identity); err != nil {
-		return d, nil, err
-	}
-	if err = os.Remove(encrypted); err != nil {
+	if err = fetch(ctx, dests, key, identity, d.dir); err != nil {
 		return d, nil, err
 	}
 	out("the backup is fetched and decrypted")
@@ -257,6 +247,25 @@ func (s *Service) stageDump(ctx context.Context, db resolved, key string, identi
 	}
 	out(fmt.Sprintf("the dump is verified: %d objects", d.entries))
 	return d, remove, nil
+}
+
+// fetch brings a backup into dir/dump, decrypted with the identity: from the first destination that has it. The encrypted
+// copy is removed once it is decrypted.
+func fetch(ctx context.Context, dests []namedDest, key string, identity age.Identity, dir string) error {
+	encrypted := filepath.Join(dir, "dump.age")
+	var getErr error
+	for _, dest := range dests { // every destination holds every backup: the first that answers will do
+		if getErr = dest.dest.Get(ctx, key, encrypted); getErr == nil {
+			break
+		}
+	}
+	if getErr != nil {
+		return fmt.Errorf("fetch %s: %w", key, getErr)
+	}
+	if err := decryptFile(encrypted, filepath.Join(dir, "dump"), identity); err != nil {
+		return err
+	}
+	return os.Remove(encrypted)
 }
 
 // createDatabase creates an empty database on the server.

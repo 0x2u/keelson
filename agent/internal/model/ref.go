@@ -65,6 +65,12 @@ func (r Ref) Base() string {
 	return r.Project + "-" + r.Service + "-" + r.Env
 }
 
+// Volume is the Docker volume of a volume the project declares, for this reference's environment:
+// keelson-<project>-<env>-<name>.
+func (r Ref) Volume(name string) string {
+	return "keelson-" + r.Project + "-" + r.Env + "-" + name
+}
+
 // Labels are the Docker labels of a container of this reference.
 func (r Ref) Labels(role string) map[string]string {
 	return map[string]string{

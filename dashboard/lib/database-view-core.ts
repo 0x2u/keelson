@@ -85,15 +85,19 @@ export function findDatabase(projects: readonly { services: readonly ServiceView
   return databaseRows(projects).find((r) => refKey(r.ref) === refKey(ref));
 }
 
-/** "user@db:5432/shop": where the database is, without a password (the agent holds none to show). */
+/** "user@db:5432/shop" (a server, without a password: the agent holds none to show), or "data:/app.sqlite" / "/srv/app.sqlite" (a file). */
 export function addressOf(db: DatabaseInfo): string {
+  if (db.path) return db.volume ? `${db.volume}:${db.path}` : db.path;
   const host = db.host ? `${db.host}${db.port ? `:${db.port}` : ""}` : "";
   const name = db.database ?? "";
   const path = host && name ? `${host}/${name}` : host || name;
   return db.user && path ? `${db.user}@${path}` : path;
 }
 
-const ENGINES: Record<string, string> = { postgres: "PostgreSQL" };
+/** A database reached with a password (a server, not a file): only then does a missing password matter. */
+export const needsPassword = (db: Pick<DatabaseInfo, "engine">): boolean => db.engine === "postgres";
+
+const ENGINES: Record<string, string> = { postgres: "PostgreSQL", sqlite: "SQLite" };
 
 /** "PostgreSQL 16", or the engine's own word for one nobody named here. */
 export function engineLabel(db: Pick<DatabaseInfo, "engine" | "version">): string {

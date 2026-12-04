@@ -15,7 +15,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/time";
 import { describeSchedule } from "@/lib/cron-describe";
 import type { Loaded } from "@/lib/data";
-import { destinationLabel, isLocalDestination, proofLabel, proofsOf, retentionText, type DatabaseRow } from "@/lib/database-view-core";
+import { destinationLabel, engineLabel, isLocalDestination, proofLabel, proofsOf, retentionText, type DatabaseRow } from "@/lib/database-view-core";
 import { formatBytes } from "@/lib/format";
 import { testProgress } from "@/lib/readiness-run-core";
 import { serverProofs } from "@/lib/server-data";
@@ -26,8 +26,8 @@ import { databaseBackups, restoreTests } from "@/lib/service-data";
 
 const KIND_LABEL = { "pre-deploy": "Before a deployment", "pre-restore": "Before a restore" } as const;
 
-/** The database server's own facts, measured through a throwaway client container. */
-export async function LiveFacts({ live }: { live: Promise<Loaded<Live>> }) {
+/** The database's own facts (its engine's version, its size), measured through a throwaway container. */
+export async function LiveFacts({ live, engine }: { live: Promise<Loaded<Live>>; engine: string }) {
   const result = await live;
   if (result.error !== undefined) {
     return (
@@ -39,7 +39,7 @@ export async function LiveFacts({ live }: { live: Promise<Loaded<Live>> }) {
   return (
     <>
       <Fact label="Server version">
-        <span className="tabular">PostgreSQL {result.data.server_version}</span>
+        <span className="tabular">{engineLabel({ engine })} {result.data.server_version}</span>
       </Fact>
       <Fact label="Size">
         <span className="tabular">{formatBytes(result.data.size_bytes)}</span>

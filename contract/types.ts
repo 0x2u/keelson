@@ -429,6 +429,9 @@ export interface DatabaseInfo {
   database?: string;
   user?: string;
   version?: number;
+  /** Volume and Path are where a file-based database (sqlite) is: a project volume and the file in it, or an absolute path on the server. */
+  volume?: string;
+  path?: string;
   /** HasPassword is true when the agent holds the password of the database. */
   has_password: boolean;
   /** Backups is absent when the database has no backup section. */

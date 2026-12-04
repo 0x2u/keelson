@@ -696,11 +696,7 @@ func (v *val) database(d *Database, sc *scope, keys []any) {
 			v.fail(CodeConflict, keys, "volume and path are for a file-based engine such as sqlite")
 		}
 	case "sqlite":
-		if d.Volume == "" || d.Path == "" {
-			v.fail(CodeRequired, keys, "a sqlite database needs `volume` (a declared volume) and `path` (the file in it)")
-		} else if !sc.volumes[d.Volume] {
-			v.fail(CodeReference, at("volume"), "volume %q is not declared: add it to `resources.volumes`", d.Volume)
-		}
+		v.sqlitePath(d, sc, keys)
 		if d.Managed || d.Host != "" || d.Port != 0 {
 			v.fail(CodeConflict, keys, "a sqlite database is a file: managed, host and port do not apply")
 		}
@@ -710,6 +706,39 @@ func (v *val) database(d *Database, sc *scope, keys []any) {
 	}
 	if b := d.Backups; b != nil {
 		v.backups(b, at("backups"))
+	}
+}
+
+// sqlitePath checks where a sqlite database's file is: `path` inside the declared `volume`, relative, or `path` alone, the
+// absolute path of the file on the server. The directory holding the file is mounted in the throwaway container of a
+// backup, so the path names a file (not a directory) and never climbs out with "..".
+func (v *val) sqlitePath(d *Database, sc *scope, keys []any) {
+	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
+	switch {
+	case d.Path == "":
+		v.fail(CodeRequired, keys, "a sqlite database needs `path`: the file in `volume` (a declared volume), or alone the absolute path of the file on the server")
+		return
+	case d.Volume != "":
+		if !sc.volumes[d.Volume] {
+			v.fail(CodeReference, at("volume"), "volume %q is not declared: add it to `resources.volumes`", d.Volume)
+		}
+		if path.IsAbs(d.Path) {
+			v.fail(CodeBadValue, at("path"), "with `volume`, path is the file inside the volume, relative (app.db, data/app.db); an absolute path names a file on the server and takes no volume")
+			return
+		}
+	case !path.IsAbs(d.Path):
+		v.fail(CodeBadValue, at("path"), "path %q is relative: without `volume` it is the absolute path of the file on the server (or name the volume it is in)", d.Path)
+		return
+	}
+	switch base := path.Base(d.Path); {
+	case slices.Contains(strings.Split(d.Path, "/"), ".."):
+		v.fail(CodeBadValue, at("path"), "path must not contain '..'")
+	case strings.ContainsAny(d.Path, ":,\x00\n"):
+		v.fail(CodeBadValue, at("path"), "path must not contain ':', ',' or a control character")
+	case strings.HasSuffix(d.Path, "/") || base == "." || base == "/":
+		v.fail(CodeBadValue, at("path"), "path %q names a directory: it is the database file", d.Path)
+	case d.Volume == "" && path.Dir(path.Clean(d.Path)) == "/":
+		v.fail(CodeBadValue, at("path"), "the file must be in a directory, not at the root of the server: the directory is mounted in the backup's container")
 	}
 }
 

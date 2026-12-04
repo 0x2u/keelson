@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/postgres"
 	"github.com/0x2u/keelson/agent/internal/secrets"
+	"github.com/0x2u/keelson/agent/internal/sqlitesnap"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -93,6 +95,13 @@ type fakeEngine struct {
 	once     sync.Once
 	// probeHold blocks every version probe until it is closed.
 	probeHold chan struct{}
+
+	// snapCode is the exit code of sqlite-snapshot; checkCode that of sqlite-check on a decrypted backup. sqliteBackup and
+	// sqliteLive are what sqlite-check prints for the decrypted backup and for the live file.
+	snapCode     int
+	checkCode    int
+	sqliteBackup sqlitesnap.Summary
+	sqliteLive   sqlitesnap.Summary
 }
 
 type result struct {
@@ -106,6 +115,10 @@ func newFakeEngine(rec *recorder) *fakeEngine {
 		toc:    []string{"; Archive created at 2026-10-21", ";     dbname: shop", "1259; 16385 TABLE public users shop", "1259; 16390 TABLE public orders shop"},
 		probe:  []string{"160004|16.4 (Debian 16.4-1.pgdg120+1)|8421376"},
 		counts: []string{"orders|7|2", "users|42|2"},
+		sqliteBackup: sqlitesnap.Summary{SQLiteVersion: "3.46.0", SizeBytes: 8192, Tables: 2, Integrity: "ok",
+			Rows: []sqlitesnap.TableRows{{Name: "items", Rows: 40}, {Name: "users", Rows: 7}}},
+		sqliteLive: sqlitesnap.Summary{SQLiteVersion: "3.46.0", SizeBytes: 2 << 20, Tables: 2,
+			Rows: []sqlitesnap.TableRows{{Name: "items", Rows: 42}, {Name: "users", Rows: 7}}},
 	}
 }
 
@@ -140,6 +153,12 @@ func (f *fakeEngine) Create(_ context.Context, spec docker.ContainerSpec) (strin
 func kind(spec docker.ContainerSpec) string {
 	joined := strings.Join(spec.Cmd, " ")
 	switch {
+	case spec.Cmd[0] == "sqlite-snapshot":
+		return "sqlite-snapshot"
+	case spec.Cmd[0] == "sqlite-check" && strings.HasPrefix(spec.Cmd[len(spec.Cmd)-1], outMount+"/"):
+		return "sqlite-check backup"
+	case spec.Cmd[0] == "sqlite-check":
+		return "sqlite-check live"
 	case spec.Cmd[0] == "pg_dump":
 		return "pg_dump"
 	case spec.Cmd[0] == "pg_restore" && strings.Contains(joined, "--list"):
@@ -187,6 +206,22 @@ func bindDir(spec docker.ContainerSpec) string {
 	return strings.SplitN(spec.Binds[0], ":", 2)[0]
 }
 
+// bindOf returns what the container mounts at target.
+func bindOf(spec docker.ContainerSpec, target string) string {
+	for _, b := range spec.Binds {
+		if parts := strings.Split(b, ":"); len(parts) >= 2 && parts[1] == target {
+			return parts[0]
+		}
+	}
+	return ""
+}
+
+// summaryLine is what the agent's sqlite commands print.
+func summaryLine(s sqlitesnap.Summary) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
 func (f *fakeEngine) Start(_ context.Context, id string) error {
 	f.mu.Lock()
 	var spec docker.ContainerSpec
@@ -201,6 +236,31 @@ func (f *fakeEngine) Start(_ context.Context, id string) error {
 	f.rec.add("run %s", k)
 	res := result{}
 	switch k {
+	case "sqlite-snapshot":
+		if f.snapCode != 0 {
+			res = result{f.snapCode, []string{"error: copy /src/b42.sqlite: database disk image is malformed (11)"}}
+			break
+		}
+		if err := os.WriteFile(filepath.Join(bindOf(spec, outMount), "dump"), []byte(plainSQLite), 0o600); err != nil {
+			return err
+		}
+		res = result{0, []string{summaryLine(sqlitesnap.Summary{SQLiteVersion: "3.46.0", SizeBytes: int64(len(plainSQLite)), PageSize: 4096, PageCount: 3, Tables: 2, Integrity: "ok"})}}
+	case "sqlite-check backup":
+		data, err := os.ReadFile(filepath.Join(bindOf(spec, outMount), "dump"))
+		if err != nil {
+			res = result{1, []string{"error: stat /out/dump: no such file or directory"}}
+			break
+		}
+		f.mu.Lock()
+		f.restored = data
+		f.mu.Unlock()
+		if f.checkCode != 0 {
+			res = result{f.checkCode, []string{"error: /out/dump: integrity check failed: *** in database main *** Page 3: btreeInitPage() returns error code 11"}}
+			break
+		}
+		res = result{0, []string{summaryLine(f.sqliteBackup)}}
+	case "sqlite-check live":
+		res = result{0, []string{summaryLine(f.sqliteLive)}}
 	case "pg_dump":
 		if f.dumpCode != 0 {
 			res = result{f.dumpCode, []string{"pg_dump: error: connection to server failed: FATAL:  password authentication failed"}}
@@ -493,6 +553,12 @@ services:
       destinations: [{local: /var/backups/keelson}]
       %s
 `, extra, id.Recipient(), backup)
+	return harnessOf(t, id, dir, doc)
+}
+
+// harnessOf builds the harness of a project document whose one service is the database shop/db.
+func harnessOf(t *testing.T, id *age.X25519Identity, dir, doc string) *harness {
+	t.Helper()
 	projects, issues := model.ParseProjects([]byte(doc), "shop.yaml")
 	if projects == nil {
 		t.Fatalf("project: %+v", issues)
@@ -522,7 +588,7 @@ services:
 // newService is a service as the agent builds it at start, with the harness's database loaded: a second one is the same
 // agent after a restart.
 func (h *harness) newService() *Service {
-	svc := New(Options{Store: h.st, Engine: h.eng, Connections: h.conns, DataDir: h.dataDir, Log: slog.New(slog.NewTextHandler(h.logs, nil))})
+	svc := New(Options{Store: h.st, Engine: h.eng, Connections: h.conns, DataDir: h.dataDir, Log: slog.New(slog.NewTextHandler(h.logs, nil)), AgentBinary: testAgentBinary})
 	svc.now = func() time.Time { return h.now }
 	svc.newDest = func(model.Destination) (Destination, error) { return h.dest, nil }
 	svc.Reload(h.instances, nil)
@@ -1429,9 +1495,10 @@ func TestAManagedDatabaseIsReachedThroughThePostgresPackageOnTheServersMajorVers
 func TestAnEngineWithoutBackupSupportIsListedButNeverDumpedRestoredOrProbed(t *testing.T) {
 	h := newHarness(t, "", "")
 	lite := model.Of("shop", "lite", "production")
-	h.svc.Reload([]model.Instance{databaseInstance(lite, &model.Database{Engine: "sqlite", Volume: "data", Path: "/app.db", Backups: &model.Backups{Schedule: "@daily"}})}, nil)
+	// The validator refuses a reserved engine; the service still never runs anything for one.
+	h.svc.Reload([]model.Instance{databaseInstance(lite, &model.Database{Engine: "mysql", Host: "db", Backups: &model.Backups{Schedule: "@daily"}})}, nil)
 	views, err := h.svc.Databases(t.Context())
-	if err != nil || len(views) != 1 || views[0].Engine != "sqlite" || views[0].Backup == nil {
+	if err != nil || len(views) != 1 || views[0].Engine != "mysql" || views[0].Backup == nil {
 		t.Fatalf("%+v %v", views, err)
 	}
 	if err := h.svc.Backup(t.Context(), lite, func(string) {}); !errors.Is(err, ErrEngineNotImplemented) {

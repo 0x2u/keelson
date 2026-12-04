@@ -8,8 +8,18 @@ import (
 
 const (
 	keyTimeLayout = "20060102T150405Z"
-	keySuffix     = ".dump.age"
+	// keySuffix ends the key of a PostgreSQL dump, sqliteKeySuffix that of a SQLite snapshot (a database file).
+	keySuffix       = ".dump.age"
+	sqliteKeySuffix = ".sqlite.age"
 )
+
+// suffixOf is the end of the keys of an engine's backups.
+func suffixOf(engine string) string {
+	if engine == engineSQLite {
+		return sqliteKeySuffix
+	}
+	return keySuffix
+}
 
 // Why a backup was taken. It is part of the key, so retention counts each kind apart: a deployment's backup must
 // not evict nightly ones, and the safety backup before a restore must not be pruned by either.
@@ -34,15 +44,20 @@ func BackupKey(database string, t time.Time) string { return BackupKeyOf(databas
 
 // BackupKeyOf is BackupKey for a backup of the given kind: "<db>/<db>-<YYYYMMDDTHHMMSSZ>-<kind>.dump.age".
 func BackupKeyOf(database, kind string, t time.Time) string {
+	return backupKey(database, kind, keySuffix, t)
+}
+
+// backupKey is the key of a backup with the suffix of its engine: ".dump.age" or ".sqlite.age".
+func backupKey(database, kind, suffix string, t time.Time) string {
 	stamp := t.UTC().Format(keyTimeLayout)
 	if kind != KindScheduled {
 		stamp += "-" + kind
 	}
-	return database + "/" + database + "-" + stamp + keySuffix
+	return database + "/" + database + "-" + stamp + suffix
 }
 
-// ParseKey returns the time a backup of database was taken, read from its key. It is false for any other key, so a
-// stray file in the destination is never listed, restored or deleted.
+// ParseKey returns the time a backup of database was taken, read from its key, which ends with the suffix of either engine.
+// It is false for any other key, so a stray file in the destination is never listed, restored or deleted.
 func ParseKey(database, key string) (time.Time, bool) {
 	t, _, ok := parseKey(database, key)
 	return t, ok
@@ -56,7 +71,9 @@ func parseKey(database, key string) (time.Time, string, bool) {
 	}
 	stamp, ok := strings.CutSuffix(rest, keySuffix)
 	if !ok {
-		return time.Time{}, "", false
+		if stamp, ok = strings.CutSuffix(rest, sqliteKeySuffix); !ok {
+			return time.Time{}, "", false
+		}
 	}
 	stamp, kind, _ := strings.Cut(stamp, "-")
 	if kind != KindScheduled && kind != KindPreDeploy && kind != KindPreRestore {

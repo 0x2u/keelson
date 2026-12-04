@@ -84,6 +84,15 @@ func TestProjectRefusals(t *testing.T) {
 		{"database managed and host", head + "services:\n  d: {kind: database, engine: postgres, managed: true, host: h}\n", CodeConflict, "not both"},
 		{"database external incomplete", head + "services:\n  d: {kind: database, engine: postgres, host: h}\n", CodeRequired, "`database` and `user`"},
 		{"sqlite needs volume", head + "services:\n  d: {kind: database, engine: sqlite}\n", CodeRequired, "volume"},
+		{"sqlite relative path without volume", head + "services:\n  d: {kind: database, engine: sqlite, path: data/app.db}\n", CodeBadValue, "is relative"},
+		{"sqlite absolute path in a volume", head + "resources: {volumes: {data: {}}}\nservices:\n  d: {kind: database, engine: sqlite, volume: data, path: /app.db}\n", CodeBadValue, "inside the volume, relative"},
+		{"sqlite undeclared volume", head + "services:\n  d: {kind: database, engine: sqlite, volume: data, path: app.db}\n", CodeReference, `volume "data" is not declared`},
+		{"sqlite path climbs out", head + "resources: {volumes: {data: {}}}\nservices:\n  d: {kind: database, engine: sqlite, volume: data, path: ../etc/app.db}\n", CodeBadValue, "'..'"},
+		{"sqlite absolute path climbs out", head + "services:\n  d: {kind: database, engine: sqlite, path: /srv/../etc/app.db}\n", CodeBadValue, "'..'"},
+		{"sqlite path is a directory", head + "services:\n  d: {kind: database, engine: sqlite, path: /srv/data/}\n", CodeBadValue, "names a directory"},
+		{"sqlite file at the root", head + "services:\n  d: {kind: database, engine: sqlite, path: /app.db}\n", CodeBadValue, "root of the server"},
+		{"sqlite path with a colon", head + "services:\n  d: {kind: database, engine: sqlite, path: \"/srv/a:b/app.db\"}\n", CodeBadValue, "':'"},
+		{"sqlite with a host", head + "services:\n  d: {kind: database, engine: sqlite, path: /srv/app.db, host: h}\n", CodeConflict, "is a file"},
 		{"backup destination both", head + "services:\n  d: {kind: database, engine: postgres, managed: true, backups: {schedule: \"@daily\", destinations: [{local: /a, connection: s3/x}]}}\n", CodeConflict, "not both"},
 		{"backup to telegram", head + "services:\n  d: {kind: database, engine: postgres, managed: true, backups: {schedule: \"@daily\", destinations: [{connection: telegram/x}]}}\n", CodeBadValue, "cannot receive backups"},
 		{"trigger schedule reserved", head + "services:\n  a: {kind: container, image: x, on: {schedule: \"0 3 * * 1\"}}\n", CodeReserved, "schedule"},
@@ -368,4 +377,16 @@ func contains(l []string, s string) bool {
 		}
 	}
 	return false
+}
+
+func TestASqliteDatabaseIsAFileInAVolumeOrAnAbsolutePathOnTheServer(t *testing.T) {
+	for _, doc := range []string{
+		head + "resources: {volumes: {data: {}}}\nservices:\n  d: {kind: database, engine: sqlite, volume: data, path: app.db}\n",
+		head + "resources: {volumes: {data: {}}}\nservices:\n  d: {kind: database, engine: sqlite, volume: data, path: db/app.sqlite}\n",
+		head + "services:\n  d:\n    kind: database\n    engine: sqlite\n    path: /var/lib/docker/volumes/b42-api-data/_data/b42.sqlite\n    backups: {schedule: \"@daily\", keep_days: 14, destinations: [{local: /var/backups/keelson}]}\n",
+	} {
+		if ps, is := ParseProjects([]byte(doc), "t.yaml"); ps == nil || len(errorsOf(is)) > 0 {
+			t.Errorf("refused: %v\n%s", is, doc)
+		}
+	}
 }
