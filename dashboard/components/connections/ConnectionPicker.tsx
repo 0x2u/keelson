@@ -4,10 +4,10 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { assignConnectionAction } from "@/app/connections-actions";
 import { ConnectionDialog } from "@/components/connections/ConnectionDialog";
+import { TypeIcon } from "@/components/connections/parts";
 import { reportOutcome } from "@/components/connections/report";
-import { FieldShell } from "@/components/forms/fields";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { toastActionError } from "@/components/unlock";
+import { toastActionError } from "@/components/kit/actions";
+import { Field, Select, describeField } from "@/components/ui/form";
 import { splitConnectionRef, type AssignableServer, type PickerData } from "@/lib/connections-core";
 
 const NONE = "__none__";
@@ -82,29 +82,36 @@ export function ConnectionPicker({ id, label, data, servers = [], value, onChang
 
   return (
     <>
-      <FieldShell id={id} label={label} help={help} error={error}>
-        <Select value={value ?? (allowNone ? NONE : "")} onValueChange={(v) => void choose(v)} disabled={disabled || pending}>
-          <SelectTrigger id={id} className="w-full" aria-invalid={error ? true : undefined}>
-            <SelectValue placeholder={placeholder} />
-          </SelectTrigger>
-          <SelectContent>
-            {allowNone && <SelectItem value={NONE}>None</SelectItem>}
-            {options.map((o) => (
-              <SelectItem key={o.ref} value={o.ref}>
-                <span className="font-mono text-xs">{o.ref}</span>
-                {!o.assigned && <span className="ml-2 text-xs text-muted-foreground">not on this server yet</span>}
-              </SelectItem>
-            ))}
-            {data.types.length > 0 && <SelectItem value={ADD}>{addLabel ?? `+ Add (${accepted})`}</SelectItem>}
-          </SelectContent>
-        </Select>
-      </FieldShell>
+      <Field id={id} label={label} hint={help} error={error}>
+        <Select
+          {...describeField(id, Boolean(help), error)}
+          value={value ?? (allowNone ? NONE : "")}
+          onValueChange={(v) => void choose(v)}
+          disabled={disabled || pending}
+          placeholder={pending ? "Putting it on the server…" : placeholder}
+          options={[
+            ...(allowNone ? [{ value: NONE, label: <span className="text-muted">None</span> }] : []),
+            ...options.map((o) => ({
+              value: o.ref,
+              label: (
+                <span className="flex min-w-0 items-center gap-2">
+                  <TypeIcon type={o.type} size="sm" className="size-5 rounded-md [&_svg]:size-3" />
+                  <span className="truncate font-mono text-[12.5px]">{o.ref}</span>
+                </span>
+              ),
+              ...(o.assigned ? {} : { hint: "not on this server yet" }),
+            })),
+            ...(data.types.length > 0 ? [{ value: ADD, label: <span className="font-medium text-accent-text">{addLabel ?? `+ Add (${accepted})`}</span> }] : []),
+          ]}
+        />
+      </Field>
       {adding && (
         <ConnectionDialog
           mode="create"
           types={data.types}
           servers={data.serverId === undefined ? servers : []}
           assignTo={data.serverId === undefined ? [] : [data.serverId]}
+          github={data.github}
           onClose={() => setAdding(false)}
           onDone={(ref) => void onChange(ref)}
         />

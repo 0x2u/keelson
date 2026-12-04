@@ -12,8 +12,7 @@ vi.mock("@/lib/session", () => ({ requireSession: async () => {}, clientInfo: as
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({ redirect: () => {}, useRouter: () => ({ refresh: () => {} }) }));
 
-const { LoginForm } = await import("@/components/LoginForm");
-const { SecondFactorForm } = await import("@/components/SecondFactorForm");
+const { LoginForm, SecondFactorForm } = await import("@/components/auth/forms");
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -30,8 +29,10 @@ describe("the sign-in forms", () => {
     const html = renderToStaticMarkup(createElement(SecondFactorForm, { showPasskey: false }));
     expect(html).toContain("noValidate");
     expect(html).toMatch(/<label[^>]*for="code"[^>]*>Verification code/);
-    expect(html).toMatch(/aria-describedby="code-help"/);
-    expect(html).toContain('id="code-help"');
+    const described = /<input[^>]*id="code"[^>]*aria-describedby="([^"]+)"|<input[^>]*aria-describedby="([^"]+)"[^>]*id="code"/.exec(html);
+    const hintId = described?.[1] ?? described?.[2] ?? "";
+    expect(hintId).not.toBe("");
+    expect(html).toMatch(new RegExp(`id="${hintId}"[^>]*>This step stays valid`));
     expect(html).not.toMatch(/<input[^>]*\srequired/);
   });
 });

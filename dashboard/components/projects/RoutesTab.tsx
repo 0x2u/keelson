@@ -1,8 +1,16 @@
-import { TableCard } from "@/components/layout";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ArrowRightIcon } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/feedback";
+import { ICONS } from "@/components/ui/icons";
+import { Section, TextLink } from "@/components/ui/page";
+import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import type { RouteView } from "@/contract/types";
-import { routeKind, routeTarget } from "@/lib/project-view-core";
+import { projectTabHref } from "@/lib/nav-core";
+import { routeKind, routeTarget, type RouteKindLabel } from "@/lib/project-view-core";
 import type { Placement } from "@/lib/projects-core";
+
+const KIND_TONE: Record<RouteKindLabel, "accent" | "info" | "muted" | "outline"> = { Service: "accent", "Ordered files": "accent", Upstream: "info", Redirect: "muted" };
 
 const restrictions = (r: RouteView): string[] => [
   ...(r.allow.length > 0 ? [`only ${r.allow.join(", ")}`] : []),
@@ -10,38 +18,76 @@ const restrictions = (r: RouteView): string[] => [
   ...(Object.keys(r.headers).length > 0 ? [`${Object.keys(r.headers).length} header${Object.keys(r.headers).length === 1 ? "" : "s"}`] : []),
 ];
 
-/** The hosts the proxy answers to for this project and where each sends traffic. The file is the source: edit it in Configuration. */
+/** The hosts the proxy answers to for this project and where each sends traffic. The file is the source: it is edited in Configuration. */
 export function RoutesTab({ placement }: { placement: Placement }) {
   const routes = placement.project.routes;
-  if (routes.length === 0) {
-    return <p className="text-sm text-muted-foreground">No routes: nothing of this project is exposed through the proxy yet. Declare one in the Configuration tab.</p>;
-  }
+  const config = projectTabHref(placement.project.name, "config");
   return (
-    <TableCard>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Hosts</TableHead>
-            <TableHead>Environment</TableHead>
-            <TableHead>Kind</TableHead>
-            <TableHead>Goes to</TableHead>
-            <TableHead>Restrictions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {routes.map((r, i) => (
-            <TableRow key={`${r.env}-${r.hosts.join(",")}-${i}`}>
-              <TableCell className="font-mono text-xs">{r.hosts.join(", ")}</TableCell>
-              <TableCell>{r.env}</TableCell>
-              <TableCell>{routeKind(r)}</TableCell>
-              <TableCell className="font-mono text-xs">{routeTarget(r)}</TableCell>
-              <TableCell>
-                {restrictions(r).length > 0 ? restrictions(r).join(" · ") : <span className="text-muted-foreground">None</span>}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableCard>
+    <Section title="Routes" description={routes.length > 0 ? <>The hosts the proxy of {placement.server.name} answers to for this project. They are declared in <TextLink href={config}>Configuration</TextLink>.</> : undefined}>
+      <Card>
+        {routes.length === 0 ? (
+          <EmptyState
+            icon={<ICONS.route />}
+            title="No routes"
+            description={
+              <>
+                Nothing of this project is exposed through the proxy yet. Declare a host for an environment in <TextLink href={config}>Configuration</TextLink>.
+              </>
+            }
+          />
+        ) : (
+          <Table>
+            <THead>
+              <TR>
+                <TH>Hosts</TH>
+                <TH>Environment</TH>
+                <TH>Kind</TH>
+                <TH>Goes to</TH>
+                <TH>Restrictions</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {routes.map((r, i) => {
+                const kind = routeKind(r);
+                const limits = restrictions(r);
+                return (
+                  <TR key={`${r.env}-${r.hosts.join(",")}-${i}`}>
+                    <TD>
+                      <div className="flex flex-col gap-0.5">
+                        {r.hosts.map((h) => (
+                          <a key={h} href={`https://${h}`} target="_blank" rel="noreferrer" className="w-fit rounded-sm font-mono text-xs text-fg hover:text-accent-text hover:underline">
+                            {h}
+                          </a>
+                        ))}
+                      </div>
+                    </TD>
+                    <TD className="text-muted">{r.env}</TD>
+                    <TD>
+                      <Badge tone={KIND_TONE[kind]}>{kind}</Badge>
+                    </TD>
+                    <TD>
+                      <span className="inline-flex items-center gap-1.5 font-mono text-xs text-fg">
+                        <ArrowRightIcon className="size-3 text-faint" aria-hidden />
+                        {routeTarget(r)}
+                      </span>
+                      {r.paths.length > 0 && (
+                        <ul className="mt-1 space-y-0.5 font-mono text-[11.5px] text-muted">
+                          {r.paths.map((p) => (
+                            <li key={p.path}>
+                              {p.path} → {p.to.join(", ")}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </TD>
+                    <TD className="text-muted">{limits.length > 0 ? limits.join(" · ") : <span className="text-faint">None</span>}</TD>
+                  </TR>
+                );
+              })}
+            </TBody>
+          </Table>
+        )}
+      </Card>
+    </Section>
   );
 }

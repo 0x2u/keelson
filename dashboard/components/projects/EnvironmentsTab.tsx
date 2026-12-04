@@ -1,18 +1,21 @@
+import { LockIcon } from "lucide-react";
+import { VersionChip } from "@/components/kit/version";
+import { chipOf, elsewhereServer } from "@/components/projects/project-model";
 import { CreatePreviewButton, DeletePreviewButton } from "@/components/projects/PreviewControls";
-import { PageSection, TableCard } from "@/components/layout";
-import { RelativeTime } from "@/components/relative-time";
-import { StatusBadge } from "@/components/status";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Badge, StatusBadge } from "@/components/ui/badge";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/feedback";
+import { ICONS } from "@/components/ui/icons";
+import { Section, TextLink } from "@/components/ui/page";
+import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
+import { RelativeTime } from "@/components/ui/time";
 import { EXPIRES_SOON_MS, expiryOf } from "@/lib/environment-matrix-core";
+import { projectTabHref } from "@/lib/nav-core";
 import { previewTemplates } from "@/lib/project-view-core";
 import { environmentState, servingVersion, type FleetProject, type Placement, type ProjectEnvironment } from "@/lib/projects-core";
-import { shortRef } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-const notes = (env: ProjectEnvironment["env"]): string[] => [
-  ...(env.kind === "template" ? [`Template: a preview per ${env.per === "pull_request" ? "pull request" : (env.per ?? "change")}`] : []),
-  ...(env.gate === "manual" ? ["Deployments wait for approval"] : []),
-  ...(!env.enabled ? ["Disabled"] : []),
-];
+const HOST = "rounded-sm font-mono text-xs text-muted hover:text-fg hover:underline";
 
 /** The environments of the project on this server: the declared ones, the templates that generate previews, and the previews that exist, with their expiry. */
 export function EnvironmentsTab({ placement, project, now, canDeploy }: { placement: Placement; project: FleetProject; now: number; canDeploy: boolean }) {
@@ -22,104 +25,165 @@ export function EnvironmentsTab({ placement, project, now, canDeploy }: { placem
   const templates = previewTemplates(placement);
   return (
     <div className="space-y-10">
-      <div>
-        <TableCard>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Environment</TableHead>
-                <TableHead>State</TableHead>
-                <TableHead>Serving</TableHead>
-                <TableHead className="hidden md:table-cell">Hosts</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {declared.map((e) => {
-                const view = environmentState(e, now);
-                return (
-                  <TableRow key={e.env.name}>
-                    <TableCell>
-                      <span className="font-medium">{e.env.name}</span>
-                      {notes(e.env).length > 0 && <p className="text-xs text-muted-foreground">{notes(e.env).join(" · ")}</p>}
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge view={view} />
-                      {view.warning && <p className="mt-0.5 text-xs text-warning-text">{view.warning}</p>}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {e.env.kind === "template" ? (
-                        <span className="font-sans text-muted-foreground">
-                          Generates previews{e.env.ttl_seconds ? `, kept ${Math.round(e.env.ttl_seconds / 3600)} h without a deployment` : ""}
-                          {e.env.max ? `, at most ${e.env.max}` : ""}
-                        </span>
-                      ) : (
-                        (servingVersion(e) ?? null) !== null ? (
-                          shortRef(servingVersion(e) as string)
-                        ) : (
-                          <span className="font-sans text-muted-foreground">Nothing deployed</span>
-                        )
-                      )}
-                    </TableCell>
-                    <TableCell className="hidden font-mono text-xs md:table-cell">{e.env.hosts.join(", ") || <span className="font-sans text-muted-foreground">None</span>}</TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </TableCard>
-      </div>
-      <PageSection title="Previews" action={<CreatePreviewButton serverId={placement.server.id} project={project.name} templates={templates} canDeploy={canDeploy} />}>
-        {previews.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{templates.length === 0 ? "This project declares no template: add an environment with per: pull_request to get previews." : "No preview exists. One is made for each pull request, or by hand."}</p>
+      <Section title="Environments" description={`The running copies of ${project.name} its file declares${project.placements.length > 1 ? `, as ${placement.server.name} holds them` : ""}.`}>
+        {declared.length === 0 ? (
+          <Card>
+            <EmptyState icon={<ICONS.environment />} title="No environment declared" description="Declare one in Configuration: production, staging, or a template that makes a preview per pull request." />
+          </Card>
         ) : (
-          <TableCard>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {declared.map((e) => (
+              <EnvironmentCard key={e.env.name} e={e} project={project} placement={placement} now={now} />
+            ))}
+          </div>
+        )}
+      </Section>
+      <Section
+        title="Previews"
+        description={templates.length > 0 ? "Copies made from a template, one per pull request or by hand. Each is removed when it expires." : undefined}
+        actions={<CreatePreviewButton serverId={placement.server.id} project={project.name} templates={templates} canDeploy={canDeploy} />}
+      >
+        <Card>
+          {previews.length === 0 ? (
+            <EmptyState
+              icon={<ICONS.preview />}
+              title={templates.length === 0 ? "No previews for this project" : "No preview exists"}
+              description={
+                templates.length === 0 ? (
+                  <>
+                    This project declares no template: add an environment with <code className="font-mono text-xs">per: pull_request</code> in{" "}
+                    <TextLink href={projectTabHref(project.name, "config")}>Configuration</TextLink> to get previews.
+                  </>
+                ) : (
+                  "One is made for each pull request, or by hand with New preview."
+                )
+              }
+            />
+          ) : (
             <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Preview</TableHead>
-                  <TableHead>State</TableHead>
-                  <TableHead>Version</TableHead>
-                  <TableHead>Expires</TableHead>
-                  <TableHead>
+              <THead>
+                <TR>
+                  <TH>Preview</TH>
+                  <TH>State</TH>
+                  <TH>Version</TH>
+                  <TH>Expires</TH>
+                  <TH>
                     <span className="sr-only">Actions</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
+                  </TH>
+                </TR>
+              </THead>
+              <TBody>
                 {previews.map((e) => {
                   const expiry = expiryOf(e.env.expires_at, now);
                   return (
-                    <TableRow key={e.env.name}>
-                      <TableCell>
-                        <span className="font-medium">{e.env.name}</span>
-                        {e.env.domain && <p className="font-mono text-xs text-muted-foreground">{e.env.domain}</p>}
-                      </TableCell>
-                      <TableCell>
+                    <TR key={e.env.name}>
+                      <TD>
+                        <div className="font-medium text-fg">{e.env.name}</div>
+                        {e.env.domain && (
+                          <a href={`https://${e.env.domain}`} target="_blank" rel="noreferrer" className={HOST}>
+                            {e.env.domain}
+                          </a>
+                        )}
+                        {e.env.template && <div className="text-xs text-faint">from {e.env.template}</div>}
+                      </TD>
+                      <TD>
                         <StatusBadge view={environmentState(e, now)} />
-                      </TableCell>
-                      <TableCell className="font-mono text-xs">{e.env.version ? shortRef(e.env.version) : "—"}</TableCell>
-                      <TableCell>
+                      </TD>
+                      <TD>{e.env.version ? <VersionChip {...chipOf(e.env.version)} /> : <span className="text-faint">—</span>}</TD>
+                      <TD className="whitespace-nowrap">
                         {expiry.at ? (
-                          <span className={expiry.tone === "ok" ? "" : "text-warning-text"}>
+                          <span className={cn("text-[13px]", expiry.tone === "ok" ? "text-fg" : "text-warning-text")}>
                             <RelativeTime at={expiry.at} future />
                             {expiry.tone === "expired" && " (to be removed)"}
                             {expiry.tone === "soon" && ` (within ${EXPIRES_SOON_MS / 3_600_000} h)`}
                           </span>
                         ) : (
-                          <span className="text-muted-foreground">Does not expire</span>
+                          <span className="text-muted">Does not expire</span>
                         )}
-                      </TableCell>
-                      <TableCell className="text-right">
+                      </TD>
+                      <TD className="text-right">
                         <DeletePreviewButton serverId={placement.server.id} project={project.name} name={e.env.name} canDeploy={canDeploy} />
-                      </TableCell>
-                    </TableRow>
+                      </TD>
+                    </TR>
                   );
                 })}
-              </TableBody>
+              </TBody>
             </Table>
-          </TableCard>
-        )}
-      </PageSection>
+          )}
+        </Card>
+      </Section>
     </div>
+  );
+}
+
+function EnvironmentCard({ e, project, placement, now }: { e: ProjectEnvironment; project: FleetProject; placement: Placement; now: number }) {
+  const template = e.env.kind === "template";
+  const other = elsewhereServer(project, placement, e.env.name);
+  const view = environmentState(e, now);
+  const serving = servingVersion(e);
+  return (
+    <Card data-env={e.env.name} className={cn("flex flex-col", !e.env.enabled && "opacity-70")}>
+      <CardHeader
+        title={e.env.name}
+        description={
+          template
+            ? `Template: a preview per ${e.env.per === "pull_request" ? "pull request" : (e.env.per ?? "change")}`
+            : e.env.from
+              ? `Copies ${e.env.from}`
+              : undefined
+        }
+        actions={
+          other ? (
+            <Badge tone="outline">on {other.name}</Badge>
+          ) : template ? (
+            <Badge tone="accent">Template</Badge>
+          ) : (
+            <StatusBadge view={view} />
+          )
+        }
+      />
+      <CardBody className="flex flex-1 flex-col gap-3 text-[13px]">
+        {other ? (
+          <p className="text-muted">
+            Runs on{" "}
+            {other.id ? <TextLink href={`${projectTabHref(project.name, "environments")}?server=${encodeURIComponent(other.id)}`}>{other.name}</TextLink> : <span className="font-medium text-fg">{other.name}</span>}
+            : its state and versions are told there.
+          </p>
+        ) : template ? (
+          <p className="text-muted">
+            Generates previews{e.env.ttl_seconds ? `, kept ${Math.round(e.env.ttl_seconds / 3600)} h without a deployment` : ""}
+            {e.env.max ? `, at most ${e.env.max}` : ""}.
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-faint">Serving</span>
+            {serving === null ? <span className="text-muted">Nothing deployed</span> : serving.includes(", ") ? <span className="font-mono text-xs text-fg">{serving}</span> : <VersionChip {...chipOf(serving)} />}
+          </div>
+        )}
+        {view.warning && !other && <p className="text-xs text-warning-text">{view.warning}</p>}
+        <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t pt-3">
+          {e.env.hosts.length > 0 ? (
+            e.env.hosts.map((h) => (
+              <a key={h} href={`https://${h}`} target="_blank" rel="noreferrer" className={HOST}>
+                {h}
+              </a>
+            ))
+          ) : (
+            <span className="text-xs text-faint">No host</span>
+          )}
+          <span className="ml-auto flex items-center gap-2">
+            {e.env.gate === "manual" && (
+              <Badge tone="outline">
+                <LockIcon aria-hidden /> Approval
+              </Badge>
+            )}
+            {!e.env.enabled && <Badge>Disabled</Badge>}
+            <span className="text-xs text-faint">
+              {e.env.services.length} service{e.env.services.length === 1 ? "" : "s"}
+            </span>
+          </span>
+        </div>
+      </CardBody>
+    </Card>
   );
 }

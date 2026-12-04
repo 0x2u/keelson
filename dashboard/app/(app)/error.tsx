@@ -1,7 +1,7 @@
 "use client";
 
-import { RouteError } from "@/components/RouteError";
+import { RouteError } from "@/components/kit/errors";
 
-export default function Error(props: { error: Error & { digest?: string }; reset: () => void }) {
-  return <RouteError {...props} />;
+export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  return <RouteError error={error} reset={reset} back={{ href: "/", label: "Overview" }} />;
 }

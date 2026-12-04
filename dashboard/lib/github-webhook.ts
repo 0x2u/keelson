@@ -22,6 +22,8 @@ import {
   type DeliveryOutcome,
   type Plan,
 } from "@/lib/github-webhook-core";
+import { handoffHost } from "@/lib/handoff";
+import { isHandoff, startedText, type Handoff } from "@/lib/handoff-core";
 import { webhookSecrets } from "@/lib/integrations";
 import type { OpsContext } from "@/lib/ops/context";
 import { deploy } from "@/lib/ops/deployments";
@@ -59,6 +61,7 @@ export const defaultDeps: WebhookDeps = {
       scope: "deploy",
       audit: (e) => audit(e.event, e.detail, undefined, e.actor),
       sourceFor: sourceFor(serverId),
+      handoff: handoffHost(),
     };
   },
   now: Date.now,
@@ -73,6 +76,8 @@ export interface DeliveryResult {
   outcome: DeliveryOutcome;
   detail: string;
   deployment_id?: string;
+  /** A commit of a service that builds on another server is not deployed yet: it is being built, and this says where. */
+  handoff?: { id: string; builder: string; builder_deployment_id?: string };
 }
 
 const json = (status: number, body: Record<string, unknown>): Response => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -103,9 +108,16 @@ async function perform(deps: WebhookDeps, deliveryId: string, repo: string, acti
 
   const claim = claimDelivery(base, deps.now());
   if (!claim.claimed) return { ...where, target, outcome: "skipped", detail: `already handled (${claim.existing.outcome}: ${claim.existing.detail})` };
-  const finish = (outcome: DeliveryOutcome, detail: string, deploymentId?: string): DeliveryResult => {
+  const finish = (outcome: DeliveryOutcome, detail: string, deploymentId?: string, handoff?: Handoff): DeliveryResult => {
     recordDelivery({ ...base, outcome, detail, deploymentId: deploymentId ?? null }, deps.now());
-    return { ...where, target, outcome, detail, ...(deploymentId ? { deployment_id: deploymentId } : {}) };
+    return {
+      ...where,
+      target,
+      outcome,
+      detail,
+      ...(deploymentId ? { deployment_id: deploymentId } : {}),
+      ...(handoff ? { handoff: { id: handoff.id, builder: handoff.builder.name, ...(handoff.builder.deployment_id ? { builder_deployment_id: handoff.builder.deployment_id } : {}) } } : {}),
+    };
   };
   if (!ctx) return finish("failed", "the server is not registered any more");
 
@@ -119,7 +131,10 @@ async function perform(deps: WebhookDeps, deliveryId: string, repo: string, acti
       ...(action.committedAt ? { committedAt: action.committedAt } : {}),
       idempotencyKey,
     });
-    return result.ok ? finish("deployed", `${action.trigger} of ${action.sha.slice(0, 7)}`, result.value.id) : finish("failed", describe(result));
+    if (!result.ok) return finish("failed", describe(result));
+    // The delivery is handled (a redelivery must not build it twice) and says what is true: it is being built, not deployed yet.
+    if (isHandoff(result.value)) return finish("deployed", `${action.trigger} of ${action.sha.slice(0, 7)}: ${startedText(result.value)} (${result.value.id})`, undefined, result.value);
+    return finish("deployed", `${action.trigger} of ${action.sha.slice(0, 7)}`, result.value.id);
   }
   if (action.kind === "preview") {
     const request: DeployRequest = { sha: action.sha, ...(action.headBranch ? { branch: action.headBranch } : {}) };

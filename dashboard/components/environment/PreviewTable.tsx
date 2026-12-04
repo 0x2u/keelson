@@ -1,62 +1,79 @@
 import Link from "next/link";
+import { VersionChip } from "@/components/kit/version";
 import { DeletePreviewButton } from "@/components/projects/PreviewControls";
-import { INLINE_LINK, TableCard } from "@/components/layout";
-import { RelativeTime } from "@/components/relative-time";
-import { StatusBadge } from "@/components/status";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { shortRef } from "@/lib/format";
+import { StatusBadge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { ICONS } from "@/components/ui/icons";
+import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
+import { RelativeTime } from "@/components/ui/time";
 import type { PreviewRow } from "@/lib/environment-matrix-core";
+import { shortRef } from "@/lib/format";
 import { projectTabHref } from "@/lib/nav-core";
 import { environmentState, servingVersion } from "@/lib/projects-core";
+import { cn } from "@/lib/utils";
 
 /** The previews of every project, those that expire first on top: when each goes, and the way to take it down now. */
 export function PreviewTable({ rows, now, canDeploy }: { rows: PreviewRow[]; now: number; canDeploy: Record<string, boolean> }) {
   return (
-    <TableCard>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Preview</TableHead>
-            <TableHead>State</TableHead>
-            <TableHead>Version</TableHead>
-            <TableHead>Expires</TableHead>
-            <TableHead>
+    <Card>
+      <Table className="min-w-[40rem]">
+        <THead>
+          <TR>
+            <TH>Preview</TH>
+            <TH>State</TH>
+            <TH>Version</TH>
+            <TH>Expires</TH>
+            <TH>
               <span className="sr-only">Actions</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((r) => (
-            <TableRow key={`${r.env.server.id}-${r.project}-${r.env.env.name}`}>
-              <TableCell>
-                <Link href={projectTabHref(r.project, "environments")} className={INLINE_LINK}>
-                  {r.project}
-                </Link>
-                <span className="text-muted-foreground"> · {r.env.env.name}</span>
-                {r.env.env.domain && <p className="font-mono text-xs text-muted-foreground">{r.env.env.domain}</p>}
-              </TableCell>
-              <TableCell>
-                <StatusBadge view={environmentState(r.env, now)} />
-              </TableCell>
-              <TableCell className="font-mono text-xs">{servingVersion(r.env) ? shortRef(servingVersion(r.env) as string) : "—"}</TableCell>
-              <TableCell className={r.expiry.tone === "soon" || r.expiry.tone === "expired" ? "text-warning-text" : undefined}>
-                {r.expiry.at ? (
-                  <>
-                    <RelativeTime at={r.expiry.at} future />
-                    {r.expiry.tone === "expired" && " (to be removed)"}
-                    {r.expiry.tone === "soon" && " (soon)"}
-                  </>
-                ) : (
-                  <span className="text-muted-foreground">Does not expire</span>
-                )}
-              </TableCell>
-              <TableCell className="text-right">
-                <DeletePreviewButton serverId={r.env.server.id} project={r.project} name={r.env.env.name} canDeploy={canDeploy[r.env.server.id] ?? false} />
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
+            </TH>
+          </TR>
+        </THead>
+        <TBody>
+          {rows.map((r) => {
+            const version = servingVersion(r.env);
+            return (
+              <TR key={`${r.env.server.id}-${r.project}-${r.env.env.name}`}>
+                <TD>
+                  <div className="flex items-start gap-2.5">
+                    <ICONS.preview className="mt-0.5 size-4 shrink-0 text-faint" aria-hidden />
+                    <div className="min-w-0">
+                      <p>
+                        <Link href={projectTabHref(r.project, "environments")} className="font-medium text-fg hover:text-accent-text">
+                          {r.project}
+                        </Link>
+                        <span className="text-muted"> · {r.env.env.name}</span>
+                      </p>
+                      {r.env.env.domain && (
+                        <a href={`https://${r.env.env.domain}`} target="_blank" rel="noreferrer" className="font-mono text-xs text-muted hover:text-accent-text">
+                          {r.env.env.domain}
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </TD>
+                <TD>
+                  <StatusBadge view={environmentState(r.env, now)} />
+                </TD>
+                <TD>{version ? <VersionChip tag={shortRef(version)} /> : <span className="text-faint">—</span>}</TD>
+                <TD className={cn("text-[13px]", r.expiry.tone === "soon" || r.expiry.tone === "expired" ? "text-warning-text" : "text-muted")}>
+                  {r.expiry.at ? (
+                    <>
+                      <RelativeTime at={r.expiry.at} future />
+                      {r.expiry.tone === "expired" && " (to be removed)"}
+                      {r.expiry.tone === "soon" && " (soon)"}
+                    </>
+                  ) : (
+                    "Does not expire"
+                  )}
+                </TD>
+                <TD className="text-right">
+                  <DeletePreviewButton serverId={r.env.server.id} project={r.project} name={r.env.env.name} canDeploy={canDeploy[r.env.server.id] ?? false} />
+                </TD>
+              </TR>
+            );
+          })}
+        </TBody>
       </Table>
-    </TableCard>
+    </Card>
   );
 }

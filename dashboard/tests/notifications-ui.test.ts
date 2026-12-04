@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NotificationsOverview } from "@/components/notifications/NotificationsOverview";
 import { SlotEditorForm } from "@/components/notifications/SlotEditor";
 import { TestResults } from "@/components/notifications/TestNotificationsButton";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/overlay";
 import { pickerData } from "@/lib/connections-core";
 import { buildCard, projectSlot, readNotifications, serverSlot } from "@/lib/notifications-core";
 import { CONNECTION_TYPES } from "./connection-types";
@@ -83,6 +83,14 @@ describe("the page", () => {
     expect(out).toContain("connection refused");
     expect(out).not.toContain("Send a test");
     expect(out).not.toContain("Alert rules");
+  });
+
+  it("keeps a read-only server's controls in view, disabled with the reason", () => {
+    const card = buildCard({ snapshot: snapshot({ info: { ...snapshot().info!, read_only: true } }), config: config("notifications:\n  channels: [telegram/ops]\n"), history: [], picker });
+    const out = html(createElement(NotificationsOverview, { cards: [card] }));
+    expect(out).toContain("Alert rules");
+    expect(out).toContain('data-gate="read-only"');
+    expect(out).not.toContain("Put on this server");
   });
 
   it("says so when no server is registered", () => {

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { clientIpConfig, clientIpFrom, clientIpKnowable } from "@/lib/client-ip";
-import { contentSecurityPolicy, newNonce } from "@/lib/csp";
+import { GITHUB_FORM_PAGES, contentSecurityPolicy, newNonce } from "@/lib/csp";
 import { allowedIpsSpec, secureCookies, setupRequired } from "@/lib/env";
 import { parseAllowlist, type Allowlist } from "@/lib/ip-allow";
 import { HOP_HEADERS, hopHtml, hopTarget, hopped } from "@/lib/same-site-hop";
@@ -61,7 +61,7 @@ export async function proxy(request: NextRequest) {
   }
 
   const nonce = newNonce();
-  const csp = contentSecurityPolicy(nonce, process.env.NODE_ENV === "development", pathname === "/settings/integrations" ? ["https://github.com"] : []);
+  const csp = contentSecurityPolicy(nonce, process.env.NODE_ENV === "development", GITHUB_FORM_PAGES.includes(pathname) ? ["https://github.com"] : []);
   const forwarded = new Headers(request.headers);
   forwarded.set("x-nonce", nonce);
   forwarded.set("x-pathname", pathname);

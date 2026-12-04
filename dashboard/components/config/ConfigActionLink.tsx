@@ -1,13 +1,13 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
-import { GatedButton } from "@/components/GatedButton";
+import { GatedButton } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
 
 /** A button that links to a configuration screen; on a read-only server it is disabled and says so. */
 export function ConfigActionLink({
   href,
   enabled,
-  variant = "outline",
+  variant = "secondary",
   size,
   children,
   "aria-label": ariaLabel,

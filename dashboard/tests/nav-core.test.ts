@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  FOOTER_NAV,
-  NAV,
-  activeNav,
+  FLEET_TABS,
+  activeFleetTab,
   activeProjectName,
   activeProjectTab,
   activeServerId,
@@ -16,74 +15,57 @@ import {
   projectOfCrumbs,
   projectTabHref,
   projectTabs,
-  projectsEntryLit,
   safeReturnPath,
+  scopeOf,
   serverCrumbs,
   serverHref,
   serverTabs,
-  serversEntryLit,
   serviceCrumbs,
   serviceHref,
-  sidebarActive,
 } from "@/lib/nav-core";
 
-describe("the sidebar", () => {
-  it("lists Home, Projects, Environments, Servers, Delivery and Activity, with Connections and Settings in the footer", () => {
-    expect(NAV.map((n) => n.label)).toEqual(["Home", "Projects", "Environments", "Servers", "Delivery", "Activity"]);
-    expect(FOOTER_NAV.map((n) => [n.label, n.href])).toEqual([
-      ["Connections", "/settings/connections"],
-      ["Settings", "/settings"],
-    ]);
+describe("the fleet tabs", () => {
+  it("lists Overview, Projects, Servers, Environments, Activity, Delivery and Settings", () => {
+    expect(FLEET_TABS.map((n) => n.label)).toEqual(["Overview", "Projects", "Servers", "Environments", "Activity", "Delivery", "Settings"]);
   });
 
-  it("lights Home only on the home page, and an entry for every route nested under it", () => {
-    expect(activeNav("/")).toBe("/");
-    expect(activeNav("/nope")).toBeNull();
-    expect(activeNav("/projects/shop/services/web")).toBe("/projects");
-    expect(activeNav("/environments")).toBe("/environments");
-    expect(activeNav("/servers/s1/proxy")).toBe("/servers");
-    expect(activeNav("/delivery")).toBe("/delivery");
-    expect(activeNav("/activity")).toBe("/activity");
-    expect(activeNav("/settings/security")).toBe("/settings");
-  });
-
-  it("lights Connections, not Settings, under /settings/connections: the most specific entry wins", () => {
-    expect(activeNav("/settings/connections")).toBe("/settings/connections");
-    expect(activeNav("/settings/connections/telegram/ops")).toBe("/settings/connections");
+  it("lights Overview only on its own page, and a tab for every route nested under it", () => {
+    expect(activeFleetTab("/")).toBe("/");
+    expect(activeFleetTab("/nope")).toBeNull();
+    expect(activeFleetTab("/projects/new")).toBe("/projects");
+    expect(activeFleetTab("/servers/new")).toBe("/servers");
+    expect(activeFleetTab("/settings/connections")).toBe("/settings");
   });
 
   it("lights Projects for a deployment, which belongs to a service of a project", () => {
-    expect(activeNav("/deployments/d1")).toBe("/projects");
+    expect(activeFleetTab("/deployments/d1")).toBe("/projects");
   });
 
   it("does not take a longer name for a prefix", () => {
-    expect(activeNav("/projectsx")).toBeNull();
+    expect(activeFleetTab("/projectsx")).toBeNull();
+  });
+});
+
+describe("scopes", () => {
+  it("puts a project's pages, a server's pages and the rest in their scope", () => {
+    expect(scopeOf("/projects/shop/routes")).toEqual({ kind: "project", project: "shop" });
+    expect(scopeOf("/projects/shop/services/web")).toEqual({ kind: "project", project: "shop" });
+    expect(scopeOf("/projects/new")).toEqual({ kind: "fleet" });
+    expect(scopeOf("/projects")).toEqual({ kind: "fleet" });
+    expect(scopeOf("/servers/s1/proxy")).toEqual({ kind: "server", server: "s1" });
+    expect(scopeOf("/servers/new")).toEqual({ kind: "fleet" });
+    expect(scopeOf("/settings/security")).toEqual({ kind: "fleet" });
   });
 
-  it("says which project and which server a path is on, and where the add pages are", () => {
-    expect(sidebarActive("/projects/shop/routes")).toEqual({ section: "/projects", server: null, project: "shop", addServer: false, addProject: false });
-    expect(sidebarActive("/projects/new")).toMatchObject({ project: null, addProject: true });
-    expect(sidebarActive("/servers/s1")).toMatchObject({ section: "/servers", server: "s1" });
-    expect(sidebarActive("/servers/new")).toMatchObject({ server: null, addServer: true });
-    expect(sidebarActive("/deployments/d1", "shop")).toMatchObject({ section: "/projects", project: "shop" });
-    expect(sidebarActive("/deployments/d1")).toMatchObject({ section: "/projects", project: null });
+  it("takes the project a page says it belongs to when its address does not", () => {
+    expect(scopeOf("/deployments/d1", "shop")).toEqual({ kind: "project", project: "shop" });
+    expect(scopeOf("/deployments/d1")).toEqual({ kind: "fleet" });
+  });
+
+  it("decodes names, and refuses a broken escape", () => {
     expect(activeProjectName("/projects/a%20b")).toBe("a b");
     expect(activeProjectName("/projects/%E0%A4")).toBeNull();
     expect(activeServerId("/servers/s%201/proxy")).toBe("s 1");
-  });
-
-  it("lights the entry itself only where the list under it does not stand for the place", () => {
-    expect(serversEntryLit("/servers", true)).toBe(true);
-    expect(serversEntryLit("/servers/s1", true)).toBe(false);
-    expect(serversEntryLit("/servers/s1", false)).toBe(true);
-    expect(serversEntryLit("/projects", false)).toBe(false);
-    expect(projectsEntryLit("/projects", true)).toBe(true);
-    expect(projectsEntryLit("/projects/shop", true)).toBe(false);
-    expect(projectsEntryLit("/projects/shop", false)).toBe(true);
-    expect(projectsEntryLit("/projects/new", true)).toBe(false);
-    expect(projectsEntryLit("/deployments/d1", true, "shop")).toBe(false);
-    expect(projectsEntryLit("/deployments/d1", true)).toBe(true);
-    expect(projectsEntryLit("/servers", true)).toBe(false);
   });
 });
 
@@ -131,10 +113,10 @@ describe("project tabs", () => {
 
 describe("server tabs", () => {
   it("offers a machine that only builds its overview, system and settings", () => {
-    expect(serverTabs("s1").map((t) => t.id)).toEqual(["overview", "proxy", "system", "observed", "settings"]);
+    expect(serverTabs("s1").map((t) => t.id)).toEqual(["overview", "containers", "jobs", "databases", "proxy", "system", "observed", "config", "settings"]);
     expect(serverTabs("s1", true).map((t) => t.href)).toEqual(["/servers/s1", "/servers/s1/system", "/servers/s1/settings"]);
     expect(activeServerTab("/servers/s1/observed", "s1")).toBe("observed");
-    expect(activeServerTab("/servers/s1/system", "s1")).toBe("system");
+    expect(activeServerTab("/servers/s1/jobs/nightly", "s1")).toBe("jobs");
     expect(activeServerTab("/servers/s1", "s1")).toBe("overview");
   });
 });

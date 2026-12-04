@@ -6,6 +6,8 @@ import * as config from "@/lib/ops/config";
 import * as databases from "@/lib/ops/databases";
 import * as deployments from "@/lib/ops/deployments";
 import * as environments from "@/lib/ops/environments";
+import * as handoffs from "@/lib/ops/handoffs";
+import { isHandoff } from "@/lib/handoff-core";
 import * as jobs from "@/lib/ops/jobs";
 import * as notifications from "@/lib/ops/notifications";
 import * as observed from "@/lib/ops/observed";
@@ -43,6 +45,8 @@ export interface RouteBase {
 export interface ServerRoute extends RouteBase {
   on: "server";
   run: (ctx: RestContext, call: Call) => Promise<OpResult<unknown>>;
+  /** The HTTP status of an answer that worked, when it is not 200: a request that was accepted and is carried on is 202. */
+  success?: (value: unknown) => number;
 }
 
 // --- Paths ---------------------------------------------------------------------------------------------------------------------
@@ -279,12 +283,13 @@ function reads(): ServerRoute[] {
   return out;
 }
 
-const write = (method: Exclude<Method, "GET">, key: EndpointKey, scope: Exclude<ApiScope, "read">, run: ServerRoute["run"]): ServerRoute => ({
+const write = (method: Exclude<Method, "GET">, key: EndpointKey, scope: Exclude<ApiScope, "read">, run: ServerRoute["run"], success?: ServerRoute["success"]): ServerRoute => ({
   on: "server",
   method,
   pattern: `servers/{server}${endpoints[key].path.slice("/v2".length)}`,
   scope,
   run,
+  ...(success ? { success } : {}),
 });
 
 const onDeployment = (op: (ctx: RestContext, input: deployments.DeploymentInput) => Promise<OpResult<unknown>>) =>
@@ -313,9 +318,11 @@ function writes(): ServerRoute[] {
       trigger: r.str("trigger"),
       committedAt: r.str("committed_at"),
       idempotencyKey: call.idempotencyKey,
-    }), deployments.deploy)),
+    }), deployments.deploy), (v) => (isHandoff(v) ? 202 : 200)),
     write("POST", "POST /v2/services/{ref}/rollback", "deploy", onService((_r, ref, call) => ({ ref, idempotencyKey: call.idempotencyKey }), deployments.rollback)),
     write("POST", "POST /v2/services/{ref}/promote", "deploy", onService((r, ref, call) => ({ ref, to: r.str("to") ?? "", idempotencyKey: call.idempotencyKey }), deployments.promote)),
+    // A commit of a service that builds on another server is answered 202 with the handoff (lib/handoff.ts); this stops one.
+    { on: "server", method: "POST", pattern: "servers/{server}/handoffs/{id}/cancel", scope: "deploy", run: onBody((_r, call) => ({ id: call.params.id }), handoffs.cancelHandoff) },
     write("POST", "POST /v2/deployments/{id}/cancel", "deploy", onDeployment(deployments.cancel)),
     write("POST", "POST /v2/deployments/{id}/retry", "deploy", onDeployment(deployments.retry)),
     write("POST", "POST /v2/deployments/{id}/approve", "deploy", decide(deployments.approve)),

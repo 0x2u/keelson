@@ -3,36 +3,15 @@
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { generateWebhookSecretAction, removeWebhookSecretAction } from "@/app/github-actions";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { CopyButton } from "@/components/copy-button";
-import { RelativeTime } from "@/components/relative-time";
-import { Notice } from "@/components/states";
-import { Badge } from "@/components/ui/badge";
+import { IntegrationCard, Panel } from "@/components/connections/parts";
+import { ConfirmDialog, StepUpAction } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { StepUpAction } from "@/components/unlock";
+import { Code, CopyField } from "@/components/ui/code";
+import { FactRows } from "@/components/ui/data";
+import { Callout } from "@/components/ui/feedback";
+import { Label } from "@/components/ui/form";
+import { RelativeTime } from "@/components/ui/time";
 import { toastCopy } from "@/lib/toast-core";
-
-function Setting({ name, children }: { name: string; children: React.ReactNode }) {
-  return (
-    <li>
-      {name}: <span className="font-medium text-foreground">{children}</span>
-    </li>
-  );
-}
-
-/** Where a value to paste into GitHub is shown: selectable, with a copy button. */
-function Copyable({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="grid gap-1.5">
-      <p className="text-sm font-medium">{label}</p>
-      <div className="flex items-center gap-1 rounded-md border bg-muted/40 py-1 pr-1 pl-3">
-        <code className="min-w-0 flex-1 break-all font-mono text-xs select-all">{value}</code>
-        <CopyButton value={value} label={`Copy ${label.toLowerCase()}`} />
-      </div>
-    </div>
-  );
-}
 
 /**
  * The webhook that lets GitHub tell this dashboard what happened to a repository. The secret is write-only: it is shown right
@@ -70,77 +49,86 @@ export function GithubWebhookCard({ url, since }: { url: string | null; since: n
   const configured = since !== null;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>GitHub webhook</CardTitle>
-        <CardDescription>
-          Lets GitHub tell this dashboard that a branch or tag was pushed, a CI workflow succeeded, or a pull request was opened, updated or closed. The dashboard
-          matches the repository to the projects whose file names it as <span className="font-mono">source:</span>, and deploys the services whose <span className="font-mono">on:</span>{" "}
+    <IntegrationCard
+      title="GitHub webhook"
+      status={configured ? { tone: "success", label: "Secret set" } : { tone: "muted", label: "Not set up" }}
+      description={
+        <>
+          Lets GitHub tell this dashboard that a branch or tag was pushed, a CI workflow succeeded, or a pull request was opened, updated or closed. The dashboard matches the
+          repository to the projects whose file names it as <span className="font-mono">source:</span>, and deploys the services whose <span className="font-mono">on:</span>{" "}
           triggers say so; a closed pull request removes its preview. Every delivery is checked against a secret that only this dashboard and GitHub know.
-        </CardDescription>
-        <CardAction>
-          <Badge variant={configured ? "success" : "muted"}>{configured ? "Secret set" : "Not set up"}</Badge>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        {secret !== null && (
+        </>
+      }
+      footer={
+        configured ? (
           <>
-            <Notice tone="warning" title="Copy the secret now">
-              It is shown only this once and cannot be read back. If you lose it, generate a new one and paste it into GitHub again.
-            </Notice>
-            <Copyable label="Secret" value={secret} />
-          </>
-        )}
-        {error && <Notice title="Could not set the secret" action={<StepUpAction error={error} />}>{error}</Notice>}
-
-        {configured && secret === null && (
-          <p className="text-sm">
-            A secret is set, generated <RelativeTime at={since} />. It cannot be shown again.
-          </p>
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          {configured ? (
-            <>
-              <Button variant="outline" onClick={() => setConfirming("regenerate")} disabled={pending}>
-                Regenerate the secret
-              </Button>
-              <Button variant="outline" onClick={() => setConfirming("remove")} disabled={pending}>
-                Remove
-              </Button>
-            </>
-          ) : (
-            <Button onClick={generate} loading={pending}>
-              Generate a secret
+            <Button size="sm" onClick={() => setConfirming("regenerate")} disabled={pending}>
+              Regenerate the secret
             </Button>
-          )}
+            <Button size="sm" variant="danger-ghost" onClick={() => setConfirming("remove")} disabled={pending}>
+              Remove
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" variant="primary" onClick={generate} loading={pending}>
+            Generate a secret
+          </Button>
+        )
+      }
+    >
+      {secret !== null && (
+        <div className="grid gap-3">
+          <Callout tone="warning" title="Copy the secret now">
+            It is shown only this once and cannot be read back. If you lose it, generate a new one and paste it into GitHub again.
+          </Callout>
+          <div className="grid gap-2">
+            <Label>Secret</Label>
+            <CopyField value={secret} label="secret" />
+          </div>
         </div>
+      )}
+      {error && (
+        <Callout tone="danger" title="Could not set the secret" actions={<StepUpAction error={error} />}>
+          {error}
+        </Callout>
+      )}
+      {configured && secret === null && (
+        <p className="text-[13px] text-muted">
+          A secret is set, generated <RelativeTime at={since} className="text-fg" />. It cannot be shown again.
+        </p>
+      )}
 
-        <div className="grid gap-3 rounded-lg border bg-muted/40 p-3 text-sm">
-          <p className="font-medium">In the repository&apos;s settings on GitHub, under Webhooks, add a webhook with:</p>
-          {url ? (
-            <Copyable label="Payload URL" value={url} />
-          ) : (
-            <Notice tone="warning">
-              This dashboard does not know its own address. Set KEELSON_PUBLIC_URL, or open this page through the address GitHub should call, then add{" "}
-              <span className="font-mono">/api/webhooks/github</span> to it.
-            </Notice>
-          )}
-          <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
-            <Setting name="Content type">application/json</Setting>
-            <Setting name="Secret">the secret generated on this card</Setting>
-            <Setting name="Events">
-              Let me select individual events, then &ldquo;Pushes&rdquo;, &ldquo;Workflow runs&rdquo; and &ldquo;Pull requests&rdquo;. A GitHub App (its own settings, not a
-              repository webhook) is created with the events it needs
-            </Setting>
-            <Setting name="Active">yes</Setting>
-          </ul>
-          <p className="text-xs text-muted-foreground">
-            GitHub has to reach this address from the internet. If the dashboard is limited with KEELSON_ALLOWED_IPS, allow GitHub&apos;s webhook ranges too (listed at
-            api.github.com/meta, under &ldquo;hooks&rdquo;).
+      <Panel className="grid gap-4">
+        <p className="text-[13px] font-medium text-fg">In the repository&apos;s settings on GitHub, under Webhooks, add a webhook with:</p>
+        {url ? (
+          <div className="grid gap-2">
+            <Label>Payload URL</Label>
+            <CopyField value={url} label="payload URL" />
+          </div>
+        ) : (
+          <Callout tone="warning" title="Payload URL not known">
+            This dashboard does not know its own address. Set KEELSON_PUBLIC_URL, or open this page through the address GitHub should call, then add <Code>/api/webhooks/github</Code> to it.
+          </Callout>
+        )}
+        <FactRows
+          rows={[
+            { label: "Content type", value: <span className="font-mono">application/json</span> },
+            { label: "Secret", value: "the secret generated on this card" },
+            { label: "Active", value: "yes" },
+          ]}
+        />
+        <div className="grid gap-1 text-[13px]">
+          <p className="text-muted">Events</p>
+          <p className="text-fg">
+            Let me select individual events, then &ldquo;Pushes&rdquo;, &ldquo;Workflow runs&rdquo; and &ldquo;Pull requests&rdquo;. A GitHub App (its own settings, not a repository
+            webhook) is created with the events it needs.
           </p>
         </div>
-      </CardContent>
+        <p className="text-xs text-faint">
+          GitHub has to reach this address from the internet. If the dashboard is limited with KEELSON_ALLOWED_IPS, allow GitHub&apos;s webhook ranges too (listed at api.github.com/meta,
+          under &ldquo;hooks&rdquo;).
+        </p>
+      </Panel>
 
       <ConfirmDialog
         open={confirming === "remove"}
@@ -161,6 +149,6 @@ export function GithubWebhookCard({ url, since }: { url: string | null; since: n
         pending={pending}
         onConfirm={generate}
       />
-    </Card>
+    </IntegrationCard>
   );
 }

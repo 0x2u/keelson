@@ -1,6 +1,6 @@
 // The sub-navigation of Settings: the dashboard's own pages. Pure, so the active tab and the links are tested without a render.
 
-export type SettingsTabId = "overview" | "security" | "api-tokens" | "connections" | "notifications" | "retention" | "capabilities" | "backup";
+export type SettingsTabId = "overview" | "security" | "api-tokens" | "connections" | "integrations" | "notifications" | "retention" | "capabilities" | "backup";
 
 export interface SettingsTab {
   id: SettingsTabId;
@@ -13,6 +13,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
   { id: "security", label: "Security", href: "/settings/security" },
   { id: "api-tokens", label: "API tokens", href: "/settings/api-tokens" },
   { id: "connections", label: "Connections", href: "/settings/connections" },
+  { id: "integrations", label: "Integrations", href: "/settings/integrations" },
   { id: "notifications", label: "Notifications", href: "/settings/notifications" },
   { id: "retention", label: "Retention", href: "/settings/retention" },
   { id: "capabilities", label: "Capabilities", href: "/settings/capabilities" },

@@ -1,21 +1,18 @@
 "use client";
 
-import { ExternalLinkIcon } from "lucide-react";
 import { useActionState, useEffect, useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { connectGithubAction, disconnectGithubAction, type GithubState } from "@/app/github-actions";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { Notice } from "@/components/states";
-import { Badge } from "@/components/ui/badge";
+import { ExternalLink, IntegrationCard, Panel, Step, Steps, Term } from "@/components/connections/parts";
+import { ConfirmDialog, StepUpAction } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { TextField } from "@/components/forms/fields";
-import { StepUpAction } from "@/components/unlock";
+import { Callout } from "@/components/ui/feedback";
+import { TextField } from "@/components/ui/form";
 import { toastCopy } from "@/lib/toast-core";
 
 const NEW_TOKEN = "https://github.com/settings/personal-access-tokens/new";
 
-function TokenForm({ onDone }: { onDone?: () => void }) {
+function TokenForm({ onDone, onCancel }: { onDone?: () => void; onCancel?: () => void }) {
   const [state, action, pending] = useActionState<GithubState, FormData>(connectGithubAction, {});
   const id = useId();
 
@@ -27,28 +24,37 @@ function TokenForm({ onDone }: { onDone?: () => void }) {
   }, [state, onDone]);
 
   return (
-    <form action={action} noValidate className="grid gap-4">
+    <form action={action} noValidate className="grid content-start gap-4">
       <TextField
         id={id}
         name="token"
         label="Fine-grained access token"
         type="password"
         autoComplete="off"
-        spellCheck={false}
         placeholder="github_pat_…"
         mono
-        help="Stored encrypted on this dashboard. It is only used to read from GitHub."
+        hint="Stored encrypted on this dashboard. It is only used to read from GitHub."
       />
-      {state.error && <Notice title="That token was not accepted" action={<StepUpAction error={state.error} />}>{state.error}</Notice>}
-      <div>
-        <Button type="submit" loading={pending}>
+      {state.error && (
+        <Callout tone="danger" title="That token was not accepted" actions={<StepUpAction error={state.error} />}>
+          {state.error}
+        </Callout>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" loading={pending}>
           Connect GitHub
         </Button>
+        {onCancel && (
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
       </div>
     </form>
   );
 }
 
+/** A personal access token: read-only access to the repositories when no GitHub App is set up. */
 export function GithubConnectionCard({ account }: { account: string | null }) {
   const [replacing, setReplacing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -63,67 +69,49 @@ export function GithubConnectionCard({ account }: { account: string | null }) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>GitHub</CardTitle>
-        <CardDescription>
-          A personal access token lets this dashboard read your repositories (the pickers of a source, commits and CI runs) when no GitHub App is set up. Keelson only
-          reads from GitHub with it, and never comments or changes anything there. With the GitHub App set up this token is optional.
-        </CardDescription>
-        <CardAction>
-          <Badge variant={account ? "success" : "muted"}>{account ? "Connected" : "Not connected"}</Badge>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        {account && !replacing ? (
+    <IntegrationCard
+      title="GitHub token"
+      status={account ? { tone: "success", label: "Connected" } : { tone: "muted", label: "Not connected" }}
+      description="A personal access token lets this dashboard read your repositories (the pickers of a source, commits and CI runs) when no GitHub App is set up. Keelson only reads from GitHub with it, and never comments or changes anything there. With the GitHub App set up this token is optional."
+      footer={
+        account && !replacing ? (
           <>
-            <p className="text-sm">
-              Connected as <span className="font-medium">{account}</span>.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => setReplacing(true)}>
-                Replace the token
-              </Button>
-              <Button variant="outline" onClick={() => setConfirming(true)}>
-                Disconnect
-              </Button>
-            </div>
+            <Button size="sm" onClick={() => setReplacing(true)}>
+              Replace the token
+            </Button>
+            <Button size="sm" variant="danger-ghost" onClick={() => setConfirming(true)}>
+              Disconnect
+            </Button>
           </>
-        ) : (
-          <>
-            <div className="rounded-lg border bg-muted/40 p-3 text-sm">
-              <p className="font-medium">Create a token with the least access it needs</p>
-              <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
-                <li>
-                  Open{" "}
-                  <a href={NEW_TOKEN} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline">
-                    GitHub&apos;s new fine-grained token page <ExternalLinkIcon className="size-3" />
-                  </a>
-                  .
-                </li>
-                <li>Repository access: only the repositories you deploy.</li>
-                <li>
-                  Permissions: <span className="font-medium text-foreground">Contents</span>, <span className="font-medium text-foreground">Actions</span> and{" "}
-                  <span className="font-medium text-foreground">Metadata</span>, all set to read-only.
-                </li>
-                <li>
-                  Optional, for previews: <span className="font-medium text-foreground">Commit statuses</span> set to read and write, so a pull request shows whether its
-                  preview is up. Without it previews still work and the status is simply not posted.
-                </li>
-                <li>Pick an expiry and generate it, then paste it here.</li>
-              </ol>
-            </div>
-            <TokenForm onDone={() => setReplacing(false)} />
-            {replacing && (
-              <div>
-                <Button variant="ghost" onClick={() => setReplacing(false)}>
-                  Cancel
-                </Button>
-              </div>
-            )}
-          </>
-        )}
-      </CardContent>
+        ) : undefined
+      }
+    >
+      {account && !replacing ? (
+        <p className="text-[13px] text-muted">
+          Connected as <span className="font-medium text-fg">{account}</span>.
+        </p>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          <Panel>
+            <p className="mb-3 text-[13px] font-medium text-fg">Create a token with the least access it needs</p>
+            <Steps>
+              <Step>
+                Open <ExternalLink href={NEW_TOKEN}>GitHub&apos;s new fine-grained token page</ExternalLink>.
+              </Step>
+              <Step>Repository access: only the repositories you deploy.</Step>
+              <Step>
+                Permissions: <Term>Contents</Term>, <Term>Actions</Term> and <Term>Metadata</Term>, all set to read-only.
+              </Step>
+              <Step>
+                Optional, for previews: <Term>Commit statuses</Term> set to read and write, so a pull request shows whether its preview is up. Without it previews still work and the
+                status is simply not posted.
+              </Step>
+              <Step>Pick an expiry and generate it, then paste it here.</Step>
+            </Steps>
+          </Panel>
+          <TokenForm onDone={() => setReplacing(false)} onCancel={replacing ? () => setReplacing(false) : undefined} />
+        </div>
+      )}
 
       <ConfirmDialog
         open={confirming}
@@ -135,6 +123,6 @@ export function GithubConnectionCard({ account }: { account: string | null }) {
         pending={disconnecting}
         onConfirm={disconnect}
       />
-    </Card>
+    </IntegrationCard>
   );
 }

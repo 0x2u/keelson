@@ -18,6 +18,7 @@ const actions = await import("@/app/github-actions");
 const integrations = await import("@/lib/integrations");
 const store = await import("@/lib/auth/store");
 const { GithubAppCard } = await import("@/components/connections/GithubAppCard");
+const { TooltipProvider } = await import("@/components/ui/overlay");
 const { GithubWebhookCard } = await import("@/components/connections/GithubWebhookCard");
 const { installationTokens } = await import("@/lib/github-app");
 
@@ -133,7 +134,7 @@ describe("the GitHub token and the webhook secret", () => {
 });
 
 describe("the GitHub App card", () => {
-  const render = (app: Parameters<typeof GithubAppCard>[0]["app"], webhookSecretSet = true) => renderToStaticMarkup(createElement(GithubAppCard, { app, webhookSecretSet }));
+  const render = (app: Parameters<typeof GithubAppCard>[0]["app"], webhookSecretSet = true) => renderToStaticMarkup(createElement(TooltipProvider, null, createElement(GithubAppCard, { app, webhookSecretSet })));
 
   it("asks for the App ID, the key and the optional name, lists the minimum permissions, and warns what a deployment builds", () => {
     const html = render(null);
@@ -152,6 +153,7 @@ describe("the GitHub App card", () => {
     expect(html).toContain("Configured");
     expect(html).toContain("4242");
     expect(html).toContain("private key set");
+    expect(html).toContain("cannot be shown again");
     expect(html).toContain('href="https://github.com/settings/apps/my-keelson"');
     expect(html).not.toContain('name="privateKey"');
     expect(html).not.toContain("PRIVATE KEY");

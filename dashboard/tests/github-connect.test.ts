@@ -181,11 +181,13 @@ describe("starting the flow", () => {
     expect(JSON.parse(out.start!.manifest).redirect_url).toBe("http://localhost:3000/api/github/app/callback");
   });
 
-  it("rejects a bad name and needs a session", async () => {
-    expect((await start({ name: "" })).error).toMatch(/name/);
+  it("generates a free name when none is given, rejects a bad one, and needs a session", async () => {
+    const generated = await start({ name: "" });
+    expect(JSON.parse(generated.start!.manifest).name).toMatch(/^Keelson [0-9a-f]{6}$/);
+    expect((await start({ name: "x".repeat(35) })).error).toMatch(/name/);
     session = null;
     await expect(start()).rejects.toBeInstanceOf(Error);
-    expect(stateRows()).toEqual([]);
+    expect(stateRows()).toHaveLength(1); // only the generated-name attempt created one
   });
 
   it("is refused until the session is unlocked: a stolen session cannot bind an App of its own, and no state is created", async () => {

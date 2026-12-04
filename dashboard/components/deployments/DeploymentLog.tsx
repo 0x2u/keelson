@@ -1,13 +1,13 @@
 "use client";
 
+import { ArrowDownIcon, ChevronRightIcon, DownloadIcon, TerminalIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { ArrowDownIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { streamView, StreamState, useEventStream, usePageVisible } from "@/components/kit/live";
 import { Button } from "@/components/ui/button";
-import { ConnectionState, connectionView } from "@/components/ConnectionState";
-import { useEventStream, usePageVisible } from "@/components/useEventStream";
+import { CopyButton } from "@/components/ui/code";
 import type { Event } from "@/contract/types";
-import { sectionsOf, mergeEvents } from "@/lib/deployment-view-core";
+import { mergeEvents, sectionsOf } from "@/lib/deployment-view-core";
 import { cn } from "@/lib/utils";
 
 const EVENTS = ["event", "end", "error"] as const;
@@ -15,9 +15,9 @@ const EVENTS = ["event", "end", "error"] as const;
 const isEvent = (data: unknown): data is Event => typeof data === "object" && data !== null && "seq" in data && "message" in data && typeof (data as Event).message === "string";
 
 /**
- * The log of a deployment, by step, live: the lines so far, then the new ones until the deployment is over. A reconnection
- * replays the log from its start and the lines already held are dropped by their number. When the stream ends the page reads
- * the deployment again, so the steps and the status say how it ended.
+ * The log of a deployment, by step, live: the lines so far, then the new ones until it is over. A reconnection replays the
+ * log from its start and the lines already held are dropped by their number. When the stream ends the page reads the
+ * deployment again, so the steps and the status say how it ended.
  */
 export function DeploymentLog({ serverId, id, live, failedStep, collapsed = false }: { serverId: string; id: string; live: boolean; failedStep?: string; collapsed?: boolean }) {
   const router = useRouter();
@@ -48,11 +48,11 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
 
   const sections = sectionsOf(events);
   const [shown, setShown] = useState(!collapsed);
-  const lineCount = sections.reduce((n, section) => n + section.lines.length, 0);
+  const lineCount = sections.reduce((n, s) => n + s.lines.length, 0);
   const end = useRef<HTMLDivElement>(null);
   const hasLines = sections.length > 0;
   const [below, setBelow] = useState(false);
-  // "Jump to latest" shows only while the log is being written and its newest line is out of sight, below the viewport.
+  // "Jump to latest" shows only while the log is written and its newest line is below the viewport.
   useEffect(() => {
     const el = end.current;
     if (!el || !live) {
@@ -64,37 +64,60 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
     return () => observer.disconnect();
   }, [live, hasLines]);
 
-  const view = connectionView(status, reconnecting, visible);
-  // A log that is over needs no word about its stream; one that is being written, or that was lost, does.
+  const text = events.map((e) => `${e.time} ${e.level.toUpperCase().padEnd(5)} ${e.message}`).join("\n");
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([`${text}\n`], { type: "text/plain" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `deployment-${id}.log`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  // A log that is over needs no word about its stream; one being written, or lost, does.
   const sayConnection = live || status === "disconnected" || reconnecting || !visible;
 
   return (
-    <div className="space-y-3">
-      {collapsed && (
-        <Button type="button" variant="outline" size="sm" aria-expanded={shown} onClick={() => setShown((v) => !v)}>
-          {shown ? "Hide log" : lineCount > 0 ? `Show log (${lineCount} line${lineCount === 1 ? "" : "s"})` : "Show log"}
-        </Button>
-      )}
-      {shown && sayConnection && <ConnectionState view={view} subject="Log stream" />}
-      {shown && streamError && <p className="text-sm text-destructive-text">{streamError}</p>}
+    <div className="overflow-hidden rounded-xl bg-[#0a0b10] text-[#d7dae3] shadow-[0_0_0_1px_var(--line-strong)] dark:bg-sunken">
+      <div className="flex flex-wrap items-center gap-3 border-b border-white/[0.07] px-4 py-2.5">
+        <TerminalIcon className="size-4 text-white/40" aria-hidden />
+        <span className="text-[13px] font-medium text-white/90">Log</span>
+        <span className="text-xs text-white/40 tabular">
+          {lineCount} line{lineCount === 1 ? "" : "s"}
+        </span>
+        <span className="ml-auto flex items-center gap-1 [&_button]:text-white/60 [&_button:hover]:bg-white/10 [&_button:hover]:text-white [&_span[role=status]]:text-white/60">
+          {shown && sayConnection && <StreamState view={streamView(status, reconnecting, visible)} subject="Log stream" />}
+          {lineCount > 0 && (
+            <>
+              <CopyButton value={text} label="Copy the log" />
+              <Button type="button" variant="ghost" size="icon-xs" onClick={download} aria-label="Download the log" title="Download the log">
+                <DownloadIcon />
+              </Button>
+            </>
+          )}
+          {collapsed && (
+            <Button type="button" variant="ghost" size="xs" aria-expanded={shown} onClick={() => setShown((v) => !v)}>
+              {shown ? "Hide" : "Show"}
+            </Button>
+          )}
+        </span>
+      </div>
+      {shown && streamError && <p className="border-b border-white/[0.07] px-4 py-2 text-xs text-[#fda4a4]">{streamError}</p>}
       {!shown ? null : sections.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{status === "ended" ? "This deployment wrote no log." : "Waiting for the first line."}</p>
+        <p className="px-4 py-6 font-mono text-xs text-white/40">{status === "ended" ? "This deployment wrote no log." : "Waiting for the first line…"}</p>
       ) : (
         <div className="relative">
-          <div className="divide-y overflow-hidden rounded-lg border bg-muted/40">
+          <div className="max-h-[36rem] divide-y divide-white/[0.05] overflow-y-auto">
             {sections.map((section, i) => (
               <details key={`${section.step ?? "none"}-${i}`} open={i === sections.length - 1 || (failedStep !== undefined && section.step === failedStep) || undefined} className="group/section">
-                <summary className="flex cursor-pointer list-none items-baseline gap-2 px-3 py-2 text-sm font-medium outline-none select-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
-                  <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform group-open/section:rotate-90" />
+                <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 text-xs font-medium text-white/80 outline-none select-none hover:bg-white/[0.03] focus-visible:bg-white/[0.05] [&::-webkit-details-marker]:hidden">
+                  <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-white/40 transition-transform group-open/section:rotate-90" />
                   {section.label}
-                  <span className="text-xs font-normal text-muted-foreground tabular-nums">
-                    {section.lines.length} line{section.lines.length === 1 ? "" : "s"}
-                  </span>
+                  <span className="font-normal text-white/35 tabular">{section.lines.length}</span>
                 </summary>
-                <pre className="overflow-x-auto px-3 pt-0.5 pb-3 font-mono text-xs leading-relaxed">
+                <pre className="overflow-x-auto px-4 pt-0.5 pb-3 font-mono text-[12px] leading-[1.7]">
                   {section.lines.map((l) => (
-                    <div key={l.seq} className={cn("flex gap-3 whitespace-pre-wrap", l.level === "error" && "text-destructive-text", l.level === "warn" && "text-warning-text")}>
-                      <span className="shrink-0 text-muted-foreground select-none tabular-nums">{l.time.slice(11, 19)}</span>
+                    <div key={l.seq} className={cn("flex gap-4 whitespace-pre-wrap", l.level === "error" && "text-[#fda4a4]", l.level === "warn" && "text-[#fcd06a]")}>
+                      <span className="shrink-0 text-white/30 select-none tabular">{l.time.slice(11, 19)}</span>
                       <span className="min-w-0 break-words">
                         {l.level !== "info" && <span className="sr-only">{l.level}: </span>}
                         {l.message}
@@ -104,15 +127,13 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
                 </pre>
               </details>
             ))}
+            <div ref={end} aria-hidden className="h-px" />
           </div>
-          <div ref={end} aria-hidden className="h-px" />
           {live && below && (
-            <div className="sticky bottom-4 h-0">
-              <Button type="button" size="sm" variant="outline" className="absolute right-3 bottom-0 bg-background" onClick={() => end.current?.scrollIntoView({ behavior: "smooth", block: "end" })}>
-                <ArrowDownIcon />
-                Jump to latest
-              </Button>
-            </div>
+            <Button type="button" size="xs" className="absolute right-4 bottom-3" onClick={() => end.current?.scrollIntoView({ behavior: "smooth", block: "end" })}>
+              <ArrowDownIcon />
+              Jump to latest
+            </Button>
           )}
         </div>
       )}

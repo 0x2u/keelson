@@ -70,7 +70,17 @@ function environmentsOf(p: Placement): ProjectEnvironment[] {
     });
 }
 
-/** Joins the projects of every server by name. A server that did not answer contributes what it last said (its snapshot keeps it). */
+/** Whether a server's copy of an environment says it runs on another server (its `server:` names someone else). */
+export function runsElsewhere(env: Environment, holder: ServerRef): boolean {
+  return env.server !== undefined && env.server !== "" && env.server !== holder.name && env.server !== holder.id;
+}
+
+/**
+ * Joins the projects of every server by name. A server that did not answer contributes what it last said (its snapshot
+ * keeps it). Every server that holds a project lists every environment of its file; the copy of one that runs on another
+ * server has no service and the state `unknown`, so it is dropped when the server it names lists the environment too
+ * (else it stays: it is all that is known). The same file on several servers says the same issues: each file counts once.
+ */
 export function groupProjects(snapshots: readonly Pick<ServerSnapshot, "server" | "projects">[]): FleetProject[] {
   const byName = new Map<string, Placement[]>();
   for (const s of snapshots) {
@@ -82,7 +92,10 @@ export function groupProjects(snapshots: readonly Pick<ServerSnapshot, "server" 
   }
   return [...byName.entries()]
     .map(([name, placements]): FleetProject => {
-      const environments = placements.flatMap(environmentsOf).sort((a, b) => byEnvironment(a.env, b.env) || a.server.name.localeCompare(b.server.name));
+      const all = placements.flatMap(environmentsOf).sort((a, b) => byEnvironment(a.env, b.env) || a.server.name.localeCompare(b.server.name));
+      const elsewhere = (e: ProjectEnvironment) => runsElsewhere(e.env, e.server);
+      const environments = placements.length < 2 ? all : all.filter((e) => !elsewhere(e) || !all.some((o) => o !== e && o.env.name === e.env.name && !elsewhere(o)));
+      const files = new Map(placements.map((p, i) => [p.project.hash || `#${i}`, p.project.issues.length]));
       return {
         name,
         enabled: placements.some((p) => p.project.enabled),
@@ -91,7 +104,7 @@ export function groupProjects(snapshots: readonly Pick<ServerSnapshot, "server" 
         environments,
         state: worstState(environments.filter((e) => e.env.enabled).map((e) => e.state)),
         stale: placements.reduce((n, p) => n + p.project.services.filter((s) => s.stale.length > 0).length, 0),
-        issues: placements.reduce((n, p) => n + p.project.issues.length, 0),
+        issues: [...files.values()].reduce((n, k) => n + k, 0),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));

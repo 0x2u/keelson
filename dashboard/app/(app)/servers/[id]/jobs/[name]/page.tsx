@@ -1,17 +1,23 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RefreshWhile } from "@/components/databases/RefreshWhile";
-import { CantTell } from "@/components/fleet/Unreachable";
-import { InlineLink } from "@/components/layout";
-import { Fact, Facts, Section } from "@/components/servers/ledger";
-import { JobRunList } from "@/components/JobRunList";
-import { PageHeader } from "@/components/page-header";
-import { RelativeTime } from "@/components/relative-time";
-import { RunJobButton } from "@/components/RunJobButton";
-import { Notice } from "@/components/states";
-import { StatusBadge } from "@/components/status";
-import { parseRef } from "@/lib/api-v1-core";
+import { JobRunList } from "@/components/jobs/JobRunList";
+import { historyLabel, RunHistory } from "@/components/jobs/RecentRuns";
+import { RunJobButton } from "@/components/jobs/RunJobButton";
+import { lastRunText, nextRunText } from "@/components/jobs/run-text";
+import { LiveRefresh } from "@/components/kit/live";
+import { CantTell } from "@/components/kit/unanswered";
+import { StatusBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardBody } from "@/components/ui/card";
+import { Code } from "@/components/ui/code";
+import { Fact, Facts, Stat, STAT_GROUP } from "@/components/ui/data";
+import { Callout, EmptyState } from "@/components/ui/feedback";
+import { ICONS } from "@/components/ui/icons";
+import { MetaItem, PageBody, PageHeader, Section } from "@/components/ui/page";
 import { refKey } from "@/lib/agent-core";
+import { parseRef } from "@/lib/api-v1-core";
 import { describeSchedule } from "@/lib/cron-describe";
 import { loadServer } from "@/lib/data";
 import { findJob, JOB_STATES, jobActionLabel, jobsHref, noRunsText, runNowBlocked } from "@/lib/job-view-core";
@@ -31,7 +37,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 /** One job: what its file says of it, and its runs with their output. `name` is the service's reference, "project/service@env". */
 export default async function JobPage({ params, searchParams }: { params: Promise<{ id: string; name: string }>; searchParams: Promise<{ run?: string | string[] }> }) {
   const [{ id, name: raw }, { run }] = await Promise.all([params, searchParams]);
-  const ref = parseRef(decodeURIComponent(raw));
+  const ref = parseRef(routeName(raw));
   if (!ref) notFound();
   const server = loadServer(id);
   const snapshot = await serverSnapshot(id);
@@ -39,8 +45,10 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   if (snapshot.reach !== "up") {
     return (
       <>
-        <PageHeader title={refKey(ref)} breadcrumbs={crumbs} />
-        <CantTell servers={[{ id, name: server.name, reason: snapshot.error }]} what="This job" />
+        <PageHeader crumbs={crumbs} title={refKey(ref)} />
+        <Card>
+          <CantTell servers={[{ id, name: server.name, reason: snapshot.error }]} what="This job" />
+        </Card>
       </>
     );
   }
@@ -49,54 +57,109 @@ export default async function JobPage({ params, searchParams }: { params: Promis
 
   const runs = await serviceRuns(id, ref, RUNS_SHOWN);
   const blocked = runNowBlocked(job);
+  const canDeploy = snapshot.server.canDeploy;
+  const list = runs.data ?? [];
+  const finished = list.filter((r) => r.status === "succeeded" || r.status === "failed");
+  const succeeded = finished.filter((r) => r.status === "succeeded").length;
+  const words = job.schedule ? describeSchedule(job.schedule) : "On demand";
 
   return (
     <>
+      <LiveRefresh servers={[id]} slices={["status", "projects", "services"]} />
       <RefreshWhile active={job.state === "running" || anyRunning(runs.data)} />
       <PageHeader
-        breadcrumbs={crumbs}
+        crumbs={crumbs}
         title={refKey(ref)}
         status={<StatusBadge view={JOB_STATES[job.state]} />}
-        description={
+        meta={
           <>
-            {jobActionLabel(job.action)}
-            {job.schedule ? ` · ${describeSchedule(job.schedule)}` : " · on demand"}
+            <MetaItem>{jobActionLabel(job.action)}</MetaItem>
+            <MetaItem>{words}</MetaItem>
+            <MetaItem>{server.name}</MetaItem>
           </>
         }
-        actions={<RunJobButton serverId={id} service={ref} disabled={blocked !== null} canDeploy={snapshot.server.canDeploy} />}
+        actions={
+          <>
+            <Button variant="ghost" asChild>
+              <Link href={serviceHref(ref)}>
+                <ICONS.service /> Open the service
+              </Link>
+            </Button>
+            <RunJobButton serverId={id} service={ref} blocked={blocked} canDeploy={canDeploy} variant="primary" size="md" />
+          </>
+        }
       />
 
-      <div className="space-y-8">
-        {blocked !== null && job.state === "disabled" && (
-          <p className="max-w-prose text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">This job does not run.</span> {blocked} Its project&apos;s file decides: edit it, or switch the job on, to run it again.
-          </p>
+      <PageBody>
+        {job.state === "disabled" && (
+          <Callout tone="muted" title="This job does not run">
+            {blocked} Its project&apos;s file decides: edit it, or switch the job on, to run it again.
+          </Callout>
         )}
-        <Section title="Job" action={<InlineLink href={serviceHref(ref)}>Open the service</InlineLink>}>
-          <Facts>
-            <Fact label="Schedule">{job.schedule ? <span className="font-mono text-xs">{job.schedule}</span> : "None: it runs only when you start it"}</Fact>
-            <Fact label="Time zone">{job.timezone ?? "–"}</Fact>
-            <Fact label="Action">{jobActionLabel(job.action)}</Fact>
-            <Fact label="Next run">{job.paused ? "Paused" : job.nextRun ? <RelativeTime at={job.nextRun} future /> : "Nothing scheduled"}</Fact>
-          </Facts>
+
+        <div className={STAT_GROUP}>
+          <Stat label="Last run" value={<span className="text-base font-medium tracking-normal">{lastRunText(job.lastRun, "text-xs text-muted")}</span>} />
+          <Stat
+            label="Next run"
+            value={<span className="text-base font-medium tracking-normal">{nextRunText({ running: job.state === "running", paused: job.paused, next_run: job.nextRun })}</span>}
+            hint={job.timezone ? `Time zone ${job.timezone}` : undefined}
+          />
+          <Stat
+            label="Success rate"
+            value={finished.length > 0 ? Math.round((succeeded / finished.length) * 100) : "–"}
+            unit={finished.length > 0 ? "%" : undefined}
+            tone={finished.length === 0 ? undefined : succeeded === finished.length ? "success" : succeeded / finished.length >= 0.8 ? "warning" : "danger"}
+            hint={finished.length > 0 ? `${succeeded} of the last ${finished.length} finished runs` : "No finished run yet"}
+          />
+          <Stat
+            label="Recent runs"
+            value={list.length}
+            hint={list.length > 0 ? historyLabel(list.slice(0, 20)) : "None recorded"}
+            chart={
+              list.length > 0 ? (
+                <div className="px-4 pb-4">
+                  <RunHistory runs={list.slice(0, 30)} />
+                </div>
+              ) : undefined
+            }
+          />
+        </div>
+
+        <Section title="Job" description="What its project's file says of it.">
+          <Card>
+            <CardBody className="pt-5">
+              <Facts columns={4}>
+                <Fact label="Schedule" hint={job.schedule ? words : undefined}>
+                  {job.schedule ? <Code>{job.schedule}</Code> : "None: it runs only when you start it"}
+                </Fact>
+                <Fact label="Time zone">{job.timezone ?? "–"}</Fact>
+                <Fact label="Action">{jobActionLabel(job.action)}</Fact>
+                <Fact label="Next run">{job.paused ? "Paused" : job.nextRun ? nextRunText({ next_run: job.nextRun }) : "Nothing scheduled"}</Fact>
+              </Facts>
+            </CardBody>
+          </Card>
         </Section>
 
-        <Section title="Runs">
-          <p className="text-sm text-muted-foreground">The {RUNS_SHOWN} most recent runs, newest first.</p>
+        <Section title="Runs" description={`The ${RUNS_SHOWN} most recent runs, newest first. Open one for its output.`}>
           {runs.error !== undefined ? (
-            <Notice title="Could not load the runs">{runs.error}</Notice>
-          ) : runs.data.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No run yet. {noRunsText(job)}
-              {snapshot.server.canDeploy && blocked === null ? " Use Run now to start one immediately." : ""}
-            </p>
+            <Callout tone="danger" title="Could not load the runs">
+              {runs.error}
+            </Callout>
+          ) : list.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon={<ICONS.history />}
+                title="No run yet"
+                description={`${noRunsText(job)}${canDeploy && blocked === null ? " Use Run now to start one immediately." : ""}`}
+              />
+            </Card>
           ) : (
-            <div className="overflow-hidden rounded-lg border">
-              <JobRunList runs={runs.data} highlight={highlightedRun(run)} />
-            </div>
+            <Card className="overflow-hidden">
+              <JobRunList runs={list} highlight={highlightedRun(run)} />
+            </Card>
           )}
         </Section>
-      </div>
+      </PageBody>
     </>
   );
 }

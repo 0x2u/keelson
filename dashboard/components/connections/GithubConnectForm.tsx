@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { startGithubConnectAction, type ConnectState } from "@/app/github-connect-actions";
-import { Notice } from "@/components/states";
+import { Disclosure, GithubMark } from "@/components/connections/parts";
+import { ActionError } from "@/components/kit/actions";
 import { PublicUrlHelp } from "@/components/repository/PublicUrlHelp";
 import { Button } from "@/components/ui/button";
-import { ERROR_TEXT, FieldShell, TextField } from "@/components/forms/fields";
-import { StepUpAction } from "@/components/unlock";
+import { Code } from "@/components/ui/code";
+import { Callout } from "@/components/ui/feedback";
+import { Field, Segmented, TextField } from "@/components/ui/form";
 
 /**
  * Starts "Connect GitHub": the name of the App (editable, GitHub's names are unique), whose account it belongs to, and
@@ -15,7 +17,7 @@ import { StepUpAction } from "@/components/unlock";
  * so submits itself, so GitHub's own page opens in this tab. When an App already exists, creating another replaces it
  * and the form also asks for the explicit confirmation and the password.
  */
-export function GithubConnectForm({ defaultName, replacing, disabledReason }: { defaultName: string; replacing: boolean; disabledReason: string | null }) {
+export function GithubConnectForm({ replacing, disabledReason }: { replacing: boolean; disabledReason: string | null }) {
   const [state, action, pending] = useActionState<ConnectState, FormData>(startGithubConnectAction, {});
   const [account, setAccount] = useState<"user" | "org">("user");
   const id = useId();
@@ -31,74 +33,75 @@ export function GithubConnectForm({ defaultName, replacing, disabledReason }: { 
 
   if (disabledReason) {
     return (
-      <Notice tone="warning" title="GitHub cannot be connected yet">
+      <Callout tone="warning" title="GitHub cannot be connected yet">
         <PublicUrlHelp
           why={
             <>
-              GitHub can only call this dashboard back over https, and this dashboard has no https address: <code className="font-mono text-xs">KEELSON_PUBLIC_URL</code> is not set to one.
+              GitHub can only call this dashboard back over https, and this dashboard has no https address: <Code>KEELSON_PUBLIC_URL</Code> is not set to one.
             </>
           }
           without={
             <>
-              This step is optional. To deploy without GitHub, create a project <Link href="/projects/new?door=image" className="font-medium text-foreground underline underline-offset-4">from an image</Link>.
+              This step is optional. To deploy without GitHub, create a project <Link href="/projects/new?door=image">from an image</Link>.
             </>
           }
         />
-      </Notice>
+      </Callout>
     );
   }
 
   return (
     <>
-      <form action={action} noValidate className="grid gap-4">
-        <TextField
-          id={`${id}-name`}
-          name="name"
-          label="Name of the GitHub App"
-          help="Names are unique across GitHub, so a short suffix is added. Change it if you like."
-          defaultValue={defaultName}
-          maxLength={34}
-          autoComplete="off"
-          spellCheck={false}
-          className="max-w-sm"
-        />
-        <FieldShell id={`${id}-account`} label="Create it under" group>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="radio" name="account" value="user" checked={account === "user"} onChange={() => setAccount("user")} className="size-4 accent-primary" />
-            My GitHub account
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="radio" name="account" value="org" checked={account === "org"} onChange={() => setAccount("org")} className="size-4 accent-primary" />
-            An organization
-          </label>
-          {account === "org" && (
-            <TextField id={`${id}-org`} name="org" label="Organization login" placeholder="my-company" autoComplete="off" spellCheck={false} mono className="max-w-xs pl-6" />
-          )}
-        </FieldShell>
+      <form action={action} noValidate className="grid gap-5">
+        <Disclosure variant="inline" summary="Options: name and owner of the App" contentClassName="grid gap-4 pt-4 pl-5.5">
+          <TextField
+            id={`${id}-name`}
+            name="name"
+            label="Name of the GitHub App"
+            hint="Leave it empty for a generated name: names are unique across GitHub."
+            placeholder="Keelson, plus a short random suffix"
+            maxLength={34}
+            autoComplete="off"
+            className="max-w-sm"
+          />
+          <Field id={`${id}-account`} label="Create it under" group>
+            <input type="hidden" name="account" value={account} />
+            <Segmented
+              label="Create it under"
+              value={account}
+              onChange={setAccount}
+              options={[
+                { value: "user", label: "My GitHub account" },
+                { value: "org", label: "An organization" },
+              ]}
+              className="w-fit"
+            />
+          </Field>
+          {account === "org" && <TextField id={`${id}-org`} name="org" label="Organization login" placeholder="my-company" autoComplete="off" mono className="max-w-xs" />}
+        </Disclosure>
+
         {replacing && (
-          <div className="grid gap-3 rounded-lg border border-warning/30 bg-warning/5 p-3">
-            <p className="text-sm font-medium">This replaces the current GitHub App</p>
-            <p className="text-sm text-muted-foreground">
-              The old App&apos;s webhooks stop being believed the moment the new one is saved: deployments from its pushes stop until the new App is installed on the
-              same repositories.
-            </p>
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" name="confirmReplace" className="mt-0.5 size-4 accent-primary" required />
+          <div className="grid gap-4 rounded-xl bg-warning-soft p-4 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--warning)_30%,transparent)]">
+            <div className="text-[13px] leading-5">
+              <p className="font-semibold text-fg">This replaces the current GitHub App</p>
+              <p className="mt-0.5 text-muted">
+                The old App&apos;s webhooks stop being believed the moment the new one is saved: deployments from its pushes stop until the new App is installed on the same
+                repositories.
+              </p>
+            </div>
+            <label className="flex items-start gap-2.5 text-[13px] font-medium text-fg">
+              <input type="checkbox" name="confirmReplace" className="mt-0.5 size-4 accent-[var(--accent)]" required />
               Replace the current App and its webhook secret
             </label>
             <TextField id={`${id}-password`} name="password" label="Current password" type="password" autoComplete="current-password" className="max-w-xs" />
           </div>
         )}
-        {state.error && (
-          <div className="flex flex-wrap items-center gap-2">
-            <p role="alert" className={ERROR_TEXT}>
-              {state.error}
-            </p>
-            <StepUpAction error={state.error} />
-          </div>
-        )}
+
+        <ActionError error={state.error} />
+
         <div>
-          <Button type="submit" loading={pending || state.start !== undefined}>
+          <Button type="submit" variant="primary" loading={pending || state.start !== undefined}>
+            {!pending && state.start === undefined && <GithubMark />}
             {state.start ? "Opening GitHub…" : "Connect GitHub"}
           </Button>
         </div>

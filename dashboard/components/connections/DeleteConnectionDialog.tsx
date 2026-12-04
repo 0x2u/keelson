@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { deleteConnectionAction } from "@/app/connections-actions";
 import { reportOutcome } from "@/components/connections/report";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ConfirmDialog } from "@/components/kit/actions";
 import { connectionRef, usersSentence, type ConnectionRow } from "@/lib/connections-core";
 
 /**

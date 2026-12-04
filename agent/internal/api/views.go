@@ -165,6 +165,10 @@ func (s *Server) serviceView(ctx context.Context, snap *snapshot, in model.Insta
 	}
 	if ct, ok := in.Service.Spec.(*model.Container); ok {
 		v.Health = healthOf(ct)
+		v.BuildOnly = in.BuildOnly
+		if srv := s.d.Config.Current().Server; !in.BuildOnly && ct.Build != nil && ct.Build.On != "" && (srv == nil || ct.Build.On != srv.Name) {
+			v.BuildOn = ct.Build.On
+		}
 	}
 	switch spec := in.Service.Spec.(type) {
 	case *model.Job:

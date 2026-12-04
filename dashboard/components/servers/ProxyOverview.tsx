@@ -1,17 +1,24 @@
-import Link from "next/link";
-import { ChevronDownIcon } from "lucide-react";
-import { InlineLink, TableCard } from "@/components/layout";
-import { Section, TEXT_LINK } from "@/components/servers/ledger";
-import { StatusBadge } from "@/components/status";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { Capability, ProxyView } from "@/contract/types";
+import { Fold, Version } from "@/components/servers/parts";
+import { Badge, StatusBadge, StatusText } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import { CodeBlock } from "@/components/ui/code";
+import { Stat, STAT_GROUP } from "@/components/ui/data";
+import { Callout, EmptyState } from "@/components/ui/feedback";
+import { ICONS } from "@/components/ui/icons";
+import { PageBody, Section, TextLink } from "@/components/ui/page";
+import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { serviceHref } from "@/lib/nav-core";
 import { routeDns, routeRows, routesDown, syncView } from "@/lib/proxy-view-core";
 import { serviceTitle } from "@/lib/server-containers-core";
 
-/** One host of a route, as the proxy answers to it: a name, an address or a wildcard, so plain text rather than a link. */
-function Host({ name }: { name: string }) {
-  return <span className="block font-mono text-xs break-all">{name}</span>;
+/** The configuration as indented JSON when it parses; as it came when it does not. */
+function prettyJson(text: string): string {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
 }
 
 /**
@@ -24,111 +31,97 @@ export function ProxyOverview({ proxy, capabilities }: { proxy: ProxyView; capab
   const rows = routeRows(proxy);
   const down = routesDown(proxy);
   const dns = routeDns(capabilities);
+  const hosts = proxy.routes.reduce((n, r) => n + r.hosts.length, 0);
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-sm font-medium capitalize">{proxy.type}</span>
-        {sync.status ? <StatusBadge view={sync.status} /> : <StatusBadge view={{ tone: "muted", label: "Not readable" }} />}
-        <span className="font-mono text-xs text-muted-foreground">{proxy.admin}</span>
-        <span className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
-          DNS records for routes <StatusBadge view={dns} />
-        </span>
-      </div>
-      {sync.note && (
-        <p className="max-w-prose text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">{proxy.in_sync === false ? "Out of sync." : "The live configuration is unknown."}</span> {sync.note}
-        </p>
-      )}
-
-      <Section title={`Routes${down > 0 ? ` · ${down} not running` : ""}`}>
-        {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No route yet. A service gets a route when its project&apos;s file gives it a host and its first deployment succeeds.</p>
-        ) : (
-          <TableCard>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Hosts</TableHead>
-                  <TableHead>Goes to</TableHead>
-                  <TableHead className="hidden sm:table-cell">Version</TableHead>
-                  <TableHead>State</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((r) => (
-                  <TableRow key={r.key}>
-                    <TableCell>
-                      {r.hosts.map((h) => (
-                        <Host key={h} name={h} />
-                      ))}
-                    </TableCell>
-                    <TableCell>
-                      {r.service ? (
-                        <Link href={serviceHref(r.service)} className={TEXT_LINK}>
-                          {serviceTitle(r.service)}
-                        </Link>
-                      ) : (
-                        <span className="font-mono text-xs break-all">{r.target}</span>
-                      )}
-                      <p className="text-xs text-muted-foreground">{r.kind}</p>
-                    </TableCell>
-                    <TableCell className="hidden font-mono text-xs sm:table-cell">{r.version ?? <span className="font-sans text-muted-foreground">-</span>}</TableCell>
-                    <TableCell>
-                      <StatusBadge view={r.running} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableCard>
+    <PageBody>
+      <div className="space-y-4">
+        <div className={STAT_GROUP}>
+          <Stat label="Proxy" value={<span className="capitalize">{proxy.type}</span>} hint={<span className="font-mono">{proxy.admin}</span>} />
+          <Stat label="Configuration" value={<StatusBadge view={sync.status ?? { tone: "muted", label: "Not readable" }} className="h-7 px-3 text-[13px]" />} hint="Live against what the agent generates" />
+          <Stat label="Routes" tone={down > 0 ? "danger" : undefined} value={rows.length} hint={down > 0 ? `${down} not running` : `${hosts} ${hosts === 1 ? "host" : "hosts"}, all running`} />
+          <Stat label="DNS records for routes" value={<StatusBadge view={dns} className="h-7 px-3 text-[13px]" />} hint="Created by the agent per route" />
+        </div>
+        {sync.note && (
+          <Callout tone={proxy.in_sync === false ? "warning" : "muted"} title={proxy.in_sync === false ? "Out of sync" : "The live configuration is unknown"}>
+            {sync.note}
+          </Callout>
         )}
+      </div>
+
+      <Section title="Routes" description={down > 0 ? `${down} of ${rows.length} not running.` : "The hosts the proxy answers to, and where each goes."}>
+        <Card>
+          {rows.length === 0 ? (
+            <EmptyState icon={<ICONS.route />} title="No route yet" description="A service gets a route when its project's file gives it a host and its first deployment succeeds." />
+          ) : (
+            <Table>
+              <THead>
+                <TR>
+                  <TH>Hosts</TH>
+                  <TH>Goes to</TH>
+                  <TH className="hidden sm:table-cell">Version</TH>
+                  <TH>State</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {rows.map((r) => (
+                  <TR key={r.key}>
+                    <TD>
+                      {r.hosts.map((h) => (
+                        <span key={h} className="block font-mono text-xs break-all text-fg">
+                          {h}
+                        </span>
+                      ))}
+                    </TD>
+                    <TD>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {r.service ? <TextLink href={serviceHref(r.service)}>{serviceTitle(r.service)}</TextLink> : <span className="font-mono text-xs break-all">{r.target}</span>}
+                        <Badge tone="outline">{r.kind}</Badge>
+                      </div>
+                    </TD>
+                    <TD className="hidden sm:table-cell">{r.version ? <Version value={r.version} /> : <span className="text-faint">–</span>}</TD>
+                    <TD>
+                      <StatusText view={r.running} />
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          )}
+        </Card>
       </Section>
 
       {proxy.unrouted.length > 0 && (
-        <Section title="Services without a route">
-          <TableCard>
+        <Section title="Services without a route" description="They declare a port and no route serves them yet.">
+          <Card>
             <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Service</TableHead>
-                  <TableHead>Why</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
+              <THead>
+                <TR>
+                  <TH>Service</TH>
+                  <TH>Why</TH>
+                </TR>
+              </THead>
+              <TBody>
                 {proxy.unrouted.map((u) => (
-                  <TableRow key={`${u.project}/${u.service}@${u.env}`}>
-                    <TableCell>
-                      <InlineLink href={serviceHref(u)}>{serviceTitle(u)}</InlineLink>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{u.reason}</TableCell>
-                  </TableRow>
+                  <TR key={`${u.project}/${u.service}@${u.env}`}>
+                    <TD>
+                      <TextLink href={serviceHref(u)}>{serviceTitle(u)}</TextLink>
+                    </TD>
+                    <TD className="text-muted">{u.reason}</TD>
+                  </TR>
                 ))}
-              </TableBody>
+              </TBody>
             </Table>
-          </TableCard>
+          </Card>
         </Section>
       )}
 
-      <TableCard>
-        <details className="group" data-testid="proxy-generated">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-            <span className="text-sm font-medium">Generated configuration</span>
-            <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
-          </summary>
-          <p className="px-4 pb-3 text-sm text-muted-foreground">What the agent loads into the proxy. The paths of certificate keys are replaced by the certificate&apos;s name.</p>
-          <pre className="max-h-96 overflow-auto border-t bg-muted/40 p-4 font-mono text-xs">{prettyJson(proxy.generated)}</pre>
-        </details>
-      </TableCard>
-    </div>
+      <Fold testId="proxy-generated" title="Generated configuration" summary="What the agent loads into the proxy">
+        <div className="space-y-3 p-5">
+          <p className="text-[13px] text-muted">The paths of certificate keys are replaced by the certificate&apos;s name.</p>
+          <CodeBlock value={prettyJson(proxy.generated)} label="the generated configuration" title="caddy.json" className="[&_pre]:max-h-96" />
+        </div>
+      </Fold>
+    </PageBody>
   );
-}
-
-/** The configuration as indented JSON when it parses; as it came when it does not. */
-function prettyJson(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
 }

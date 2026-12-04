@@ -77,62 +77,48 @@ function computeDiff(before: string, after: string): Diff {
   return { rows, added, removed };
 }
 
-const ROW_STYLE: Record<LineKind, string> = {
-  same: "",
-  add: "bg-success/10",
-  del: "bg-destructive/10",
-};
+const ROW: Record<LineKind, string> = { same: "", add: "bg-success-soft", del: "bg-danger-soft" };
 
 const MARKER: Record<LineKind, { symbol: string; label: string; className: string }> = {
   same: { symbol: "", label: "", className: "" },
-  add: { symbol: "+", label: "Added: ", className: "text-success" },
-  del: { symbol: "\u2212", label: "Removed: ", className: "text-destructive" },
+  add: { symbol: "+", label: "Added: ", className: "text-success-text" },
+  del: { symbol: "\u2212", label: "Removed: ", className: "text-danger-text" },
 };
 
 /**
- * A unified diff of two texts: added and removed lines with line numbers in the gutter and a +/- marker (colour is
- * never the only signal), long unchanged stretches folded.
+ * A unified diff of two texts: added and removed lines with their numbers in the gutter and a +/− marker (colour is never the
+ * only signal), long unchanged stretches folded.
  */
-export function DiffView({
-  before,
-  after,
-  identical = "No changes.",
-  className,
-}: {
-  before: string;
-  after: string;
-  /** Shown when the texts are the same. */
-  identical?: ReactNode;
-  className?: string;
-}) {
+export function DiffView({ before, after, identical = "No changes.", className }: { before: string; after: string; /** Shown when the texts are the same. */ identical?: ReactNode; className?: string }) {
   const { rows, added, removed } = useMemo(() => computeDiff(before, after), [before, after]);
 
-  if (added === 0 && removed === 0) return <p className="text-sm text-muted-foreground">{identical}</p>;
+  if (added === 0 && removed === 0) return <p className="text-[13px] text-muted">{identical}</p>;
 
   return (
-    <div className="space-y-2">
-      <p className="text-xs text-muted-foreground">
-        <span className="text-success">{added} added</span>, <span className="text-destructive">{removed} removed</span>
+    <div className="grid gap-2">
+      <p className="flex items-center gap-3 text-xs font-medium tabular">
+        <span className="text-success-text">+{added} added</span>
+        <span className="text-danger-text">−{removed} removed</span>
       </p>
-      <div className={cn("max-h-[50vh] overflow-auto rounded-md border bg-card", className)}>
+      <div className={cn("overflow-auto rounded-xl bg-sunken shadow-[inset_0_0_0_1px_var(--line-strong)]", className)}>
         <table className="w-full border-collapse font-mono text-xs leading-5">
           <caption className="sr-only">Changed lines</caption>
           <tbody>
             {rows.map((row, i) =>
               row.kind === "skip" ? (
                 <tr key={i}>
-                  <td colSpan={4} className="bg-muted/60 px-3 py-1 text-center text-muted-foreground">
-                    … {row.count} unchanged {row.count === 1 ? "line" : "lines"}
+                  <td colSpan={4} className="bg-raised/60 px-3 py-1 text-center font-sans text-faint">
+                    {row.count} unchanged {row.count === 1 ? "line" : "lines"}
                   </td>
                 </tr>
               ) : (
-                <tr key={i} className={ROW_STYLE[row.kind]}>
-                  <td className="w-10 min-w-10 select-none px-2 text-right align-top text-muted-foreground tabular-nums">{row.oldNo}</td>
-                  <td className="w-10 min-w-10 select-none border-r px-2 text-right align-top text-muted-foreground tabular-nums">{row.newNo}</td>
-                  <td className={cn("w-5 select-none px-1 text-center align-top", MARKER[row.kind].className)}>
+                <tr key={i} className={ROW[row.kind]}>
+                  <td className="w-10 min-w-10 px-2 text-right align-top text-faint tabular select-none">{row.oldNo}</td>
+                  <td className="w-10 min-w-10 border-r px-2 text-right align-top text-faint tabular select-none">{row.newNo}</td>
+                  <td className={cn("w-5 px-1 text-center align-top select-none", MARKER[row.kind].className)}>
                     <span aria-hidden>{MARKER[row.kind].symbol}</span>
                   </td>
-                  <td className="whitespace-pre-wrap break-all px-2 align-top">
+                  <td className="px-2 align-top break-all whitespace-pre-wrap text-fg">
                     <span className="sr-only">{MARKER[row.kind].label}</span>
                     {row.text}
                   </td>

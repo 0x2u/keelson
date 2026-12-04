@@ -1,14 +1,15 @@
 "use client";
 
+import { FlaskConicalIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { testConnectionAction } from "@/app/connections-actions";
+import { toastActionError } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
-import { toastActionError } from "@/components/unlock";
 
 /** Tests a connection with the secrets the dashboard holds. A type with no test says so; it is not an error. */
-export function TestConnectionButton({ type, name }: { type: string; name: string }) {
+export function TestConnectionButton({ type, name, size = "xs" }: { type: string; name: string; size?: "xs" | "sm" }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
@@ -29,7 +30,8 @@ export function TestConnectionButton({ type, name }: { type: string; name: strin
   }
 
   return (
-    <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => void test()}>
+    <Button type="button" variant="ghost" size={size} loading={pending} onClick={() => void test()}>
+      <FlaskConicalIcon aria-hidden />
       {pending ? "Testing…" : "Test"}
     </Button>
   );

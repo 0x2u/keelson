@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { checkReleaseAction } from "@/app/release-actions";
-import { toastActionError } from "@/components/unlock";
+import { toastActionError } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
 
 /** Asks GitHub again which release is the latest (the dashboard asks once a day by itself), then shows what it found. */
@@ -31,7 +31,7 @@ export function CheckNowButton() {
   }
 
   return (
-    <Button type="button" variant="outline" size="sm" loading={pending} onClick={() => void check()}>
+    <Button type="button" size="sm" loading={pending} onClick={() => void check()}>
       <RefreshCwIcon />
       Check now
     </Button>

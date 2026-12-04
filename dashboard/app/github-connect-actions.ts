@@ -5,7 +5,7 @@ import { audit } from "@/lib/auth/store";
 import { confirmPassword } from "@/lib/auth/confirm";
 import { invalidateInstalledRepos } from "@/lib/github-app";
 import { connectBase, createConnectState } from "@/lib/github-connect";
-import { buildManifest, isOrgLogin, manifestFormAction, validAppName } from "@/lib/github-connect-core";
+import { buildManifest, defaultAppName, isOrgLogin, manifestFormAction, validAppName } from "@/lib/github-connect-core";
 import { githubAppSummary } from "@/lib/integrations";
 import { clientInfo, currentSession, requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
@@ -38,7 +38,7 @@ export async function startGithubConnectAction(_prev: ConnectState, form: FormDa
   const session = await currentSession();
   if (!session) return { error: "Your session ended. Sign in again." };
 
-  const name = validAppName(text(form, "name"));
+  const name = validAppName(text(form, "name") || defaultAppName());
   if (name === null) return { error: "Give the App a name of 1 to 34 characters." };
   const org = text(form, "account") === "org" ? text(form, "org") : null;
   if (org !== null && !isOrgLogin(org)) return { error: "That is not an organization name: use its login, the last part of github.com/<organization>." };

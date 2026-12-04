@@ -2,6 +2,7 @@ import "server-only";
 import { agentFor, type AgentClient } from "@/lib/agent";
 import type { ApiToken } from "@/lib/api-tokens-core";
 import { audit } from "@/lib/auth/store";
+import { handoffHost } from "@/lib/handoff";
 import { sourceFor } from "@/lib/ops/source-for";
 import type { OpsContext } from "@/lib/ops/context";
 import type { ServerCredentials } from "@/lib/servers";
@@ -30,5 +31,6 @@ export function tokenContext(server: ServerCredentials, token: ApiToken, ip: str
     scope: token.scope,
     audit: (e) => audit(e.event, e.detail, ip, e.actor),
     sourceFor: sourceFor(server.id),
+    handoff: handoffHost(),
   };
 }

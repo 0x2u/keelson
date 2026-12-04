@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
-import { PageSection } from "@/components/layout";
-import { UsedConnections } from "@/components/projects/ConnectionsTab";
-import { RecipeView } from "@/components/projects/RecipeView";
-import { SecretsPanel } from "@/components/projects/SecretsPanel";
-import { servicePage } from "@/components/projects/service-page";
-import { serviceTabHref } from "@/components/projects/ServiceNav";
-import { clientOf, loadCapabilities, loadSecrets, orFallback } from "@/lib/project-data";
+import { HeaderActions } from "@/components/service/header-actions";
+import { serviceTabHref } from "@/components/service/nav";
+import { Recipe } from "@/components/service/Recipe";
+import { SecretsPanel } from "@/components/service/SecretsPanel";
+import { servicePage } from "@/components/service/service-page";
+import { UsedConnections } from "@/components/service/UsedConnections";
+import { PageBody, Section } from "@/components/ui/page";
+import { projectTabHref } from "@/lib/nav-core";
+import { clientOf, loadCapabilities, loadSecrets, loadServiceDeployments, orFallback } from "@/lib/project-data";
 import { serviceConnections } from "@/lib/project-view-core";
 import { secretsPanel } from "@/lib/secrets-panel-core";
 import { plannedPhases, publishTargets, recipeTriggers, stepTypes } from "@/lib/service-view-core";
@@ -21,28 +23,39 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 /** How a service is set up: its variables and secrets, the connections it takes, what starts a deployment and what one goes through. */
 export default function ServiceConfigurationPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  return servicePage(params, searchParams, "configuration", async ({ query, serverId, snapshot, placement, chosen, view, ref, canDeploy }) => {
+  return servicePage(params, searchParams, "configuration", async (ctx) => {
+    const { query, serverId, snapshot, placement, chosen, view, ref, canDeploy } = ctx;
     const client = clientOf(serverId);
-    const [capabilities, secrets, lastDeployment] = await Promise.all([
+    const [capabilities, secrets, lastDeployment, deployments] = await Promise.all([
       loadCapabilities(serverId),
       loadSecrets(serverId, ref.project),
       view.last_deployment && client ? orFallback(client.get("GET /v2/deployments/{id}", { params: { id: view.last_deployment.id } }), undefined) : Promise.resolve(undefined),
+      loadServiceDeployments(serverId, ref),
     ]);
     const server = Array.isArray(query.server) ? query.server[0] : query.server;
     const panel = secretsPanel({ ref, env: chosen.env, declared: placement.project.secrets, infos: secrets, stale: view.stale });
     return {
+      actions: <HeaderActions ctx={ctx} deployments={deployments} />,
       children: (
-        <div className="space-y-10">
-          <PageSection title="Variables and secrets">
-            <SecretsPanel serverId={serverId} project={ref.project} panel={panel} declared={placement.project.secrets} baseHash={placement.project.hash} canEdit={canDeploy} redeployHref={`${serviceTabHref(ref, "overview", server)}&deploy=1`} />
-          </PageSection>
-          <PageSection title="Connections used">
+        <PageBody>
+          <Section title="Variables and secrets" description="What the service reads at run time, where each value comes from and which one wins.">
+            <SecretsPanel serverId={serverId} project={ref.project} panel={panel} declared={placement.project.secrets} baseHash={placement.project.hash} canEdit={canDeploy} redeployHref={`${serviceTabHref(ref, "configuration", server)}&deploy=1`} />
+          </Section>
+          <Section title="Connections used" description="What it takes from outside its definition, and whether this server holds it.">
             <UsedConnections items={serviceConnections(view, snapshot.connections)} />
-          </PageSection>
-          <PageSection title="Recipe">
-            <RecipeView manual={view.triggers.manual} triggers={recipeTriggers(view.triggers, capabilities)} phases={plannedPhases(lastDeployment)} steps={stepTypes(capabilities)} publish={publishTargets(view.kind, capabilities)} />
-          </PageSection>
-        </div>
+          </Section>
+          <Section title="Recipe" description="What starts a deployment, and what one goes through.">
+            <Recipe
+              manual={view.triggers.manual}
+              triggers={recipeTriggers(view.triggers, capabilities)}
+              phases={plannedPhases(lastDeployment)}
+              steps={stepTypes(capabilities)}
+              publish={publishTargets(view.kind, capabilities)}
+              env={view.env}
+              editHref={projectTabHref(ref.project, "config")}
+            />
+          </Section>
+        </PageBody>
       ),
     };
   });

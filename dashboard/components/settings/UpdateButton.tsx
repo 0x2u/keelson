@@ -1,11 +1,12 @@
 "use client";
 
-import { ArrowUpCircleIcon, Loader2Icon } from "lucide-react";
+import { ArrowUpCircleIcon, LoaderCircleIcon } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 import { requestUpdateAction } from "@/app/update-actions";
-import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ConfirmDialog } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
 import { busy, parsePayload, updateView, type FetchResult, type UpdateView } from "@/lib/updater-core";
+import { cn } from "@/lib/utils";
 
 const POLL_MS = 2000;
 const FETCH_TIMEOUT_MS = 5000;
@@ -93,21 +94,21 @@ export function UpdateButton({ tag }: { tag: string }) {
   if (run !== null) {
     const kind = view?.kind ?? "waiting";
     const ended = view !== null && !view.polling;
+    const bad = kind === "failed" || kind === "stalled" || kind === "rolled_back";
     return (
-      <div className="space-y-2" role="status" data-testid="update-progress" data-kind={kind}>
-        <p className={`flex items-center gap-2 text-sm ${kind === "failed" || kind === "stalled" ? "text-destructive" : ""}`}>
-          {!ended && <Loader2Icon className="size-4 animate-spin" aria-hidden />}
+      <div className="flex flex-wrap items-center gap-3" role="status" data-testid="update-progress" data-kind={kind}>
+        <p className={cn("flex items-center gap-2 text-[13px] font-medium", bad ? "text-danger-text" : kind === "done" ? "text-success-text" : "text-fg")}>
+          {!ended && <LoaderCircleIcon className="size-4 animate-spin" aria-hidden />}
           {view?.text ?? "Waiting for the host to start the update…"}
         </p>
         {kind === "done" && (
-          <Button type="button" size="sm" onClick={() => window.location.reload()}>
+          <Button type="button" variant="primary" size="sm" onClick={() => window.location.reload()}>
             Reload
           </Button>
         )}
         {ended && kind !== "done" && (
           <Button
             type="button"
-            variant="outline"
             size="sm"
             onClick={() => {
               setRun(null);
@@ -129,7 +130,7 @@ export function UpdateButton({ tag }: { tag: string }) {
         setOpen(next);
       }}
       trigger={
-        <Button type="button" size="sm" data-testid="update-button">
+        <Button type="button" variant="primary" size="sm" data-testid="update-button">
           <ArrowUpCircleIcon />
           Update to {tag}
         </Button>

@@ -1,5 +1,5 @@
-import { TableCardSkeleton } from "@/components/ServerSkeleton";
+import { TableTabSkeleton } from "@/components/servers/ServerSkeleton";
 
 export default function Loading() {
-  return <TableCardSkeleton label="Loading containers" />;
+  return <TableTabSkeleton label="Loading the containers" sections={2} rows={4} />;
 }

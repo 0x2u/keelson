@@ -1,20 +1,23 @@
 import type { Metadata } from "next";
-import { PageHeader } from "@/components/page-header";
 import { RetentionList } from "@/components/settings/RetentionList";
+import { MetaItem, PageBody, PageHeader } from "@/components/ui/page";
 import { loadRetentionPage } from "@/lib/retention-load";
 
 export const metadata: Metadata = { title: "Retention" };
 export const dynamic = "force-dynamic";
 
 export default async function RetentionPage() {
+  const views = await loadRetentionPage();
   return (
     <>
       <PageHeader
-        breadcrumbs={[{ label: "Settings", href: "/settings" }, { label: "Retention" }]}
         title="Retention"
         description="Nothing is kept forever. Each server decides how many deployments, and how long logs, artifacts and stats, stay: the policy in force and the room history takes, with the form that changes it in the server's file."
+        meta={views.length > 0 ? <MetaItem>{views.length === 1 ? "1 server" : `${views.length} servers`}</MetaItem> : undefined}
       />
-      <RetentionList views={await loadRetentionPage()} />
+      <PageBody>
+        <RetentionList views={views} />
+      </PageBody>
     </>
   );
 }

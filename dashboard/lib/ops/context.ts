@@ -1,5 +1,6 @@
 import type { Ref, SourceRef } from "@/contract/types";
 import type { AgentClient } from "@/lib/agent";
+import type { Handoff } from "@/lib/handoff-core";
 import type { OpResult } from "@/lib/ops/result";
 import { forbidden } from "@/lib/ops/result";
 
@@ -15,6 +16,30 @@ export interface OpAuditEntry {
   detail: string;
   /** "dashboard" for the operator signed in, "token:<name>" for an API token. */
   actor: string;
+}
+
+/** A commit to build on another server and deploy where the service runs. */
+export interface HandoffRequest {
+  /** The server that runs the service: the context's own. */
+  serving: { id: string; name: string };
+  /** The name `build.on` gives: the server that builds. */
+  builder: string;
+  ref: Ref;
+  sha: string;
+  branch?: string;
+  trigger: string;
+  committedAt?: string;
+  actor: string;
+  /** A repeat of the same request is answered with the handoff it began. */
+  idempotencyKey?: string;
+}
+
+/** What carries a build from one server to another (lib/handoff.ts). Absent where nothing can: a service that builds elsewhere is then refused. */
+export interface HandoffHost {
+  /** Checks the builder, starts the build on it and records the handoff, all before answering; or refuses having done nothing. */
+  start(request: HandoffRequest): Promise<OpResult<Handoff>>;
+  /** Stops a handoff of a service of this server that has not yet been handed to its deployment. */
+  cancel(id: string, serving: { id: string; name: string }): Promise<OpResult<Handoff>>;
 }
 
 /**
@@ -34,6 +59,8 @@ export interface OpsContext {
    * connection): the agent then builds from the project's source directory or refuses with its own reason.
    */
   sourceFor?: (ref: Ref, sha: string) => Promise<SourceRef | undefined>;
+  /** Hands a commit of a service that builds on another server (`build.on`) to the server that builds it. */
+  handoff?: HandoffHost;
 }
 
 /** Refuses an operation the credential's scope does not cover, naming the scope it needs. */

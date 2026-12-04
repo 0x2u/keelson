@@ -1,9 +1,11 @@
 "use server";
 
 import type { Deployment, Ref } from "@/contract/types";
+import type { Handoff } from "@/lib/handoff-core";
 import { deploymentHref, projectHref } from "@/lib/nav-core";
 import { runOp } from "@/lib/ops/action";
 import { approve, cancel, deploy, promote, reject, retry, rollback } from "@/lib/ops/deployments";
+import { cancelHandoff } from "@/lib/ops/handoffs";
 import type { ActionOutcome } from "@/lib/ops/outcome";
 import { deployBodyOf, type DeployMode } from "@/lib/service-view-core";
 import { requireSession } from "@/lib/session";
@@ -14,7 +16,7 @@ import { requireSession } from "@/lib/session";
 
 const after = (ref: Pick<Ref, "project">, id?: string) => ({ refresh: [{ kind: "project" as const, project: ref.project }], paths: [projectHref(ref.project), ...(id ? [deploymentHref(id)] : [])] });
 
-export async function deployAction(serverId: string, ref: Ref, mode: DeployMode, value: string, branch?: string): Promise<ActionOutcome<Deployment>> {
+export async function deployAction(serverId: string, ref: Ref, mode: DeployMode, value: string, branch?: string): Promise<ActionOutcome<Deployment | Handoff>> {
   await requireSession();
   return runOp(serverId, (ctx) => deploy(ctx, { ref, ...deployBodyOf(mode, value), ...(branch ? { branch } : {}) }), after(ref));
 }
@@ -48,4 +50,10 @@ export async function approveAction(serverId: string, project: string, id: strin
 export async function rejectAction(serverId: string, project: string, id: string, comment?: string): Promise<ActionOutcome<Deployment>> {
   await requireSession();
   return runOp(serverId, (ctx) => reject(ctx, { id, comment }), after({ project }, id));
+}
+
+/** Stops a build handed to another server that has not reached the serving server yet: the serving server keeps serving what it serves. */
+export async function cancelHandoffAction(serverId: string, project: string, id: string): Promise<ActionOutcome<Handoff>> {
+  await requireSession();
+  return runOp(serverId, (ctx) => cancelHandoff(ctx, { id }), { refresh: [{ kind: "project", project }], paths: [projectHref(project)] });
 }

@@ -1,11 +1,16 @@
-import { PageSkeleton } from "@/components/ServerSkeleton";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton } from "@/components/ui/feedback";
 
-/** Shaped like the environments page: heading, then the version matrix. */
 export default function Loading() {
   return (
-    <PageSkeleton label="Loading environments" breadcrumbs={false}>
-      <Skeleton className="h-52 rounded-lg" />
-    </PageSkeleton>
+    <div aria-busy aria-label="Loading environments" className="space-y-8">
+      <div className="space-y-2">
+        <Skeleton className="h-3 w-16" />
+        <Skeleton className="h-7 w-44" />
+        <Skeleton className="h-4 w-96 max-w-full" />
+      </div>
+      <Skeleton className="h-8 w-80 max-w-full rounded-lg" />
+      <Skeleton className="h-80 rounded-xl" />
+      <Skeleton className="h-40 rounded-xl" />
+    </div>
   );
 }

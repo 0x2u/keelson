@@ -90,12 +90,13 @@ describe("the proxy, without a session", () => {
     for (const p of ["/settings/integrations", "/settings/integrations?github=other", "/settings/security?github=installed"]) expect((await ask(p)).status, p).toBe(307);
   });
 
-  it("lets forms post to github.com on the Integrations page only", async () => {
+  it("lets forms post to github.com on the two pages that offer Connect GitHub only", async () => {
     const formAction = async (p: string) => (await ask(p)).headers.get("content-security-policy")!.split("; ").find((d) => d.startsWith("form-action "));
     const cookie = await signToken("session", { sid: "x" }, 60);
     const withCookie = async (p: string) =>
       (await proxy(new NextRequest(`http://dash.example.com${p}`, { headers: { cookie: `${SESSION_COOKIE}=${cookie}` } }))).headers.get("content-security-policy")!.split("; ").find((d) => d.startsWith("form-action "));
     expect(await withCookie("/settings/integrations")).toBe("form-action 'self' https://github.com");
+    expect(await withCookie("/settings/connections")).toBe("form-action 'self' https://github.com");
     expect(await withCookie("/settings/security")).toBe("form-action 'self'");
     expect(await formAction("/login")).toBe("form-action 'self'");
   });

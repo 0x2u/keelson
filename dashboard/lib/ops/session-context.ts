@@ -1,6 +1,7 @@
 import "server-only";
 import { agentFor } from "@/lib/agent";
 import { audit } from "@/lib/auth/store";
+import { handoffHost } from "@/lib/handoff";
 import { sourceFor } from "@/lib/ops/source-for";
 import type { OpsContext } from "@/lib/ops/context";
 import { getCredentials } from "@/lib/servers";
@@ -22,5 +23,6 @@ export async function sessionContext(serverId: string): Promise<OpsContext | und
     scope: "config",
     audit: (e) => audit(e.event, e.detail, ip, e.actor === "dashboard" ? undefined : e.actor),
     sourceFor: sourceFor(serverId),
+    handoff: handoffHost(),
   };
 }

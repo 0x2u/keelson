@@ -45,6 +45,12 @@ var (
 	ErrNoVersion = errors.New("no such version was built or received here")
 	// ErrNoBuild: the service has no build block, or this agent cannot build.
 	ErrNoBuild = errors.New("the service has no build block or this agent cannot build")
+	// ErrBuildOnly: this server only builds the service (another server runs it, `build.on` names this one): only a
+	// commit can be deployed here, and the deployment ends when the image is built. Nothing else is done to the service.
+	ErrBuildOnly = errors.New("this server only builds this service")
+	// ErrBuiltElsewhere: the service says another server builds it (`build.on`), so this one does not build its commits:
+	// the builder builds, the image is handed over, and then a version is deployed here.
+	ErrBuiltElsewhere = errors.New("this service is built on another server")
 	// ErrShuttingDown: the agent is stopping and starts nothing new.
 	ErrShuttingDown = errors.New("the agent is shutting down")
 	// ErrNotPending: the deployment is not waiting for anything any more.

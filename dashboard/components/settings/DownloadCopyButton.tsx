@@ -4,7 +4,7 @@ import { DownloadIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { toastActionError } from "@/components/unlock";
+import { toastActionError } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
 
 /** The name the server gave the file ("keelson-dashboard-20261102-120000.db"), from its Content-Disposition. */
@@ -45,7 +45,7 @@ export function DownloadCopyButton({ label = "Download a copy" }: { label?: stri
   }
 
   return (
-    <Button type="button" loading={pending} onClick={() => void download()}>
+    <Button type="button" variant="primary" loading={pending} onClick={() => void download()}>
       <DownloadIcon />
       {label}
     </Button>

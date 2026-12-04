@@ -23,6 +23,13 @@ export function contentSecurityPolicy(nonce: string, dev = false, formTargets: s
     .join("; ");
 }
 
+/**
+ * The pages whose forms may post to github.com: the ones that render "Connect GitHub" (GithubConnectForm), which sends the App
+ * manifest there. Every other page keeps `form-action 'self'`. tests/csp-github-pages.test.ts walks the imports of every page
+ * and fails when a page that can show the form is not in this list, so a new place for it cannot be blocked unseen.
+ */
+export const GITHUB_FORM_PAGES: readonly string[] = ["/settings/integrations", "/settings/connections"];
+
 /** A fresh nonce: 128 random bits, base64. */
 export function newNonce(): string {
   return btoa(crypto.randomUUID());

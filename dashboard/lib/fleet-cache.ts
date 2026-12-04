@@ -369,6 +369,11 @@ export async function refreshServer(serverId: string, refresh: readonly Refresh[
   await sync().feeds.get(serverId)?.refresh(refresh);
 }
 
+/** Tells the pages that show a server that something about it changed which no agent says: a handoff of a build moved on (lib/handoff.ts). */
+export function announceChange(serverId: string, slices: Slice[]): void {
+  for (const l of fleet().listeners) l({ serverId, slices });
+}
+
 /** Calls `listener` at every change of any snapshot; returns the function that stops it. */
 export function subscribeFleet(listener: Listener): () => void {
   const { listeners } = sync();

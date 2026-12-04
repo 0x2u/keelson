@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
-import { ConfigTab } from "@/components/projects/ConfigTab";
+import { ProjectConfigPanel } from "@/components/config/ConfigPanels";
 import { projectTabPage } from "@/components/projects/project-tab-page";
-import { Notice } from "@/components/states";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/feedback";
+import { ICONS } from "@/components/ui/icons";
+import { PageBody } from "@/components/ui/page";
 import { loadProjectFile } from "@/lib/project-data";
 
 export const dynamic = "force-dynamic";
@@ -10,10 +13,20 @@ export async function generateMetadata({ params }: { params: Promise<{ project: 
   return { title: `Configuration · ${(await params).project}` };
 }
 
+/** The project's file as text: edited with the agent's live check, its versions, and the deletion of the project. */
 export default function ProjectConfigPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return projectTabPage(params, searchParams, "config", async ({ placement, canDeploy }) => {
     const file = await loadProjectFile(placement.server.id, placement.project.name);
-    if (!file) return <Notice title="The file could not be read">{placement.server.name} did not give this project&apos;s file. Try again in a moment.</Notice>;
-    return <ConfigTab serverId={placement.server.id} project={placement.project.name} doc={file.doc} versions={file.versions} volumes={placement.project.volumes} canEdit={canDeploy} />;
+    return (
+      <PageBody>
+        {file ? (
+          <ProjectConfigPanel serverId={placement.server.id} project={placement.project.name} doc={file.doc} versions={file.versions} volumes={placement.project.volumes} canEdit={canDeploy} />
+        ) : (
+          <Card>
+            <EmptyState icon={<ICONS.config />} title="The file could not be read" description={`${placement.server.name} did not give this project's file. Try again in a moment.`} />
+          </Card>
+        )}
+      </PageBody>
+    );
   });
 }

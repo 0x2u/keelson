@@ -1,33 +1,60 @@
-import type { ReactNode } from "react";
-import { CodeBlock } from "@/components/servers/install-outcome";
-import { INSTALL_DIR, INSTALL_WITH_DOMAIN } from "@/lib/public-url-help-core";
+"use client";
+
+import { useId, useState, type ReactNode } from "react";
+import { Disclosure, Step, Steps } from "@/components/connections/parts";
+import { Code, CodeBlock } from "@/components/ui/code";
+import { TextField } from "@/components/ui/form";
+import { cleanDomain, INSTALL_DIR, installWithDomain } from "@/lib/public-url-help-core";
 
 /**
- * What to do when the dashboard has no https address (`KEELSON_PUBLIC_URL`): why a feature needs one, the two ways to
- * give it one (the installer's `--domain`, or the operator's own proxy and `dashboard.env`), and what still works without.
+ * What to do when the dashboard has no https address (`KEELSON_PUBLIC_URL`): why a feature needs one, then the one thing to
+ * do. Type the domain and the command comes back with it filled in, nothing to edit; the proxy of your own is one fold away.
  */
 export function PublicUrlHelp({ why, without }: { why: ReactNode; without?: ReactNode }) {
+  const id = useId();
+  const [typed, setTyped] = useState("");
+  const domain = cleanDomain(typed);
+
   return (
-    <div className="space-y-3 text-sm">
-      <p>{why}</p>
-      <div className="space-y-1.5">
-        <p className="font-medium">With the install script</p>
-        <p>
-          Point a DNS name at this machine (ports 80 and 443 open), then run the installer again with it. It keeps your data and puts Caddy in front, which gets the certificate:
+    <div className="grid min-w-0 gap-5 text-[13px] leading-5">
+      <p className="text-muted">{why}</p>
+      <Steps>
+        <Step>
+          <p className="mb-3 font-medium text-fg">Choose the address</p>
+          <TextField
+            id={`${id}-domain`}
+            label="Your domain"
+            hint="A name you own, such as keelson.example.com. Point a DNS record (type A) for it at this machine, and keep ports 80 and 443 open: that is how the certificate is issued."
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder="keelson.example.com"
+            error={typed.trim() !== "" && domain === null ? "Give the name only: letters, digits, dots and dashes, with at least one dot (no https://, no port)." : undefined}
+            autoCapitalize="none"
+            autoCorrect="off"
+            mono
+            className="max-w-sm"
+          />
+        </Step>
+        <Step>
+          <p className="mb-3 font-medium text-fg">Run this on the machine that hosts the dashboard</p>
+          {/* min-w-0 grid track: a long command scrolls inside its block instead of widening the page */}
+          <div className="grid min-w-0">
+            {domain ? (
+              <CodeBlock value={installWithDomain(domain)} label="the command" />
+            ) : (
+              <p className="rounded-xl border border-dashed border-line-strong px-4 py-3 text-faint">The command appears here once you type your domain.</p>
+            )}
+          </div>
+          <p className="mt-2 text-muted">It keeps your data and puts Caddy in front, which gets and renews the certificate. Then open the dashboard at the new address.</p>
+        </Step>
+      </Steps>
+      <Disclosure variant="inline" summary="I already have my own https proxy" contentClassName="pt-2 pl-5.5">
+        <p className="text-muted">
+          Add <Code>KEELSON_PUBLIC_URL=https://keelson.example.com</Code> to <Code>{INSTALL_DIR}/dashboard.env</Code>, then run <Code>docker compose up -d</Code> in{" "}
+          <Code>{INSTALL_DIR}</Code>.
         </p>
-        {/* w-0 min-w-full: the long command scrolls inside its block instead of widening the notice's grid track */}
-        <div className="w-0 min-w-full">
-          <CodeBlock value={INSTALL_WITH_DOMAIN} label="Copy the command" />
-        </div>
-      </div>
-      <div className="space-y-1.5">
-        <p className="font-medium">Or behind your own https proxy</p>
-        <p>
-          Add <code className="font-mono text-xs">KEELSON_PUBLIC_URL=https://keelson.example.com</code> to <code className="font-mono text-xs">{INSTALL_DIR}/dashboard.env</code>, then run{" "}
-          <code className="font-mono text-xs">docker compose up -d</code> in <code className="font-mono text-xs">{INSTALL_DIR}</code>.
-        </p>
-      </div>
-      {without !== undefined && <p className="text-muted-foreground">{without}</p>}
+      </Disclosure>
+      {without !== undefined && <p className="text-muted">{without}</p>}
     </div>
   );
 }

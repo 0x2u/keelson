@@ -1,13 +1,22 @@
-import { FormCardSkeleton, PageSkeleton } from "@/components/ServerSkeleton";
+import { Skeleton } from "@/components/ui/feedback";
 
-/** Shaped like integrations: heading with the New project action, then one card per service. */
+/** Shaped like integrations: the heading, the GitHub card, the Cloudflare card, then the folded manual setup. */
 export default function Loading() {
   return (
-    <PageSkeleton label="Loading integrations" action>
-      <div className="grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-6">
-        <FormCardSkeleton fields={2} />
-        <FormCardSkeleton fields={2} />
+    <div aria-busy aria-label="Loading integrations" className="space-y-8">
+      <div className="flex items-center gap-4">
+        <Skeleton className="size-11 rounded-xl" />
+        <div className="space-y-2">
+          <Skeleton className="h-3 w-20" />
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-3.5 w-96 max-w-[60vw]" />
+        </div>
       </div>
-    </PageSkeleton>
+      <div className="space-y-6">
+        <Skeleton className="h-80 rounded-xl" />
+        <Skeleton className="h-64 rounded-xl" />
+        <Skeleton className="h-20 rounded-xl" />
+      </div>
+    </div>
   );
 }

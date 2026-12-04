@@ -1,8 +1,6 @@
 "use client";
 
-import { FieldShell, describeField, TextField } from "@/components/forms/fields";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { describeField, Field, Input, Select, TextField } from "@/components/ui/form";
 import { describeSchedule, scheduleError } from "@/lib/cron-describe";
 
 type SchedulePreset = "every5" | "hourly" | "daily" | "custom";
@@ -63,50 +61,25 @@ function presetOf(schedule: string): SchedulePreset {
 }
 
 /** A cron schedule: a preset, a time of day, or the expression itself, with a plain-language reading under it. */
-export function ScheduleField({
-  id,
-  value,
-  onChange,
-  onBlur,
-  error,
-}: {
-  id: string;
-  value: string;
-  onChange: (value: string) => void;
-  onBlur: () => void;
-  error: string | undefined;
-}) {
+export function ScheduleField({ id, value, onChange, onBlur, error }: { id: string; value: string; onChange: (value: string) => void; onBlur: () => void; error: string | undefined }) {
   const preset = presetOf(value);
   const time = dailyTime(value);
   const preview = scheduleError(value) === null ? describeSchedule(value) : "";
+  const described = describeField(id, true, error);
   return (
-    <FieldShell
-      id={id}
-      label="Schedule"
-      required
-      help="A cron expression (minute hour day-of-month month weekday), @hourly, @daily, or @every followed by a duration such as 15m."
-      error={error}
-    >
+    <Field id={id} label="Schedule" required hint="A cron expression (minute hour day-of-month month weekday), @hourly, @daily, or @every followed by a duration such as 15m." error={error}>
       <div className="flex flex-wrap items-center gap-2">
         <Select
+          aria-label="Schedule preset"
+          className="w-60"
           value={preset}
+          options={PRESETS}
           onValueChange={(next) => {
             if (next === "every5") onChange("*/5 * * * *");
             if (next === "hourly") onChange("0 * * * *");
             if (next === "daily" && time === null) onChange("0 3 * * *");
           }}
-        >
-          <SelectTrigger className="w-60" aria-label="Schedule preset">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {PRESETS.map((p) => (
-              <SelectItem key={p.value} value={p.value}>
-                {p.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
         {preset === "daily" && (
           <Input
             type="time"
@@ -121,49 +94,38 @@ export function ScheduleField({
         )}
       </div>
       <Input
+        {...described}
+        aria-describedby={`${id}-hint ${id}-preview${error ? ` ${id}-error` : ""}`}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
         placeholder="*/5 * * * *  or  @every 15m"
         autoComplete="off"
         spellCheck={false}
-        className="font-mono"
-        {...describeField(id, true, error)}
-        aria-describedby={`${id}-help ${id}-preview${error ? ` ${id}-error` : ""}`}
+        className="font-mono text-[13px]"
       />
-      <p id={`${id}-preview`} aria-live="polite" className="min-h-5 text-sm font-medium">
+      <p id={`${id}-preview`} aria-live="polite" className="min-h-5 text-[13px] font-medium text-fg">
         {preview}
       </p>
-    </FieldShell>
+    </Field>
   );
 }
 
 /** An IANA time zone with suggestions. */
-export function TimezoneField({
-  id,
-  value,
-  onChange,
-  onBlur,
-  error,
-}: {
-  id: string;
-  value: string;
-  onChange: (value: string) => void;
-  onBlur: () => void;
-  error: string | undefined;
-}) {
+export function TimezoneField({ id, value, onChange, onBlur, error }: { id: string; value: string; onChange: (value: string) => void; onBlur: () => void; error: string | undefined }) {
   return (
     <>
       <TextField
         id={id}
         label="Time zone"
-        help="An IANA name such as Europe/Paris. The schedule is read in this zone."
+        hint="An IANA name such as Europe/Paris. The schedule is read in this zone."
         error={error}
         value={value}
-        onChange={onChange}
+        onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
         list={`${id}-zones`}
         placeholder="UTC"
+        autoComplete="off"
         mono
       />
       <datalist id={`${id}-zones`}>

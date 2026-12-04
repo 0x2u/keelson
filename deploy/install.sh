@@ -347,12 +347,13 @@ else
   say "Installed Keelson $version"
 fi
 say ""
-say "  Open:   $url"
 if [ -n "$token_line" ]; then
-  say "  Token:  ${token_line#Keelson setup token: }"
+  setup_token=${token_line#Keelson setup token: }
+  say "  Open:   $url/setup#token=$setup_token"
+  say "  Token:  $setup_token   (already in the link above; only needed if you open $url yourself)"
   say ""
   say "Next:"
-  say "  1. Open the address above. The first page asks for the token and for a password."
+  say "  1. Open the link above and choose a password. Nothing to copy: the link carries the token."
   say "  2. Download your recovery file when it offers it and keep it somewhere safe, apart from this server."
   say "     It holds the master key; without it a lost data volume cannot be read again."
   say "  3. Then add your first server (Servers, Add server). The command it shows carries this dashboard's address,"
@@ -361,6 +362,7 @@ if [ -n "$token_line" ]; then
   say "       - another machine: first re-run this script with --domain keelson.example.com (or put the dashboard"
   say "         behind your own public https address). An SSH tunnel is not enough for that."
 else
+  say "  Open:   $url"
   say ""
   say "No setup token in the log: Keelson is already set up, so sign in at the address above."
   say "(To see what it logged: cd $dir && docker compose logs dashboard)"

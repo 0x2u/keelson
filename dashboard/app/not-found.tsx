@@ -1,29 +1,19 @@
-import { CompassIcon } from "lucide-react";
 import Link from "next/link";
-import { AuthShell } from "@/components/AuthShell";
-import { EmptyState } from "@/components/states";
+import { KeelsonTile } from "@/components/ui/brand";
 import { Button } from "@/components/ui/button";
 
-/** An address that matches no page at all (the pages of the app have their own, inside the shell). */
 export default function NotFound() {
   return (
-    <AuthShell wide>
-      <EmptyState
-        icon={CompassIcon}
-        title="Page not found"
-        action={
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button asChild size="sm">
-              <Link href="/">Back to Home</Link>
-            </Button>
-            <Button asChild size="sm" variant="outline">
-              <Link href="/projects">Projects</Link>
-            </Button>
-          </div>
-        }
-      >
-        There is no page at this address. Check it for a typo, or start from Home.
-      </EmptyState>
-    </AuthShell>
+    <main id="main" className="flex min-h-dvh flex-col items-center justify-center gap-6 px-6 text-center">
+      <KeelsonTile size="lg" />
+      <div>
+        <p className="font-mono text-sm text-faint">404</p>
+        <h1 className="mt-1 text-2xl font-semibold">Nothing here</h1>
+        <p className="mt-2 text-sm text-muted">This page does not exist.</p>
+      </div>
+      <Button variant="primary" asChild>
+        <Link href="/">Go to the dashboard</Link>
+      </Button>
+    </main>
   );
 }

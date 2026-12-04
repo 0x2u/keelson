@@ -102,9 +102,9 @@ async function readBody(request: Request): Promise<{ body: unknown } | { respons
 }
 
 /** An operation's answer as a response: nothing to say is 204, a failure keeps what the caller needs and nothing else. */
-function answer(result: OpResult<unknown>): Response {
+function answer(result: OpResult<unknown>, success = 200): Response {
   if (!result.ok) return json(statusOf(result.error), errorBody(result.error));
-  return result.value === undefined || result.value === null ? new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } }) : json(200, result.value);
+  return result.value === undefined || result.value === null ? new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } }) : json(success, result.value);
 }
 
 /** Answers one request of the API. */
@@ -134,7 +134,7 @@ export async function handle(request: Request): Promise<Response> {
     const result = await route.run(tokenContext(server, token, ip), call);
     // What a write changed is read again, so the dashboard's pages show it now and not at the next event.
     if (result.ok && !read) await refreshServer(server.id).catch((err) => console.error("api v1: refresh:", err));
-    return answer(result);
+    return answer(result, result.ok ? route.success?.(result.value) : undefined);
   } catch (err) {
     if (err instanceof AgentError) return answer(fromError(err));
     console.error("api v1:", err);

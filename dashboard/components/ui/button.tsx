@@ -1,89 +1,77 @@
-import * as React from "react"
-import { LoaderCircleIcon } from "lucide-react"
-import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "@/lib/utils"
-import { Slot } from "radix-ui"
+import { cva, type VariantProps } from "class-variance-authority";
+import { LoaderCircleIcon } from "lucide-react";
+import { Slot } from "radix-ui";
+import { Children, isValidElement, type ComponentProps } from "react";
+import { cn } from "@/lib/utils";
 
-const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+export const buttonVariants = cva(
+  [
+    "relative inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap select-none",
+    "transition-colors duration-100",
+    "outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
+    "disabled:pointer-events-none disabled:opacity-45 aria-disabled:pointer-events-none aria-disabled:opacity-45",
+    "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  ],
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
-        destructive:
-          "bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40 dark:disabled:bg-destructive/30 dark:disabled:text-white/60 dark:disabled:opacity-100",
-        outline:
-          "border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        ghost:
-          "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
-        link: "text-primary underline-offset-4 hover:underline",
+        /** The one action of a surface. */
+        primary:
+          "bg-accent text-on-accent hover:bg-accent-hover",
+        /** Every other action. */
+        secondary: "bg-surface text-fg shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-raised",
+        /** Quiet actions in toolbars and rows. */
+        ghost: "text-muted hover:bg-raised hover:text-fg",
+        /** Irreversible: removes, stops, overwrites. */
+        danger: "bg-danger text-white hover:brightness-110 dark:text-[#1a0809]",
+        /** A destructive action that is not the focus of its surface. */
+        "danger-ghost": "text-danger-text hover:bg-danger-soft",
+        link: "h-auto px-0 text-accent-text underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-4 py-2 has-[>svg]:px-3",
-        xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5",
-        lg: "h-10 rounded-md px-6 has-[>svg]:px-4",
+        xs: "h-7 rounded-md px-2 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+        sm: "h-8 px-3 text-[13px]",
+        md: "h-9 px-3.5 text-sm",
+        lg: "h-10 px-4 text-sm",
         icon: "size-9",
-        "icon-xs": "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-8",
-        "icon-lg": "size-10",
+        "icon-xs": "size-7 [&_svg:not([class*='size-'])]:size-3.5",
       },
     },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
-    },
-  }
-)
+    defaultVariants: { variant: "secondary", size: "md" },
+  },
+);
 
-/**
- * The children of a button that is busy: the leading icon (a component element, not text or a DOM node) is replaced by
- * the spinner so the button keeps its size; a button without an icon gets the spinner in front of its label.
- */
-function withSpinner(children: React.ReactNode): React.ReactNode {
-  const spinner = (
-    <LoaderCircleIcon key="spinner" aria-hidden className="animate-spin motion-reduce:animate-none" />
-  )
-  const items = React.Children.toArray(children)
-  const first = items[0]
-  if (React.isValidElement(first) && typeof first.type !== "string") {
-    return [spinner, ...items.slice(1)]
-  }
-  return [spinner, ...items]
-}
-
-function Button({
-  className,
-  variant = "default",
-  size = "default",
-  asChild = false,
-  loading = false,
-  disabled,
-  children,
-  ...props
-}: React.ComponentProps<"button"> &
+export type ButtonProps = ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
-    /** Work is in flight: the spinner replaces the leading icon, the button is disabled and aria-busy. */
-    loading?: boolean
-  }) {
-  const Comp = asChild ? Slot.Root : "button"
+    asChild?: boolean;
+    /** Busy: a spinner replaces the leading icon (or leads the label), and the button is disabled. */
+    loading?: boolean;
+  };
 
+/** A button. One `primary` per surface; `asChild` renders a link (or anything) with the same look. */
+export function Button({ className, variant, size, asChild = false, loading = false, disabled, children, ...props }: ButtonProps) {
+  const Comp = asChild ? Slot.Root : "button";
+  let content = children;
+  if (loading && !asChild) {
+    const parts = Children.toArray(children);
+    const leadingIcon = parts.length > 1 && isValidElement(parts[0]) && typeof parts[0].type !== "string";
+    content = (
+      <>
+        <LoaderCircleIcon className="animate-spin" aria-hidden />
+        {leadingIcon ? parts.slice(1) : parts}
+      </>
+    );
+  }
   return (
     <Comp
       data-slot="button"
-      data-variant={variant}
-      data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(buttonVariants({ variant, size }), className)}
+      disabled={asChild ? undefined : disabled || loading}
       aria-busy={loading || undefined}
-      disabled={loading || disabled}
       {...props}
     >
-      {loading && !asChild ? withSpinner(children) : children}
+      {content}
     </Comp>
-  )
+  );
 }
-
-export { Button, buttonVariants, withSpinner }

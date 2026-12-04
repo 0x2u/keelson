@@ -2,6 +2,8 @@ import "server-only";
 import { canSee } from "@/lib/api-tokens-core";
 import { intParam, mergeDeployments, type FleetRoute } from "@/lib/api-v1-core";
 import { recentAudit } from "@/lib/auth/store";
+import { getHandoff, listHandoffs } from "@/lib/handoff";
+import { HANDOFF_ID, HANDOFF_STATUSES, toView, type HandoffStatus } from "@/lib/handoff-core";
 import { fleetSnapshot, fleetSnapshots } from "@/lib/fleet-cache";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { failure, invalid, ok } from "@/lib/ops/result";
@@ -76,6 +78,41 @@ export const FLEET_ROUTES: readonly FleetRoute[] = [
         status: call.query.get("status") ?? undefined,
       });
       return ok({ deployments, unreachable: down(snapshots) });
+    },
+  },
+  {
+    // The builds handed to another server (build.on), newest first: the dashboard's own record, not an agent's. A token sees those of the servers it may see.
+    on: "fleet",
+    method: "GET",
+    pattern: "handoffs",
+    scope: "read",
+    run: async (token, call) => {
+      const limit = intParam(call.query.get("limit"), 50, 1, 200);
+      if (limit === null) return invalid("limit", "limit must be between 1 and 200.");
+      const status = call.query.get("status") ?? undefined;
+      if (status !== undefined && !HANDOFF_STATUSES.includes(status as HandoffStatus)) return invalid("status", `status is one of ${HANDOFF_STATUSES.join(", ")}.`);
+      const server = call.query.get("server") ?? undefined;
+      if (server !== undefined && !canSee(token, server)) return ok({ handoffs: [] });
+      // A token limited to some servers reads the newest rows of the whole table and keeps its own: the table is small and bounded.
+      const rows = listHandoffs(token.servers === null ? limit : 200, {
+        servingServerId: server,
+        project: call.query.get("project") ?? undefined,
+        service: call.query.get("service") ?? undefined,
+        env: call.query.get("env") ?? undefined,
+        status: status as HandoffStatus | undefined,
+      });
+      return ok({ handoffs: rows.filter((r) => canSee(token, r.servingServerId)).slice(0, limit).map(toView) });
+    },
+  },
+  {
+    on: "fleet",
+    method: "GET",
+    pattern: "handoffs/{id}",
+    scope: "read",
+    run: async (token, call) => {
+      const row = HANDOFF_ID.test(call.params.id) ? getHandoff(call.params.id) : undefined;
+      if (!row || !canSee(token, row.servingServerId)) return failure("not_found", "handoff not found", 404);
+      return ok(toView(row));
     },
   },
   {

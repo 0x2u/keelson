@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { CheckboxField, FieldShell, TextAreaField, TextField } from "@/components/forms/fields";
+import { KeyRoundIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Code } from "@/components/ui/code";
+import { CheckboxField, Field, Input, Switch, Textarea, TextField, describeField } from "@/components/ui/form";
 import type { ConnectionType } from "@/contract/types";
 import type { Draft, VariableRow } from "@/lib/connection-form-core";
 import { formModel, type FormField } from "@/lib/connections-core";
-import { ICONS } from "@/lib/icons";
 
 /**
  * The fields of a connection's form, generated from the registry's description of its type: a type the agent adds later has
@@ -33,76 +33,97 @@ export function ConnectionFields({
   const form = formModel(type);
   if (form.free === "variables") return <VariableRows rows={draft.rows} onChange={(rows) => onChange({ ...draft, rows })} errors={errors} idBase={idBase} />;
   const set = (name: string, value: string) => onChange({ ...draft, values: { ...draft.values, [name]: value } });
+  const plain = form.fields.filter((f) => !f.secret);
+  const secret = form.fields.filter((f) => f.secret);
   return (
-    <div className="grid gap-4">
-      {form.fields.map((f) => (
-        <Field key={f.name} field={f} id={`${idBase}-${f.name}`} value={draft.values[f.name] ?? ""} onChange={(v) => set(f.name, v)} error={errors[f.name]} held={stored.includes(f.name)} />
-      ))}
+    <div className="grid gap-5">
+      {plain.length > 0 && (
+        <div className="grid gap-4">
+          {plain.map((f) => (
+            <OneField key={f.name} field={f} id={`${idBase}-${f.name}`} value={draft.values[f.name] ?? ""} onChange={(v) => set(f.name, v)} error={errors[f.name]} held={false} />
+          ))}
+        </div>
+      )}
+      {secret.length > 0 && (
+        <div className="grid gap-4 rounded-xl bg-sunken/60 p-4 shadow-[inset_0_0_0_1px_var(--line)]">
+          <p className="flex items-center gap-2 text-xs font-medium text-muted">
+            <KeyRoundIcon aria-hidden className="size-3.5 text-faint" />
+            Secret: stored encrypted, never shown again
+          </p>
+          {secret.map((f) => (
+            <OneField key={f.name} field={f} id={`${idBase}-${f.name}`} value={draft.values[f.name] ?? ""} onChange={(v) => set(f.name, v)} error={errors[f.name]} held={stored.includes(f.name)} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-function Field({ field, id, value, onChange, error, held }: { field: FormField; id: string; value: string; onChange: (v: string) => void; error?: string; held: boolean }) {
-  const help = field.env ? (
+function OneField({ field, id, value, onChange, error, held }: { field: FormField; id: string; value: string; onChange: (v: string) => void; error?: string; held: boolean }) {
+  const hint = field.env ? (
     <>
-      Becomes <span className="font-mono">{field.env}</span> in a service that uses it.
+      Becomes <Code>{field.env}</Code> in a service that uses it.
     </>
   ) : undefined;
   if (field.input === "checkbox") {
-    return <CheckboxField id={id} label={field.label} help={help} checked={value === "true"} onChange={(checked) => onChange(checked ? "true" : "")} />;
+    return <CheckboxField id={id} label={field.label} hint={hint} checked={value === "true"} onCheckedChange={(checked) => onChange(checked === true ? "true" : "")} />;
   }
-  if (field.input === "secret") return <SecretField field={field} id={id} value={value} onChange={onChange} error={error} held={held} help={help} />;
+  if (field.input === "secret") return <SecretInput field={field} id={id} value={value} onChange={onChange} error={error} held={held} hint={hint} />;
   return (
     <TextField
       id={id}
       label={field.label}
-      help={help}
+      hint={hint}
       error={error}
       value={value}
-      onChange={onChange}
-      required={false}
+      onChange={(e) => onChange(e.target.value)}
       optional={!field.required}
       type={field.input === "url" ? "url" : "text"}
       inputMode={field.input === "number" ? "numeric" : undefined}
-      placeholder={field.input === "duration" ? "5m" : undefined}
+      placeholder={field.input === "duration" ? "5m" : field.input === "url" ? "https://" : undefined}
+      autoComplete="off"
+      mono={field.input !== "text"}
     />
   );
 }
 
-/** A secret field: a stored one is "Set" until replaced; a new one is a masked input. Never prefilled. */
-function SecretField({ field, id, value, onChange, error, held, help }: { field: FormField; id: string; value: string; onChange: (v: string) => void; error?: string; held: boolean; help: React.ReactNode }) {
+/** A secret field: a stored one is "Set" until replaced; a new one is a masked input (a text area for a PEM key). Never prefilled. */
+function SecretInput({ field, id, value, onChange, error, held, hint }: { field: FormField; id: string; value: string; onChange: (v: string) => void; error?: string; held: boolean; hint: ReactNode }) {
   const [replacing, setReplacing] = useState(false);
   if (held && !replacing && !error) {
     return (
-      <FieldShell id={id} label={field.label} help={help}>
+      <Field id={id} label={field.label} hint={hint}>
         <div className="flex items-center gap-3">
-          <Badge variant="success">
-            <ICONS.secret aria-hidden />
+          <Badge tone="success">
+            <KeyRoundIcon aria-hidden />
             Set
           </Badge>
-          <Button type="button" variant="outline" size="sm" onClick={() => setReplacing(true)}>
+          <Button type="button" size="xs" onClick={() => setReplacing(true)}>
             Replace
           </Button>
         </div>
-      </FieldShell>
+      </Field>
     );
   }
-  if (field.multiline) {
-    return <TextAreaField id={id} label={field.label} help={help} error={error} value={value} onChange={onChange} optional={!field.required} mono autoComplete="off" rows={6} />;
-  }
+  const optional = !field.required || held;
   return (
-    <TextField
-      id={id}
-      label={field.label}
-      help={help}
-      error={error}
-      value={value}
-      onChange={onChange}
-      type="password"
-      optional={!field.required}
-      autoComplete="new-password"
-      inputClassName="font-mono"
-    />
+    <Field id={id} label={field.label} hint={held ? <>Leave it empty to keep the value that is set.{hint ? <> {hint}</> : null}</> : hint} error={error} optional={optional}>
+      {field.multiline ? (
+        <Textarea
+          name={id}
+          rows={6}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={"-----BEGIN PRIVATE KEY-----\n…"}
+          className="font-mono text-xs"
+          {...describeField(id, Boolean(hint) || held, error)}
+        />
+      ) : (
+        <Input name={id} type="password" value={value} onChange={(e) => onChange(e.target.value)} autoComplete="new-password" spellCheck={false} className="font-mono" {...describeField(id, Boolean(hint) || held, error)} />
+      )}
+    </Field>
   );
 }
 
@@ -110,17 +131,17 @@ function SecretField({ field, id, value, onChange, error, held, help }: { field:
 function VariableRows({ rows, onChange, errors, idBase }: { rows: VariableRow[]; onChange: (rows: VariableRow[]) => void; errors: Record<string, string>; idBase: string }) {
   const update = (index: number, patch: Partial<VariableRow>) => onChange(rows.map((r, i) => (i === index ? { ...r, ...patch } : r)));
   return (
-    <FieldShell id={`${idBase}-rows`} label="Variables" group error={errors[""]} help="A secret is kept encrypted and never shown again; a plain value is written in the server's file.">
-      <div className="grid gap-3">
+    <Field id={`${idBase}-rows`} label="Variables" group error={errors[""]} hint="A secret is kept encrypted and never shown again; a plain value is written in the server's file.">
+      <div className="grid gap-2">
+        {rows.length === 0 && <p className="rounded-xl border border-dashed border-line-strong px-4 py-3 text-[13px] text-faint">No variable yet: add the first one.</p>}
         {rows.map((row, index) => {
-          const rowId = `${idBase}-row-${index}`;
           const error = errors[row.key.trim()];
           return (
-            <div key={index} className="grid gap-1.5">
+            <div key={index} className="grid gap-1.5 rounded-xl bg-sunken/60 p-2.5 shadow-[inset_0_0_0_1px_var(--line)]">
               <div className="flex flex-wrap items-center gap-2">
                 <Input
                   aria-label="Name"
-                  className="w-44 font-mono text-xs"
+                  className="w-full font-mono text-xs sm:w-44"
                   value={row.key}
                   disabled={row.stored}
                   placeholder="NAME"
@@ -131,7 +152,7 @@ function VariableRows({ rows, onChange, errors, idBase }: { rows: VariableRow[];
                 />
                 <Input
                   aria-label={row.stored ? "New value (leave empty to keep)" : "Value"}
-                  id={rowId}
+                  id={`${idBase}-row-${index}`}
                   className="min-w-40 flex-1 font-mono text-xs"
                   type={row.secret ? "password" : "text"}
                   value={row.value}
@@ -141,18 +162,18 @@ function VariableRows({ rows, onChange, errors, idBase }: { rows: VariableRow[];
                   aria-invalid={error ? true : undefined}
                   onChange={(e) => update(index, { value: e.target.value })}
                 />
-                <label className="flex items-center gap-1.5 text-xs">
-                  <input type="checkbox" className="size-4 accent-primary" checked={row.secret} disabled={row.stored} onChange={(e) => update(index, { secret: e.target.checked })} />
+                <label className="flex items-center gap-2 text-xs text-muted">
+                  <Switch checked={row.secret} disabled={row.stored} onCheckedChange={(on) => update(index, { secret: on })} aria-label="Secret" />
                   Secret
                 </label>
                 {!row.stored && (
-                  <Button type="button" variant="ghost" size="icon" aria-label="Remove this variable" onClick={() => onChange(rows.filter((_, i) => i !== index))}>
-                    <ICONS.remove aria-hidden />
+                  <Button type="button" variant="ghost" size="icon-xs" aria-label="Remove this variable" onClick={() => onChange(rows.filter((_, i) => i !== index))}>
+                    <Trash2Icon aria-hidden />
                   </Button>
                 )}
               </div>
               {error && (
-                <p role="alert" className="text-xs font-medium text-destructive-text">
+                <p role="alert" className="px-1 text-xs font-medium text-danger-text">
                   {error}
                 </p>
               )}
@@ -160,12 +181,12 @@ function VariableRows({ rows, onChange, errors, idBase }: { rows: VariableRow[];
           );
         })}
         <div>
-          <Button type="button" variant="outline" size="sm" onClick={() => onChange([...rows, { key: "", value: "", secret: true, stored: false }])}>
-            <ICONS.add aria-hidden />
+          <Button type="button" size="sm" onClick={() => onChange([...rows, { key: "", value: "", secret: true, stored: false }])}>
+            <PlusIcon aria-hidden />
             Add a variable
           </Button>
         </div>
       </div>
-    </FieldShell>
+    </Field>
   );
 }

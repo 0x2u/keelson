@@ -1,22 +1,22 @@
 "use client";
 
 import { browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
-import { FingerprintIcon } from "lucide-react";
-import { ICONS } from "@/lib/icons";
+import { FingerprintIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { deletePasskeyAction } from "@/app/auth-actions";
-import { PasswordConfirmDialog } from "@/components/security/PasswordConfirmDialog";
 import { PublicUrlHelp } from "@/components/repository/PublicUrlHelp";
-import { RelativeTime } from "@/components/relative-time";
-import { EmptyState } from "@/components/states";
-import { Badge } from "@/components/ui/badge";
+import { PasswordConfirmDialog } from "@/components/security/PasswordConfirmDialog";
+import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardBody, CardHeader, CardList, CardRow } from "@/components/ui/card";
+import { Code } from "@/components/ui/code";
+import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
+import { Callout, EmptyState } from "@/components/ui/feedback";
+import { TextField } from "@/components/ui/form";
+import { RelativeTime } from "@/components/ui/time";
 import { toastCopy } from "@/lib/toast-core";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { TextField } from "@/components/forms/fields";
 import { parseUserAgent } from "@/lib/user-agent";
 
 export interface PasskeyView {
@@ -42,51 +42,55 @@ async function postJson<T>(url: string, body?: unknown): Promise<T> {
 }
 
 export function PasskeysSection({ available, passkeys }: { available: boolean; passkeys: PasskeyView[] }) {
+  const count = passkeys.length;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Passkeys</CardTitle>
-        <CardDescription>
-          A passkey is a key stored on your device or security key and unlocked with its fingerprint, face or PIN. It can sign you in without a password, and it
-          cannot be phished.
-        </CardDescription>
-        {available && (
-          <CardAction>
-            <AddPasskey />
-          </CardAction>
-        )}
-      </CardHeader>
-      <CardContent>
-        {!available ? (
+    <Card data-factor="passkeys" data-state={count > 0 ? "on" : "off"}>
+      <CardHeader
+        title="Passkeys"
+        description="A key stored on your device or security key, unlocked with its fingerprint, face or PIN. It signs you in without a password, and it cannot be phished."
+        actions={
+          available ? (
+            <StatusBadge view={count > 0 ? { tone: "success", label: count === 1 ? "1 passkey" : `${count} passkeys` } : { tone: "muted", label: "None yet" }} />
+          ) : (
+            <StatusBadge view={{ tone: "muted", label: "Unavailable" }} />
+          )
+        }
+      />
+      {!available ? (
+        <CardBody className="border-t pt-4">
           <PublicUrlHelp
             why={
               <>
-                Passkeys are off: browsers only allow them on a secure address, and this dashboard has no https address (<code className="font-mono text-xs">KEELSON_PUBLIC_URL</code> is not set).
+                Passkeys are off: browsers only allow them on a secure address, and this dashboard has no https address (<Code>KEELSON_PUBLIC_URL</Code> is not set).
               </>
             }
             without="Your password and an authenticator app work without them."
           />
-        ) : passkeys.length === 0 ? (
-          <div className="rounded-md border border-dashed">
-            <EmptyState icon={FingerprintIcon} title="No passkeys yet">
-              Add one to sign in with your device instead of typing a password and a code.
-            </EmptyState>
-          </div>
-        ) : (
-          <ul className="divide-y rounded-md border">
+        </CardBody>
+      ) : count === 0 ? (
+        <div className="border-t">
+          <EmptyState
+            icon={<FingerprintIcon />}
+            title="No passkeys yet"
+            description="Add one to sign in with your device instead of typing a password and a code."
+            actions={<AddPasskey primary />}
+          />
+        </div>
+      ) : (
+        <>
+          <CardList>
             {passkeys.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="truncate text-sm font-medium">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    Added <RelativeTime at={p.createdAt} /> · Last used{" "}
-                    {p.lastUsedAt === null ? "never" : <RelativeTime at={p.lastUsedAt} />}
+              <CardRow key={p.id} data-passkey={p.id} className="flex-wrap gap-y-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium text-fg">{p.name}</p>
+                  <p className="text-xs text-muted">
+                    Added <RelativeTime at={p.createdAt} /> · Last used {p.lastUsedAt === null ? "never" : <RelativeTime at={p.lastUsedAt} />}
                   </p>
                 </div>
                 {p.transports.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex flex-wrap gap-1" aria-label="Transports">
                     {p.transports.map((t) => (
-                      <Badge key={t} variant="muted">
+                      <Badge key={t} tone="outline" className="font-mono">
                         {t}
                       </Badge>
                     ))}
@@ -100,21 +104,24 @@ export function PasskeysSection({ available, passkeys }: { available: boolean; p
                   destructive
                   action={deletePasskeyAction.bind(null, p.id)}
                   trigger={
-                    <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" aria-label={`Remove passkey ${p.name}`}>
-                      <ICONS.remove /> Remove
+                    <Button variant="danger-ghost" size="sm" aria-label={`Remove passkey ${p.name}`}>
+                      <Trash2Icon /> Remove
                     </Button>
                   }
                 />
-              </li>
+              </CardRow>
             ))}
-          </ul>
-        )}
-      </CardContent>
+          </CardList>
+          <div className="flex justify-end border-t px-5 py-3">
+            <AddPasskey />
+          </div>
+        </>
+      )}
     </Card>
   );
 }
 
-function AddPasskey() {
+function AddPasskey({ primary = false }: { primary?: boolean }) {
   const router = useRouter();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -164,38 +171,27 @@ function AddPasskey() {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <Button onClick={() => onOpenChange(true)}>
-        <ICONS.add /> Add a passkey
+      <Button variant={primary ? "primary" : "secondary"} size="sm" onClick={() => onOpenChange(true)}>
+        <PlusIcon /> Add a passkey
       </Button>
-      <DialogContent className="sm:max-w-md">
-        <form onSubmit={register} noValidate className="grid gap-4">
-          <DialogHeader>
-            <DialogTitle>Add a passkey</DialogTitle>
-            <DialogDescription>Give it a name you will recognise, then follow your browser&apos;s prompt.</DialogDescription>
-          </DialogHeader>
-          {!supported && (
-            <p role="alert" className="text-sm text-destructive-text">
-              This browser does not support passkeys. Try a current version of Chrome, Edge, Firefox or Safari.
-            </p>
-          )}
-          <TextField
-            id={`${id}-name`}
-            label="Name"
-            optional
-            help={note ?? undefined}
-            error={error ?? undefined}
-            value={name}
-            onChange={setName}
-            maxLength={60}
-            autoFocus
-          />
+      <DialogContent>
+        <form onSubmit={register} noValidate className="flex min-h-0 flex-col">
+          <DialogHeader title="Add a passkey" description="Give it a name you will recognise, then follow your browser's prompt." />
+          <DialogBody className="grid gap-4">
+            {!supported && (
+              <Callout tone="danger" title="This browser does not support passkeys">
+                Try a current version of Chrome, Edge, Firefox or Safari.
+              </Callout>
+            )}
+            <TextField id={`${id}-name`} label="Name" optional hint={note ?? undefined} error={error ?? undefined} value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoFocus />
+          </DialogBody>
           <DialogFooter>
             <DialogClose asChild>
-              <Button type="button" variant="outline" disabled={busy}>
+              <Button type="button" variant="ghost" disabled={busy}>
                 Cancel
               </Button>
             </DialogClose>
-            <Button type="submit" loading={busy} disabled={!supported}>
+            <Button type="submit" variant="primary" loading={busy} disabled={!supported}>
               {busy ? "Waiting for your device…" : "Add passkey"}
             </Button>
           </DialogFooter>

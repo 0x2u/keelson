@@ -131,6 +131,11 @@ describe("the settings index", () => {
     expect(render({}, [], { version: "dev", agent: null, releaseNotes: null })).toContain("none");
   });
 
+  it("makes each section a link and puts its warning in words beside the dot", () => {
+    const html = render({ totp: false, passkeys: 0 });
+    expect(html).toMatch(/<li[^>]*data-card="security"[\s\S]*?href="\/settings\/security"[\s\S]*?2FA off: a password is all that protects this dashboard/);
+  });
+
   it("explains the empty case of no server yet", () => {
     const html = render();
     expect(html).toContain('data-testid="notifications-empty"');
