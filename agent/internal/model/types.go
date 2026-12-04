@@ -281,6 +281,8 @@ type Triggers struct {
 	PullRequest bool         `yaml:"pull_request"`
 	// Workflow is the CI workflow whose success deploys (existing behaviour: deploy_on).
 	Workflow string `yaml:"workflow"`
+	// Watch publishes a static or files service again when the files it takes change in the project's source.dir.
+	Watch bool `yaml:"watch"`
 
 	Schedule *yaml.Node `yaml:"schedule" reserved:"trigger:schedule"`
 	Webhook  *yaml.Node `yaml:"webhook" reserved:"trigger:webhook"`

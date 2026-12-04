@@ -1681,6 +1681,8 @@ export interface TriggerSummary {
   pull_request: boolean;
   /** Workflow is the CI workflow whose success deploys. */
   workflow?: string;
+  /** Watch is true when a change of the files in the project's source directory publishes them again. Absent from an agent that does not have the trigger. */
+  watch?: boolean;
 }
 
 /** Unrouted is a service that is meant to be reached through the proxy and is not. */

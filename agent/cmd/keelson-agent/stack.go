@@ -167,6 +167,8 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	go s.engine.RunReconciler(ctx, reconcileEvery)
 	// Generated environments expire, and a removed template takes its instances with it.
 	go s.engine.RunSweeper(ctx)
+	// Static and files services with `on: {watch: true}` are published again when their files change in source.dir.
+	go s.engine.RunWatcher(ctx)
 
 	s.sched = jobs.New(s.st, runner, jobEnv{cfg: s.mgr.Current, sec: s.sec, dbs: seam}, s.dbs, s.notifier, c.log)
 	if err := s.sched.Recover(ctx); err != nil {

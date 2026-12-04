@@ -287,8 +287,8 @@ func triggersOf(t *model.Triggers) apitypes.TriggerSummary {
 		out.PushBranches = append(out.PushBranches, t.Push.Branches...)
 		out.PushPaths = append(out.PushPaths, t.Push.Paths...)
 	}
-	out.Tag, out.PullRequest, out.Workflow = t.Tag, t.PullRequest, t.Workflow
-	out.Manual = !out.Push && out.Tag == "" && !out.PullRequest && out.Workflow == ""
+	out.Tag, out.PullRequest, out.Workflow, out.Watch = t.Tag, t.PullRequest, t.Workflow, t.Watch
+	out.Manual = !out.Push && out.Tag == "" && !out.PullRequest && out.Workflow == "" && !out.Watch
 	return out
 }
 

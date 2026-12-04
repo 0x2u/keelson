@@ -109,7 +109,8 @@ type pubFile struct{ src, dest string }
 // selectFiles walks the workspace and returns the regular files that match a glob, with their destination: the path
 // relative to the glob's literal directory prefix, so `dist/*` publishes dist/a.xpi as a.xpi and `site/**` keeps its
 // subdirectories. A file selected by several globs is published once; two different files with one destination are an
-// error. Symlinks are never followed nor published.
+// error. Symlinks are never followed nor published, and neither is a .git directory at the top (a source.dir checkout
+// has one; the workspace made from it does not).
 func selectFiles(ws string, globs []string) ([]pubFile, error) {
 	for _, g := range globs {
 		if err := checkGlob(g); err != nil {
@@ -130,6 +131,9 @@ func selectFiles(ws string, globs []string) ([]pubFile, error) {
 		if d.IsDir() {
 			if rel == "." {
 				return nil
+			}
+			if rel == ".git" {
+				return filepath.SkipDir
 			}
 			for _, g := range globs {
 				if couldMatchInside(g, rel) {

@@ -189,6 +189,7 @@ The variables of a service are, in this order, the last winning: `env_file`, `en
 | `tag` | A glob of tags that deploys, such as `v*`. |
 | `pull_request` | `true`: a pull request creates a preview environment (container, static and files services). See [Previews](./previews.md). |
 | `workflow` | The file name of a CI workflow, such as `ci.yml`: the deployment follows its success. |
+| `watch` | `true`, on a `static` or `files` service of a project with `source.dir`: when the files the service publishes change in that directory and then stay as they are for 10 seconds, the agent publishes them as a new version. The directory is looked at every 10 seconds; files it does not publish, and `.git`, do not count. The service must not make its files with steps (`before_build`, a `files` service's `steps`). After a restart of the agent, the files are compared with the version that serves: only a difference is published. A publication that fails is not retried until the files change again. |
 
 #### Uses
 

@@ -13,15 +13,16 @@ import { Callout } from "@/components/ui/feedback";
 import { SelectField, TextField } from "@/components/ui/form";
 import { ICONS } from "@/components/ui/icons";
 import { projectHref } from "@/lib/nav-core";
-import { adoptChoice, adoptOutcome, NEW_PROJECT, suggestedService, type AdoptTarget } from "@/lib/observed-core";
+import { ADOPT_ENVIRONMENT, adoptChoice, adoptOutcome, NEW_PROJECT, suggestedService, type AdoptTarget } from "@/lib/observed-core";
 
 /** The select's value for "a new project": radix refuses an empty value. */
 const NEW = "__new__";
 
 /**
- * Adopts an observed container: the agent writes a service from the container's real state into a project's file, and the
- * dialog then shows the service as it was written, with the problems the agent found. The container stays as it is until the
- * service is deployed; the observation disappears once the file declares it. A read-only server disables the button.
+ * Adopts an observed container: the agent writes a service from the container's real state into a project's file, in production,
+ * and from then on manages the running container as it is (status, logs, start, stop, restart), without recreating it. The
+ * service's first deployment replaces it. The dialog then shows the service as it was written, with the problems the agent
+ * found; the observation disappears. A read-only server disables the button.
  */
 export function AdoptDialog({ serverId, container, targets, canDeploy = true }: { serverId: string; container: string; targets: AdoptTarget[]; canDeploy?: boolean }) {
   const base = useId();
@@ -30,13 +31,8 @@ export function AdoptDialog({ serverId, container, targets, canDeploy = true }: 
   const [project, setProject] = useState(targets[0]?.project ?? NEW_PROJECT);
   const [newProject, setNewProject] = useState("");
   const [service, setService] = useState(suggestedService(container));
-  const [env, setEnv] = useState("");
   const [problem, setProblem] = useState<{ field: string; message: string } | null>(null);
   const [done, setDone] = useState<AdoptResult | null>(null);
-
-  const target = targets.find((t) => t.project === project);
-  const environments = target?.environments ?? ["production"];
-  const chosenEnv = environments.includes(env) ? env : environments[0];
 
   function onOpenChange(next: boolean) {
     if (op.pending) return;
@@ -49,7 +45,7 @@ export function AdoptDialog({ serverId, container, targets, canDeploy = true }: 
   }
 
   function submit() {
-    const parsed = adoptChoice({ project, newProject, service, env: chosenEnv }, targets);
+    const parsed = adoptChoice({ project, newProject, service }, targets);
     if (!parsed.ok) {
       setProblem({ field: parsed.field, message: parsed.message });
       return;
@@ -73,7 +69,10 @@ export function AdoptDialog({ serverId, container, targets, canDeploy = true }: 
         </GatedButton>
       </DialogTrigger>
       <DialogContent size="lg">
-        <DialogHeader title={`Adopt ${container}`} description="Keelson writes a service from this container's real state into a project's file. The container keeps running as it is until the service is deployed." />
+        <DialogHeader
+          title={`Adopt ${container}`}
+          description={`Keelson writes a service from this container's real state into a project's file, in ${ADOPT_ENVIRONMENT}, and manages the running container as it is: its status, logs, start, stop and restart. Nothing is recreated now; the service's first deployment replaces the container.`}
+        />
         {done && outcome ? (
           <>
             <DialogBody className="space-y-4">
@@ -116,20 +115,13 @@ export function AdoptDialog({ serverId, container, targets, canDeploy = true }: 
                 value={project === NEW_PROJECT ? NEW : project}
                 onValueChange={(v) => setProject(v === NEW ? NEW_PROJECT : v)}
                 options={[...targets.map((t) => ({ value: t.project, label: t.project })), { value: NEW, label: "A new project" }]}
-                hint="The projects whose file is on this server."
+                hint={`The projects whose file is on this server. The service goes in their ${ADOPT_ENVIRONMENT} environment.`}
+                error={problem?.field === "project" ? problem.message : undefined}
               />
               {project === NEW_PROJECT && (
                 <TextField id={`${base}-new`} label="New project's name" value={newProject} onChange={(e) => setNewProject(e.target.value)} error={problem?.field === "newProject" ? problem.message : undefined} mono autoComplete="off" />
               )}
               <TextField id={`${base}-service`} label="Service's name" value={service} onChange={(e) => setService(e.target.value)} error={problem?.field === "service" ? problem.message : undefined} mono autoComplete="off" />
-              <SelectField
-                id={`${base}-env`}
-                label="Environment"
-                value={chosenEnv}
-                onValueChange={setEnv}
-                options={environments.map((e) => ({ value: e, label: e }))}
-                error={problem?.field === "env" || problem?.field === "project" ? problem.message : undefined}
-              />
               <ActionError error={op.error} />
             </DialogBody>
             <DialogFooter>

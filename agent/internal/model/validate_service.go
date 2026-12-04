@@ -107,6 +107,24 @@ func (v *val) triggers(t *Triggers, c *Common, keys []any) {
 	if c.Kind == "database" && (t.Push != nil || t.Tag != "" || t.Workflow != "") {
 		v.fail(CodeBadValue, keys, "a database is not deployed by a push or a tag")
 	}
+	if t.Watch && c.Kind != "static" && c.Kind != "files" {
+		v.fail(CodeBadValue, append(slices.Clone(keys), "watch"), "watch publishes the files of a static or files service, not a %s: put it in the `on` of such a service", c.Kind)
+	}
+}
+
+// watch checks `on: {watch: true}` of a static or files service: it publishes the files of the project's source directory
+// as they are, so the directory must exist in the file and no step may make the files.
+func (v *val) watch(c *Common, sc *scope, hasSteps bool, keys []any) {
+	if c.On == nil || !c.On.Watch {
+		return
+	}
+	at := append(slices.Clone(keys), "on", "watch")
+	switch {
+	case sc.p.Source == nil || sc.p.Source.Dir == "":
+		v.fail(CodeRequired, at, "watch publishes the project's source directory: set source.dir")
+	case hasSteps:
+		v.fail(CodeConflict, at, "watch publishes the files of source.dir as they are: a service whose steps make its files is deployed by a push or on demand")
+	}
 }
 
 // glob checks a path glob of a trigger or a publication: relative, no "..".
@@ -596,6 +614,7 @@ func (v *val) static(s *Static, sc *scope, keys []any) {
 		}
 	}
 	v.recipe(&s.Recipe, "static", sc, keys)
+	v.watch(&s.Common, sc, len(s.BeforeBuild) > 0, keys)
 	for i, t := range s.Publish {
 		if t.Target == "local" {
 			v.warn(CodeConflict, at("publish", i), "a static service is already published locally: this entry has no effect")
@@ -613,6 +632,7 @@ func (v *val) files(f *Files, sc *scope, keys []any) {
 	}
 	v.steps(f.Steps, sc, at("steps"), false)
 	v.recipe(&f.Recipe, "files", sc, keys)
+	v.watch(&f.Common, sc, len(f.Steps) > 0 || len(f.BeforeBuild) > 0, keys)
 	for i, t := range f.Publish {
 		if t.Target == "local" && len(t.From) == 0 {
 			v.fail(CodeRequired, at("publish", i, "from"), "a local publication needs `from`: the globs of the files to publish")

@@ -541,7 +541,7 @@ export const endpoints = {
     path: '/v2/server/observed/{container}/adopt',
     auth: 'signed',
     stream: false,
-    summary: 'Write a service from the real state of an observed container.',
+    summary: 'Write a service from the real state of an observed container and manage that container as it runs.',
   },
   'GET /v2/notifications/history': {
     method: 'GET',

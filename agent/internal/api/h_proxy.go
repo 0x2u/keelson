@@ -183,7 +183,8 @@ func newProjectFile(name string) []byte {
 }
 
 // adopt writes the service that describes an observed container into the project's file, as an edit that keeps the
-// file's comments, or into a new file.
+// file's comments, or into a new file, then makes keelson manage the running container as it is (Engine.AdoptInPlace):
+// it is not stopped nor recreated, and the service's next deployment replaces it.
 func (s *Server) adopt(w http.ResponseWriter, r *http.Request) {
 	container := r.PathValue("container")
 	var q apitypes.AdoptRequest
@@ -248,6 +249,18 @@ func (s *Server) adopt(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if err := s.d.Engine.AdoptInPlace(c, container, ref); err != nil {
+		// The file is written and stays: saying the adoption failed as a whole would be a lie, and saying it worked
+		// another one. The container keeps running, untouched and still observed.
+		code := apitypes.CodeConflict
+		if errors.Is(err, deploy.ErrBusy) {
+			code = apitypes.CodeBusy
+		}
+		noteAudit(r, container+" -> "+ref.String()+" (file written, container not taken over)")
+		s.record(r.Context(), apitypes.EventConfigChanged, model.Ref{Project: ref.Project}, apitypes.ConfigChange{Project: ref.Project, Hash: out.Hash, Source: apitypes.ConfigAPI})
+		writeError(w, code, fmt.Sprintf("the service %s is written in the project's file (hash %s) and stays there, but keelson could not take over the running container %s: %v. The container runs as it did and stays observed: remove the service from the file and adopt it again, or stop the container before the service's first deployment", ref, out.Hash, container, err))
 		return
 	}
 	s.stopObserving(r, container)

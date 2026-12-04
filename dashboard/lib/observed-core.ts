@@ -1,11 +1,18 @@
 import type { AdoptResult, Observed, ProjectView } from "@/contract/types";
 import { DEFAULT_ENVIRONMENT } from "@/lib/projects-core";
 
-// Adopting an observed container: the agent writes a service from the container's real state into a project's file. What the
-// operator chooses is where (a project of this server, or a new one), under which name, and in which environment.
+// Adopting an observed container: the agent writes a service from the container's real state into a project's file, then
+// manages the running container as it is. What the operator chooses is where (a project of this server, or a new one) and
+// under which name.
+//
+// The environment is always production. A project's services are shared by all its environments (an environment only patches
+// them), so adopting into another one would declare the service in production too, and the agent refuses it.
 
-/** The names the agent accepts for a project, a service and an environment. */
+/** The names the agent accepts for a project and a service. */
 export const NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+/** The environment an adopted container serves in: the only one the agent adopts into. */
+export const ADOPT_ENVIRONMENT = DEFAULT_ENVIRONMENT;
 
 /** A service name made of a container's: Docker allows capitals, dots and a leading underscore, a file does not. */
 export function suggestedService(container: string): string {
@@ -22,18 +29,11 @@ export function suggestedService(container: string): string {
 export interface AdoptTarget {
   project: string;
   hash: string;
-  /** The environments the project has to put the service in; production when it has none yet. */
-  environments: string[];
 }
 
-/** The projects of the server, with what an adoption into each needs. Only a declared environment holds a service of its own: a template generates others and an instance is not in the file. */
+/** The projects of the server, by name. */
 export function adoptTargets(projects: readonly ProjectView[]): AdoptTarget[] {
-  return projects
-    .map((p) => {
-      const names = p.environments.filter((e) => e.kind === "declared").map((e) => e.name);
-      return { project: p.name, hash: p.hash, environments: names.length > 0 ? names : [DEFAULT_ENVIRONMENT] };
-    })
-    .sort((a, b) => a.project.localeCompare(b.project));
+  return projects.map((p) => ({ project: p.name, hash: p.hash })).sort((a, b) => a.project.localeCompare(b.project));
 }
 
 /** The operator's choices in the adoption dialog: `project` is an existing project's name, or `newProject` names one to create. */
@@ -41,7 +41,6 @@ export interface AdoptForm {
   project: string;
   newProject: string;
   service: string;
-  env: string;
 }
 
 export const NEW_PROJECT = "";
@@ -49,7 +48,6 @@ export const NEW_PROJECT = "";
 export interface AdoptChoice {
   project: string;
   service: string;
-  env: string;
   /** Absent when the project is new. */
   baseHash?: string;
 }
@@ -61,9 +59,8 @@ export function adoptChoice(form: AdoptForm, targets: readonly AdoptTarget[]): {
   if (!NAME.test(project)) return { ok: false, field: creating ? "newProject" : "project", message: "A project's name is lowercase letters, digits, - and _, and starts with a letter or digit." };
   if (creating && targets.some((t) => t.project === project)) return { ok: false, field: "newProject", message: `A project named ${project} exists: choose it instead.` };
   if (!NAME.test(form.service)) return { ok: false, field: "service", message: "A service's name is lowercase letters, digits, - and _, and starts with a letter or digit." };
-  if (!NAME.test(form.env)) return { ok: false, field: "env", message: "An environment's name is lowercase letters, digits, - and _." };
   const target = targets.find((t) => t.project === project);
-  return { ok: true, choice: { project, service: form.service, env: form.env, ...(target ? { baseHash: target.hash } : {}) } };
+  return { ok: true, choice: { project, service: form.service, ...(target ? { baseHash: target.hash } : {}) } };
 }
 
 /** Why a container is not offered for adoption, as a sentence; the agent's own reason when it gave one. */

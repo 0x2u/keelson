@@ -10,6 +10,7 @@ const TRIGGERS: Record<string, string> = {
   push: "Push to the branch",
   tag: "Tag",
   workflow: "CI workflow",
+  watch: "Change in the source folder",
   preview: "Pull request preview",
   promotion: "Promote",
   rollback: "Roll back",

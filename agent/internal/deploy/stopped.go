@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -64,13 +65,14 @@ func (e *Engine) enforceStopped(ctx context.Context, in Instance) error {
 }
 
 // EnforceStopped stops the containers of the service that run, with the service's stop_timeout, and removes none: the
-// containers keep their place for the day the file starts the service again.
+// containers keep their place for the day the file starts the service again. A container adopted in place has no labels:
+// it is the one the state names.
 func (c *containerActivator) EnforceStopped(ctx context.Context, in Instance) error {
 	list, err := c.e.eng.ListByLabel(ctx, model.LabelProject+"="+in.Ref.Project)
 	if err != nil {
 		return err
 	}
-	stop := in.Container().Run.Stop()
+	var names []string
 	for _, ct := range list {
 		if ct.Labels[model.LabelService] != in.Ref.Service || ct.Labels[model.LabelEnv] != in.Ref.Env ||
 			ct.Labels[model.LabelRole] == model.RoleStep {
@@ -79,13 +81,30 @@ func (c *containerActivator) EnforceStopped(ctx context.Context, in Instance) er
 		if ct.State != "running" && ct.State != "restarting" {
 			continue
 		}
-		c.e.log.Warn("stopping a container of a service that is stopped (enabled: false)", "service", in.Ref.String(), "container", ct.Name)
+		names = append(names, ct.Name)
+	}
+	st, err := c.e.st.GetServiceState(ctx, in.Ref)
+	if err != nil && !isNotFound(err) {
+		return err
+	}
+	if err == nil && st.Container != "" && !slices.Contains(names, st.Container) {
+		det, err := c.e.eng.Inspect(ctx, st.Container)
+		if err != nil && !docker.IsNotFound(err) {
+			return err
+		}
+		if err == nil && det.Labels[model.LabelManaged] == "" && (det.State.Running || det.State.Restarting) {
+			names = append(names, st.Container)
+		}
+	}
+	stop := in.Container().Run.Stop()
+	for _, name := range names {
+		c.e.log.Warn("stopping a container of a service that is stopped (enabled: false)", "service", in.Ref.String(), "container", name)
 		// The stop is not cut short with the caller's context: a half-stopped container is worse than a late one.
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stop+stopGrace)
-		err := c.e.eng.Stop(sctx, ct.Name, int(stop.Seconds()))
+		err := c.e.eng.Stop(sctx, name, int(stop.Seconds()))
 		cancel()
 		if err != nil && !docker.IsNotFound(err) {
-			return fmt.Errorf("stop %s: %w", ct.Name, err)
+			return fmt.Errorf("stop %s: %w", name, err)
 		}
 	}
 	return nil

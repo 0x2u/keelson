@@ -25,7 +25,7 @@ export interface RecipeEntry {
 /** The triggers the platform has implemented, for an agent whose registry could not be read. */
 const KNOWN_TRIGGERS: Capability[] = ["push", "tag", "pull_request", "workflow"].map((name) => ({ family: "trigger", name, state: "I", summary: "" }));
 
-const TRIGGER_LABELS: Record<string, string> = { push: "Push", tag: "Tag", pull_request: "Pull request preview", workflow: "CI workflow", schedule: "Schedule", webhook: "Webhook", poll: "Poll a repository" };
+const TRIGGER_LABELS: Record<string, string> = { push: "Push", tag: "Tag", pull_request: "Pull request preview", workflow: "CI workflow", watch: "Watch the source folder", schedule: "Schedule", webhook: "Webhook", poll: "Poll a repository" };
 
 function triggerDetail(name: string, t: TriggerSummary): { on: boolean; detail?: string } {
   switch (name) {
@@ -39,6 +39,8 @@ function triggerDetail(name: string, t: TriggerSummary): { on: boolean; detail?:
       return { on: t.pull_request };
     case "workflow":
       return { on: t.workflow !== undefined && t.workflow !== "", detail: t.workflow };
+    case "watch":
+      return { on: t.watch === true };
     default:
       return { on: false };
   }
