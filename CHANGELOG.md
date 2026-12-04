@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-04
+
 ### Fixed
 - A deployment that names nothing to deploy deploys what the project file names (the tag of its image, the head of its branch, its directory), as the agent and the MCP tool say. The dashboard's operator API refused it with *Say what to deploy*, which also stopped deploying a database service. A service built on another server (`build.on`) still needs a commit.
 - **The dashboard missed every deployment that started or ended after it loaded a server.** The agent wrote them to its event stream as `deployment.<status>` with a few fields, while the contract (and the dashboard) expects `deployment.created`, `deployment.updated` and `deployment.finished` with the deployment as the lists show it. The Overview, the project pages and the counts of deployments and failures kept what they had read at the last connection: a failed deployment could show as running, and *Failures, 24 h* stay at 0. The agent now sends the contract's events, before it wakes whoever waits for the deployment.
@@ -84,7 +86,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/0x2u/keelson/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/0x2u/keelson/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/0x2u/keelson/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/0x2u/keelson/releases/tag/v0.1.0
