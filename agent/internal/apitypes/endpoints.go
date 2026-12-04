@@ -200,7 +200,7 @@ var Endpoints = []Endpoint{
 	get("/server/proxy", "The reverse proxy: routes, drift, the generated configuration.", of[ProxyView]()),
 	list[RouteView, PageQuery]("/projects/{project}/routes", "The routes of a project, per environment."),
 	list[Observed, PageQuery]("/server/observed", "Containers on the server that Keelson shows and does not manage."),
-	post("/server/observed/{container}/adopt", "Write a service from the real state of an observed container.", of[AdoptRequest](), of[AdoptResult]()),
+	post("/server/observed/{container}/adopt", "Write a service from the real state of an observed container and manage that container as it runs.", of[AdoptRequest](), of[AdoptResult]()),
 
 	// ---- notifications, activity
 	list[NotificationRecord, PageQuery]("/notifications/history", "The notifications raised, with how their delivery ended, newest first."),

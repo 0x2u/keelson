@@ -8,7 +8,7 @@ import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
 import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
-import type { AdoptChoice } from "@/lib/observed-core";
+import { ADOPT_ENVIRONMENT, type AdoptChoice } from "@/lib/observed-core";
 
 /**
  * Writes a service from an observed container's real state into a project's file. It adds a service to a file that decides what
@@ -22,7 +22,7 @@ export async function adoptAction(serverId: string, container: string, choice: A
   if (locked) return refusal(locked);
   return runOp(
     serverId,
-    (ctx) => adoptObserved(ctx, { container, ref: { project: choice.project, service: choice.service, env: choice.env }, baseHash: choice.baseHash }),
+    (ctx) => adoptObserved(ctx, { container, ref: { project: choice.project, service: choice.service, env: ADOPT_ENVIRONMENT }, baseHash: choice.baseHash }),
     { refresh: [{ kind: "observed" }, { kind: "project", project: choice.project }, { kind: "projects" }], paths: [`${serverHref(serverId)}/observed`, projectHref(choice.project)] },
   );
 }

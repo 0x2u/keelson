@@ -284,7 +284,7 @@ A scope is written `server`, `project:shop`, `env:shop/@staging`, `service:shop/
 | `GET /v2/server/proxy` | read | The reverse proxy: routes, drift, the generated configuration. |
 | `GET /v2/projects/{project}/routes` | read | The routes of a project, per environment. |
 | `GET /v2/server/observed` | read | Containers Keelson shows and does not manage. |
-| `POST /v2/server/observed/{container}/adopt` | signed | Write a service from the real state of an observed container. |
+| `POST /v2/server/observed/{container}/adopt` | signed | Write a service of the production environment from the real state of an observed container, then manage the running container as it is, without recreating it; the service's first deployment replaces it ([Deployments](./deployments.md#adopting-a-running-container)). When the file is written and the container cannot be taken over, the answer is an error that says the file stays. |
 
 See [Proxy](./proxy.md).
 

@@ -14,11 +14,15 @@ import (
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
-// stateDetail is the JSON kept in the state of a container service, next to the container and its port.
+// stateDetail is the JSON kept in the state of a container service, next to the container and its port. Adopted marks a
+// container keelson did not make and manages as it runs (AdoptInPlace): it has no labels, and is known by its name and
+// its id.
 type stateDetail struct {
 	Digest   string `json:"digest,omitempty"`
 	Strategy string `json:"strategy,omitempty"`
 	Built    bool   `json:"built,omitempty"`
+	Adopted  bool   `json:"adopted,omitempty"`
+	ID       string `json:"id,omitempty"`
 }
 
 // Activate puts the new version into service with the strategy of the service: blue/green behind the proxy (switch), or

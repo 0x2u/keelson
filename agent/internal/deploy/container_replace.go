@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/0x2u/keelson/agent/internal/docker"
@@ -140,7 +141,7 @@ func (u *replaceUndo) revert(ctx context.Context, cause error, beforeServing boo
 	r.Log.Info("restoring previous container (%s)", u.old.Version)
 	rctx, cancelRestore := restoreContext(ctx, r.Container().Run)
 	defer cancelRestore()
-	if err := u.c.restorePrevious(rctx, r.Ref, r.Container().Run, r.Log); err != nil {
+	if err := u.c.restorePrevious(rctx, r.Ref, r.Container().Run, r.Log, restoredName(r.Ref, u.old)); err != nil {
 		e.recordOutput(r.ID, u.name) // the restored container stays: its output tells why it did not come back
 		return store.StatusRollbackFailed, fmt.Errorf("%v; rollback failed: %w", cause, err)
 	}
@@ -164,13 +165,12 @@ func (u *replaceUndo) Commit(ctx context.Context) error {
 	return err
 }
 
-// restorePrevious puts the stopped <Base>.prev container back in service under the service's name, waits for it to be
+// restorePrevious puts the stopped <Base>.prev container back in service under name (restoredName), waits for it to be
 // healthy, and makes the state of the service say where it is again (the container may have been named otherwise, and
 // the engine gives a restarted container another random port).
-func (c *containerActivator) restorePrevious(ctx context.Context, ref model.Ref, run *model.Run, log Log) error {
+func (c *containerActivator) restorePrevious(ctx context.Context, ref model.Ref, run *model.Run, log Log, name string) error {
 	e := c.e
-	name := ref.Base()
-	prev := name + prevSuffix
+	prev := ref.Base() + prevSuffix
 	if err := e.eng.Rename(ctx, prev, name); err != nil {
 		return fmt.Errorf("rename %s: %w", prev, err)
 	}
@@ -181,6 +181,16 @@ func (c *containerActivator) restorePrevious(ctx context.Context, ref model.Ref,
 		return err
 	}
 	return c.fixState(ctx, ref, run, name)
+}
+
+// restoredName is the name a previous container comes back under: the service's own, except for a container adopted in
+// place, which keeps the one it had (other containers may reach it by that name).
+func restoredName(ref model.Ref, old store.ServiceState) string {
+	var d stateDetail
+	if old.Container != "" && json.Unmarshal(old.Detail, &d) == nil && d.Adopted {
+		return old.Container
+	}
+	return ref.Base()
 }
 
 // fixState makes the state of the service name the container that serves it and the port it listens on now. A service

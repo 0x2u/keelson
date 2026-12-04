@@ -275,6 +275,19 @@ func (f *fakeDocker) Start(_ context.Context, id string) error {
 	if err := f.record("start", c.name); err != nil {
 		return err
 	}
+	// As the engine does, a host port another running container holds cannot be bound.
+	for _, p := range c.ports {
+		for _, o := range f.cs {
+			if o == c || !o.running {
+				continue
+			}
+			for _, op := range o.ports {
+				if op.PublicPort != 0 && op.PublicPort == p.PublicPort && op.Type == p.Type {
+					return &docker.Error{Status: 500, Message: fmt.Sprintf("Bind for 0.0.0.0:%d failed: port is already allocated", p.PublicPort)}
+				}
+			}
+		}
+	}
 	c.running, c.exitCode = true, 0
 	if f.onStart != nil {
 		f.onStart(c)

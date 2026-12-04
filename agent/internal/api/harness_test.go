@@ -106,6 +106,8 @@ type fakeEngine struct {
 	stale map[model.Ref]bool
 	// lastDeploy is the request of the last Deploy.
 	lastDeploy deploy.Request
+	// adoptErr makes the in-place adoption fail after the file was written.
+	adoptErr error
 }
 
 func (f *fakeEngine) call(s string) error {
@@ -216,6 +218,15 @@ func (f *fakeEngine) Adopt(_ context.Context, container, project, service string
 		return deploy.AdoptSuggestion{}, err
 	}
 	return deploy.AdoptSuggestion{Ref: model.Of(project, service, "production"), Container: container, YAML: "kind: container\nimage: redis:7\n"}, nil
+}
+func (f *fakeEngine) AdoptInPlace(ctx context.Context, container string, ref model.Ref) error {
+	if err := f.call("adopt-in-place " + container + " " + ref.String()); err != nil {
+		return err
+	}
+	if f.adoptErr != nil {
+		return f.adoptErr
+	}
+	return f.st.SetServiceState(ctx, store.ServiceState{Ref: ref, Kind: "container", Version: "redis:7", Container: container, Detail: []byte(`{"adopted":true,"id":"c-` + container + `"}`)}, time.Now())
 }
 func (f *fakeEngine) View(context.Context) (*deploy.ProxyView, error) {
 	ok := true

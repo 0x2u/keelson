@@ -215,7 +215,13 @@ routes:
 
 ### Adopting a running container
 
-A container already on the server that Keelson does not manage appears under `observed` ([Servers](./servers.md)). `POST /v2/server/observed/{container}/adopt` writes a container service from its real state into a project file (creating the project when it does not exist), and the observation disappears.
+A container already on the server that Keelson does not manage appears under `observed` ([Servers](./servers.md)). `POST /v2/server/observed/{container}/adopt` writes a container service from its real state into a project file, in the production environment (creating the project when it does not exist). The suggestion keeps the image, the names of the variables (declared as secrets, without their values), the fixed published ports (with `strategy: replace` and `order: stop_first`, since one host port cannot be held by two containers), the volumes, the restart policy and the command. A named volume becomes a project volume, which is a new, empty one: copy its data over, or bind its location on the disk instead.
+
+Keelson then manages the running container as it is, under its own name: nothing is stopped, recreated or renamed. The service's state names the container (and keeps its id), so its status, logs and statistics, start, stop and restart, `enabled: false` and the proxy act on it at once, and the observation disappears. Docker cannot put labels on a running container, so it is known by its name until it is replaced. Adoption records no deployment.
+
+The service's first deployment replaces the adopted container like any version that serves: with `replace`, the container is stopped and set aside, which frees its port, and the new version starts under the service's own name (`<project>-<service>` in production); the adopted container is removed once the deployment is final, and put back running under its original name if the new version fails. With `switch`, the new version starts beside it, and the adopted container is removed once the traffic moved. Since adoption recorded no deployment, the adopted version is no target for *Roll back* after that first deployment succeeded.
+
+If the file is written but the container cannot be taken over (it is gone, another service names it, a deployment holds the service), the answer says so: the file stays, the container keeps running and stays observed.
 
 ### Failed containers
 

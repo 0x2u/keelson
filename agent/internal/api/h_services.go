@@ -152,7 +152,8 @@ func (s *Server) getService(w http.ResponseWriter, r *http.Request) {
 var errNoContainer = errors.New("this service has no container: it is not deployed, or it is not a container")
 
 // containerOf finds the container that serves a service, through the labels the agent puts on everything it creates: a
-// name is never parsed. When two run (a switch in progress) the running, newest one is the one that serves.
+// name is never parsed. When two run (a switch in progress) the running, newest one is the one that serves. A container
+// adopted in place has no labels: it is the one the service's state names.
 func (s *Server) containerOf(ctx context.Context, ref model.Ref) (string, error) {
 	if s.d.Docker == nil {
 		return "", errors.New("docker is not wired")
@@ -171,10 +172,24 @@ func (s *Server) containerOf(ctx context.Context, ref model.Ref) (string, error)
 			best = i
 		}
 	}
-	if best < 0 {
+	if best >= 0 {
+		return list[best].ID, nil
+	}
+	st, err := s.d.Store.GetServiceState(ctx, ref)
+	if errors.Is(err, store.ErrNotFound) {
 		return "", errNoContainer
 	}
-	return list[best].ID, nil
+	if err != nil {
+		return "", err
+	}
+	det, err := s.d.Docker.Inspect(ctx, st.Container)
+	if docker.IsNotFound(err) {
+		return "", errNoContainer
+	}
+	if err != nil {
+		return "", err
+	}
+	return det.ID, nil
 }
 
 // container resolves what a stream reads, answering the failure itself.

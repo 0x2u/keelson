@@ -44,9 +44,15 @@ func (c *containerActivator) Recover(ctx context.Context, d store.Deployment, in
 		if err := e.eng.Remove(ctx, name); err != nil && !docker.IsNotFound(err) {
 			return store.StatusRollbackFailed, fmt.Errorf("interrupted: remove the new container: %w", err)
 		}
+		// The state still names the previous container until the new one took over: one adopted in place goes back
+		// under its own name.
+		back := name
+		if hasState {
+			back = restoredName(in.Ref, st)
+		}
 		rctx, cancel := restoreContext(ctx, run)
 		defer cancel()
-		if err := c.restorePrevious(rctx, in.Ref, run, log); err != nil {
+		if err := c.restorePrevious(rctx, in.Ref, run, log, back); err != nil {
 			return store.StatusRollbackFailed, fmt.Errorf("interrupted: restore the previous version: %w", err)
 		}
 		return store.StatusRolledBack, errors.New("interrupted: agent restarted during the swap")
@@ -149,7 +155,9 @@ func (c *containerActivator) Sweep(ctx context.Context, in Instance) error {
 	return nil
 }
 
-// stateLost says whether the state cannot be trusted to name the serving container.
+// stateLost says whether the state cannot be trusted to name the serving container. A state that names a container that
+// exists is trusted, labelled or not (a container adopted in place has no labels): a leftover labelled container never
+// takes its place.
 func (c *containerActivator) stateLost(ctx context.Context, in Instance, hasState bool, keep string, versions []docker.Container) (bool, error) {
 	if hasState {
 		for _, ct := range versions {
@@ -157,7 +165,15 @@ func (c *containerActivator) stateLost(ctx context.Context, in Instance, hasStat
 				return false, nil
 			}
 		}
-		return len(versions) > 0, nil
+		if len(versions) == 0 {
+			return false, nil
+		}
+		if _, err := c.e.eng.Inspect(ctx, keep); err == nil {
+			return false, nil
+		} else if !docker.IsNotFound(err) {
+			return false, err
+		}
+		return true, nil
 	}
 	if len(versions) == 0 {
 		return false, nil

@@ -105,6 +105,7 @@ type Engine interface {
 	RemovePreview(ctx context.Context, project, template string, pr int) error
 	Observed(ctx context.Context) ([]deploy.ObservedContainer, error)
 	Adopt(ctx context.Context, container, project, service string) (deploy.AdoptSuggestion, error)
+	AdoptInPlace(ctx context.Context, container string, ref model.Ref) error
 	View(ctx context.Context) (*deploy.ProxyView, error)
 	ExportVersion(ctx context.Context, ref model.Ref, version string, w io.Writer) error
 	ImportVersion(ctx context.Context, ref model.Ref, version string, r io.Reader, sha256sum string) error

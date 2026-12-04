@@ -30,15 +30,15 @@ describe("containers of a server", () => {
 });
 
 describe("adopting", () => {
-  const shop = project({ name: "shop", environments: [environment({ name: "production" }), environment({ name: "staging" }), environment({ name: "pr-3", kind: "instance" }), environment({ name: "pr", kind: "template" })], hash: "h-shop" });
+  const shop = project({ name: "shop", environments: [environment({ name: "production" }), environment({ name: "staging" })], hash: "h-shop" });
   const bare = project({ name: "bare", environments: [], hash: "h-bare" });
   const targets = adoptTargets([shop, bare]);
-  const form = (over: Partial<AdoptForm> = {}): AdoptForm => ({ project: "shop", newProject: "", service: "legacy", env: "production", ...over });
+  const form = (over: Partial<AdoptForm> = {}): AdoptForm => ({ project: "shop", newProject: "", service: "legacy", ...over });
 
-  it("offers the declared environments, production when a project has none, and the file's hash", () => {
+  it("offers the projects with their file's hash, by name", () => {
     expect(targets).toEqual([
-      { project: "bare", hash: "h-bare", environments: ["production"] },
-      { project: "shop", hash: "h-shop", environments: ["production", "staging"] },
+      { project: "bare", hash: "h-bare" },
+      { project: "shop", hash: "h-shop" },
     ]);
   });
   it("makes a service name of a container's name", () => {
@@ -48,14 +48,13 @@ describe("adopting", () => {
     expect(suggestedService("a".repeat(80))).toHaveLength(63);
   });
   it("writes on the hash of an existing project and on none for a new one", () => {
-    expect(adoptChoice(form(), targets)).toEqual({ ok: true, choice: { project: "shop", service: "legacy", env: "production", baseHash: "h-shop" } });
-    expect(adoptChoice(form({ project: "", newProject: " fresh " }), targets)).toEqual({ ok: true, choice: { project: "fresh", service: "legacy", env: "production" } });
+    expect(adoptChoice(form(), targets)).toEqual({ ok: true, choice: { project: "shop", service: "legacy", baseHash: "h-shop" } });
+    expect(adoptChoice(form({ project: "", newProject: " fresh " }), targets)).toEqual({ ok: true, choice: { project: "fresh", service: "legacy" } });
   });
   it("names the field that is wrong", () => {
     expect(adoptChoice(form({ project: "", newProject: "Bad Name" }), targets)).toMatchObject({ ok: false, field: "newProject" });
     expect(adoptChoice(form({ project: "", newProject: "shop" }), targets)).toMatchObject({ ok: false, field: "newProject", message: expect.stringContaining("choose it instead") });
     expect(adoptChoice(form({ service: "Web!" }), targets)).toMatchObject({ ok: false, field: "service" });
-    expect(adoptChoice(form({ env: "" }), targets)).toMatchObject({ ok: false, field: "env" });
   });
   it("gives the agent's reason for a container that cannot be adopted, and none for one that can", () => {
     expect(notAdoptable(observed())).toBeUndefined();
