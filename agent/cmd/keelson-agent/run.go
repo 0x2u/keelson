@@ -88,7 +88,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer stk.close()
 	defer cancel()
-	go snapshotLoop(ctx, stk.st, filepath.Join(*dataDir, "snapshots"), log)
+	stk.background(func() { snapshotLoop(ctx, stk.st, filepath.Join(*dataDir, "snapshots"), log) })
 
 	deps := stk.apiDeps()
 	deps.Token = token

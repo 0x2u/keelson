@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -65,6 +66,19 @@ type stack struct {
 	hasProxy bool
 	// release gives back the lock on the data directory and closes the store.
 	release func()
+	// bg counts the background loops (reconciler, scheduler, recorder...), which end with the stack's context: close
+	// cancels it and waits for them, so that none of them writes into the data directory once the state is released.
+	bg   sync.WaitGroup
+	stop context.CancelFunc
+}
+
+// background runs f, a loop that ends with the stack's context, as one of the stack's background loops.
+func (s *stack) background(f func()) {
+	s.bg.Add(1)
+	go func() {
+		defer s.bg.Done()
+		f()
+	}()
 }
 
 type stackConfig struct {
@@ -97,6 +111,7 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 		return nil, err
 	}
 	s = &stack{log: c.log, cfg: c}
+	ctx, s.stop = context.WithCancel(ctx)
 	// Every failure below returns a nil stack, which would leave the caller nothing to close: it is closed here.
 	defer func() {
 		if err != nil {
@@ -164,11 +179,11 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	if err := s.engine.Recover(ctx); err != nil {
 		return s, fmt.Errorf("recover interrupted deployments: %w", err)
 	}
-	go s.engine.RunReconciler(ctx, reconcileEvery)
+	s.background(func() { s.engine.RunReconciler(ctx, reconcileEvery) })
 	// Generated environments expire, and a removed template takes its instances with it.
-	go s.engine.RunSweeper(ctx)
+	s.background(func() { s.engine.RunSweeper(ctx) })
 	// Static and files services with `on: {watch: true}` are published again when their files change in source.dir.
-	go s.engine.RunWatcher(ctx)
+	s.background(func() { s.engine.RunWatcher(ctx) })
 
 	s.sched = jobs.New(s.st, runner, jobEnv{cfg: s.mgr.Current, sec: s.sec, dbs: seam}, s.dbs, s.notifier, c.log)
 	if err := s.sched.Recover(ctx); err != nil {
@@ -176,7 +191,7 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	}
 	instances := cfg.Instances()
 	s.sched.Reload(instances)
-	go s.sched.Serve(ctx)
+	s.background(func() { s.sched.Serve(ctx) })
 
 	s.dbs.Reload(instances, cfg.Server)
 	// A restore test cut short by a stop of the agent left a scratch database behind: it is dropped now.
@@ -186,17 +201,17 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// Nothing runs until a project declares a managed database; then the instance is brought up at once and kept up,
 	// whatever happened to its container (or to Docker) meanwhile.
 	s.pg.Reload(instances, cfg.Server)
-	go s.pg.Run(ctx, postgresReconcileEvery)
+	s.background(func() { s.pg.Run(ctx, postgresReconcileEvery) })
 
 	// A short record of what the containers and the host use, for the dashboard's charts; the disk is the one under the
 	// agent's data.
 	recorder := statshistory.New(docker.New(c.socket), s.st, c.log)
 	recorder.SampleHost(func() sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), c.dataDir, "/") }, s.st)
-	go recorder.Run(ctx)
+	s.background(func() { recorder.Run(ctx) })
 	// When the services went down and came back, as the alerts judge it, whether or not notifications are configured.
-	go notify.NewAvailabilityWatcher(s.engine, s.st, c.log).Run(ctx)
-	go s.pruneLoop(ctx)
-	go s.mgr.Watch(ctx, configPollEvery)
+	s.background(func() { notify.NewAvailabilityWatcher(s.engine, s.st, c.log).Run(ctx) })
+	s.background(func() { s.pruneLoop(ctx) })
+	s.background(func() { s.mgr.Watch(ctx, configPollEvery) })
 
 	c.log.Info("agent state opened", "config", c.configDir, "data", c.dataDir, "services", len(instances), "proxy", s.hasProxy)
 	return s, nil
@@ -327,9 +342,24 @@ func (s *stack) drain(log *slog.Logger) {
 	}
 }
 
-// close flushes the queued notifications, after the last deployment ended, and releases the state. It is safe on a stack
-// that did not finish starting.
+// close stops the background loops and waits for them, flushes the queued notifications, after the last deployment ended,
+// and releases the state. It is safe on a stack that did not finish starting.
 func (s *stack) close() {
+	if s.stop != nil {
+		s.stop()
+	}
+	done := make(chan struct{})
+	go func() {
+		s.bg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(backgroundStopTimeout):
+		if s.log != nil {
+			s.log.Warn("a background loop did not stop in time: the state is released anyway")
+		}
+	}
 	if s.notifier != nil {
 		s.notifier.Close(10 * time.Second)
 	}
@@ -337,6 +367,9 @@ func (s *stack) close() {
 		s.release()
 	}
 }
+
+// backgroundStopTimeout bounds the wait for the background loops when the stack closes.
+const backgroundStopTimeout = 15 * time.Second
 
 // stackApplier hands a new configuration to every part that follows it. The manager asks before it writes anything: a
 // part that cannot follow refuses, and none of them changes.
