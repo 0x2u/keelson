@@ -59,10 +59,15 @@ describe("deploy", () => {
     expect(fake.writes.map((w) => Object.keys(JSON.parse(w.body))[0])).toEqual(["digest", "version", "sha"]);
   });
 
-  it("refuses an input that says nothing, several things or a malformed one, before asking the agent, and audits the attempt", async () => {
+  it("sends nothing to deploy when nothing is named: the agent deploys what the project file names", async () => {
+    const r = await deploy(ctx(), { ref: worker, branch: " " });
+    expect(r).toMatchObject({ ok: true, value: { service: "worker" } });
+    expect(JSON.parse(fake.writes[0].body)).toEqual({ trigger: "api" });
+  });
+
+  it("refuses an input that says several things or a malformed one, before asking the agent, and audits the attempt", async () => {
     const c = ctx();
     for (const [input, path] of [
-      [{ ref: web }, "version"],
       [{ ref: web, tag: "v1", digest: `sha256:${"a".repeat(64)}` }, "version"],
       [{ ref: web, digest: "sha256:short" }, "digest"],
       [{ ref: web, tag: "has space" }, "tag"],
@@ -72,7 +77,7 @@ describe("deploy", () => {
       expect(r).toMatchObject({ ok: false, error: { code: "invalid", status: 400, issues: [{ path }] } });
     }
     expect(fake.writes).toEqual([]);
-    expect(audits).toHaveLength(5);
+    expect(audits).toHaveLength(4);
     expect(audits[0].event).toBe("deployment_deploy_failed");
   });
 

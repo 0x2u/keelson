@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- A deployment that names nothing to deploy deploys what the project file names (the tag of its image, the head of its branch, its directory), as the agent and the MCP tool say. The dashboard's operator API refused it with *Say what to deploy*, which also stopped deploying a database service. A service built on another server (`build.on`) still needs a commit.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added
