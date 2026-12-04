@@ -12,6 +12,7 @@ import (
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/build"
+	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -714,23 +715,27 @@ func TestTheStreamTellsADeploymentFromItsCreationToItsEnd(t *testing.T) {
 	}
 }
 
-// An image built by hand on the server (an adopted container's `name:local`) is in no registry: deploying it uses it as it
-// is. An image a registry gave is pulled again, its tag may have moved.
-func TestAnImageNoRegistryGaveIsDeployedWithoutAPull(t *testing.T) {
-	r := newRig(t, shopYAML(shopOpts{}))
-	const local = "ghcr.io/x/web:local"
-	r.dk.handBuilt[local] = true
-	r.dk.pullErr[local] = errors.New("pull access denied")
-	wantStatus(t, r.deploy(webRef, Request{Tag: "local"}), store.StatusSucceeded)
-	if slices.Contains(r.dk.calls, "pull "+local) {
-		t.Errorf("the image was pulled: %v", r.dk.calls)
+// An image built by hand on the server (an adopted container's `b42-api:local`) is in no registry: Docker Hub answers 404
+// to its pull, and the image of that name on the engine is deployed. Any other failure of a pull stays a failure: a
+// registry that does not answer, or a private one that refuses, does not get a stale local copy deployed instead.
+func TestAnImageInNoRegistryIsDeployedFromTheEngine(t *testing.T) {
+	notInHub := &docker.Error{Status: 404, Message: "pull access denied for b42-api, repository does not exist or may require 'docker login'"}
+	r := newRig(t, strings.Replace(shopYAML(shopOpts{}), "image: ghcr.io/x/web", "image: b42-api", 1))
+	r.dk.images["b42-api:local"] = true
+	r.dk.pullErr["b42-api:local"] = notInHub
+	d := r.deploy(webRef, Request{Tag: "local"})
+	wantStatus(t, d, store.StatusSucceeded)
+	if !hasEvent(r.events(d.ID), "b42-api:local is in no registry") {
+		t.Errorf("the log does not say the image came from the engine: %v", r.events(d.ID))
 	}
 
-	r.dk.images[webV1] = true
-	wantStatus(t, r.deploy(webRef, Request{Tag: "v1"}), store.StatusSucceeded)
-	if !slices.Contains(r.dk.calls, "pull "+webV1) {
-		t.Errorf("an image from a registry was not pulled again: %v", r.dk.calls)
-	}
+	r.dk.pullErr["b42-api:local"] = &docker.Error{Status: 500, Message: "registry unavailable"}
+	wantStatus(t, r.deploy(webRef, Request{Tag: "local"}), store.StatusFailed)
+
+	other := newRig(t, shopYAML(shopOpts{}))
+	other.dk.images[webV1] = true
+	other.dk.pullErr[webV1] = notInHub
+	wantStatus(t, other.deploy(webRef, Request{Tag: "v1"}), store.StatusFailed)
 }
 
 func TestRetryDeploysAgainWhatFailed(t *testing.T) {

@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- **An image built by hand on the server is deployed as it is, for real this time.** The 0.3.1 fix looked for an image without a repository digest, but Docker's containerd image store gives one to every image, built locally or not, so `better42/api` (`b42-api:local`) still failed with *pull access denied*. The agent now pulls as before, and when Docker Hub answers that it has no such image (a 404, asked without credentials) and the engine has an image of that name, it deploys that one and says so in the log. Any other failed pull (a registry that does not answer, a private registry that refuses) still fails the deployment.
+
 ## [0.3.1] - 2026-12-04
 
 ### Fixed

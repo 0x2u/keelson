@@ -36,7 +36,10 @@ func (c *containerActivator) Fetch(ctx context.Context, r *Run) error {
 		}
 		r.Log.Info("pulling %s", r.Version)
 		if err := c.e.eng.Pull(pctx, repo, tagOrDigest, auth, func(s string) { r.Log.Info("%s", s) }); err != nil {
-			return err
+			if !c.handBuilt(pctx, repo, auth, err, r.Version) {
+				return err
+			}
+			r.Log.Warn("%s is in no registry (%v): using the image of that name on this server", r.Version, err)
 		}
 	}
 	r.Detail.Digest = c.digestOf(ctx, r.Version)
@@ -95,6 +98,18 @@ func (c *containerActivator) checkLocalImage(ctx context.Context, ref string) er
 		return fmt.Errorf("look for the local image %s: %w", ref, err)
 	}
 	return nil
+}
+
+// handBuilt says whether an image whose pull failed is one built by hand on this server (`docker build -t name:local`,
+// `docker load`): a Docker Hub name, asked without credentials, that the registry does not have, and that the engine has.
+// Such an image is in no registry, so it can only be used as it is. Another failure (a registry that does not answer, a
+// private registry that refuses) stays a failure: a stale local copy is not deployed in place of the version asked.
+func (c *containerActivator) handBuilt(ctx context.Context, repo, auth string, pullErr error, ref string) bool {
+	if !docker.IsNotFound(pullErr) || auth != "" || registryHost(repo) != "docker.io" {
+		return false
+	}
+	_, err := c.e.eng.ImageRepoDigests(ctx, ref)
+	return err == nil
 }
 
 // digestOf is the registry digest the engine knows the image by, "" when it has none (an image built here) or the engine

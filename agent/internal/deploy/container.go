@@ -114,16 +114,6 @@ func (c *containerActivator) Resolve(ctx context.Context, in Instance, req Reque
 			return Resolution{}, fmt.Errorf("%w: %s is not on this server and %s has a build block, so it never pulls a tag it did not build: deploy a commit to build, or remove the build block to deploy a registry image", ErrNoVersion, res.Version, in.Ref)
 		}
 		local = true
-	} else if !local && req.Digest == "" {
-		// An image on the engine that no registry gave (built by hand, loaded from an archive: it has no repository digest)
-		// cannot be pulled: the registry it would be asked of has never had it, or worse, has a stranger's image of that
-		// name. It is used as it is, like an adopted container's `b42-api:local`. An image that came from a registry is
-		// pulled again, since its tag may have moved there.
-		digests, err := c.e.eng.ImageRepoDigests(ctx, res.Version)
-		if err != nil && !docker.IsNotFound(err) {
-			return Resolution{}, fmt.Errorf("look for the local image %s: %w", res.Version, err)
-		}
-		local = err == nil && len(digests) == 0
 	}
 	res.Local = local
 	return res, nil
