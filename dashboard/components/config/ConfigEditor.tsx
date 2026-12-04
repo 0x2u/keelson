@@ -166,6 +166,7 @@ export function ConfigEditor({
   note,
   title = "The file",
   aside,
+  line,
 }: {
   target: ConfigTarget;
   /** The accessible name of the text area. */
@@ -181,6 +182,8 @@ export function ConfigEditor({
   title?: ReactNode;
   /** More panels under the live check (versions, actions). */
   aside?: ReactNode;
+  /** The line to show and put the cursor on when the page opens (a link to a service's place in the file). */
+  line?: number;
 }) {
   const [draft, setDraft] = useState(content);
   const [baseHash, setBaseHash] = useState(hash);
@@ -206,6 +209,9 @@ export function ConfigEditor({
   const blocked = countIssues(issues).errors > 0;
   const canSave = canEdit && dirty && !blocked && current !== null && !save.pending;
   const jump = (line: number) => editor.current?.scrollToLine(line);
+  useEffect(() => {
+    if (line) editor.current?.scrollToLine(line);
+  }, [line]);
 
   function submit(force = false, onHash = baseHash) {
     setRefusal(null);

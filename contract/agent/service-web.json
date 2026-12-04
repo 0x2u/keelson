@@ -22,6 +22,23 @@
     "trigger": "api",
     "version": "ghcr.io/example/blog:missing"
   },
+  "plan": {
+    "after_activate": [],
+    "before_activate": [],
+    "before_build": [],
+    "image": "ghcr.io/example/blog",
+    "line": 15,
+    "publish": [],
+    "rollout": {
+      "canary": [],
+      "drain": "5s",
+      "port": "2368",
+      "soak": "0s",
+      "strategy": "switch",
+      "verify": []
+    },
+    "steps": []
+  },
   "project": "blog",
   "service": "web",
   "stale": [],

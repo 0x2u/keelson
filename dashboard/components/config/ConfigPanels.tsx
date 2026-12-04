@@ -31,7 +31,7 @@ function FileStateNotice({ doc }: { doc: ConfigDocument }) {
 }
 
 /** The project's file: the editor with its live check, the versions it has had, and the deletion of the project. */
-export function ProjectConfigPanel({ serverId, project, doc, versions, volumes, canEdit }: { serverId: string; project: string; doc: ConfigDocument; versions: ConfigVersion[]; volumes: string[]; canEdit: boolean }) {
+export function ProjectConfigPanel({ serverId, project, doc, versions, volumes, canEdit, line }: { serverId: string; project: string; doc: ConfigDocument; versions: ConfigVersion[]; volumes: string[]; canEdit: boolean; line?: number }) {
   return (
     <div className="grid gap-4">
       <FileStateNotice doc={doc} />
@@ -47,6 +47,7 @@ export function ProjectConfigPanel({ serverId, project, doc, versions, volumes, 
         modifiedAt={doc.modified_at}
         loadedIssues={doc.issues}
         canEdit={canEdit}
+        line={line}
         aside={
           <>
             <ConfigVersions

@@ -92,8 +92,91 @@ type ServiceView struct {
 	// Job and Database are set for the kinds that have more to show.
 	Job      *JobInfo      `json:"job,omitempty"`
 	Database *DatabaseInfo `json:"database,omitempty"`
+	// Plan is what a deployment of the service does, job by job, as its file says (with the defaults that apply): for the
+	// pages that show the pipeline next to how it last ran. Absent for jobs and databases, which are not built nor rolled out.
+	Plan *ServicePlan `json:"plan,omitempty"`
 	// UpdatedAt is when what serves last changed.
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// ServicePlan is the pipeline of a service as its file writes it: what builds the version, the steps around it, how the
+// new version replaces the old one, where its files go. Lines are of the project's file, for a link to the place to edit.
+type ServicePlan struct {
+	// Line is where the service starts in the project's file.
+	Line int `json:"line"`
+	// Image is the repository a container runs, without tag or digest.
+	Image string `json:"image,omitempty"`
+	// Build is how the agent builds the image from the source; absent when the image comes from a registry.
+	Build *BuildPlan `json:"build,omitempty"`
+	// Steps make the files of a files service, in order.
+	Steps          []StepPlan `json:"steps"`
+	BeforeBuild    []StepPlan `json:"before_build"`
+	BeforeActivate []StepPlan `json:"before_activate"`
+	AfterActivate  []StepPlan `json:"after_activate"`
+	// Rollout is how a new version of a container replaces the old one.
+	Rollout *RolloutPlan `json:"rollout,omitempty"`
+	// Publish are the places the files of a static or files service go.
+	Publish []PublishPlan `json:"publish"`
+}
+
+// BuildPlan is the build block of a container.
+type BuildPlan struct {
+	// On is the server that builds when it is not the one that answers.
+	On string `json:"on,omitempty"`
+	// Preset writes the Dockerfile (nextjs, node, vite, static); otherwise Dockerfile is the file used.
+	Preset     string `json:"preset,omitempty"`
+	Dockerfile string `json:"dockerfile,omitempty"`
+	// Memory, CPUs and Timeout bound the build ("3GiB", 1, "30m"); empty when the server's limits apply.
+	Memory  string  `json:"memory,omitempty"`
+	CPUs    float64 `json:"cpus,omitempty"`
+	Timeout string  `json:"timeout,omitempty"`
+	// Network is the build's Docker network ("host" reaches what the server reaches); Database gives it the service's database.
+	Network  string `json:"network,omitempty"`
+	Database bool   `json:"database,omitempty"`
+}
+
+// StepAction is what a step does.
+type StepAction string
+
+const (
+	StepRun    StepAction = "run"
+	StepHost   StepAction = "host"
+	StepHTTP   StepAction = "http"
+	StepBackup StepAction = "backup"
+)
+
+// StepPlan is one step of a recipe: its name, what it does and, in a line, with what (a command, a request, a database).
+type StepPlan struct {
+	Name   string     `json:"name"`
+	Action StepAction `json:"action"`
+	Detail string     `json:"detail"`
+	Line   int        `json:"line"`
+}
+
+// RolloutPlan is the run block of a container, with the defaults that apply.
+type RolloutPlan struct {
+	// Strategy is switch (blue/green behind the proxy) or replace; Order is a replace's (start_first, stop_first).
+	Strategy string `json:"strategy"`
+	Order    string `json:"order,omitempty"`
+	// Port is where the container listens: "3000", or "host 3000/3001 (PORT)" on the host network.
+	Port string `json:"port,omitempty"`
+	// Health is the probe in a few words: "GET /api/health", "TCP 5432", "the image's HEALTHCHECK", "none".
+	Health string `json:"health,omitempty"`
+	// Soak and Drain are a switch's: how long the new version is watched, how long the old one keeps running after.
+	Soak  string `json:"soak,omitempty"`
+	Drain string `json:"drain,omitempty"`
+	// Canary are the shares of the traffic the new version gets in turn.
+	Canary []int `json:"canary"`
+	// Verify are the pages requested on the new version during the soak.
+	Verify []string `json:"verify"`
+}
+
+// PublishPlan is one place the files go.
+type PublishPlan struct {
+	Target     string   `json:"target"`
+	Connection string   `json:"connection,omitempty"`
+	To         string   `json:"to,omitempty"`
+	From       []string `json:"from"`
 }
 
 // StaleKind is what changed under a service.

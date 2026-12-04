@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConnectionView, RouteView } from "@/contract/types";
-import { connectionsUsed, pickPlacement, previewTemplates, projectEntryHref, projectRows, projectTabsOf, resourcesOf, routeTarget, serviceRows, sortedIssues } from "@/lib/project-view-core";
+import { connectionsUsed, pickPlacement, previewTemplates, projectEntryHref, projectRows, projectTabsOf, resourcesOf, routeTarget, sortedIssues } from "@/lib/project-view-core";
 import { groupProjects } from "@/lib/projects-core";
 import { NOW, environment, project, service, snapshot } from "./fixtures";
 
@@ -46,12 +46,6 @@ describe("the project page", () => {
     expect(p.placements[0].server.id).toBe("b");
     expect(pickPlacement(p).server.id).toBe("r");
     expect(pickPlacement(p, "b").server.id).toBe("b");
-  });
-  it("lays out one row per service with a cell per environment", () => {
-    const [p] = group({ environments: [environment(), environment({ name: "staging" })], services: [service(), service({ env: "staging" })] });
-    const rows = serviceRows(p.placements[0]);
-    expect(rows).toHaveLength(1);
-    expect(Object.keys(rows[0].cells).sort()).toEqual(["production", "staging"]);
   });
   it("says where a route goes", () => {
     expect(routeTarget(route())).toBe("web");

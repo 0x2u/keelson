@@ -4,6 +4,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **A project's page shows the pipeline of each service.** Each service built or rolled out gets one card per environment. The card shows the stages a version goes through, side by side, as the file sets them up:
+  - **Trigger**: what starts a deployment.
+  - **Build** or **Pull**: where it runs, the Dockerfile or preset, the memory, CPU and network.
+  - **Transfer**: only for `build.on`.
+  - **Roll out**: the steps before and after, blue/green or replace, the health check, how long the new version is watched.
+  - **Live**: the hosts.
+
+  Each stage ends with its last run (status, duration), which opens that job on the deployment's page. The project's jobs and databases are listed below the cards with their schedules and backups. A server that only builds the project says so and links to the server that runs it.
+- **Edit in the file** opens the project's file at the service (`?line=` on the Configuration tab).
+- The agent's service view has a `plan`, the same pipeline for the API and the MCP server: the build block, the steps of each phase with what they do, and the roll out with the defaults that apply.
+
+### Removed
+- The grid of service cards with one row per environment on a project's page: the pipelines replace it.
+
 ## [0.3.2] - 2026-12-04
 
 ### Fixed

@@ -176,6 +176,7 @@ func (s *Server) serviceView(ctx context.Context, snap *snapshot, in model.Insta
 	case *model.Database:
 		v.Database = databaseInfo(spec, snap.dbs[in.Ref], snap.jobs[in.Ref])
 	}
+	v.Plan = planOf(in.Service, v.BuildOn, len(v.Hosts) > 0)
 	return v, nil
 }
 
