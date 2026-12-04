@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 ### Added
 - **Update the dashboard in one click**: when the host runs the updater, *Settings → About* offers **Update to vX.Y.Z** beside *Update available*. The dashboard container stays as hardened as before (no Docker socket): it writes a request file into a folder it shares with the host (`DIR/run`, `KEELSON_RUN_DIR` in the container), and a systemd path unit that `install.sh` installs runs `update.sh` as root. The host does not trust the request: it takes only a `vX.Y.Z` version, refuses a version that is not strictly newer than the pinned one (no downgrade) and a `latest` pin, downloads that release's `install.sh` (which copies the database first, pulls and waits for the dashboard to be healthy) and, when the update fails or the new version is not healthy, **rolls back by itself**: the database copy of that run is restored and the previous version comes back. The dashboard accepts only the latest release it has itself found, asks for the unlock, audits the request and shows the progress across the restart (`update-status.json`). Existing installs enable it by re-running the install command once. `update.sh` ships with each release; shellcheck, 489 shell checks (`deploy/tests`) and a real Docker smoke (an update, a refused downgrade and a rolled-back update) run in CI. See [Upgrading](docs/hosting.md#one-click-update).
 - **Publish a folder when its files change** (`on: {watch: true}`): a `static` or `files` service of a project with `source.dir` is published again when the files it takes change in that directory and then settle for 10 seconds. A release or an extension dropped on the server goes live without a manual deployment; nothing is published when the files are already what serves, and a failed publication is not retried until the files change again. The `.git` directory of a source is never published.
@@ -65,5 +67,6 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/0x2u/keelson/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/0x2u/keelson/releases/tag/v0.1.0
