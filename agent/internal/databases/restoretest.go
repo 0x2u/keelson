@@ -91,7 +91,12 @@ func (s *Service) StartRestoreTest(ctx context.Context, req RestoreTestRequest) 
 	if errors.Is(err, errNoBackup) {
 		err = &RequestError{fmt.Sprintf("database %s has no scheduled backup to test yet", db.Ref)}
 	}
-	t := store.RestoreTest{ID: store.NewID(), Ref: db.Ref, Backup: key, BackupTime: at, Scratch: scratchName(db.Database), StartedAt: s.now()}
+	// A sqlite test works on a copy in the staging directory: there is no scratch database to drop.
+	scratch := ""
+	if db.Engine == enginePostgres {
+		scratch = scratchName(db.Database)
+	}
+	t := store.RestoreTest{ID: store.NewID(), Ref: db.Ref, Backup: key, BackupTime: at, Scratch: scratch, StartedAt: s.now()}
 	if err == nil {
 		err = s.store.CreateRestoreTest(ctx, t)
 	}
@@ -154,8 +159,12 @@ func (s *Service) runRestoreTest(db resolved, t store.RestoreTest, identity age.
 
 // restoreTest restores the backup into the scratch database of t, counts the rows of every table there and in the live
 // database, and drops the scratch database whatever happened. A scratch database that cannot be dropped fails the test:
-// it is a stray database on the server, and its name stays recorded for the next start.
+// it is a stray database on the server, and its name stays recorded for the next start. A sqlite backup is decrypted and
+// checked in the staging directory instead (restoreTestSQLite).
 func (s *Service) restoreTest(ctx context.Context, db resolved, t store.RestoreTest, identity age.Identity) (tables []store.TableCount, err error) {
+	if db.Engine == engineSQLite {
+		return s.restoreTestSQLite(ctx, db, t.Backup, identity)
+	}
 	d, cleanup, err := s.stageDump(ctx, db, t.Backup, identity, func(string) {})
 	if err != nil {
 		s.clearScratch(t.ID) // nothing was created

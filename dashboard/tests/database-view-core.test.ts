@@ -81,9 +81,16 @@ describe("how a database is written", () => {
     expect(addressOf(info({ host: undefined, port: undefined, database: undefined, user: undefined }))).toBe("");
   });
 
+  it("shows a file database by its file", () => {
+    const file = { engine: "sqlite", managed: false, has_password: false };
+    expect(addressOf({ ...file, path: "/var/lib/docker/volumes/b42-api-data/_data/b42.sqlite" })).toBe("/var/lib/docker/volumes/b42-api-data/_data/b42.sqlite");
+    expect(addressOf({ ...file, volume: "data", path: "app.sqlite" })).toBe("data:app.sqlite");
+  });
+
   it("names the engine and its version", () => {
     expect(engineLabel({ engine: "postgres", version: 16 })).toBe("PostgreSQL 16");
     expect(engineLabel({ engine: "postgres" })).toBe("PostgreSQL");
+    expect(engineLabel({ engine: "sqlite" })).toBe("SQLite");
     expect(engineLabel({ engine: "mysql", version: 8 })).toBe("mysql 8");
   });
 

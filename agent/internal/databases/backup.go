@@ -109,7 +109,7 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 		out(fmt.Sprintf("reusing %s, taken %s ago: the data has not moved since", known[0].Key, started.Sub(known[0].CreatedAt).Round(time.Second)))
 		return nil
 	}
-	image, err := s.clientImage(ctx, db)
+	image, err := s.toolImage(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -125,29 +125,21 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 		return err
 	}
 
-	out(fmt.Sprintf("dumping %s (%s:%d) with %s", db.Database, db.Host, db.Port, image))
-	dump := filepath.Join(dir, "dump")
-	dumpCmd := append([]string{"pg_dump"}, conn(db, db.Database)...)
-	dumpCmd = append(dumpCmd, "--format=custom", "--compress=6", "--no-owner", "--no-privileges", "--file", "/out/dump")
-	lines, err := s.pg(ctx, db, image, []string{dir + ":/out"}, dumpCmd)
-	for _, l := range lines {
-		out(l)
+	// The dump is dir/dump, read back and checked before anything is stored; content says what it holds.
+	var content string
+	if db.Engine == engineSQLite {
+		content, err = s.snapshotSQLite(ctx, db, image, dir, out)
+	} else {
+		content, err = s.dumpPostgres(ctx, db, image, dir, out)
 	}
 	if err != nil {
-		return fmt.Errorf("dump: %w", err)
+		return err
 	}
 	dumped := s.now()
+	dump := filepath.Join(dir, "dump")
 	info, err := os.Stat(dump)
 	if err != nil {
 		return fmt.Errorf("dump: %w", err)
-	}
-	if info.Size() == 0 {
-		return errors.New("dump: pg_dump wrote an empty file")
-	}
-
-	entries, err := s.verifyDump(ctx, db, image, dir)
-	if err != nil {
-		return err
 	}
 
 	encrypted := filepath.Join(dir, "dump.age")
@@ -159,7 +151,7 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 		return fmt.Errorf("remove the plaintext dump: %w", err)
 	}
 
-	key, err := putNew(ctx, dests, db.Name, kind, started, encrypted, out)
+	key, err := putNew(ctx, dests, db.Name, kind, suffixOf(db.Engine), started, encrypted, out)
 	if err != nil {
 		return fmt.Errorf("upload %s: %w", key, err)
 	}
@@ -174,9 +166,35 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 		retention = append(retention, summary)
 	}
 
-	out(fmt.Sprintf("backup %s: %d objects in the dump, %s plain, %s encrypted; dump %s, upload %s, upload verified; %s",
-		key, entries, size(info.Size()), size(encSize), dumped.Sub(started).Round(time.Second), uploaded.Sub(dumped).Round(time.Second), strings.Join(retention, "; ")))
+	out(fmt.Sprintf("backup %s: %s, %s plain, %s encrypted; dump %s, upload %s, upload verified; %s",
+		key, content, size(info.Size()), size(encSize), dumped.Sub(started).Round(time.Second), uploaded.Sub(dumped).Round(time.Second), strings.Join(retention, "; ")))
 	return nil
+}
+
+// dumpPostgres runs pg_dump into dir/dump and reads the dump back (verifyDump). It says how many objects the dump holds.
+func (s *Service) dumpPostgres(ctx context.Context, db resolved, image, dir string, out func(string)) (string, error) {
+	out(fmt.Sprintf("dumping %s (%s:%d) with %s", db.Database, db.Host, db.Port, image))
+	dumpCmd := append([]string{"pg_dump"}, conn(db, db.Database)...)
+	dumpCmd = append(dumpCmd, "--format=custom", "--compress=6", "--no-owner", "--no-privileges", "--file", "/out/dump")
+	lines, err := s.pg(ctx, db, image, []string{dir + ":/out"}, dumpCmd)
+	for _, l := range lines {
+		out(l)
+	}
+	if err != nil {
+		return "", fmt.Errorf("dump: %w", err)
+	}
+	info, err := os.Stat(filepath.Join(dir, "dump"))
+	if err != nil {
+		return "", fmt.Errorf("dump: %w", err)
+	}
+	if info.Size() == 0 {
+		return "", errors.New("dump: pg_dump wrote an empty file")
+	}
+	entries, err := s.verifyDump(ctx, db, image, dir)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d objects in the dump", entries), nil
 }
 
 // requireSpace refuses a dump that the disk could not hold: Postgres and Docker share the volume the staging directory and
@@ -241,11 +259,11 @@ type namedDest struct {
 //
 // The same key is used everywhere. When a later destination fails, the copies already stored are removed again: a backup
 // that is not where it was promised to be is not a backup of record.
-func putNew(ctx context.Context, dests []namedDest, database, kind string, t time.Time, src string, out func(string)) (string, error) {
+func putNew(ctx context.Context, dests []namedDest, database, kind, suffix string, t time.Time, src string, out func(string)) (string, error) {
 	var key string
 	stored := false
 	for i := range maxKeyAttempts {
-		key = BackupKeyOf(database, kind, t.Add(time.Duration(i)*time.Second))
+		key = backupKey(database, kind, suffix, t.Add(time.Duration(i)*time.Second))
 		err := dests[0].dest.Put(ctx, key, src)
 		if errors.Is(err, ErrExists) {
 			out(fmt.Sprintf("%s already exists and is kept: trying the next second", key))

@@ -40,7 +40,7 @@
       "family": "engine",
       "name": "sqlite",
       "state": "I",
-      "summary": "a SQLite file on a volume, backed up consistently"
+      "summary": "a SQLite file on a volume or on the server, backed up consistently"
     },
     {
       "family": "field",

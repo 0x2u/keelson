@@ -24,7 +24,7 @@ import { MetaItem, PageBody, PageHeader, Section } from "@/components/ui/page";
 import { refKey } from "@/lib/agent-core";
 import { parseRef } from "@/lib/api-v1-core";
 import { loadServer } from "@/lib/data";
-import { addressOf, cloneSources, databasesHref, engineLabel, findDatabase } from "@/lib/database-view-core";
+import { addressOf, cloneSources, databasesHref, engineLabel, findDatabase, needsPassword } from "@/lib/database-view-core";
 import { entityMetadata, routeName } from "@/lib/metadata";
 import { serverCrumbs, serviceHref } from "@/lib/nav-core";
 import { anyRunning, highlightedRun, latestRun, splitRuns } from "@/lib/run-core";
@@ -121,7 +121,7 @@ export default async function DatabasePage({ params, searchParams }: { params: P
       />
 
       <PageBody>
-        {!db.has_password && (
+        {needsPassword(db) && !db.has_password && (
           <Callout tone="warning" title="The agent holds no password for this database">
             Backups, restores and the live probe need it. A managed database gets one when it is first deployed; for one declared from outside, set it in the project&apos;s secrets.
           </Callout>
@@ -166,7 +166,7 @@ export default async function DatabasePage({ params, searchParams }: { params: P
               <CardBody className="pt-5">
                 <Facts columns={2}>
                   <Fact label="Engine">{engineLabel(db)}</Fact>
-                  <Fact label="Managed">{db.managed ? "Yes: on the platform's PostgreSQL" : "No: declared from outside"}</Fact>
+                  <Fact label="Managed">{db.managed ? "Yes: on the platform's PostgreSQL" : db.engine === "sqlite" ? "No: a file on the server" : "No: declared from outside"}</Fact>
                   <Fact label="Address" className="sm:col-span-2">
                     {address ? (
                       <span className="flex min-w-0 items-center gap-1">
@@ -177,9 +177,9 @@ export default async function DatabasePage({ params, searchParams }: { params: P
                       "–"
                     )}
                   </Fact>
-                  <Fact label="Password">{db.has_password ? "Held by the agent" : "None held"}</Fact>
+                  {needsPassword(db) && <Fact label="Password">{db.has_password ? "Held by the agent" : "None held"}</Fact>}
                   <Suspense fallback={<LiveFactsSkeleton />}>
-                    <LiveFacts live={live} />
+                    <LiveFacts live={live} engine={db.engine} />
                   </Suspense>
                 </Facts>
               </CardBody>

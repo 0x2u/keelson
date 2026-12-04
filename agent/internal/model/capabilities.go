@@ -136,7 +136,7 @@ var registry = func() map[Family]map[string]Capability {
 
 	add(capEntries(FamEngine, Implemented,
 		[2]string{"postgres", "PostgreSQL, managed on the platform or external"},
-		[2]string{"sqlite", "a SQLite file on a volume, backed up consistently"},
+		[2]string{"sqlite", "a SQLite file on a volume or on the server, backed up consistently"},
 	))
 	add(capEntries(FamEngine, Reserved,
 		[2]string{"mysql", "MySQL"}, [2]string{"mariadb", "MariaDB"}, [2]string{"mongodb", "MongoDB"},
