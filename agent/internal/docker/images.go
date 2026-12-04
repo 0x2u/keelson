@@ -59,6 +59,23 @@ func (c *Client) ImageRepoDigests(ctx context.Context, id string) ([]string, err
 	return out.RepoDigests, nil
 }
 
+// ImageEnv returns the environment an image sets (its ENV lines, "NAME=value"): what every container of it has without
+// being told.
+func (c *Client) ImageEnv(ctx context.Context, id string) ([]string, error) {
+	if !imageRef.MatchString(id) {
+		return nil, ErrInvalidImageRef
+	}
+	var out struct {
+		Config struct {
+			Env []string `json:"Env"`
+		} `json:"Config"`
+	}
+	if err := c.getJSON(ctx, "/images/"+id+"/json", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Config.Env, nil
+}
+
 var imageRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$`)
 
 // ErrInvalidImageRef is returned for an image reference that could not be one.

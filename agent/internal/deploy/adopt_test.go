@@ -58,6 +58,21 @@ func adoptRig(t *testing.T) (*rig, *adoptDocker) {
 	return r, ad
 }
 
+// A variable the image sets with the same value comes with the image: it is no secret of the service. One the container
+// sets to another value is its own setting, and is declared.
+func TestAdoptLeavesOutWhatTheImageSets(t *testing.T) {
+	r, ad := adoptRig(t)
+	ad.details["legacy"].ImageID = "sha256:legacy"
+	r.dk.imageEnv = map[string][]string{"sha256:legacy": {"PATH=/usr/bin", "TZ=UTC", "API_TOKEN=change-me"}}
+	sug, err := r.e.Adopt(context.Background(), "legacy", "shop", "legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(sug.Env, ","); got != "API_TOKEN" {
+		t.Fatalf("declared %q: TZ comes from the image, API_TOKEN is overridden by the container", got)
+	}
+}
+
 func TestObservedListsTheContainersTheFileAsksToWatch(t *testing.T) {
 	r, _ := adoptRig(t)
 	list, err := r.e.Observed(context.Background())

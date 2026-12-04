@@ -157,10 +157,21 @@ func (e *Engine) Adopt(ctx context.Context, container, project, service string) 
 		top.addString("image", image)
 	}
 
+	// A variable the image sets, with the image's value, is not a setting of the container: the image gives it again.
+	fromImage := map[string]bool{}
+	if det.ImageID != "" {
+		if env, err := e.eng.ImageEnv(ctx, det.ImageID); err != nil {
+			sug.Warnings = append(sug.Warnings, "the image could not be read: every variable of the container is declared, including those the image sets")
+		} else {
+			for _, kv := range env {
+				fromImage[kv] = true
+			}
+		}
+	}
 	for _, kv := range det.Env {
 		name, _, _ := strings.Cut(kv, "=")
 		switch {
-		case slices.Contains(ambientEnv, name):
+		case slices.Contains(ambientEnv, name), fromImage[kv]:
 		case !secretName.MatchString(name):
 			sug.Warnings = append(sug.Warnings, fmt.Sprintf("the variable %q has a name a secret cannot have: left out", name))
 		default:

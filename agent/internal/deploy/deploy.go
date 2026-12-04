@@ -85,6 +85,8 @@ const (
 type Docker interface {
 	Inspect(ctx context.Context, id string) (*docker.Detail, error)
 	ImageRepoDigests(ctx context.Context, id string) ([]string, error)
+	// ImageEnv is the environment the image sets: adoption leaves those variables out of the service it suggests.
+	ImageEnv(ctx context.Context, id string) ([]string, error)
 	ListByLabel(ctx context.Context, label string) ([]docker.Container, error)
 	// ListContainers lists the running containers, or every container when all is set: the observed ones are found
 	// through it.
