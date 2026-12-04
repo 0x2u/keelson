@@ -81,6 +81,19 @@ describe("the pipeline of a service on its project's page", () => {
     ]);
   });
 
+  it("still shows the stages a service view tells, from an agent that gives no plan", () => {
+    const old = service({ build_on: "humand", hosts: ["shop.example"], plan: undefined });
+    const p = servicePipeline(old, { server: "msdd" });
+    expect(p?.stages.map((s) => [s.key, s.where, s.facts])).toEqual([
+      ["trigger", undefined, ["On demand"]],
+      ["build", "humand", []],
+      ["transfer", "humand → msdd", ["Through the dashboard", "SHA-256 checked on arrival"]],
+      ["rollout", "msdd", []],
+      ["live", undefined, []],
+    ]);
+    expect(p?.line).toBeUndefined();
+  });
+
   it("is none for a job or a database, which the page lists apart", () => {
     expect(servicePipeline(service({ kind: "job" }), { server: "vps-1" })).toBeUndefined();
   });

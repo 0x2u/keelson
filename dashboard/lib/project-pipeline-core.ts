@@ -71,7 +71,7 @@ function buildStage(plan: ServicePlan, kind: ServiceView["kind"], server: string
       where: b.on ?? server,
       before: plan.before_build,
       facts: [
-        b.preset ? `Preset ${b.preset}` : (b.dockerfile ?? "Dockerfile"),
+        ...(b.preset ? [`Preset ${b.preset}`] : b.dockerfile ? [b.dockerfile] : []),
         ...(limits ? [limits] : []),
         ...(b.network ? [`Network ${b.network}`] : []),
         ...(b.database ? ["Reads the database"] : []),
@@ -96,6 +96,7 @@ function rolloutFacts(r: RolloutPlan | undefined, plan: ServicePlan, kind: Servi
     if (r.verify.length > 0) out.push(`Checks ${r.verify.join(", ")}`);
     return out;
   }
+  if (kind === "container") return out;
   if (plan.publish.length === 0) return [...out, kind === "static" ? "Served by the proxy" : "Kept on this server"];
   return [...out, ...plan.publish.map((p) => (p.target === "local" ? "Kept on this server" : [p.target, p.connection, p.to && `→ ${p.to}`].filter(Boolean).join(" ")))];
 }
@@ -105,11 +106,13 @@ export const jobHref = (pipelineHref: string, key: JobKey): string => `${pipelin
 
 /**
  * The pipeline of one service of one environment: its stages as configured, each with its last run when `last` (the
- * latest pipeline of the service, lib/pipeline-core) went through it. `undefined` for a job or a database.
+ * latest pipeline of the service, lib/pipeline-core) went through it. `undefined` for a job or a database. An agent older
+ * than the plan (before 0.4) gives none: the stages are shown with what the service view says (where it builds, its
+ * triggers, its hosts) and without the rest of the configuration.
  */
 export function servicePipeline(s: ServiceView, ctx: { server: string; source?: SourceView; last?: Pipeline; lastHref?: string; changedAt?: string }): ServicePipeline | undefined {
-  const plan = s.plan;
-  if (!plan) return undefined;
+  if (s.kind === "job" || s.kind === "database") return undefined;
+  const plan: ServicePlan = s.plan ?? { line: 0, steps: [], before_build: [], before_activate: [], after_activate: [], publish: [], ...(s.build_on ? { build: { on: s.build_on, database: false } } : {}) };
   const { last, lastHref } = ctx;
   const ran = (key: JobKey): StageRun | undefined => {
     const job = last?.jobs.find((j) => j.key === key);
@@ -139,5 +142,5 @@ export function servicePipeline(s: ServiceView, ctx: { server: string; source?: 
   );
   const state = serviceStatus(s.state);
   stages.push(stage("live", "Live", { hosts: s.hosts, facts: s.hosts.length === 0 ? ["No route"] : [], last: { view: state, ...(ctx.changedAt ? { at: ctx.changedAt } : {}) } }));
-  return { service: s.service, env: s.env, kind: s.kind, state, ...(s.version ? { version: s.version } : {}), line: plan.line, stages };
+  return { service: s.service, env: s.env, kind: s.kind, state, ...(s.version ? { version: s.version } : {}), ...(plan.line ? { line: plan.line } : {}), stages };
 }

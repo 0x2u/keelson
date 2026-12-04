@@ -22,7 +22,7 @@ export async function lastPipelines(fleet: FleetView, placement: Placement, now:
   const serverId = placement.server.id;
   const found = await Promise.all(
     placement.project.services
-      .filter((s) => s.plan && !s.build_only)
+      .filter((s) => s.kind !== "job" && s.kind !== "database" && !s.build_only)
       .map(async (s): Promise<[string, LastPipeline] | undefined> => {
         const d = s.last_deployment;
         const h = latestHandoff(serverId, s);
