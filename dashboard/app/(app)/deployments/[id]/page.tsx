@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { PipelineJobs, JobHeader } from "@/components/deployments/PipelineJobs";
 import { DeploymentActions } from "@/components/deployments/DeploymentActions";
 import { ApprovalBlock, DeploymentFacts, DeploymentSummary } from "@/components/deployments/DeploymentFacts";
-import { DeploymentLog } from "@/components/deployments/DeploymentLog";
+import { DeploymentLog, LogPanel } from "@/components/deployments/DeploymentLog";
 import { DeploymentSteps } from "@/components/deployments/DeploymentSteps";
 import { Version } from "@/components/deployments/Version";
 import { LiveRefresh } from "@/components/kit/live";
@@ -150,15 +150,13 @@ export default async function DeploymentPage({ params, searchParams }: { params:
                 )}
               </CardBody>
             </Card>
-            {job.log ? (
+            {job.log?.kind === "deployment" ? (
               <DeploymentLog key={`${job.log.deploymentId}-${job.key}-${pipeline.view.label}`} serverId={job.log.serverId} id={job.log.deploymentId} live={job.log.live} failedStep={failedStep?.name} steps={job.log.steps} />
+            ) : job.log ? (
+              <LogPanel sections={job.log.sections} fileName={`handoff-${handoff?.id ?? pipeline.id}.log`} live={job.log.live} empty={job.log.empty} allOpen />
             ) : (
               <Card>
-                <CardBody className="pt-5 text-[13px] text-muted">
-                  {job.key === "transfer"
-                    ? "The dashboard moves the image from the server that built it to the one that runs the service, and checks its SHA-256 on arrival. This job writes no log of its own."
-                    : "This job has not started: its steps and its log appear here when it does."}
-                </CardBody>
+                <CardBody className="pt-5 text-[13px] text-muted">This job has not started: its steps and its log appear here when it does.</CardBody>
               </Card>
             )}
           </div>

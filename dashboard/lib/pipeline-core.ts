@@ -1,8 +1,8 @@
-import type { Deployment, Ref, Step, StepName } from "@/contract/types";
+import type { Deployment, Event, Ref, Step, StepName } from "@/contract/types";
+import { stepRows, type LogSection, type StepRow } from "@/lib/deployment-view-core";
 import { duration } from "@/lib/format";
-import { type HandoffRow, isInFlight, messageOf } from "@/lib/handoff-core";
+import { type HandoffEvent, type HandoffPhase, type HandoffRow, isInFlight, messageOf } from "@/lib/handoff-core";
 import { triggerLabel } from "@/lib/labels-core";
-import { stepRows, type StepRow } from "@/lib/deployment-view-core";
 import { deploymentStatus, type StatusView } from "@/lib/status-core";
 
 // One pipeline of a service: everything that happened between a trigger (a push, a click, an API call) and what serves at the
@@ -37,6 +37,8 @@ export interface PipelineInput {
   /** The deployment of the builder (`build.on`), when the image was built on another server. */
   builder?: Located;
   handoff?: HandoffRow;
+  /** The handoff's own log: what the dashboard did between the build and the deployment. */
+  handoffLog?: readonly HandoffEvent[];
   push?: PushInfo;
 }
 
@@ -51,13 +53,17 @@ export interface Job {
   reached: boolean;
   took?: string;
   steps: StepRow[];
-  /** The log of the job: a deployment's log, kept to the job's steps. Absent for the transfer, which has none. */
-  log?: { serverId: string; deploymentId: string; steps: readonly StepName[]; live: boolean };
+  /** The log of the job: a deployment's, kept to the job's steps, or the lines the dashboard wrote for the transfer. */
+  log?: JobLog;
   /** What the job made or moved: an image, a version. */
   output?: string;
   /** Why it failed, or what it is doing, in a sentence. */
   note?: string;
 }
+
+export type JobLog =
+  | { kind: "deployment"; serverId: string; deploymentId: string; steps: readonly StepName[]; live: boolean }
+  | { kind: "handoff"; sections: LogSection[]; live: boolean; empty: string };
 
 export interface Pipeline {
   /** The id the page is reached by: the serving deployment's, else the handoff's. */
@@ -118,7 +124,7 @@ function buildJob(src: Located, wholeDeployment: boolean, now: number): Job {
     reached: start !== undefined,
     ...(start ? { took: duration(start, end, now) } : {}),
     steps: stepRows(ran(steps), now),
-    log: { serverId: src.serverId, deploymentId: d.id, steps: wholeDeployment ? [...BUILD_STEPS, ...ROLLOUT_STEPS] : BUILD_STEPS, live: d.status === "pending" || d.status === "running" },
+    log: { kind: "deployment", serverId: src.serverId, deploymentId: d.id, steps: wholeDeployment ? [...BUILD_STEPS, ...ROLLOUT_STEPS] : BUILD_STEPS, live: d.status === "pending" || d.status === "running" },
     ...(view.tone === "success" && d.version ? { output: d.version } : {}),
     ...(d.error && view.tone === "danger" ? { note: d.error } : {}),
   };
@@ -139,16 +145,35 @@ function rolloutJob(src: Located, buildApart: boolean, now: number): Job {
     reached: d.started_at !== undefined,
     ...(d.started_at ? { took: duration(d.started_at, d.finished_at, now) } : {}),
     steps: stepRows(ran(steps), now),
-    log: { serverId: src.serverId, deploymentId: d.id, steps: names, live: d.status === "pending" || d.status === "running" },
+    log: { kind: "deployment", serverId: src.serverId, deploymentId: d.id, steps: names, live: d.status === "pending" || d.status === "running" },
     ...(d.status === "succeeded" ? { output: d.version } : {}),
     ...(d.error ? { note: d.error } : {}),
   };
 }
 
-/** The image crossing from the builder to the server that runs the service: between the end of the build and the deployment. */
-function transferJob(h: HandoffRow, builder: Located | undefined, serving: Located | undefined, now: number): Job {
-  const start = builder?.deployment.finished_at;
-  const end = serving?.deployment.created_at;
+/** The lines of a handoff's log in sections, one per run of lines of the same phase, named by where it happened. */
+export function handoffSections(h: Pick<HandoffRow, "builderServerName" | "servingServerName">, events: readonly HandoffEvent[]): LogSection[] {
+  const label: Record<HandoffPhase, string> = { build: `Build on ${h.builderServerName}`, transfer: `Transfer to ${h.servingServerName}`, deploy: `Hand over to ${h.servingServerName}` };
+  const out: (LogSection & { phase: HandoffPhase })[] = [];
+  for (const e of events) {
+    const line: Event = { seq: e.seq, time: new Date(e.at).toISOString(), level: e.level, message: e.message };
+    const last = out[out.length - 1];
+    if (last?.phase === e.phase) last.lines.push(line);
+    else out.push({ phase: e.phase, label: label[e.phase], lines: [line] });
+  }
+  return out;
+}
+
+/**
+ * The image crossing from the builder to the server that runs the service. Its time is the one its own lines say (the
+ * first and the last of the transfer); a handoff from before they were written is timed from the end of the build to the
+ * deployment.
+ */
+function transferJob(h: HandoffRow, events: readonly HandoffEvent[], builder: Located | undefined, serving: Located | undefined, now: number): Job {
+  const moved = events.filter((e) => e.phase === "transfer");
+  const iso = (at: number): string => new Date(at).toISOString();
+  const start = moved.length > 0 ? iso(moved[0].at) : builder?.deployment.finished_at;
+  const end = h.status === "transferring" ? undefined : moved.length > 0 ? iso(moved[moved.length - 1].at) : serving?.deployment.created_at;
   let view: StatusView;
   switch (h.status) {
     case "building":
@@ -174,6 +199,12 @@ function transferJob(h: HandoffRow, builder: Located | undefined, serving: Locat
     reached: h.status !== "building",
     ...(start && (end || h.status === "transferring") ? { took: duration(start, end, now) } : {}),
     steps: [],
+    log: {
+      kind: "handoff",
+      sections: handoffSections(h, events),
+      live: isInFlight(h.status),
+      empty: isInFlight(h.status) ? "Waiting for the first line…" : "This handoff ran before the dashboard wrote a log of its transfers.",
+    },
     ...(h.version ? { output: h.version } : {}),
     ...(view === FAILED || view === RUNNING ? { note: messageOf(h) } : {}),
   };
@@ -181,7 +212,7 @@ function transferJob(h: HandoffRow, builder: Located | undefined, serving: Locat
 
 /** The pipeline the records make together. One of serving or handoff must be given. */
 export function pipelineOf(input: PipelineInput, now: number): Pipeline {
-  const { serving, builder, handoff: h, push } = input;
+  const { serving, builder, handoff: h, handoffLog = [], push } = input;
   const main = serving?.deployment ?? builder?.deployment;
   if (!h && !serving) throw new Error("a pipeline needs its deployment or its handoff");
   const ref: Ref = serving ? { project: serving.deployment.project, service: serving.deployment.service, env: serving.deployment.env } : { project: h!.project, service: h!.service, env: h!.env };
@@ -191,7 +222,7 @@ export function pipelineOf(input: PipelineInput, now: number): Pipeline {
     if (builder) jobs.push(buildJob(builder, true, now));
     else
       jobs.push({ key: "build", label: "Build", where: h.builderServerName, serverId: h.builderServerId, view: h.status === "building" ? RUNNING : WAITING, reached: h.status === "building", steps: [] });
-    jobs.push(transferJob(h, builder, serving, now));
+    jobs.push(transferJob(h, handoffLog, builder, serving, now));
     if (serving) jobs.push(rolloutJob(serving, true, now));
     else jobs.push({ key: "rollout", label: "Roll out", where: h.servingServerName, serverId: h.servingServerId, view: WAITING, reached: false, steps: [] });
   } else if (serving) {
@@ -225,7 +256,7 @@ export function pipelineOf(input: PipelineInput, now: number): Pipeline {
     ref,
     view,
     live,
-    trigger: push ? `Push to ${push.branch}` : triggerLabel(trigger),
+    trigger: push ? `Push to ${push.branch}` : trigger === "push" && branch ? `Push to ${branch}` : triggerLabel(trigger),
     ...(actor ? { actor } : {}),
     ...(sha ? { commit: { sha, short: sha.slice(0, 7), ...(branch ? { branch } : {}), ...(push ? { url: `https://github.com/${push.repo}/commit/${sha}` } : {}) } } : {}),
     ...(push ? { pushedAt: push.at } : {}),

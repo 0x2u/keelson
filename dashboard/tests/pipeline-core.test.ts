@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Deployment, Step } from "@/contract/types";
-import type { HandoffRow } from "@/lib/handoff-core";
+import type { HandoffEvent, HandoffRow } from "@/lib/handoff-core";
 import { focusedJob, pipelineOf, type Located } from "@/lib/pipeline-core";
 import { deployment } from "./fixtures";
 
@@ -88,6 +88,21 @@ describe("a commit built on another server", () => {
     expect(p.jobs[0].log).toMatchObject({ serverId: "humand", deploymentId: "b1" });
     expect(p.jobs[2].log).toMatchObject({ serverId: "msdd", deploymentId: "s1" });
     expect(p).toMatchObject({ id: "s1", trigger: "Push to main", took: "8 min 5 s", commit: { short: "c364eba", url: `https://github.com/0x2u/misterdoudou/commit/${SHA}` } });
+  });
+
+  it("times the transfer by its own lines and shows them in sections by phase", () => {
+    const line = (seq: number, s: number, phase: HandoffEvent["phase"], message: string): HandoffEvent => ({ seq, at: T0 + s * 1000, phase, level: "info", message });
+    const handoffLog = [line(1, 0, "build", "Asked humand to build c364eba"), line(2, 385, "build", "humand built it."), line(3, 390, "transfer", "Asking humand for it."), line(4, 391, "transfer", "humand sends 1.2 GiB"), line(5, 400, "transfer", "msdd received it"), line(6, 402, "deploy", "msdd started deployment s1")];
+    const p = pipelineOf({ serving, builder, handoff: handoff(), handoffLog }, NOW);
+    expect(p.jobs[1].took).toBe("10 s");
+    expect(p.jobs[1].log).toMatchObject({ kind: "handoff", live: false });
+    const sections = p.jobs[1].log?.kind === "handoff" ? p.jobs[1].log.sections : [];
+    expect(sections.map((s) => [s.label, s.lines.length])).toEqual([
+      ["Build on humand", 2],
+      ["Transfer to msdd", 3],
+      ["Hand over to msdd", 1],
+    ]);
+    expect(sections[1].lines[0]).toEqual({ seq: 3, time: at(390), level: "info", message: "Asking humand for it." });
   });
 
   it("is shown while it builds, before the server that runs the service has a deployment", () => {

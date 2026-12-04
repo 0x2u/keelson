@@ -1,8 +1,8 @@
 import "server-only";
 import type { Deployment } from "@/contract/types";
 import type { Located, PushInfo } from "@/lib/pipeline-core";
-import { getHandoff, handoffOfDeployment } from "@/lib/handoff";
-import { HANDOFF_ID, type HandoffRow } from "@/lib/handoff-core";
+import { getHandoff, handoffEvents, handoffOfDeployment } from "@/lib/handoff";
+import { HANDOFF_ID, type HandoffEvent, type HandoffRow } from "@/lib/handoff-core";
 import { clientOf, locateDeployment, orFallback, type FleetView } from "@/lib/project-data";
 import { recentDeliveries } from "@/lib/webhook-deliveries";
 
@@ -13,6 +13,7 @@ export interface PipelineRecords {
   serving?: Located;
   builder?: Located;
   handoff?: HandoffRow;
+  handoffLog?: HandoffEvent[];
   push?: PushInfo;
   /** Whether the server that runs the service takes writes from this dashboard. */
   canDeploy: boolean;
@@ -60,5 +61,5 @@ export async function loadPipeline(id: string, fleet: FleetView, hint?: string):
   }
 
   const snapshot = servingServerId ? fleet.snapshots.find((s) => s.server.id === servingServerId) : undefined;
-  return { serving, builder, handoff, push, canDeploy: snapshot?.server.canDeploy ?? false };
+  return { serving, builder, handoff, ...(handoff ? { handoffLog: handoffEvents(handoff.id) } : {}), push, canDeploy: snapshot?.server.canDeploy ?? false };
 }

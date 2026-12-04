@@ -2,17 +2,17 @@
 
 import { ArrowDownIcon, ChevronRightIcon, DownloadIcon, TerminalIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { streamView, StreamState, useEventStream, usePageVisible } from "@/components/kit/live";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/code";
 import type { Event, StepName } from "@/contract/types";
-import { mergeEvents, sectionsOf } from "@/lib/deployment-view-core";
+import { mergeEvents, sectionsOf, type LogSection } from "@/lib/deployment-view-core";
 import { cn } from "@/lib/utils";
 
 const EVENTS = ["event", "end", "error"] as const;
 
-const isEvent = (data: unknown): data is Event => typeof data === "object" && data !== null && "seq" in data && "message" in data && typeof (data as Event).message === "string";
+const isEvent = (data: unknown): data is Event => typeof data === "object" && data !== null && "seq" in data && "message" in data && typeof data.message === "string";
 
 /**
  * The log of a deployment, by step, live: the lines so far, then the new ones until it is over. A reconnection replays the
@@ -30,7 +30,7 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
     EVENTS,
     (event, data) => {
       if (event === "error") {
-        setStreamError(typeof data === "object" && data !== null && "error" in data ? String((data as { error: unknown }).error) : "The log stream was interrupted.");
+        setStreamError(typeof data === "object" && data !== null && "error" in data ? String(data.error) : "The log stream was interrupted.");
         return;
       }
       if (event === "end") {
@@ -45,15 +45,56 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
     { enabled: visible, autoReconnect: live },
   );
 
-  // A job of a delivery shows the lines of its own steps, and those the deployment wrote outside any step (its start, its end).
+  // A job of a pipeline shows the lines of its own steps, and those the deployment wrote outside any step (its start, its end).
   const own = steps ? events.filter((e) => e.step === undefined || steps.includes(e.step)) : events;
-  const sections = sectionsOf(own);
+  // A log that is over needs no word about its stream; one being written, or lost, does.
+  const sayConnection = live || status === "disconnected" || reconnecting || !visible;
+  return (
+    <LogPanel
+      sections={sectionsOf(own)}
+      fileName={`deployment-${id}.log`}
+      live={live}
+      failedStep={failedStep}
+      collapsed={collapsed}
+      empty={status === "ended" ? "This deployment wrote no log." : "Waiting for the first line…"}
+      error={streamError}
+      stream={sayConnection && <StreamState view={streamView(status, reconnecting, visible)} subject="Log stream" />}
+    />
+  );
+}
+
+/**
+ * Lines of a log in sections, as a terminal shows them: copied or downloaded whole, the newest section open, a failed step
+ * open (`allOpen`: every section, for a log of a few lines), and a way down to the newest line while more are written.
+ * `stream` says how the lines arrive, when that matters.
+ */
+export function LogPanel({
+  sections,
+  fileName,
+  live,
+  failedStep,
+  collapsed = false,
+  allOpen = false,
+  empty,
+  error,
+  stream,
+}: {
+  sections: readonly LogSection[];
+  fileName: string;
+  live: boolean;
+  failedStep?: string;
+  collapsed?: boolean;
+  allOpen?: boolean;
+  empty: string;
+  error?: string;
+  stream?: ReactNode;
+}) {
   // Open: the last step's lines (the outcome line after them alone would hide them), the last section, and a failed step.
   const lastStep = sections.findLastIndex((s) => s.step !== undefined);
   const [shown, setShown] = useState(!collapsed);
-  const lineCount = sections.reduce((n, s) => n + s.lines.length, 0);
+  const lines = sections.flatMap((s) => s.lines);
   const end = useRef<HTMLDivElement>(null);
-  const hasLines = sections.length > 0;
+  const hasLines = lines.length > 0;
   const [below, setBelow] = useState(false);
   // "Jump to latest" shows only while the log is written and its newest line is below the viewport.
   useEffect(() => {
@@ -67,17 +108,15 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
     return () => observer.disconnect();
   }, [live, hasLines]);
 
-  const text = own.map((e) => `${e.time} ${e.level.toUpperCase().padEnd(5)} ${e.message}`).join("\n");
+  const text = lines.map((e) => `${e.time} ${e.level.toUpperCase().padEnd(5)} ${e.message}`).join("\n");
   const download = () => {
     const url = URL.createObjectURL(new Blob([`${text}\n`], { type: "text/plain" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `deployment-${id}.log`;
+    a.download = fileName;
     a.click();
     URL.revokeObjectURL(url);
   };
-  // A log that is over needs no word about its stream; one being written, or lost, does.
-  const sayConnection = live || status === "disconnected" || reconnecting || !visible;
 
   return (
     <div className="overflow-hidden rounded-xl bg-[#0a0b10] text-[#d7dae3] shadow-[0_0_0_1px_var(--line-strong)] dark:bg-sunken">
@@ -85,11 +124,11 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
         <TerminalIcon className="size-4 text-white/40" aria-hidden />
         <span className="text-[13px] font-medium text-white/90">Log</span>
         <span className="text-xs text-white/40 tabular">
-          {lineCount} line{lineCount === 1 ? "" : "s"}
+          {lines.length} line{lines.length === 1 ? "" : "s"}
         </span>
         <span className="ml-auto flex items-center gap-1 [&_button]:text-white/60 [&_button:hover]:bg-white/10 [&_button:hover]:text-white [&_span[role=status]]:text-white/60">
-          {shown && sayConnection && <StreamState view={streamView(status, reconnecting, visible)} subject="Log stream" />}
-          {lineCount > 0 && (
+          {shown && stream}
+          {hasLines && (
             <>
               <CopyButton value={text} label="Copy the log" />
               <Button type="button" variant="ghost" size="icon-xs" onClick={download} aria-label="Download the log" title="Download the log">
@@ -104,14 +143,14 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
           )}
         </span>
       </div>
-      {shown && streamError && <p className="border-b border-white/[0.07] px-4 py-2 text-xs text-[#fda4a4]">{streamError}</p>}
+      {shown && error && <p className="border-b border-white/[0.07] px-4 py-2 text-xs text-[#fda4a4]">{error}</p>}
       {!shown ? null : sections.length === 0 ? (
-        <p className="px-4 py-6 font-mono text-xs text-white/40">{status === "ended" ? "This deployment wrote no log." : "Waiting for the first line…"}</p>
+        <p className="px-4 py-6 font-mono text-xs text-white/40">{empty}</p>
       ) : (
         <div className="relative">
           <div className="max-h-[36rem] divide-y divide-white/[0.05] overflow-y-auto">
             {sections.map((section, i) => (
-              <details key={`${section.step ?? "none"}-${i}`} open={i === lastStep || i === sections.length - 1 || (failedStep !== undefined && section.step === failedStep) || undefined} className="group/section">
+              <details key={`${section.step ?? section.label}-${i}`} open={allOpen || i === lastStep || i === sections.length - 1 || (failedStep !== undefined && section.step === failedStep) || undefined} className="group/section">
                 <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 text-xs font-medium text-white/80 outline-none select-none hover:bg-white/[0.03] focus-visible:bg-white/[0.05] [&::-webkit-details-marker]:hidden">
                   <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-white/40 transition-transform group-open/section:rotate-90" />
                   {section.label}

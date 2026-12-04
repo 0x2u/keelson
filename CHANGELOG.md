@@ -4,6 +4,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **The whole pipeline of a deployment on its page.** A deployment's page shows its jobs side by side: **Build**, **Transfer** (for a service that builds on another server with `build.on`) and **Roll out**, each with the server it ran on, its status and its duration, then the steps and the log of the job chosen. A commit built on another server is one page, reached by the id of either deployment or of the handoff; the header names the commit, the push that started it and the total time.
+- **The transfer has a log.** The dashboard writes down what it does between the build and the deployment: the build it asked for, the size and SHA-256 of the image the builder sends, how far it got every 10 seconds and how fast, the import on the serving server, the deployment asked of it, a wait while another deployment runs, and why it stopped.
+
+### Fixed
+- A project opens on the server that runs its services, not on a server that only builds it (`build.on`), which showed it empty.
+- The log of a deployment could stay empty in development mode, and the line that ends a deployment was filed under *Before the first step*; it is now *Outcome*, and the last step's lines stay open.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

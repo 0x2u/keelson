@@ -16,7 +16,7 @@ const dir = mkdtempSync(path.join(tmpdir(), "keelson-handoff-"));
 process.env.KEELSON_DASHBOARD_DATA_DIR = dir;
 
 const { db } = await import("@/lib/db");
-const { createHandoffs, getHandoff, inFlightHandoffs, listHandoffs } = await import("@/lib/handoff");
+const { createHandoffs, getHandoff, handoffEvents, inFlightHandoffs, listHandoffs } = await import("@/lib/handoff");
 const { deploy } = await import("@/lib/ops/deployments");
 const { cancelHandoff } = await import("@/lib/ops/handoffs");
 
@@ -144,6 +144,15 @@ describe("a commit of a service that builds on another server", () => {
     expect(serving.state.artifacts.has(SLOT)).toBe(true);
     expect(audits.map((e) => e.event)).toEqual(["handoff_start", "handoff_done"]);
     expect(announced).toContain("s1");
+    // What the dashboard did is written down, phase by phase, for the page of the pipeline.
+    expect(handoffEvents(handoff.id).map((e) => [e.phase, e.level, e.message])).toEqual([
+      ["build", "info", expect.stringMatching(/^Asked humand to build a{7} of main: deployment \S+ there\. vps-1 deploys the image/)],
+      ["build", "info", `humand built ${IMAGE}.`],
+      ["transfer", "info", `Asking humand for ${IMAGE}.`],
+      ["transfer", "info", expect.stringMatching(/^humand sends \S+ \S+, SHA-256 [0-9a-f]{64}; it goes through this dashboard to vps-1\.$/)],
+      ["transfer", "info", expect.stringMatching(/^vps-1 received \S+ B, .*\/s; the SHA-256 matched and the image is loaded\.$/)],
+      ["deploy", "info", `vps-1 started deployment ${serving.state.deployments[0].id} of ${IMAGE}.`],
+    ]);
   });
 
   it("waits for the build, leaving the serving server alone, and goes on when the build ends", async () => {
@@ -333,6 +342,7 @@ describe("an image that does not cross", () => {
     expect(getHandoff(handoff.id)).toMatchObject({ status: "failed", error: expect.stringMatching(/vps-1 did not take the image: the archive does not hash to the sha256 given\. vps-1 still serves v2/) });
     expect(serving.state.artifacts.size).toBe(0);
     expect(servingDeploys()).toEqual([]);
+    expect(handoffEvents(handoff.id).at(-1)).toMatchObject({ phase: "transfer", level: "error", message: expect.stringContaining("vps-1 did not take the image") });
   });
 
   it("is not sent at all when the builder gives no checksum", async () => {
@@ -378,7 +388,10 @@ describe("a serving server that does not accept the deployment", () => {
     const { h, handoff } = await begin();
     serving.state.deployRefusal = { code: "busy", message: "another deployment of this service is running" };
     await h.tick();
+    await h.tick();
     expect(getHandoff(handoff.id)?.status).toBe("deploying");
+    // The wait is seen at every pass and written once.
+    expect(handoffEvents(handoff.id).filter((e) => e.phase === "deploy")).toEqual([expect.objectContaining({ level: "warn", message: "vps-1 is running another deployment of shop/web@production: the image waits on it and the deployment is asked again in a moment." })]);
 
     serving.state.deployRefusal = undefined;
     await h.tick();

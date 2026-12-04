@@ -282,6 +282,19 @@ const migrations: string[] = [
   CREATE UNIQUE INDEX handoffs_in_flight ON handoffs (serving_server_id, project, service, env) WHERE status IN ('building', 'transferring', 'deploying');
   CREATE INDEX handoffs_service ON handoffs (serving_server_id, project, service, env, created_at DESC);
   `,
+  `
+  -- What a handoff did, line by line, for the page of its pipeline: the build asked for, the image going across (its size, its
+  -- checksum, how far it got, how fast), the deployment asked of the serving server, and why it stopped. Gone with its handoff.
+  CREATE TABLE handoff_events (
+    handoff_id TEXT NOT NULL REFERENCES handoffs(id) ON DELETE CASCADE,
+    seq        INTEGER NOT NULL,
+    at         INTEGER NOT NULL,
+    phase      TEXT NOT NULL CHECK (phase IN ('build', 'transfer', 'deploy')),
+    level      TEXT NOT NULL CHECK (level IN ('info', 'warn', 'error')),
+    message    TEXT NOT NULL,
+    PRIMARY KEY (handoff_id, seq)
+  );
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */
