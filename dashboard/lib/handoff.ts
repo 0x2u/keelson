@@ -2,13 +2,14 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
-import type { ArtifactParams, DeployRequest, Deployment, Ref } from "@/contract/types";
+import type { ArtifactParams, ArtifactResult, DeployRequest, Deployment, EventLevel, Ref } from "@/contract/types";
 import { agentFor, type AgentClient } from "@/lib/agent";
 import { AgentError, refKey } from "@/lib/agent-core";
 import { audit } from "@/lib/auth/store";
 import { db } from "@/lib/db";
 import { announceChange, fleetSnapshot } from "@/lib/fleet-cache";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import { formatBytes } from "@/lib/format";
 import {
   DEPLOY_BUSY_MS,
   FAILURE_SHOWN_MS,
@@ -19,9 +20,13 @@ import {
   isChecksum,
   judgeBuild,
   overdue,
+  phaseOf,
+  progressText,
   toView,
   type BuilderCheck,
   type Handoff,
+  type HandoffEvent,
+  type HandoffPhase,
   type HandoffRow,
   type HandoffStatus,
   type Refusal,
@@ -45,6 +50,9 @@ export const TICK_MS = 5_000;
 const KEPT = 200;
 
 const SHORT_WAIT_MS = 5_000;
+
+/** How often a transfer going on writes how far it got. */
+const PROGRESS_MS = 10_000;
 
 // --- The rows ------------------------------------------------------------------------------------------------------------------
 
@@ -84,6 +92,12 @@ const IN_FLIGHT_SQL = "status IN ('building', 'transferring', 'deploying')";
 
 export function getHandoff(id: string): HandoffRow | undefined {
   const row = db().prepare(`SELECT ${COLUMNS} FROM handoffs WHERE id = ?`).get(id);
+  return row ? toRow(row) : undefined;
+}
+
+/** The handoff a deployment belongs to: as the builder's build or as the serving server's deployment of the image. */
+export function handoffOfDeployment(deploymentId: string): HandoffRow | undefined {
+  const row = db().prepare(`SELECT ${COLUMNS} FROM handoffs WHERE serving_deployment_id = ? OR builder_deployment_id = ? ORDER BY created_at DESC LIMIT 1`).get(deploymentId, deploymentId);
   return row ? toRow(row) : undefined;
 }
 
@@ -192,6 +206,23 @@ export function handoffForPage(servingServerId: string, ref: Ref, now: number): 
   return row;
 }
 
+/** Writes a line of a handoff's log; a line that says again what the last one said (a wait seen at every pass) is not written twice. */
+function note(id: string, phase: HandoffPhase, level: EventLevel, message: string, at: number): void {
+  const last = db().prepare("SELECT seq, message FROM handoff_events WHERE handoff_id = ? ORDER BY seq DESC LIMIT 1").get(id);
+  if (last?.message === message) return;
+  db()
+    .prepare("INSERT INTO handoff_events (handoff_id, seq, at, phase, level, message) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(id, Number(last?.seq ?? 0) + 1, at, phase, level, message);
+}
+
+/** The log of a handoff, oldest line first. */
+export function handoffEvents(id: string): HandoffEvent[] {
+  return db()
+    .prepare("SELECT seq, at, phase, level, message FROM handoff_events WHERE handoff_id = ? ORDER BY seq")
+    .all(id)
+    .map((r) => ({ seq: Number(r.seq), at: Number(r.at), phase: r.phase as HandoffPhase, level: r.level as EventLevel, message: String(r.message) }));
+}
+
 // --- What the engine needs from outside ---------------------------------------------------------------------------------------
 
 /** What a handoff asks of an agent. */
@@ -270,6 +301,7 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
     const error = failureText(row, what, await servingNow(row));
     const failed = move(row, { status: "failed", error }, env.now());
     if (!failed) return undefined;
+    note(row.id, phaseOf(row.status), "error", error, env.now());
     env.audit({ event: "handoff_failed", detail: `${row.servingServerName}: ${subjectOf(row)} at ${row.sha.slice(0, 7)}, built on ${row.builderServerName} (${row.id}): ${error}`, actor: row.actor });
     env.announce(row.servingServerId);
     return undefined;
@@ -301,7 +333,10 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
       d = await builder.get("GET /v2/deployments/{id}", { params: { id: row.builderDeploymentId }, fresh: true, signal: AbortSignal.timeout(SHORT_WAIT_MS * 3) });
     } catch (err) {
       // A builder that does not answer for a moment keeps its build: the bound is the build's time limit.
-      if (transient(err)) return undefined;
+      if (transient(err)) {
+        note(row.id, "build", "warn", `${row.builderServerName} does not answer (${messageOf(err)}): its build is read again in a moment.`, env.now());
+        return undefined;
+      }
       if (err instanceof AgentError) return fail(row, `Could not read the build on ${row.builderServerName}: ${err.message}`);
       throw err;
     }
@@ -309,7 +344,10 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
     if (verdict.next === "wait") return undefined;
     if (verdict.next === "fail") return fail(row, verdict.reason);
     const next = move(row, { status: "transferring", version: verdict.version }, env.now());
-    if (next) env.announce(row.servingServerId);
+    if (next) {
+      note(row.id, "build", "info", `${row.builderServerName} built ${verdict.version}.`, env.now());
+      env.announce(row.servingServerId);
+    }
     return next;
   }
 
@@ -323,7 +361,9 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
     const controller = new AbortController();
     running().transfers.set(row.id, controller);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(TRANSFER_TIMEOUT_MS)]);
+    const began = env.now();
     try {
+      note(row.id, "transfer", "info", `Asking ${row.builderServerName} for ${row.version}.`, began);
       let exported: Response;
       try {
         exported = await builder.exportArtifact(params, signal);
@@ -335,15 +375,41 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
         await exported.body?.cancel().catch(() => {});
         return await fail(row, `${row.builderServerName} sent the image without its checksum, so it was not trusted`);
       }
-      // The archive is piped, never held: an image is gigabytes, and the dashboard's memory is not the builder's.
-      const archive = Readable.fromWeb(exported.body as unknown as NodeReadableStream<Uint8Array>);
+      const size = Number(exported.headers.get("content-length")) || undefined;
+      note(row.id, "transfer", "info", `${row.builderServerName} sends ${size ? formatBytes(size) : "the image"}, SHA-256 ${checksum}; it goes through this dashboard to ${row.servingServerName}.`, env.now());
+      // The archive is piped, never held: an image is gigabytes, and the dashboard's memory is not the builder's. Its bytes are
+      // counted on the way, for the lines that say how far it got.
+      let sent = 0;
+      const counted = exported.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, out) {
+            sent += chunk.byteLength;
+            out.enqueue(chunk);
+          },
+        }),
+      );
+      const archive = Readable.fromWeb(counted as unknown as NodeReadableStream<Uint8Array>);
+      const progress = setInterval(() => {
+        note(row.id, "transfer", "info", `${progressText(sent, size, env.now() - began)} so far.`, env.now());
+        env.announce(row.servingServerId);
+      }, PROGRESS_MS);
+      progress.unref();
+      let result: ArtifactResult;
       try {
-        await serving.importArtifact({ ...params, sha256: checksum }, archive, signal);
+        result = await serving.importArtifact({ ...params, sha256: checksum }, archive, signal);
       } catch (err) {
         return await fail(row, `${row.servingServerName} did not take the image: ${messageOf(err)}`);
       } finally {
+        clearInterval(progress);
         archive.destroy();
       }
+      note(
+        row.id,
+        "transfer",
+        "info",
+        result.existed ? `${row.servingServerName} already had this image: nothing was written.` : `${row.servingServerName} received ${progressText(result.bytes, undefined, env.now() - began)}; the SHA-256 matched and the image is loaded.`,
+        env.now(),
+      );
       const next = move(row, { status: "deploying" }, env.now());
       if (next) env.announce(row.servingServerId);
       return next;
@@ -356,6 +422,7 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
     const handedOver = (deploymentId: string): HandoffRow | undefined => {
       const done = move(row, { status: "done", servingDeploymentId: deploymentId }, env.now());
       if (done) {
+        note(row.id, "deploy", "info", `${row.servingServerName} started deployment ${deploymentId} of ${row.version ?? "the image"}.`, env.now());
         env.audit({ event: "handoff_done", detail: `${row.servingServerName}: ${subjectOf(row)} at ${row.sha.slice(0, 7)}, built on ${row.builderServerName} (${row.id}), deployment ${deploymentId}`, actor: row.actor });
         env.announce(row.servingServerId);
       }
@@ -374,7 +441,11 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
     } catch (err) {
       if (!(err instanceof AgentError)) throw err;
       // Another deployment is running, or the agent does not answer for a moment: the image waits for it, for a while.
-      if ((err.code === "busy" || transient(err)) && env.now() - row.updatedAt < DEPLOY_BUSY_MS) return undefined;
+      if ((err.code === "busy" || transient(err)) && env.now() - row.updatedAt < DEPLOY_BUSY_MS) {
+        const why = err.code === "busy" ? `${row.servingServerName} is running another deployment of ${subjectOf(row)}` : `${row.servingServerName} does not answer (${err.message})`;
+        note(row.id, "deploy", "warn", `${why}: the image waits on it and the deployment is asked again in a moment.`, env.now());
+        return undefined;
+      }
       return fail(row, `${row.servingServerName} did not accept the deployment of the image (${row.version}, which is now on it): ${err.message}`);
     }
   }
@@ -510,6 +581,7 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
       await stopBuild(row).catch(() => undefined);
       return failure("conflict", `A build of ${refKey(request.ref)} was handed over at the same moment. ${stays}`, 409);
     }
+    note(id, "build", "info", `Asked ${checked.name} to build ${request.sha.slice(0, 7)}${request.branch ? ` of ${request.branch}` : ""}: deployment ${started.id} there. ${request.serving.name} deploys the image once it is built and moved.`, now);
     env.announce(request.serving.id);
     return ok(toView(row));
   }
@@ -524,8 +596,9 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
     const cancelled = move(row, { status: "cancelled" }, env.now());
     if (!cancelled) return failure("conflict", "This handoff moved on at the same moment: read it again.", 409);
     running().transfers.get(id)?.abort();
-    const note = row.status === "building" ? await stopBuild(row) : undefined;
-    const final = (note ? move(cancelled, { error: note }, env.now()) : undefined) ?? cancelled;
+    const stopped = row.status === "building" ? await stopBuild(row) : undefined;
+    note(id, phaseOf(row.status), "warn", stopped ? `Cancelled. ${stopped}.` : "Cancelled.", env.now());
+    const final = (stopped ? move(cancelled, { error: stopped }, env.now()) : undefined) ?? cancelled;
     env.announce(serving.id);
     return ok(toView(final));
   }

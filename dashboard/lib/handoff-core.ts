@@ -1,6 +1,7 @@
-import type { DeploymentStatus, Ref } from "@/contract/types";
+import type { DeploymentStatus, EventLevel, Ref } from "@/contract/types";
 import { refKey } from "@/lib/agent-core";
 import { spanText } from "@/lib/attention-core";
+import { formatBytes } from "@/lib/format";
 import { deploymentHref } from "@/lib/nav-core";
 
 // A deployment of a commit whose service builds on another server (`build.on`) is a handoff: the builder builds the image,
@@ -54,6 +55,27 @@ export interface HandoffRow {
   version: string | null;
   status: HandoffStatus;
   error: string | null;
+}
+
+/** The part of a handoff a line of its log belongs to. */
+export type HandoffPhase = "build" | "transfer" | "deploy";
+
+/** A line of a handoff's log: what the dashboard did, as it did it. */
+export interface HandoffEvent {
+  seq: number;
+  at: number;
+  phase: HandoffPhase;
+  level: EventLevel;
+  message: string;
+}
+
+/** The phase a handoff in this state is in: where a line written now belongs. */
+export const phaseOf = (status: HandoffStatus): HandoffPhase => (status === "building" ? "build" : status === "transferring" ? "transfer" : "deploy");
+
+/** How much of an image crossed and how fast: "312.4 MiB of 1.2 GiB (26 %), 48.1 MiB/s". */
+export function progressText(bytes: number, total: number | undefined, ms: number): string {
+  const rate = `${formatBytes(Math.round(bytes / Math.max(ms / 1000, 0.001)))}/s`;
+  return total ? `${formatBytes(bytes)} of ${formatBytes(total)} (${Math.floor((bytes / total) * 100)} %), ${rate}` : `${formatBytes(bytes)}, ${rate}`;
 }
 
 /** The handoff as the operator API and the pages tell it. */

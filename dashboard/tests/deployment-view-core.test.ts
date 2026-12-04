@@ -58,9 +58,10 @@ describe("the actions", () => {
 
 describe("the log", () => {
   it("groups the lines in runs of the same step", () => {
-    const s = sectionsOf([ev(1), ev(2, "build"), ev(3, "build"), ev(4, "activate")]);
-    expect(s.map((x) => [x.step, x.lines.length])).toEqual([[undefined, 1], ["build", 2], ["activate", 1]]);
+    const s = sectionsOf([ev(1), ev(2, "build"), ev(3, "build"), ev(4, "activate"), ev(5)]);
+    expect(s.map((x) => [x.step, x.lines.length])).toEqual([[undefined, 1], ["build", 2], ["activate", 1], [undefined, 1]]);
     expect(s[0].label).toBe("Before the first step");
+    expect(s[3].label).toBe("Outcome");
   });
   it("merges a replayed frame without repeating lines, in order", () => {
     expect(mergeEvents([ev(1), ev(2)], [ev(2), ev(4), ev(3)]).map((e) => e.seq)).toEqual([1, 2, 3, 4]);

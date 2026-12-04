@@ -139,13 +139,16 @@ export interface LogSection {
   lines: Event[];
 }
 
-/** The lines of a deployment's log in sections, one per run of lines of the same step, in the order they were written. */
+/**
+ * The lines of a deployment's log in sections, one per run of lines of the same step, in the order they were written. Lines
+ * outside any step are the deployment's own: before its first step (it was created, it waited), or after one (how it ended).
+ */
 export function sectionsOf(events: readonly Event[]): LogSection[] {
   const out: LogSection[] = [];
   for (const e of events) {
     const last = out[out.length - 1];
     if (last && last.step === e.step) last.lines.push(e);
-    else out.push({ step: e.step, label: e.step ? phaseLabel(e.step) : "Before the first step", lines: [e] });
+    else out.push({ step: e.step, label: e.step ? phaseLabel(e.step) : out.length === 0 ? "Before the first step" : "Outcome", lines: [e] });
   }
   return out;
 }

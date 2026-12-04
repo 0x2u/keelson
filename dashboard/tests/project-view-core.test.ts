@@ -39,6 +39,14 @@ describe("the project page", () => {
     expect(pickPlacement(p, "s2").server.id).toBe("s2");
     expect(pickPlacement(p, "nope").server.id).toBe(p.placements[0].server.id);
   });
+  it("opens, by default, the server that runs the project, not the one that only builds it", () => {
+    const builder = snapshot({ server: { id: "b", name: "builder", url: "https://b", transport: "direct", serves: true, canDeploy: true }, projects: [project({ services: [] })] });
+    const runner = snapshot({ server: { id: "r", name: "runner", url: "https://r", transport: "direct", serves: true, canDeploy: true }, projects: [project()] });
+    const p = groupProjects([builder, runner])[0];
+    expect(p.placements[0].server.id).toBe("b");
+    expect(pickPlacement(p).server.id).toBe("r");
+    expect(pickPlacement(p, "b").server.id).toBe("b");
+  });
   it("lays out one row per service with a cell per environment", () => {
     const [p] = group({ environments: [environment(), environment({ name: "staging" })], services: [service(), service({ env: "staging" })] });
     const rows = serviceRows(p.placements[0]);
