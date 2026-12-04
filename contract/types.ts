@@ -188,6 +188,22 @@ export interface BuildLimits {
   keep_images: number;
 }
 
+/** BuildPlan is the build block of a container. */
+export interface BuildPlan {
+  /** On is the server that builds when it is not the one that answers. */
+  on?: string;
+  /** Preset writes the Dockerfile (nextjs, node, vite, static); otherwise Dockerfile is the file used. */
+  preset?: string;
+  dockerfile?: string;
+  /** Memory, CPUs and Timeout bound the build ("3GiB", 1, "30m"); empty when the server's limits apply. */
+  memory?: string;
+  cpus?: number;
+  timeout?: string;
+  /** Network is the build's Docker network ("host" reaches what the server reaches); Database gives it the service's database. */
+  network?: string;
+  database?: boolean;
+}
+
 /** Capabilities is GET /v2/capabilities: everything the model can express and what the agent runs today. The dashboard builds its menus from it: implemented entries are offered, reserved ones are shown as planned. */
 export interface Capabilities {
   capabilities: Capability[];
@@ -1244,6 +1260,14 @@ export interface ProxyView {
   unrouted: Unrouted[];
 }
 
+/** PublishPlan is one place the files go. */
+export interface PublishPlan {
+  target: string;
+  connection?: string;
+  to?: string;
+  from: string[];
+}
+
 /** RedirectView is a redirect answer. */
 export interface RedirectView {
   to: string;
@@ -1325,6 +1349,24 @@ export interface Retention {
   logs_seconds: number;
   artifacts_seconds: number;
   stats_seconds: number;
+}
+
+/** RolloutPlan is the run block of a container, with the defaults that apply. */
+export interface RolloutPlan {
+  /** Strategy is switch (blue/green behind the proxy) or replace; Order is a replace's (start_first, stop_first). */
+  strategy: string;
+  order?: string;
+  /** Port is where the container listens: "3000", or "host 3000/3001 (PORT)" on the host network. */
+  port?: string;
+  /** Health is the probe in a few words: "GET /api/health", "TCP 5432", "the image's HEALTHCHECK", "none". */
+  health?: string;
+  /** Soak and Drain are a switch's: how long the new version is watched, how long the old one keeps running after. */
+  soak?: string;
+  drain?: string;
+  /** Canary are the shares of the traffic the new version gets in turn. */
+  canary: number[];
+  /** Verify are the pages requested on the new version during the soak. */
+  verify: string[];
 }
 
 /** RotatePasswordRequest is the body of POST /v2/services/{ref}/rotate-password: change the password of a managed database. The agent generates it and keeps it; it is shown to nobody and passed to the services that use the database when they are redeployed. */
@@ -1451,6 +1493,25 @@ export type ServiceKind =
   | 'job'
   | 'database';
 
+/** ServicePlan is the pipeline of a service as its file writes it: what builds the version, the steps around it, how the new version replaces the old one, where its files go. Lines are of the project's file, for a link to the place to edit. */
+export interface ServicePlan {
+  /** Line is where the service starts in the project's file. */
+  line: number;
+  /** Image is the repository a container runs, without tag or digest. */
+  image?: string;
+  /** Build is how the agent builds the image from the source; absent when the image comes from a registry. */
+  build?: BuildPlan;
+  /** Steps make the files of a files service, in order. */
+  steps: StepPlan[];
+  before_build: StepPlan[];
+  before_activate: StepPlan[];
+  after_activate: StepPlan[];
+  /** Rollout is how a new version of a container replaces the old one. */
+  rollout?: RolloutPlan;
+  /** Publish are the places the files of a static or files service go. */
+  publish: PublishPlan[];
+}
+
 /** ServiceState is the state of a service of an environment, computed from its last deployment and from what runs. The dashboard's "needs attention" derives from it alone: an old deliberate failure does not colour a healthy service. */
 export type ServiceState =
   /** StateLive: what should serve serves and is healthy. */
@@ -1509,6 +1570,8 @@ export interface ServiceView extends Ref {
   /** Job and Database are set for the kinds that have more to show. */
   job?: JobInfo;
   database?: DatabaseInfo;
+  /** Plan is what a deployment of the service does, job by job, as its file says (with the defaults that apply): for the pages that show the pipeline next to how it last ran. Absent for jobs and databases, which are not built nor rolled out. */
+  plan?: ServicePlan;
   /** UpdatedAt is when what serves last changed. */
   updated_at?: string;
 }
@@ -1604,6 +1667,13 @@ export interface Step {
   detail?: string;
 }
 
+/** StepAction is what a step does. */
+export type StepAction =
+  | 'run'
+  | 'host'
+  | 'http'
+  | 'backup';
+
 /** StepName is a step of a deployment, in the order the engine runs them. A deployment records the steps it planned, reached or deliberately skipped; activate and verify depend on the kind of service. */
 export type StepName =
   | 'source'
@@ -1614,6 +1684,14 @@ export type StepName =
   | 'verify'
   | 'after_activate'
   | 'live';
+
+/** StepPlan is one step of a recipe: its name, what it does and, in a line, with what (a command, a request, a database). */
+export interface StepPlan {
+  name: string;
+  action: StepAction;
+  detail: string;
+  line: number;
+}
 
 /** StepStatus is where a step is. */
 export type StepStatus =

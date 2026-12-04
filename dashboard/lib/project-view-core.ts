@@ -105,27 +105,7 @@ export function pickPlacement(p: FleetProject, serverId?: string): Placement {
   return p.placements.reduce((best, pl) => (pl.project.services.length > best.project.services.length ? pl : best), p.placements[0]);
 }
 
-/** The services of a placement, one row per service name, one cell per declared environment. */
-export interface ServiceRow {
-  service: string;
-  kind: ServiceKind;
-  /** By environment name. */
-  cells: Record<string, ServiceView>;
-}
-
-export function serviceRows(pl: Placement): ServiceRow[] {
-  const rows = new Map<string, ServiceRow>();
-  const declared = new Set(pl.project.environments.filter((e) => e.kind !== "instance").map((e) => e.name));
-  for (const s of pl.project.services) {
-    if (!declared.has(s.env)) continue;
-    const row = rows.get(s.service) ?? { service: s.service, kind: s.kind, cells: {} };
-    row.cells[s.env] = s;
-    rows.set(s.service, row);
-  }
-  return [...rows.values()].sort((a, b) => a.service.localeCompare(b.service));
-}
-
-/** The declared environments of a placement in reading order, as the services matrix has them as columns. */
+/** The declared environments of a placement in reading order: production, staging, then the others. */
 export function environmentColumns(pl: Placement): string[] {
   const names = pl.project.environments.filter((e) => e.kind === "declared").map((e) => e.name);
   const rank = (n: string): number => (n === DEFAULT_ENVIRONMENT ? 0 : n === "staging" ? 1 : 2);

@@ -35,12 +35,6 @@ export function chipOf(version: string): { tag?: string; digest?: string } {
 /** When what a service runs last changed. */
 export const changedAt = (s: ServiceView): string | undefined => s.updated_at ?? s.last_deployment?.finished_at ?? s.last_deployment?.started_at;
 
-/** The environment a project page opens on for a service: production, else the first declared one that has it. */
-export function mainCell(cells: Record<string, ServiceView>, columns: readonly string[]): ServiceView | undefined {
-  for (const c of columns) if (cells[c]) return cells[c];
-  return Object.values(cells)[0];
-}
-
 /** Where an environment the page's server lists without running it does run: the server that holds that copy, if any. */
 export function elsewhereServer(project: FleetProject, placement: Placement, env: string): ServerRef | undefined {
   const declared = placement.project.environments.find((e) => e.name === env);
