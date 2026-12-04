@@ -148,7 +148,8 @@ function networkFailure(err: unknown): EnrolOutcome {
   if (code === "ENOTFOUND" || code === "EAI_AGAIN") return fail("unreachable", "Host not found.");
   // The certificate matched and then the agent hung up: an agent that insists on a client certificate does exactly that (TLS 1.3
   // reports the refusal after the handshake), and only one without enrolment does, since one with it lets the connection through.
-  if (code === "UND_ERR_SOCKET") {
+  // Recent undici passes the TLS alert on (certificate required); older versions report a closed socket.
+  if (code === "ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED" || code === "UND_ERR_SOCKET") {
     return fail(
       "not_enabled",
       "The agent closed the connection: it asks for a client certificate and has no enrolment. It is an agent from before enrolment codes, or enrolment is turned off. Upgrade it (sudo keelson-agent install --upgrade) or add it with the Existing agent form.",
