@@ -182,7 +182,7 @@ func (e *Engine) Adopt(ctx context.Context, container, project, service string) 
 		run.addString("strategy", model.StrategyReplace)
 		run.addString("order", model.OrderStopFirst)
 	}
-	if volumes := suggestedVolumes(det, project, &sug); len(volumes) > 0 {
+	if volumes := suggestedVolumes(det, &sug); len(volumes) > 0 {
 		run.addList("volumes", volumes)
 	}
 	policy := det.RestartPolicy
@@ -303,10 +303,10 @@ func suggestedPublish(det *docker.Detail, sug *AdoptSuggestion) []string {
 	return out
 }
 
-// suggestedVolumes turns the mounts of the container into `run.volumes` entries: a bind mount as it is, a named volume
-// under its name. The project's volume of that name is a new, empty volume, which the suggestion says. A volume whose name
-// a project volume cannot have is bound by its location on the disk, which keeps its data.
-func suggestedVolumes(det *docker.Detail, project string, sug *AdoptSuggestion) []string {
+// suggestedVolumes turns the mounts of the container into `run.volumes` entries: a bind mount as it is, a named volume by
+// its location on the disk. That keeps the data the container has, and the file is valid as it is: a project volume of the
+// same name would be a new, empty one (and would have to be declared), which the suggestion says.
+func suggestedVolumes(det *docker.Detail, sug *AdoptSuggestion) []string {
 	var out []string
 	for _, m := range det.Mounts {
 		mode := ""
@@ -317,15 +317,14 @@ func suggestedVolumes(det *docker.Detail, project string, sug *AdoptSuggestion) 
 		case "bind":
 			out = append(out, m.Source+":"+m.Destination+mode)
 		case "volume":
-			if model.ValidName(m.Name) {
-				out = append(out, m.Name+":"+m.Destination+mode)
-				sug.Warnings = append(sug.Warnings, fmt.Sprintf(
-					"the volume %s must be declared under resources.volumes of %s, and it is a new empty volume (keelson-%s-%s-%s), not the existing one: copy its data over, or bind %s instead",
-					m.Name, project, project, model.EnvProduction, m.Name, m.Source))
-			} else if m.Source != "" {
-				out = append(out, m.Source+":"+m.Destination+mode)
-				sug.Warnings = append(sug.Warnings, fmt.Sprintf("the volume %q cannot be a project volume: bound by its location on the disk", m.Name))
+			if m.Source == "" {
+				sug.Warnings = append(sug.Warnings, fmt.Sprintf("the volume %q at %s has no location on the disk: it is not carried over", m.Name, m.Destination))
+				continue
 			}
+			out = append(out, m.Source+":"+m.Destination+mode)
+			sug.Warnings = append(sug.Warnings, fmt.Sprintf(
+				"the volume %q is bound by its location on the disk (%s), so the service keeps its data; a project volume would be a new, empty one",
+				m.Name, m.Source))
 		default:
 			sug.Warnings = append(sug.Warnings, fmt.Sprintf("the %s mount at %s is not carried over", m.Type, m.Destination))
 		}

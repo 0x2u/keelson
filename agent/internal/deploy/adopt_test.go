@@ -110,7 +110,7 @@ func TestAdoptSuggestsAServiceThatDescribesTheContainerWithoutItsValues(t *testi
 	if got := strings.Join(run.Publish, " "); got != "127.0.0.1:8080:80 5353:53/udp" {
 		t.Errorf("publish %q: the random port is left out", got)
 	}
-	if got := strings.Join(run.Volumes, " "); got != "/srv/data:/data cache:/cache:ro /var/lib/docker/volumes/odd/_data:/odd" {
+	if got := strings.Join(run.Volumes, " "); got != "/srv/data:/data /var/lib/docker/volumes/cache/_data:/cache:ro /var/lib/docker/volumes/odd/_data:/odd" {
 		t.Errorf("volumes %q", got)
 	}
 	if run.Restart != "always" || strings.Join(run.Command, " ") != "serve --port 80" {
@@ -121,10 +121,28 @@ func TestAdoptSuggestsAServiceThatDescribesTheContainerWithoutItsValues(t *testi
 	}
 
 	text := strings.Join(sug.Warnings, "\n")
-	for _, want := range []string{"bad-name", "9/tcp", "volume cache must be declared", "Odd Name", "tmpfs", "secrets"} {
+	for _, want := range []string{"bad-name", "9/tcp", `volume "cache" is bound by its location`, "Odd Name", "tmpfs", "secrets"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no warning about %q in:\n%s", want, text)
 		}
+	}
+}
+
+// The suggestion goes into the project's file as it is: a container with named volumes must give a file that validates
+// (a named volume used to come out undeclared, and the adoption was refused).
+func TestAdoptSuggestionIsAValidServiceAsItIs(t *testing.T) {
+	r, _ := adoptRig(t)
+	sug, err := r.e.Adopt(context.Background(), "legacy", "shop", "legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	b.WriteString("schema: 2\nproject: shop\nsecrets: [" + strings.Join(sug.Env, ", ") + "]\nservices:\n  legacy:\n")
+	for _, line := range strings.Split(strings.TrimRight(sug.YAML, "\n"), "\n") {
+		b.WriteString("    " + line + "\n")
+	}
+	if ps, is := model.ParseProjects([]byte(b.String()), "shop.yaml"); ps == nil {
+		t.Fatalf("the adopted service does not validate: %v\n%s", is, b.String())
 	}
 }
 
