@@ -9,7 +9,9 @@ import { ImportServers } from "@/components/servers/ImportServers";
 import { ManualInstall } from "@/components/servers/ManualInstall";
 import { ServerForm } from "@/components/servers/ServerForm";
 import { SshInstallWizard, type InstallPrefill } from "@/components/servers/SshInstallWizard";
+import { UseThisMachine } from "@/components/servers/UseThisMachine";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { ConnectRun } from "@/lib/connect-machine-core";
 
 const WAYS = [
   { id: "ssh", label: "Install over SSH", icon: KeyRoundIcon, when: "When the server can be reached over SSH from this dashboard, and its agent should be reached at an address with mutual TLS." },
@@ -21,15 +23,17 @@ const WAYS = [
 ] as const;
 
 /**
- * Add a server: the one-command install first. The ways that reach the agent from the dashboard (SSH, a code, an address)
+ * Add a server: the machine that runs this dashboard in one click when the host can do it (`thisMachine`, with the run that was
+ * already going when the page opened), then the one-command install for any other server. The ways that reach the agent from the dashboard (SSH, a code, an address)
  * or connect something that is not a server stay under Advanced. A prefill (from an import) or an enrolment string in the
  * link opens Advanced on the tab that takes it: the installer filled in, or the code field filled, never sent.
  */
-export function AddServer({ prefill, enrol }: { prefill?: InstallPrefill; enrol?: string }) {
+export function AddServer({ prefill, enrol, thisMachine }: { prefill?: InstallPrefill; enrol?: string; thisMachine?: { resume: ConnectRun | null } }) {
   const prefilled = prefill !== undefined && Object.values(prefill).some((v) => v !== undefined);
   return (
     <div className="mx-auto grid max-w-3xl gap-6">
-      <ConnectServer />
+      {thisMachine && <UseThisMachine resume={thisMachine.resume} />}
+      <ConnectServer thisMachine={thisMachine !== undefined} />
       <Collapsible.Root defaultOpen={enrol !== undefined || prefilled} asChild>
         <section data-testid="add-server-advanced" className="grid gap-6">
           <Collapsible.Trigger asChild>

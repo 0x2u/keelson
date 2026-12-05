@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/docker"
@@ -22,10 +23,16 @@ import (
 // seconds, and a drift that lasts must not send a message at every run.
 const driftSilence = time.Hour
 
+// driverBox holds a driver in an atomic pointer: an interface value cannot be stored in one directly.
+type driverBox struct{ proxy.Driver }
+
 // proxyState is what the engine remembers about the proxy. mu serializes the changes to the proxy and to the state of
 // the services, which must move together: a route must never point at a container that the state does not know about.
 type proxyState struct {
-	mu         sync.Mutex
+	mu sync.Mutex
+	// driver is the proxy the engine drives, nil when the server has none: the server file can gain or lose its
+	// platform.proxy section while the agent runs (see SetProxy).
+	driver     atomic.Pointer[driverBox]
 	applied    proxy.Desired
 	appliedSet bool
 	// canaries are the canary deployments under way, by service: the new version that receives a share of the visitors
@@ -95,17 +102,40 @@ func filterGroups(groups []envGroup, drop func(envGroup) bool) []envGroup {
 
 // apply pushes d to the proxy unless it already serves exactly that. The caller holds px.mu.
 func (e *Engine) apply(ctx context.Context, d proxy.Desired) error {
-	if e.o.Proxy == nil {
+	drv := e.proxyDriver()
+	if drv == nil {
 		return nil
 	}
 	if e.px.appliedSet && reflect.DeepEqual(d, e.px.applied) {
 		return nil
 	}
-	if err := e.o.Proxy.Apply(ctx, d); err != nil {
+	if err := drv.Apply(ctx, d); err != nil {
 		return err
 	}
 	e.px.applied, e.px.appliedSet = d, true
 	return nil
+}
+
+// proxyDriver is the driver of the proxy the engine drives now; nil when the server has none.
+func (e *Engine) proxyDriver() proxy.Driver {
+	if p := e.px.driver.Load(); p != nil {
+		return p.Driver
+	}
+	return nil
+}
+
+// SetProxy gives the engine the proxy to drive, or none when d is nil: the server file gained or lost its platform.proxy
+// section. What the engine remembers having applied says nothing about another proxy, so the next reconcile loads the
+// routes again.
+func (e *Engine) SetProxy(d proxy.Driver) {
+	e.px.mu.Lock()
+	defer e.px.mu.Unlock()
+	if d == nil {
+		e.px.driver.Store(nil)
+	} else {
+		e.px.driver.Store(&driverBox{Driver: d})
+	}
+	e.px.applied, e.px.appliedSet = proxy.Desired{}, false
 }
 
 // switchTraffic points the proxy at the container st names and records it in the state of the service, as one step under
@@ -304,11 +334,16 @@ func hostPortIn(det *docker.Detail, containerPort int) int {
 // container can be gone, so the description is rebuilt from what the engine reports and pushed when it changed, or when
 // the proxy itself lost what the agent had put there.
 func (e *Engine) Reconcile(ctx context.Context) error {
-	if e.o.Proxy == nil {
+	if e.proxyDriver() == nil {
 		return nil
 	}
 	e.px.mu.Lock()
 	defer e.px.mu.Unlock()
+	// The proxy may have been taken away while this waited for the lock.
+	drv := e.proxyDriver()
+	if drv == nil {
+		return nil
+	}
 
 	states, err := e.liveStates(ctx)
 	if err != nil {
@@ -326,12 +361,12 @@ func (e *Engine) Reconcile(ctx context.Context) error {
 	// the process there is nothing to have lost: a proxy that serves something else is simply not configured yet.
 	hadApplied := e.px.appliedSet
 	same := hadApplied && reflect.DeepEqual(d, e.px.applied)
-	drifted := hadApplied && e.o.Proxy.Drifted(ctx, e.px.applied)
+	drifted := hadApplied && drv.Drifted(ctx, e.px.applied)
 	if same && !drifted {
 		e.px.driftSince = time.Time{}
 		return nil
 	}
-	if err := e.o.Proxy.Apply(ctx, d); err != nil {
+	if err := drv.Apply(ctx, d); err != nil {
 		return err
 	}
 	e.px.applied, e.px.appliedSet = d, true
@@ -430,7 +465,8 @@ type ProxyView struct {
 // View describes the reverse proxy: every rule with the version it serves, what the agent generates for them, and
 // whether the proxy serves exactly that. It returns nil when the server has no proxy. Nothing is applied.
 func (e *Engine) View(ctx context.Context) (*ProxyView, error) {
-	if e.o.Proxy == nil {
+	drv := e.proxyDriver()
+	if drv == nil {
 		return nil, nil
 	}
 	states, err := e.st.ServiceStates(ctx, "")
@@ -447,7 +483,7 @@ func (e *Engine) View(ctx context.Context) (*ProxyView, error) {
 	if err != nil {
 		return nil, err
 	}
-	view := &ProxyView{Inspection: redactKeys(e.o.Proxy.Inspect(ctx, d), d.Platform.Certificates), Routes: []RouteView{}, Unrouted: []Unrouted{}}
+	view := &ProxyView{Inspection: redactKeys(drv.Inspect(ctx, d), d.Platform.Certificates), Routes: []RouteView{}, Unrouted: []Unrouted{}}
 	seen := map[string]int{}
 	for _, rv := range view.Inspection.Routes {
 		i := seen[rv.VhostID]

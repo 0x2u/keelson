@@ -782,6 +782,8 @@ export interface EnvironmentResult extends Environment {
 export interface ErrorBody {
   error: string;
   code: ErrorCode;
+  /** Reason is the finer kind of the failure, for the requests that document some. */
+  reason?: ErrorReason;
   /** Issues are the problems found in a document the request carried, as the editor shows them. */
   issues?: Issue[];
   /** Hash is the current hash of the document, with CodeChanged. */
@@ -808,6 +810,23 @@ export type ErrorCode =
   | 'unavailable'
   /** CodeInternal: the agent failed; the cause is in its log and not in the answer. */
   | 'internal';
+
+/** ErrorReason is the finer kind of a failure that a code alone does not tell apart: an ErrorBody carries one when the request can fail in several ways a client explains differently. A client keys on it, like on the code, never on the message. */
+export type ErrorReason =
+  /** ReasonProxyPortsBusy: port 80 or 443 is held by something else, so no Caddy can serve here. */
+  | 'proxy_ports_busy'
+  /** ReasonProxyImagePull: the image of Caddy could not be pulled. */
+  | 'proxy_image_pull'
+  /** ReasonProxyEngine: the container engine refused or does not answer. */
+  | 'proxy_engine'
+  /** ReasonProxyForeignContainer: a container that is not the agent's has the name of the agent's Caddy. */
+  | 'proxy_container_foreign'
+  /** ReasonProxyCaddyFailed: the Caddy container started and does not answer, or stopped. */
+  | 'proxy_caddy_failed'
+  /** ReasonProxyCustomAdmin: the server file points the proxy at an admin address the agent does not start a Caddy for. */
+  | 'proxy_admin_custom'
+  /** ReasonProxyNotInSync: the Caddy runs and the file is written, but the proxy does not serve what the agent generates. */
+  | 'proxy_not_in_sync';
 
 /** Event is one line of a deployment's log: a frame of GET /v2/deployments/{id}/events, which replays the log from the first line (or from `after`) and follows it until the deployment is over. */
 export interface Event {
@@ -1391,9 +1410,44 @@ export interface Proof extends Ref {
   at: string;
 }
 
+/** ProxyContainer is the Caddy container the agent owns. */
+export interface ProxyContainer {
+  name: string;
+  image: string;
+  /** State is the engine's: "running", "restarting", "exited", "created". */
+  state: string;
+}
+
 /** ProxyDrift is the data of EventProxyDrift. */
 export interface ProxyDrift {
   in_sync: boolean;
+}
+
+/** ProxyEnableOutcome is what enabling the proxy did. */
+export type ProxyEnableOutcome =
+  /** ProxyEnabled: the agent started a Caddy and the proxy is configured. */
+  | 'enabled'
+  /** ProxyRepaired: the agent's Caddy container existed and was not running; it runs again. */
+  | 'repaired'
+  /** ProxyAlready: nothing had to be done. */
+  | 'already_enabled'
+  /** ProxyConfigured: a Caddy that Keelson does not own already answers on the admin address; it was left as it is and the agent was only told to drive it. */
+  | 'configured';
+
+/** ProxyEnableResult is the answer of POST /v2/server/proxy/enable. The request has no body. */
+export interface ProxyEnableResult {
+  outcome: ProxyEnableOutcome;
+  /** Managed is whether the Caddy is the container the agent owns. */
+  managed: boolean;
+  /** Container and Image are the agent's Caddy; absent when somebody else's Caddy serves. */
+  container?: string;
+  image?: string;
+  /** ConfigWritten is whether platform.proxy was added to the server file by this request. */
+  config_written: boolean;
+  /** InSync is whether the proxy serves exactly what the agent generates now. */
+  in_sync: boolean;
+  /** Message says in one sentence what happened. */
+  message: string;
 }
 
 /** ProxyRoute is one route of the proxy. */
@@ -1409,6 +1463,20 @@ export interface ProxyRoute {
   /** Running is false when the route is up but what it serves is not running. */
   running: boolean;
   updated_at?: string;
+}
+
+/** ProxyStatus is GET /v2/server/proxy/status: whether this server can serve routes, and whether Keelson started the Caddy that does. It answers on a server that has no proxy yet, which GET /v2/server/proxy does not. */
+export interface ProxyStatus {
+  /** Configured is whether the server file has a platform.proxy section: the agent drives a proxy. */
+  configured: boolean;
+  /** Admin is the address of the proxy's admin API, the configured one or the default. */
+  admin: string;
+  /** Answering is whether the admin API answers now. */
+  answering: boolean;
+  /** Managed is whether the Caddy is a container the agent started and owns (Container says its state), as opposed to a Caddy somebody else runs. */
+  managed: boolean;
+  /** Container is the container the agent owns; absent when there is none. */
+  container?: ProxyContainer;
 }
 
 /** ProxyView is GET /v2/server/proxy: what is exposed, where it goes, and whether the proxy serves what the agent generates. */

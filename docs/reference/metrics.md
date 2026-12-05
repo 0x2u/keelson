@@ -8,7 +8,7 @@ The agent keeps no registry and adds no dependency: the numbers are read when th
 
 The agent listens on `127.0.0.1:7070` by default, and an agent that connects out to the dashboard keeps that loopback listener, so scrape it from the server it runs on. Over the network, use the mutual TLS listener and give the scraper the client certificate. A scrape reads the engine and the database and takes a few tens of milliseconds; every 30 seconds is plenty.
 
-[`docs/examples/prometheus`](../examples/prometheus) has a `prometheus.yml`, alert rules (`keelson.rules.yml`) and their unit tests (`keelson.rules.test.yml`, run with `promtool test rules`). CI runs `promtool` on all three and lints a real agent's answer.
+[`docs/examples/prometheus`](../examples/prometheus/prometheus.yml) has a `prometheus.yml`, alert rules (`keelson.rules.yml`) and their unit tests (`keelson.rules.test.yml`, run with `promtool test rules`). CI runs `promtool` on all three and lints a real agent's answer.
 
 ```yaml
 scrape_configs:
@@ -19,7 +19,7 @@ scrape_configs:
       credentials_file: /etc/prometheus/keelson-agent-token
     static_configs:
       - targets: ["127.0.0.1:7070"]
-        labels: {server: vps-1}
+        labels: {server: server-a}
 ```
 
 ## What is exported

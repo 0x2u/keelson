@@ -30,7 +30,7 @@ func (e *Engine) Recover(ctx context.Context) error {
 	if err := e.sweep(ctx); err != nil {
 		return err
 	}
-	if e.o.Proxy != nil {
+	if e.proxyDriver() != nil {
 		if err := e.Reconcile(ctx); err != nil {
 			// The proxy may simply not be up yet: the periodic reconcile retries.
 			e.log.Warn("could not apply proxy routes at startup", "err", err)

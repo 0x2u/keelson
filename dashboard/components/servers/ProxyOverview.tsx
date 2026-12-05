@@ -1,4 +1,4 @@
-import type { Capability, ProxyView } from "@/contract/types";
+import type { Capability, ProxyStatus, ProxyView } from "@/contract/types";
 import { Fold, Version } from "@/components/servers/parts";
 import { Badge, StatusBadge, StatusText } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -24,9 +24,10 @@ function prettyJson(text: string): string {
 /**
  * The reverse proxy of a server: whether the live configuration is the one the agent generates (and, when it is not, that
  * somebody changed the proxy by hand), where each host goes, the services that declare a port and have no route yet, and the
- * generated configuration itself. DNS records for routes are a reserved capability: they are shown as Planned.
+ * generated configuration itself. DNS records for routes are a reserved capability: they are shown as Planned. `status` says
+ * whether the Caddy is the container Keelson started (then the tile names it) or one somebody else runs.
  */
-export function ProxyOverview({ proxy, capabilities }: { proxy: ProxyView; capabilities: readonly Capability[] | undefined }) {
+export function ProxyOverview({ proxy, capabilities, status }: { proxy: ProxyView; capabilities: readonly Capability[] | undefined; status?: ProxyStatus }) {
   const sync = syncView(proxy);
   const rows = routeRows(proxy);
   const down = routesDown(proxy);
@@ -37,7 +38,11 @@ export function ProxyOverview({ proxy, capabilities }: { proxy: ProxyView; capab
     <PageBody>
       <div className="space-y-4">
         <div className={STAT_GROUP}>
-          <Stat label="Proxy" value={<span className="capitalize">{proxy.type}</span>} hint={<span className="font-mono">{proxy.admin}</span>} />
+          <Stat
+            label="Proxy"
+            value={<span className="capitalize">{proxy.type}</span>}
+            hint={status?.managed && status.container ? <span title={`Started and kept by Keelson. Admin API: ${proxy.admin}`}>Keelson runs it: <span className="font-mono">{status.container.name}</span>, {status.container.state}</span> : <span className="font-mono">{proxy.admin}</span>}
+          />
           <Stat label="Configuration" value={<StatusBadge view={sync.status ?? { tone: "muted", label: "Not readable" }} className="h-7 px-3 text-[13px]" />} hint="Live against what the agent generates" />
           <Stat label="Routes" tone={down > 0 ? "danger" : undefined} value={rows.length} hint={down > 0 ? `${down} not running` : `${hosts} ${hosts === 1 ? "host" : "hosts"}, all running`} />
           <Stat label="DNS records for routes" value={<StatusBadge view={dns} className="h-7 px-3 text-[13px]" />} hint="Created by the agent per route" />

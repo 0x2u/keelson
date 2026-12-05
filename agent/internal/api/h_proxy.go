@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -19,6 +20,8 @@ import (
 
 func (s *Server) proxyRoutes(h map[string]http.HandlerFunc) {
 	h["GET /v2/server/proxy"] = s.proxyView
+	h["GET /v2/server/proxy/status"] = s.proxyStatus
+	h["POST /v2/server/proxy/enable"] = s.enableProxy
 	h["GET /v2/projects/{project}/routes"] = s.listRoutes
 	h["GET /v2/server/observed"] = s.listObserved
 	h["POST /v2/server/observed/{container}/adopt"] = s.adopt
@@ -326,4 +329,129 @@ func projectSecretsWith(content string, add []string) ([]any, bool) {
 		}
 	}
 	return list, changed
+}
+
+// enableTimeout bounds the whole of enabling the proxy: the pull of the image is most of it.
+const enableTimeout = 3 * time.Minute
+
+// proxySyncWait is how long enabling waits for the proxy to serve what the agent generates once Caddy answers. A variable so
+// that tests need not wait for it.
+var proxySyncWait = 30 * time.Second
+
+// configuredAdmin is the admin address the server file names; empty when the file names none (the default one).
+func configuredAdmin(cfg *model.Config) string {
+	if px := cfg.Server.Platform; px != nil && px.Proxy != nil {
+		return px.Proxy.Admin
+	}
+	return ""
+}
+
+func hasProxySection(cfg *model.Config) bool {
+	return cfg.Server.Platform != nil && cfg.Server.Platform.Proxy != nil
+}
+
+// proxyStatus says whether the server can serve routes, which GET /v2/server/proxy cannot on a server with no proxy.
+func (s *Server) proxyStatus(w http.ResponseWriter, r *http.Request) {
+	cfg := s.d.Config.Current()
+	out := apitypes.ProxyStatus{Configured: hasProxySection(cfg), Admin: cfg.Server.ProxyAdmin()}
+	if s.d.ProxySetup != nil {
+		c, cancel := reqCtx(r)
+		defer cancel()
+		st, err := s.d.ProxySetup.State(c, configuredAdmin(cfg))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		out.Admin, out.Answering = st.Admin, st.Answering
+		if st.Container != nil {
+			out.Managed = true
+			out.Container = &apitypes.ProxyContainer{Name: st.Container.Name, Image: st.Container.Image, State: st.Container.State}
+		}
+	}
+	writeJSON(w, r, http.StatusOK, out)
+}
+
+// enableProxy makes the machine ready to serve routes: a Caddy answers, the server file tells the agent to drive it, and the
+// proxy serves what the agent generates. Each step is skipped when it is already done, so the request can be repeated.
+func (s *Server) enableProxy(w http.ResponseWriter, r *http.Request) {
+	if s.d.ProxySetup == nil || s.d.Engine == nil {
+		unavailable(w, "enabling the proxy")
+		return
+	}
+	c, cancel := contextWithTimeout(r, enableTimeout)
+	defer cancel()
+	cfg := s.d.Config.Current()
+	ens, err := s.d.ProxySetup.Ensure(c, configuredAdmin(cfg))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	wrote := false
+	if !hasProxySection(cfg) {
+		section := map[string]any{"type": "caddy"}
+		if ens.Action != proxy.External {
+			// The container the agent started has the log directory mounted; another Caddy is not known to have it.
+			section["access_log"] = proxy.AccessLog
+		}
+		op := model.Op{Op: model.OpSet, Path: []any{"platform", "proxy"}, Value: section}
+		out, err := s.d.Config.PatchServer(c, []model.Op{op}, s.change(r, "", "enable the proxy", false))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		wrote = true
+		if out.Version != 0 {
+			s.record(r.Context(), apitypes.EventConfigChanged, model.Ref{}, apitypes.ConfigChange{Hash: out.Hash, Source: apitypes.ConfigAPI})
+		}
+	}
+	if err := s.waitInSync(c); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	res := apitypes.ProxyEnableResult{Managed: ens.Action != proxy.External, Container: ens.Container, Image: ens.Image, ConfigWritten: wrote, InSync: true}
+	admin := cfg.Server.ProxyAdmin()
+	switch {
+	case ens.Action == proxy.Created:
+		res.Outcome, res.Message = apitypes.ProxyEnabled, "Caddy runs in the container "+proxy.Container+" and the proxy is ready: a service with a domain is served as soon as its DNS record points at this server."
+	case ens.Action == proxy.Started:
+		res.Outcome, res.Message = apitypes.ProxyRepaired, "The container "+proxy.Container+" was not running; it runs again."
+	case ens.Action == proxy.External && wrote:
+		res.Outcome, res.Message = apitypes.ProxyConfigured, "A Caddy that Keelson does not manage already answers on "+admin+": no container was started, and the agent now drives that Caddy (it replaces the configuration it has with its own routes)."
+	case ens.Action == proxy.External:
+		res.Outcome, res.Message = apitypes.ProxyAlready, "The proxy was already enabled, on a Caddy that Keelson does not manage: nothing changed."
+	case wrote:
+		res.Outcome, res.Message = apitypes.ProxyEnabled, "The container "+proxy.Container+" already ran: the server file now tells the agent to drive it."
+	default:
+		res.Outcome, res.Message = apitypes.ProxyAlready, "The proxy was already enabled: nothing changed."
+	}
+	noteAudit(r, string(res.Outcome))
+	writeJSON(w, r, http.StatusOK, res)
+}
+
+// waitInSync waits until the proxy serves what the agent generates. The agent loads its routes into a Caddy that is new to
+// it within moments of the server file changing (the engine reconciles), so a short wait is the normal case.
+func (s *Server) waitInSync(ctx context.Context) error {
+	deadline := time.Now().Add(proxySyncWait)
+	var why string
+	for {
+		v, err := s.d.Engine.View(ctx)
+		if err == nil && v != nil {
+			if v.InSync != nil && *v.InSync {
+				return nil
+			}
+			why = v.LiveError
+		}
+		if !time.Now().Before(deadline) {
+			msg := "Caddy answers, but the proxy does not serve what the agent generates yet. The agent keeps trying every few seconds: open the Proxy tab in a moment, and look at the agent's log (journalctl -u keelson-agent) if it stays out of sync."
+			if why != "" {
+				msg = "Caddy answers, but the agent could not load its routes into it (" + why + "). The agent keeps trying every few seconds: look at its log (journalctl -u keelson-agent) if this stays."
+			}
+			return &proxy.SetupError{Code: apitypes.CodeUnavailable, Reason: apitypes.ReasonProxyNotInSync, Msg: msg}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
 }

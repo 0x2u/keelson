@@ -34,6 +34,28 @@ const (
 	CodeInternal ErrorCode = "internal"
 )
 
+// ErrorReason is the finer kind of a failure that a code alone does not tell apart: an ErrorBody carries one when the request
+// can fail in several ways a client explains differently. A client keys on it, like on the code, never on the message.
+type ErrorReason string
+
+// The reasons of POST /v2/server/proxy/enable.
+const (
+	// ReasonProxyPortsBusy: port 80 or 443 is held by something else, so no Caddy can serve here.
+	ReasonProxyPortsBusy ErrorReason = "proxy_ports_busy"
+	// ReasonProxyImagePull: the image of Caddy could not be pulled.
+	ReasonProxyImagePull ErrorReason = "proxy_image_pull"
+	// ReasonProxyEngine: the container engine refused or does not answer.
+	ReasonProxyEngine ErrorReason = "proxy_engine"
+	// ReasonProxyForeignContainer: a container that is not the agent's has the name of the agent's Caddy.
+	ReasonProxyForeignContainer ErrorReason = "proxy_container_foreign"
+	// ReasonProxyCaddyFailed: the Caddy container started and does not answer, or stopped.
+	ReasonProxyCaddyFailed ErrorReason = "proxy_caddy_failed"
+	// ReasonProxyCustomAdmin: the server file points the proxy at an admin address the agent does not start a Caddy for.
+	ReasonProxyCustomAdmin ErrorReason = "proxy_admin_custom"
+	// ReasonProxyNotInSync: the Caddy runs and the file is written, but the proxy does not serve what the agent generates.
+	ReasonProxyNotInSync ErrorReason = "proxy_not_in_sync"
+)
+
 // Status is the HTTP status that carries the code.
 func (c ErrorCode) Status() int {
 	switch c {
@@ -58,6 +80,8 @@ func (c ErrorCode) Status() int {
 type ErrorBody struct {
 	Error string    `json:"error"`
 	Code  ErrorCode `json:"code"`
+	// Reason is the finer kind of the failure, for the requests that document some.
+	Reason ErrorReason `json:"reason,omitempty"`
 	// Issues are the problems found in a document the request carried, as the editor shows them.
 	Issues []model.Issue `json:"issues,omitempty"`
 	// Hash is the current hash of the document, with CodeChanged.

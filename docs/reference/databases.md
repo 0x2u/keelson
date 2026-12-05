@@ -143,12 +143,12 @@ A sqlite database is a file. It is either in a volume of the project (`volume` a
 
 ```yaml
 schema: 2
-project: better42
+project: shop
 services:
   db:
     kind: database
     engine: sqlite
-    path: /var/lib/docker/volumes/b42-api-data/_data/b42.sqlite
+    path: /var/lib/docker/volumes/shop-api-data/_data/shop.sqlite
     backups:
       schedule: "30 3 * * *"
       recipients: ["age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"]
@@ -158,7 +158,7 @@ services:
         - {local: /var/backups/keelson}
 ```
 
-Its backups are kept under `better42-db/better42-db-<YYYYMMDDTHHMMSSZ>.sqlite.age`. In a volume of the project, the same database is `volume: data` and `path: b42.sqlite`, with `resources: {volumes: {data: {}}}`: the agent mounts the project's Docker volume (`keelson-<project>-<environment>-data`).
+Its backups are kept under `shop-db/shop-db-<YYYYMMDDTHHMMSSZ>.sqlite.age`. In a volume of the project, the same database is `volume: data` and `path: shop.sqlite`, with `resources: {volumes: {data: {}}}`: the agent mounts the project's Docker volume (`keelson-<project>-<environment>-data`).
 
 A backup run differs from a PostgreSQL one in its first steps:
 
@@ -176,17 +176,17 @@ The agent does not replace a file an application may hold open: the restore rout
 
 ```sh
 # 1. On a machine that holds the age secret key: decrypt and check the backup.
-age -d -i key.txt better42-db-20261204T033000Z.sqlite.age > b42.sqlite
-sqlite3 b42.sqlite 'PRAGMA integrity_check'          # ok
+age -d -i key.txt shop-db-20261204T033000Z.sqlite.age > shop.sqlite
+sqlite3 shop.sqlite 'PRAGMA integrity_check'          # ok
 
 # 2. On the server: stop every container that uses the file, then keep the current file and its log aside.
-cd /var/lib/docker/volumes/b42-api-data/_data
+cd /var/lib/docker/volumes/shop-api-data/_data
 ts=$(date -u +%Y%m%dT%H%M%SZ)
-sudo stat -c '%u:%g %a' b42.sqlite                     # the owner and mode to give the restored file
-for f in b42.sqlite b42.sqlite-wal b42.sqlite-shm; do [ -e "$f" ] && sudo mv "$f" "$f.before-restore-$ts"; done
+sudo stat -c '%u:%g %a' shop.sqlite                     # the owner and mode to give the restored file
+for f in shop.sqlite shop.sqlite-wal shop.sqlite-shm; do [ -e "$f" ] && sudo mv "$f" "$f.before-restore-$ts"; done
 
 # 3. Put the restored file in place with the same owner and mode, then start the containers again.
-sudo install -o UID -g GID -m MODE /path/to/b42.sqlite b42.sqlite
+sudo install -o UID -g GID -m MODE /path/to/shop.sqlite shop.sqlite
 ```
 
 Never leave the old `-wal` or `-shm` beside the restored file: SQLite would apply the old log to it. Run a restore test from the dashboard first to know the backup is sound.

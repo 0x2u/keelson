@@ -62,8 +62,9 @@ function Connected({ name, serverId, serves }: { name: string; serverId: string;
 /**
  * The way to add a server: one command with a one-time code, run on the server. The agent installs itself and connects out,
  * so the dashboard needs no address, certificate or login for it. The card waits for the connection and says when it came.
+ * `thisMachine` says the page also offers the button for the machine that runs the dashboard (UseThisMachine), so the card says which of the two is for what.
  */
-export function ConnectServer() {
+export function ConnectServer({ thisMachine = false }: { thisMachine?: boolean }) {
   const { code, error, pending, create, progress, expired } = useConnectCode("server");
   const [local, setLocal] = useState(false);
   useEffect(() => {
@@ -87,11 +88,17 @@ export function ConnectServer() {
       <div className="border-b px-6 pt-5 pb-4">
         <h2 className="text-base font-semibold">Connect with one command</h2>
         <p className="mt-1 text-[13px] leading-5 text-muted">Run one command on the server. The agent installs itself and connects out to this dashboard.</p>
+        <p data-testid="connect-which" className="mt-1 text-[13px] leading-5 text-muted">
+          {thisMachine
+            ? "Use it for a server other than the machine that runs this dashboard: for that machine, use the button above."
+            : "Use it for any server, including the machine that runs this dashboard (there, run it as it is, as root)."}
+        </p>
       </div>
       <div className="grid gap-5 px-6 py-6">
         {local && (
-          <Callout tone="warning" title="This command only works on the machine that runs this dashboard">
-            To connect another server, give the dashboard a public https address first. {PUBLIC_URL_HOW}
+          <Callout tone="info" title="This dashboard is reached at a local address">
+            The command below carries that address, so it works on the machine that runs this dashboard{thisMachine ? " (the button above does it for you)" : ""}. To connect a different server, first give the dashboard a public https address.{" "}
+            {PUBLIC_URL_HOW}
           </Callout>
         )}
         {error && <ActionError error={error} />}

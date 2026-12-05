@@ -7,11 +7,11 @@ flowchart LR
   B[Browser] --> D[Dashboard]
   GH[GitHub webhooks] --> D
   CI[CI with the GitHub Action] -- "signed deploy request" --> A1
-  subgraph S1["Server: vps-1"]
+  subgraph S1["Server: server-a"]
     A1[Agent] --> K1[Docker]
     A1 --> P1[Caddy]
   end
-  subgraph S2["Server: vps-2 (outbound only)"]
+  subgraph S2["Server: server-b (outbound only)"]
     A2[Agent] --> K2[Docker]
     A2 --> P2[Caddy]
   end

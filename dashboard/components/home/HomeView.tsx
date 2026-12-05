@@ -5,6 +5,7 @@ import { NeedsAttention } from "@/components/home/NeedsAttention";
 import { overviewStats } from "@/components/home/overview-core";
 import { ProjectMatrix } from "@/components/home/ProjectMatrix";
 import { RecentActivity } from "@/components/home/RecentActivity";
+import { UseThisMachine } from "@/components/servers/UseThisMachine";
 import { LiveRefresh } from "@/components/kit/live";
 import { CantTell } from "@/components/kit/unanswered";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { ICONS } from "@/components/ui/icons";
 import { MetaItem, PageBody, PageHeader, Section, TextLink } from "@/components/ui/page";
 import { filterHref, parseFilter } from "@/lib/activity-core";
 import { attentionItems, summarize } from "@/lib/attention-core";
+import type { ConnectRun } from "@/lib/connect-machine-core";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { getStarted, type StartedInput } from "@/lib/get-started-core";
 import { homeMatrix, recentEvents } from "@/lib/home-core";
@@ -28,7 +30,18 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
  * The Overview: how the fleet is in one line, its numbers, what needs a look, each project with its environments (what is
  * wrong said in the place that has it), and the day's last events. A new installation gets its checklist instead.
  */
-export function HomeView({ snapshots, now, setup }: { snapshots: ServerSnapshot[]; now: number; setup: Pick<StartedInput, "secured" | "github" | "backedUp"> }) {
+export function HomeView({
+  snapshots,
+  now,
+  setup,
+  thisMachine,
+}: {
+  snapshots: ServerSnapshot[];
+  now: number;
+  setup: Pick<StartedInput, "secured" | "github" | "backedUp">;
+  /** Set when the host can make this machine a server in one click: the run that was already going, if any. */
+  thisMachine?: { resume: ConnectRun | null };
+}) {
   const matrix = homeMatrix(snapshots, now);
   const events = recentEvents(snapshots, now, 5);
   const items = attentionItems(snapshots, now);
@@ -36,7 +49,7 @@ export function HomeView({ snapshots, now, setup }: { snapshots: ServerSnapshot[
   const stats = overviewStats(snapshots, now);
   const silent = snapshots.filter((s) => s.reach === "down").map((s) => ({ id: s.server.id, name: s.server.name, ...(s.error ? { reason: s.error, error: s.error } : {}) }));
   // A new installation gets the list of steps. Servers that exist but do not answer are a different message: the page cannot say whether there is a project.
-  const started = silent.length > 0 && matrix.rows.length === 0 ? null : getStarted({ servers: snapshots.length, projects: matrix.rows.length, ...setup });
+  const started = silent.length > 0 && matrix.rows.length === 0 ? null : getStarted({ servers: snapshots.length, projects: matrix.rows.length, ...setup, thisMachine: thisMachine !== undefined });
 
   if (started !== null) {
     const noServer = snapshots.length === 0;
@@ -45,9 +58,10 @@ export function HomeView({ snapshots, now, setup }: { snapshots: ServerSnapshot[
         <LiveRefresh />
         <PageHeader
           title="Welcome to Keelson"
-          description={noServer ? "No server yet: add the first one and Keelson installs its agent there. Deployments, jobs and backups run from it." : "Your server answers. Create a project and deploy it: it shows here with its environments."}
+          description={noServer ? (thisMachine ? "No server yet: use this machine, or connect another one. Keelson installs its agent there; deployments, jobs and backups run from it." : "No server yet: add the first one and Keelson installs its agent there. Deployments, jobs and backups run from it.") : "Your server answers. Create a project and deploy it: it shows here with its environments."}
         />
         <PageBody>
+          {thisMachine && <UseThisMachine resume={thisMachine.resume} hasServer={!noServer} onlyFirst />}
           <GetStarted steps={started} />
         </PageBody>
       </>

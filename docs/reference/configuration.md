@@ -10,7 +10,7 @@ The desired state of a server is a directory of YAML files, `--config-dir` (defa
     blog.yaml
 ```
 
-Every file starts with `schema: 2` and a `kind` (`server` or `project`). Unknown keys, wrong types and bad references are refused with the file and the line. A key the schema only reserves is refused too, with a message that says it is planned (see [Known limits](../limitations.md)). JSON Schemas for editors are in [`docs/json-schema`](../json-schema). Complete valid files are in [`docs/examples`](../examples).
+Every file starts with `schema: 2` and a `kind` (`server` or `project`). Unknown keys, wrong types and bad references are refused with the file and the line. A key the schema only reserves is refused too, with a message that says it is planned (see [Known limits](../limitations.md)). JSON Schemas for editors are in [`docs/json-schema`](./schemas.md). Complete valid files are in [`docs/examples`](./schemas.md).
 
 The agent applies a change without a restart. A file that is invalid is reported and ignored: the agent keeps running the last good configuration. The dashboard and the API write files too (see [Editing](#editing-while-the-agent-runs)).
 

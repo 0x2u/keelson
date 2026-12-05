@@ -1,72 +1,77 @@
 # Getting started
 
-This page takes you from nothing to a running service in about fifteen minutes. You install the dashboard, connect a server, create a project from an image, then from a repository, and roll back. The words used here (project, service, environment, deployment) are explained in [Concepts](./concepts.md).
+This page takes you from nothing to a running service in about ten minutes: install the dashboard, make a server of the machine it runs on, deploy an image, put it on your domain, then deploy from a repository and roll back. The words used here (project, service, environment, deployment) are explained in [Concepts](./concepts.md); you do not need them to follow along.
 
 ## What you need
 
-- A Linux machine for the dashboard, with Docker and the compose plugin 2.24 or newer. A small VPS is enough.
-- A Linux server to run your services, with systemd, Docker Engine, and an outbound HTTPS connection to the dashboard. Debian 12 and 13 are the tested systems.
-- A domain name pointing at the dashboard machine, if the dashboard and the server are different machines. The server has to open the dashboard's address, and an address that only works through an SSH tunnel does not do.
+- One Linux machine with **systemd**, **Docker Engine** with the compose plugin 2.24 or newer, and root access. A small VPS is enough. Debian 12 and 13 are the tested systems.
+- For your own domain: a DNS record you can edit.
 
-You can use one machine for both to try Keelson. For anything real, run the dashboard on its own machine: it holds the credentials of every server.
+Which setup fits you?
+
+| You want | Do this |
+|---|---|
+| Try Keelson, or run a few apps on one machine | Install without `--domain`, reach the dashboard through an SSH tunnel, press **Use this machine**, then **Enable the proxy**. Steps 1 to 5. |
+| A dashboard on its own HTTPS address, apps on other servers | Install with `--domain keelson.example.com`, then connect each server with one command (step 3). |
+| GitHub push-to-deploy | The dashboard needs a public HTTPS address so GitHub can call it: install with `--domain` (step 6). |
 
 ## 1. Install the dashboard
 
-On the dashboard machine, with a domain (its DNS record must already point at this machine, and ports 80 and 443 must be open):
+On the machine, as root:
 
 ```bash
-curl -fsSL https://github.com/0x2u/keelson/releases/latest/download/install.sh | sudo sh -s -- --domain keelson.example.com
+curl -fsSL https://github.com/0x2u/keelson/releases/latest/download/install.sh | sudo sh
 ```
 
-Without `--domain` the dashboard only listens on `127.0.0.1:3000`. That is enough to look around from the same machine (or through `ssh -L 3000:127.0.0.1:3000 <machine>`), but it cannot connect other servers. Other options are `--dir` (default `/opt/keelson`) and `--version`.
+For HTTPS on your own domain, add `--domain keelson.example.com`. Its DNS record must already point at this machine, and ports 80 and 443 must be open: a Caddy in front gets the certificate by itself.
 
-The script installs the compose files, starts the dashboard, and prints a setup link that carries a one-time token (the part after `#` never leaves your browser). If you lose the output, the token is in the container log:
+The script installs the compose files in `/opt/keelson`, starts the dashboard, installs the helpers that let the dashboard update itself and use this machine as a server, and prints a link with a one-time setup token. Without `--domain` the dashboard listens on `127.0.0.1:3000` only: on a remote machine, open a tunnel first, then the link.
 
 ```bash
-cd /opt/keelson && docker compose logs dashboard | grep "setup token"
+ssh -L 3000:127.0.0.1:3000 you@server
 ```
+
+If you lose the output, the token is in the container log (`cd /opt/keelson && docker compose logs dashboard | grep "setup token"`). Other options are `--dir` (default `/opt/keelson`) and `--version`. More in [Hosting the dashboard](./hosting.md).
 
 ## 2. First sign-in
 
-Open the setup link the installer printed; with the plain address instead, enter the setup token. Then:
+Open the link. Then:
 
 1. Choose the admin password (at least 12 characters).
 2. Download the recovery file and keep it somewhere safe, away from this machine. It holds the master key that encrypts the credentials the dashboard stores.
 3. Add a second factor (an authenticator app or a passkey), or skip it for now. You can do it later in *Settings, Security*.
 
-More in [Hosting the dashboard](./hosting.md).
+The home page then lists what is left to do, in order: add a server, create the first project, and three optional steps. The list goes away once the first project exists.
 
-Home then lists what is left to do, in order: add a server, create the first project, and three optional steps (connect GitHub, protect sign-in, keep a backup copy). The list is worked out from what exists and goes away once the first project does.
+## 3. Add a server
 
-## 3. Connect a server
+**This machine.** Press **Use this machine as a server** on the home page. Keelson installs its agent here, as a systemd service running under its own `keelson` account, and connects it to the dashboard. It takes a few seconds. This gives the agent access to Docker on this machine, which is why it asks for your unlock when step-up is on.
 
-Open *Servers*, *Add server*, then *Connect with one command* and press *Make the command*. It shows something like:
+**Another machine.** *Servers, Add server, Connect with one command*, then *Make the command*. Run what it shows as root on the other machine:
 
 ```bash
 curl -fsSL https://keelson.example.com/install | sudo sh -s -- --code <one-time code> --name server-a
 ```
 
-Run it as root on the server. It downloads the agent, creates a `keelson` account, and installs a systemd service. The agent opens one outbound HTTPS connection to the dashboard, so the server needs no open port. After a few seconds the server shows as online. The installer checks Docker before it uses the code and says what is missing if it stops.
+It downloads the agent, creates a `keelson` account and installs a systemd service. The agent opens one outbound HTTPS connection to the dashboard, so that server needs no open port. This needs the dashboard to have a public HTTPS address (step 1 with `--domain`). If the machine is reachable by SSH you can also use *Add server* over SSH.
 
-Later, when a release is out, the dashboard carries the new agent and shows *Update available* on the server: **Update to vX.Y.Z** on its *Update* page replaces the agent in one click, without a command, and *Servers* has **Update N servers** for all of them. An agent installed before v0.7.0 is updated once with a command first, which sets this up ([Updating an agent](./reference/servers.md#updating-an-agent)).
-
-The agent reads `/etc/keelson/config/server.yaml` and `/etc/keelson/config/projects.d/`. To serve a service on a public domain the server also needs a Caddy dedicated to Keelson: see [Reverse proxy](./reference/proxy.md#serve-services-on-a-domain).
+The server shows as online after a few seconds. Later, when a release is out, *Update available* appears on it and **Update to vX.Y.Z** replaces the agent in one click, while *Servers* has **Update N servers** for all of them. An agent installed before v0.7.0 is updated once with a command first, which sets this up ([Updating an agent](./reference/servers.md#updating-an-agent)).
 
 ## 4. A first project from an image
 
-*Projects*, *New project*, *From an image*:
+*Projects, New project, From an image*:
 
 1. Image: `traefik/whoami:v1.10.3`.
 2. Port: `80`. Leave the health path and the domain empty for now.
 3. Name the project `whoami`, choose the server, review the file that will be written, and create it.
 
-The dashboard writes `projects.d/whoami.yaml` on the server, and the first deployment starts. The deployment page shows its steps (source, build, before activate, activate, verify, live) as they run. Without a domain the service gets a port on the server (for example `127.0.0.1:8100`), shown on the service page. Open it on the server, or through an SSH tunnel:
+The dashboard writes `whoami.yaml` on the server, and the first deployment starts. The deployment page shows its steps (source, build, before activate, activate, verify, live) as they run. Without a domain the service gets a port on the server (for example `127.0.0.1:8100`), shown on the service page. Open it on the server, or through an SSH tunnel:
 
 ```bash
-ssh -L 8100:127.0.0.1:8100 <user>@<server>
+ssh -L 8100:127.0.0.1:8100 you@server
 ```
 
-The file the dashboard wrote is plain YAML you can edit in the *Configuration* tab or on the server. A project of one service looks like this:
+The file the dashboard wrote is plain YAML you can edit in the *Configuration* tab or on the server:
 
 ```yaml
 schema: 2
@@ -78,19 +83,31 @@ services:
     run: {port: 80}
 ```
 
-## 5. A project from a repository
+## 5. Put it on a domain
 
-Under *Settings, Integrations* press *Connect GitHub*. The dashboard creates a private GitHub App with minimal permissions, you approve it once and install it on your repositories. GitHub calls the dashboard back over https, so this needs the `--domain` from step 1.
+Open the server's *Proxy* tab and press **Enable the proxy**. Keelson starts a Caddy container on that server (host network, ports 80 and 443) that gets and renews certificates by itself, and keeps it running. If something else already uses port 80 or 443, it says which one and how to free it.
 
-Then *New project*, *From a repository*: pick the repository, the branch and the server. Keelson looks at the repository, proposes the services it finds (a container with a Dockerfile or a [build preset](./reference/builds.md) for Node.js and static sites, a static site...), and shows the file it would write. Create it: the dashboard writes the project file, builds on the server and deploys. From then on each push to the branch deploys (`on: {push: ...}` in the file), and pull requests can get [previews](./reference/previews.md).
+Then give the service a domain: on the project's *Routes* tab add a route with your host, for example `whoami.example.com`, pointing at `web`. Create a DNS `A` record for that host that points at the server's public address. Once it resolves, the service answers on HTTPS. The *Proxy* tab shows each route and whether Caddy serves exactly what the agent generates.
 
-You can also write a project file by hand on the server, or paste one in *New project*, *Import a project file*, and deploy by tag from the dashboard or from CI with the [GitHub Action](./github-action.md).
+On a machine that also runs the dashboard with `--domain`, the dashboard's own Caddy already holds ports 80 and 443, so the proxy cannot start there. Either run the dashboard without `--domain` on that machine, or put your apps on another server. More in [Reverse proxy](./reference/proxy.md).
 
-## 6. Deploy another version and roll back
+## 6. A project from a repository
+
+Under *Settings, Integrations* press *Connect GitHub*. The dashboard creates a private GitHub App with minimal permissions, you approve it once and install it on your repositories. GitHub calls the dashboard back over HTTPS, so this needs the `--domain` from step 1.
+
+Then *New project, From a repository*: pick the repository, the branch and the server. Keelson looks at the repository, proposes the services it finds (a container with a Dockerfile or a [build preset](./reference/builds.md) for Node.js and static sites, a static site...), and shows the file it would write. Create it: the dashboard builds on the server and deploys. From then on each push to the branch deploys (`on: {push: ...}` in the file), and pull requests can get [previews](./reference/previews.md).
+
+You can also write a project file by hand on the server, or paste one in *New project, Import a project file*, and deploy by tag from the dashboard or from CI with the [GitHub Action](./github-action.md).
+
+## 7. Deploy another version and roll back
 
 On the service page press *Deploy* and enter another tag, for example `v1.10.2`. The new container has to pass its health gate before it takes over. If it does not, or if the tag does not exist, the previous version keeps serving and the deployment shows the step where it stopped.
 
 *Roll back* redeploys the most recent successful version that is not the one serving.
+
+## Keeping it up to date
+
+*Settings, About* shows when a newer release is out. **Update to vX.Y.Z** copies the dashboard's database, pulls the new version and restarts it, and goes back by itself if the new version does not start. Then *Servers, Update N servers* updates every agent. Nothing to type.
 
 ## Next
 

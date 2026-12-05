@@ -15,6 +15,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
@@ -38,8 +39,14 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		pgInst   *postgres.InstanceError
 		dockerEr *docker.Error
 		tooBig   *http.MaxBytesError
+		setup    *proxy.SetupError
 	)
 	switch {
+	case errors.As(err, &setup):
+		if setup.Err != nil {
+			s.log.Error("could not set the proxy up", "path", r.URL.Path, "reason", setup.Reason, "err", setup.Err)
+		}
+		writeErrorBody(w, setup.Code.Status(), apitypes.ErrorBody{Error: setup.Msg, Code: setup.Code, Reason: setup.Reason})
 	case errors.As(err, &changed):
 		writeErrorBody(w, http.StatusConflict, apitypes.ErrorBody{Error: "the file was changed since it was read", Code: apitypes.CodeChanged, Hash: changed.Hash})
 	case errors.As(err, &cfgBad):

@@ -201,6 +201,8 @@ var Endpoints = []Endpoint{
 	post("/connections/{type}/{name}/test", "Probe the connection (a Telegram getMe, for one) without changing anything.", nil, of[ConnectionTestResult]()),
 
 	// ---- routes, proxy, observed
+	get("/server/proxy/status", "Whether this server can serve routes: the proxy the agent drives, whether its admin API answers, whether Keelson started the Caddy.", of[ProxyStatus]()),
+	post("/server/proxy/enable", "Make this machine ready to serve routes: start a Caddy container the agent owns (ports 80 and 443), add platform.proxy to the server file and wait until the proxy is in sync. Does nothing that is already done.", nil, of[ProxyEnableResult]()),
 	get("/server/proxy", "The reverse proxy: routes, drift, the generated configuration.", of[ProxyView]()),
 	get("/traffic", "What the proxy served, from its access log: requests, errors and latency per host over time, and the latest 5xx answers.", of[Traffic]()).
 		query(of[TrafficQuery]()),

@@ -544,6 +544,20 @@ export const endpoints = {
     stream: false,
     summary: 'Probe the connection (a Telegram getMe, for one) without changing anything.',
   },
+  'GET /v2/server/proxy/status': {
+    method: 'GET',
+    path: '/v2/server/proxy/status',
+    auth: 'read',
+    stream: false,
+    summary: 'Whether this server can serve routes: the proxy the agent drives, whether its admin API answers, whether Keelson started the Caddy.',
+  },
+  'POST /v2/server/proxy/enable': {
+    method: 'POST',
+    path: '/v2/server/proxy/enable',
+    auth: 'signed',
+    stream: false,
+    summary: 'Make this machine ready to serve routes: start a Caddy container the agent owns (ports 80 and 443), add platform.proxy to the server file and wait until the proxy is in sync. Does nothing that is already done.',
+  },
   'GET /v2/server/proxy': {
     method: 'GET',
     path: '/v2/server/proxy',
@@ -698,6 +712,8 @@ export interface EndpointTypes {
   'DELETE /v2/connections/{type}/{name}': { query: undefined; request: undefined; response: undefined };
   'GET /v2/connections/{type}/{name}/fingerprint': { query: undefined; request: undefined; response: T.ConnectionFingerprint };
   'POST /v2/connections/{type}/{name}/test': { query: undefined; request: undefined; response: T.ConnectionTestResult };
+  'GET /v2/server/proxy/status': { query: undefined; request: undefined; response: T.ProxyStatus };
+  'POST /v2/server/proxy/enable': { query: undefined; request: undefined; response: T.ProxyEnableResult };
   'GET /v2/server/proxy': { query: undefined; request: undefined; response: T.ProxyView };
   'GET /v2/traffic': { query: T.TrafficQuery; request: undefined; response: T.Traffic };
   'GET /v2/projects/{project}/routes': { query: T.PageQuery; request: undefined; response: T.Page<T.RouteView> };

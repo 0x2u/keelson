@@ -24,6 +24,8 @@ import type {
   KeyCheck,
   Live,
   Proof,
+  ProxyEnableResult,
+  ProxyStatus,
   RestoreTest,
   LogLine,
   Issue,
@@ -72,7 +74,7 @@ export class Fail extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
-    readonly extra: Pick<ErrorBody, "issues" | "hash"> = {},
+    readonly extra: Pick<ErrorBody, "issues" | "hash" | "reason"> = {},
   ) {
     super(message);
   }
@@ -170,6 +172,17 @@ export class FakeAgent {
       status: { state: "idle" } as Omit<AgentUpdate, "available">,
       /** What every accepted PUT carried, in order. */
       received: [] as { version: string; sha256: string; bytes: number; contentType: string | undefined }[],
+    },
+    /**
+     * The proxy's set-up (GET /v2/server/proxy/status, POST /v2/server/proxy/enable). `supported: false` is an agent from before
+     * them (404 to both); `refusal` makes enabling fail the way the agent fails it; an accepted enable starts the agent's Caddy.
+     */
+    proxySetup: {
+      supported: true,
+      status: { configured: true, admin: "http://127.0.0.1:2019", answering: true, managed: false } as ProxyStatus,
+      refusal: undefined as { code: ErrorCode; reason: ErrorBody["reason"]; message: string } | undefined,
+      /** What every accepted enable did, in order. */
+      enabled: [] as ProxyEnableResult[],
     },
     /** What POST /v2/notifications/test answers, and the records of GET /v2/notifications/history (newest first). */
     notificationTest: [] as ChannelResult[],
@@ -333,7 +346,7 @@ export class FakeAgent {
       res.writeHead(status, { "Content-Type": "application/json", ...headers });
       res.end(payload);
     };
-    const fail = (code: ErrorCode, message: string, extra: Pick<ErrorBody, "issues" | "hash"> = {}): void => answer(STATUS[code], JSON.stringify({ error: message, code, ...extra } satisfies ErrorBody));
+    const fail = (code: ErrorCode, message: string, extra: Pick<ErrorBody, "issues" | "hash" | "reason"> = {}): void => answer(STATUS[code], JSON.stringify({ error: message, code, ...extra } satisfies ErrorBody));
 
     try {
       if (this.down) return fail("unavailable", "the agent is not available");
@@ -455,6 +468,21 @@ export class FakeAgent {
     this.updatePhase = 0;
     u.status = { state: "running", phase: "verifying", from: this.state.info.version, to: version, started_at: iso(Date.now()) };
     answer(200, `${JSON.stringify({ available: true, ...u.status } satisfies AgentUpdate)}\n`);
+  }
+
+  /** POST /v2/server/proxy/enable (agent/internal/api/h_proxy.go): the agent's Caddy starts and the proxy is configured, or nothing is done when it already is. */
+  private enableProxy(): ProxyEnableResult {
+    const p = this.state.proxySetup;
+    if (!p.supported) throw new Fail("not_found", "no such route");
+    if (p.refusal) throw new Fail(p.refusal.code, p.refusal.message, { reason: p.refusal.reason });
+    const already = p.status.configured && p.status.answering;
+    const container = { name: "keelson-proxy", image: "caddy:2-alpine", state: "running" };
+    if (!already) p.status = { configured: true, admin: p.status.admin, answering: true, managed: true, container };
+    const result: ProxyEnableResult = already
+      ? { outcome: "already_enabled", managed: p.status.managed, ...(p.status.managed ? { container: container.name, image: container.image } : {}), config_written: false, in_sync: true, message: "The proxy was already enabled: nothing changed." }
+      : { outcome: "enabled", managed: true, container: container.name, image: container.image, config_written: true, in_sync: true, message: "Caddy runs in the container keelson-proxy and the proxy is ready." };
+    p.enabled.push(result);
+    return result;
   }
 
   /** GET /v2/server/update: each look at a running update moves it one phase on. */
@@ -825,6 +853,11 @@ export class FakeAgent {
     "GET /v2/system": () => this.state.system,
     "GET /v2/capabilities": () => this.state.capabilities,
     "GET /v2/server/update": () => this.updateStatus(),
+    "GET /v2/server/proxy/status": () => {
+      if (!this.state.proxySetup.supported) throw new Fail("not_found", "no such route");
+      return this.state.proxySetup.status;
+    },
+    "POST /v2/server/proxy/enable": () => this.enableProxy(),
     "GET /v2/events": () => ({}) as ServerEvent,
 
     "GET /v2/projects": ({ query }) =>

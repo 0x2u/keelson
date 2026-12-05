@@ -167,6 +167,7 @@ const reads = [
   ["deployment-failed", `/v2/deployments/${failed}`],
   ["server-postgres", "/v2/server/postgres"],
   ["server-proxy", "/v2/server/proxy"],
+  ["server-proxy-status", "/v2/server/proxy/status"],
   ["server-update", "/v2/server/update"],
   ["traffic", "/v2/traffic?range=1h"],
   ["server-observed", "/v2/server/observed"],

@@ -8,10 +8,10 @@ tests:
   - name: a backup with no success for two days, and a restore never tested
     interval: 1m
     input_series:
-      - series: 'keelson_backup_scheduled{instance="vps-1", project="shop", environment="production", database="db"}'
+      - series: 'keelson_backup_scheduled{instance="server-a", project="shop", environment="production", database="db"}'
         values: '1x3000'
       # The last success was at t=0 and the series stays there.
-      - series: 'keelson_backup_last_success_timestamp_seconds{instance="vps-1", project="shop", environment="production", database="db"}'
+      - series: 'keelson_backup_last_success_timestamp_seconds{instance="server-a", project="shop", environment="production", database="db"}'
         values: '0x3000'
     alert_rule_test:
       - eval_time: 12h
@@ -20,7 +20,7 @@ tests:
       - eval_time: 49h
         alertname: KeelsonBackupTooOld
         exp_alerts:
-          - exp_labels: {severity: critical, instance: vps-1, project: shop, environment: production, database: db}
+          - exp_labels: {severity: critical, instance: server-a, project: shop, environment: production, database: db}
             exp_annotations: {summary: "No successful backup of db for 2d 1h 0m 0s"}
       # It has a success on record, so this one stays quiet; no restore was ever proven, so after a day this one fires.
       - eval_time: 3h
@@ -32,13 +32,13 @@ tests:
       - eval_time: 26h
         alertname: KeelsonRestoreNeverTested
         exp_alerts:
-          - exp_labels: {severity: warning, instance: vps-1, project: shop, environment: production, database: db}
+          - exp_labels: {severity: warning, instance: server-a, project: shop, environment: production, database: db}
             exp_annotations: {summary: "No restore of db has ever been tested"}
 
   - name: a database with a schedule and no success on record
     interval: 1m
     input_series:
-      - series: 'keelson_backup_scheduled{instance="vps-1", project="shop", environment="production", database="db"}'
+      - series: 'keelson_backup_scheduled{instance="server-a", project="shop", environment="production", database="db"}'
         values: '1x200'
     alert_rule_test:
       - eval_time: 30m
@@ -47,15 +47,15 @@ tests:
       - eval_time: 90m
         alertname: KeelsonBackupNeverSucceeded
         exp_alerts:
-          - exp_labels: {severity: critical, instance: vps-1, project: shop, environment: production, database: db}
+          - exp_labels: {severity: critical, instance: server-a, project: shop, environment: production, database: db}
             exp_annotations: {summary: "db has a backup schedule and no successful backup on record"}
 
   - name: a tested restore keeps the alerts quiet until the proof is a month old
     interval: 1m
     input_series:
-      - series: 'keelson_backup_scheduled{instance="vps-1", project="shop", environment="production", database="db"}'
+      - series: 'keelson_backup_scheduled{instance="server-a", project="shop", environment="production", database="db"}'
         values: '1x44700'
-      - series: 'keelson_proof_timestamp_seconds{instance="vps-1", kind="restore", subject="shop/db@production"}'
+      - series: 'keelson_proof_timestamp_seconds{instance="server-a", kind="restore", subject="shop/db@production"}'
         values: '0x44700'
     alert_rule_test:
       - eval_time: 26h
@@ -67,19 +67,19 @@ tests:
       - eval_time: 31d
         alertname: KeelsonRestoreProofOld
         exp_alerts:
-          - exp_labels: {severity: warning, instance: vps-1, kind: restore, subject: shop/db@production}
+          - exp_labels: {severity: warning, instance: server-a, kind: restore, subject: shop/db@production}
             exp_annotations: {summary: "The last tested restore of shop/db@production is 31d 0h 0m 0s old"}
 
   - name: a service that is down, a failed deployment and a job that did not run
     interval: 1m
     input_series:
-      - series: 'keelson_service_up{instance="vps-1", project="shop", environment="production", service="web"}'
+      - series: 'keelson_service_up{instance="server-a", project="shop", environment="production", service="web"}'
         values: '1 1 0x20'
-      - series: 'keelson_service_last_deployment_success{instance="vps-1", project="shop", environment="production", service="web"}'
+      - series: 'keelson_service_last_deployment_success{instance="server-a", project="shop", environment="production", service="web"}'
         values: '0x20'
-      - series: 'keelson_service_deploying{instance="vps-1", project="shop", environment="production", service="web"}'
+      - series: 'keelson_service_deploying{instance="server-a", project="shop", environment="production", service="web"}'
         values: '0x20'
-      - series: 'keelson_job_next_run_timestamp_seconds{instance="vps-1", project="shop", environment="production", job="report"}'
+      - series: 'keelson_job_next_run_timestamp_seconds{instance="server-a", project="shop", environment="production", job="report"}'
         values: '0x30'
     alert_rule_test:
       - eval_time: 4m
@@ -88,21 +88,21 @@ tests:
       - eval_time: 10m
         alertname: KeelsonServiceDown
         exp_alerts:
-          - exp_labels: {severity: critical, instance: vps-1, project: shop, environment: production, service: web}
+          - exp_labels: {severity: critical, instance: server-a, project: shop, environment: production, service: web}
             exp_annotations:
-              summary: "web of shop (production) is not running on vps-1"
+              summary: "web of shop (production) is not running on server-a"
               description: "Its container is stopped, restarting in a loop or reported unhealthy."
       - eval_time: 5m
         alertname: KeelsonLastDeploymentFailed
         exp_alerts:
-          - exp_labels: {severity: warning, instance: vps-1, project: shop, environment: production, service: web}
+          - exp_labels: {severity: warning, instance: server-a, project: shop, environment: production, service: web}
             exp_annotations:
               summary: "The last deployment of web of shop (production) did not succeed"
               description: "It failed or was rolled back: the previous version serves, if the service is up. The alert ends with the next successful deployment."
       - eval_time: 20m
         alertname: KeelsonJobOverdue
         exp_alerts:
-          - exp_labels: {severity: warning, instance: vps-1, project: shop, environment: production, job: report}
+          - exp_labels: {severity: warning, instance: server-a, project: shop, environment: production, job: report}
             exp_annotations:
               summary: "The job report did not run when it was due"
               description: "Its next run is in the past: the scheduler is stuck or the agent was stopped."

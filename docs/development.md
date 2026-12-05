@@ -83,6 +83,19 @@ See [MCP](./mcp.md#6-development).
 
 `action/deploy.sh` is checked by ShellCheck in CI, and `deploy/` has its own tests (`deploy/tests`: the installer, the updater and the update smoke test), run by the *Install files* and *Install script* jobs. See [GitHub Action](./github-action.md).
 
+## Documentation site
+
+The pages in `docs/` are also built into a [VitePress](https://vitepress.dev) site. `docs/README.md` is the index GitHub shows for the folder and is not part of the site; `docs/index.md` is the site's home page. The sidebar and the menus are in `docs/.vitepress/config.mts`: a new page needs an entry there. The build fails on a dead link.
+
+```bash
+cd docs
+pnpm install --frozen-lockfile
+pnpm run dev                       # http://localhost:5173/keelson/ with live reload
+pnpm run build && pnpm run preview # the built site, as GitHub Pages serves it
+```
+
+The site is published to `https://0x2u.github.io/keelson/` by `.github/workflows/docs.yml` on each push to `main` that changes `docs/`, with GitHub Pages set to the *GitHub Actions* source in the repository settings. For a custom domain, set the domain in the Pages settings and set the repository variable `DOCS_BASE` to `/`; the workflow passes it to the build. Locally, `DOCS_BASE=/ pnpm run build` does the same.
+
 ## Versions and releases
 
 `scripts/version.sh` prints the version of the checkout. The agent, the dashboard and the release all use it: a tag `vX.Y.Z`, `vX.Y.Z-N-gHASH` between tags, `-dirty` for a local change. Releases are tags; the release workflow builds the agent binaries and the dashboard image and attaches `install.sh`. `scripts/deploy-dashboard.sh HOST` builds the dashboard image for a server, sends it over SSH and swaps it in, with a backup and an automatic return to the previous version.

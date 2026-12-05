@@ -24,7 +24,7 @@ Two kinds of file, both starting with `schema: 2` and a `kind`:
 - `server.yaml` (`kind: server`) describes the machine: the platform (proxy, shared PostgreSQL, build limits, what project files may ask for), the non-secret half of its connections, and where notifications go. See [Configuration](./reference/configuration.md#the-server-file).
 - `projects.d/<project>.yaml` (`kind: project`) describes one project. The same file is copied as it is to every server that hosts a part of the project. See [Configuration](./reference/configuration.md#the-project-file).
 
-Both live in the agent's configuration directory (`--config-dir`, default `/etc/keelson/config`). The agent applies a change without a restart, and `keelson-agent config validate` checks the files offline with the line of each problem. JSON Schemas for both are in [`docs/json-schema`](./json-schema).
+Both live in the agent's configuration directory (`--config-dir`, default `/etc/keelson/config`). The agent applies a change without a restart, and `keelson-agent config validate` checks the files offline with the line of each problem. JSON Schemas for both are in [`docs/json-schema`](./reference/schemas.md).
 
 ## Project
 

@@ -8,7 +8,36 @@ What belongs to the machine (where Caddy is, certificates, the access log) is in
 
 To put a service on `https://www.example.com`, a server needs a Caddy that Keelson drives, a route and a DNS record.
 
-**1. A Caddy dedicated to Keelson.** The agent replaces its whole configuration on every change, so do not share it with anything else. It must own ports 80 and 443 and reach the host's loopback, where the agent publishes each version of a service. Run it natively (the admin API on `127.0.0.1:2019`, Caddy's default) or as a container on the host network:
+**1. A Caddy dedicated to Keelson.** The agent replaces its whole configuration on every change, so do not share it with anything else. It must own ports 80 and 443 and reach the host's loopback, where the agent publishes each version of a service.
+
+### Enable the proxy
+
+The simplest way is to let the agent start that Caddy: on the server's **Proxy** tab, **Enable the proxy**. Or from the API, `POST /v2/server/proxy/enable` (signed, no body). The agent, which runs as the unprivileged `keelson` account in the `docker` group, does everything through the container engine:
+
+1. It checks that nothing else listens on ports 80 and 443.
+2. It pulls `caddy:2-alpine` (unless the engine has it) and starts the container `keelson-proxy` on the host network, with `--restart unless-stopped`, log rotation (10 MB, 3 files), the volumes `keelson-proxy-data` (certificates) and `keelson-proxy-config`, `/var/log/caddy` mounted at the same path as on the host (the access log), and the agent's `sites` directory read-only at the same path (the files of `static` and `files` services). The container carries the label `keelson.proxy=true`: it is how the agent knows it for its own. A container that has the name and not the label is never touched.
+3. It waits for the admin API on `127.0.0.1:2019`.
+4. It adds `platform.proxy` (`type: caddy` and `access_log: /var/log/caddy/access.log`) to `server.yaml`, with an edit that keeps the file's comments, and waits until the proxy serves what the agent generates (*in sync*). The agent starts driving the proxy at once; it needs no restart.
+
+The request can be repeated: with everything in place it answers `already_enabled` and changes nothing; with the container stopped (a reboot with Docker down, a `docker stop`) it starts it again (`repaired`). When a Caddy that Keelson did not start already answers on the admin address, it is left running and the agent is only told to drive it (`configured`; a Caddy that is not the agent's is not given the log directory, so no `access_log` is written).
+
+The answer is `{outcome, managed, container, image, config_written, in_sync, message}`. A failure carries a `reason` next to its `code`, and a sentence that says what to do:
+
+| `reason` | `code` | Meaning |
+|---|---|---|
+| `proxy_ports_busy` | `conflict` | Port 80 or 443 is held by something else. The message names the container when the engine reports it (a container that publishes the port, or one on the host network that may hold it). Also found out when Caddy stops at start because a port is taken. |
+| `proxy_image_pull` | `unavailable` | `caddy:2-alpine` could not be pulled: the registry's name does not resolve, a pull limit, no access. Pull it by hand and repeat. |
+| `proxy_engine` | `unavailable` | The container engine does not answer, or refuses the agent's account. |
+| `proxy_container_foreign` | `conflict` | A container named `keelson-proxy` exists and is not the agent's. Rename or remove it. |
+| `proxy_caddy_failed` | `unavailable` | The container started and its admin API does not answer, or it stopped. `docker logs keelson-proxy` says why. |
+| `proxy_admin_custom` | `conflict` | `platform.proxy.admin` names an address where nothing answers: the agent only starts a Caddy for the default one. |
+| `proxy_not_in_sync` | `unavailable` | Caddy runs and the file is written, but the proxy does not serve what the agent generates yet. The agent keeps trying every 10 seconds. |
+
+`GET /v2/server/proxy/status` (read token) says where a server stands, also when it has no proxy: `configured` (the server file has `platform.proxy`), `admin`, `answering` (the admin API answers now), `managed` (the Caddy is the agent's container) and its `container` (`name`, `image`, `state`).
+
+### Your own Caddy
+
+To run Caddy yourself instead, natively (the admin API on `127.0.0.1:2019`, Caddy's default) or as a container on the host network:
 
 ```bash
 mkdir -p /var/log/caddy
@@ -19,7 +48,7 @@ docker run -d --name caddy --restart unless-stopped --network host \
   caddy:2-alpine
 ```
 
-The volume keeps certificates across container replacement; `/var/log/caddy` is where the access log goes (see `access_log`), at the same path for Caddy and for the agent. Stop anything else listening on ports 80 and 443 first, and open them in the server's firewall. The admin API must stay on loopback.
+The volume keeps certificates across container replacement; `/var/log/caddy` is where the access log goes (see `access_log`), at the same path for Caddy and for the agent. Stop anything else listening on ports 80 and 443 first, and open them in the server's firewall. The admin API must stay on loopback. Then add `platform.proxy` to the server file (below), or press **Enable the proxy**, which finds the Caddy that answers and only writes the file.
 
 **2. A route** in the project file. `platform.proxy.admin` defaults to `http://127.0.0.1:2019`, so a Caddy on the same host needs no other key.
 
@@ -152,7 +181,7 @@ The agent compares what Caddy serves with what it generates and applies its conf
 
 ## Reading the proxy
 
-`GET /v2/server/proxy` (read token) answers:
+`GET /v2/server/proxy` (read token; `503` while the server has no proxy, see [Enable the proxy](#enable-the-proxy)) answers:
 
 | Field | Meaning |
 |---|---|

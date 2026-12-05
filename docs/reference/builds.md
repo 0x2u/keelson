@@ -162,4 +162,4 @@ routes:
 - The Dockerfile is `.keelson.Dockerfile`, added to the build context next to a `.dockerignore` (`.git`, `.next`, `node_modules`) when the repository has none. A repository that already has a file of that name is refused: a repository file is never overwritten.
 - The build needs the network: the engine pulls `node:<version>-alpine` (or `nginx:alpine`), and the build reaches the npm registry, Corepack's downloads and Alpine's package index.
 
-Complete examples are in [`examples/projects`](../examples/projects/).
+Complete examples are in [`examples/projects`](./schemas.md#examples).

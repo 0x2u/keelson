@@ -12,6 +12,8 @@ export interface StartedInput {
   github: boolean;
   /** A copy of the dashboard's own state was downloaded. */
   backedUp: boolean;
+  /** The host can make the machine that runs this dashboard a server in one click (the "Use this machine" button). */
+  thisMachine?: boolean;
 }
 
 export interface StartedStep {
@@ -36,7 +38,9 @@ export function getStarted(input: StartedInput): StartedStep[] | null {
     {
       id: "server",
       title: "Add a server",
-      detail: "A Linux machine with Docker. Keelson installs its agent with one command.",
+      detail: input.thisMachine
+        ? "Use this machine (one click) or connect another one: a Linux machine with Docker. Keelson installs its agent there."
+        : "A Linux machine with Docker. Keelson installs its agent with one command.",
       href: "/servers/new",
       action: "Add server",
       done: hasServer,
