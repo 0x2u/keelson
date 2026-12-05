@@ -1,6 +1,6 @@
 {
   "name": "keelson-mcp",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "MCP server for Keelson: a thin, token-scoped client of the dashboard's operator API (/api/v1).",
   "type": "module",
