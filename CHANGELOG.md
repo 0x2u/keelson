@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
 ### Added
 - **Edit a service's pipeline without YAML.** On a project's page, a pencil on the Trigger, Build and Roll out stages opens a form that starts from what the file says (an empty field is the default):
   - **Trigger**: a push and its branches and paths, a change of the folder (static and files services), a manual approval. When the environment has its own triggers, the form edits those, and says that they apply to every service of it.
@@ -121,7 +123,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/0x2u/keelson/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/0x2u/keelson/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/0x2u/keelson/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/0x2u/keelson/compare/v0.3.0...v0.3.1
