@@ -125,6 +125,37 @@ Whichever way you use, the same agent is installed and the dashboard receives th
 
 ## Updating an agent
 
-A server that connects out is updated with `curl … | sudo sh -s -- --upgrade --code <fresh code>` ([relay](./relay.md#connecting-a-server-with-one-command)).
+The dashboard carries one agent binary per platform (`linux/amd64`, `linux/arm64`) and knows the version of each: its own, and the one each server reports (`GET /v2/info`). When a server runs an older agent, its header and the *Servers* list show *Update available*, and its **Update** page offers the update.
 
-For a server the dashboard reaches, the dashboard knows the version of the agent it carries and the version each server reports (`GET /v2/info`). When they differ, the server's header shows *Update available*. *Update the agent* asks for the SSH login again (never stored, host key confirmed first), uploads the carried binary, runs `install --upgrade` and stores the fresh client certificate. Versions have no order the dashboard can rely on, so it says "different", not "newer". You know which way the update goes.
+### One click
+
+**Update to vX.Y.Z** on the server's *Update* page (and **Update N servers** on *Servers*) sends the carried binary to the agent and follows the update until the new version answers. It works the same for a server the dashboard reaches and for one that connects out, since the binary travels the connection the dashboard already has (for a server that connects out, as a [streamed request body](./relay.md#a-request-body-over-the-relay)).
+
+1. The dashboard checks that the agent can update itself, that the update goes forward (a downgrade is refused), and that nothing is running that a restart would cut short. A deployment, a build or a backup under way shows as busy: wait, or choose *Update anyway* on that server's page. It asks for the unlock like other dangerous actions when step-up is on, and is recorded in the audit log as `agent_update_requested`.
+2. It streams the binary with `PUT /v2/server/update?version=vX.Y.Z&sha256=<hex>` (signed with the deploy secret; the body is the raw binary). The agent writes it to `<data-dir>/update/agent.new` and refuses it unless the sha256 matches, the version is a plain `vMAJOR.MINOR.PATCH` newer than the one that runs, and the file is an ELF for this machine's architecture. It then writes `<data-dir>/update/request.json`.
+3. A systemd path unit installed by `keelson-agent install` (`keelson-agent-update.path`) sees the request and starts `keelson-agent-update.service`, which runs as root: `keelson-agent apply-update`. The unprivileged agent never replaces its own binary, and nothing is run from the folder the agent can write to. The updater deletes the request first (a failing update does not repeat), copies the binary to a root-owned file next to `/usr/local/bin`, checks its sha256 and that `version` prints the requested release, then runs that binary's `install --upgrade`: the same code, health check and automatic return as the [manual upgrade](#direct-connection-installing-the-agent). It works for a server that connects out too (`install --upgrade` detects `relay.json`).
+4. The agent restarts, so it does not answer for a short while: the dashboard shows *Restarting…* and keeps asking. The status is written by the updater to `<data-dir>/update/status.json` and read with `GET /v2/server/update`; it survives the restart. The progress shows *Checking*, *Installing*, *Starting*, then *Updated to vX.Y.Z*.
+
+Running containers and the proxy are not touched. The configuration, secrets and certificates are kept.
+
+**If the new version does not come up**, `install --upgrade` puts back the previous binary, units, settings and database copy, and the update ends as `rolled_back`: the page says *The new version did not start, so vX runs again*. If even that fails the state is `failed`, with a sentence saying what to do. The updater's full output is in `<data-dir>/update/update.log` on the server (`/var/lib/keelson/update/update.log` by default; `root:keelson`, `0640`). The dashboard stops waiting after 15 minutes without an answer that settles the run, and says so.
+
+**Update all.** On *Servers*, a bar appears when at least one server offers one click and is behind: **Update N servers**. The servers are updated one after the other, never in parallel. A server that is busy is skipped, with what keeps it busy. A server that fails, rolls back or stalls stops the run, so the others still serve and nothing else is touched. A server that cannot update itself is listed with a link to its *Update* page.
+
+### The first time: agents older than v0.7.0
+
+An agent runs as an unprivileged account and cannot replace itself. The update needs the host's updater (the two systemd units above), which `keelson-agent install` sets up from **v0.7.0** on. So an agent from before v0.7.0, or one whose install did not set the updater up (`GET /v2/server/update` answers `404` or `available: false`), is updated **once the long way**, which also installs the updater. After that, every update is a click.
+
+- A server the dashboard reaches: the *Update* page's SSH wizard asks for the SSH login again (never stored, host key confirmed first), uploads the carried binary, runs `install --upgrade` and stores the fresh client certificate.
+- A server that connects out: the *Update* page shows `curl … | sudo sh -s -- --upgrade --code <fresh code>` ([relay](./relay.md#connecting-a-server-with-one-command)) to run on the server.
+
+The page says so where it offers the long way, and one-click stays available as *Update another way* when you have it. A dashboard that carries a build between releases (not a `vX.Y.Z` release) only offers the long way: the updater installs releases only.
+
+The dashboard says *different*, not *newer*, when two versions have no order it can rely on (a build named by a commit); with an agent that is ahead of the dashboard it says so and offers no downgrade: update the dashboard first.
+
+### The agent API
+
+| Request | Auth | What it does |
+|---|---|---|
+| `GET /v2/server/update` | read | `{available, state, phase, from, to, message, started_at, finished_at}`. `available` is true when the host's updater is installed. `state` is `idle`, `running`, `done`, `failed` or `rolled_back`. |
+| `PUT /v2/server/update?version=vX.Y.Z&sha256=<hex>` | signed | The raw body is the agent binary for this machine. `409` when the updater is missing or an update is already running; `400` when the checksum, the version or the file does not fit. Answers the update as `running`. |

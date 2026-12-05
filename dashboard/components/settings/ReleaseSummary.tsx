@@ -7,7 +7,7 @@ import { TextLink } from "@/components/ui/page";
 import { RelativeTime } from "@/components/ui/time";
 import { dashboardVersion } from "@/lib/agent-binaries";
 import { releaseCheck } from "@/lib/release-check";
-import { updateCommand, type ReleaseCheck } from "@/lib/release-check-core";
+import { updateCommand, updateSteps, type ReleaseCheck } from "@/lib/release-check-core";
 import type { StatusView } from "@/lib/status-core";
 import { updaterAvailable } from "@/lib/updater";
 import { offersOneClick } from "@/lib/updater-core";
@@ -38,25 +38,32 @@ function Privacy({ enabled }: { enabled: boolean }) {
   );
 }
 
-/** The three steps of an update, in order, with the command that does the second. */
-export function UpdateSteps({ tag }: { tag: string }) {
+/** The steps of an update, in order: the button or the command for the dashboard's own, then the agents (see `updateSteps`). */
+export function UpdateSteps({ tag, oneClick }: { tag: string; oneClick: boolean }) {
   return (
-    <ol className="grid gap-4 text-[13px] text-muted" data-testid="update-steps">
-      {[
-        <>
-          Back up the dashboard: download a copy in <TextLink href="/settings/backup">Settings, Backup</TextLink>.
-        </>,
-        <>
-          <span>Update the dashboard: run this on the machine that hosts it, once. It keeps your data, master key, settings and domain, and sets up the one-click update: after it, updates are one click here.</span>
-          <CodeBlock value={updateCommand(tag)} label="the update command" className="mt-2" wrap />
-        </>,
-        <>Update the agent of each server from its Update page, once the dashboard runs the new version.</>,
-      ].map((body, i) => (
-        <li key={i} className="flex gap-3">
+    <ol className="grid gap-4 text-[13px] text-muted" data-testid="update-steps" data-mode={oneClick ? "one-click" : "manual"}>
+      {updateSteps(oneClick).map((step, i) => (
+        <li key={step.id} className="flex gap-3" data-step={step.id}>
           <span aria-hidden className="tabular flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent-text">
             {i + 1}
           </span>
-          <div className="min-w-0 flex-1">{body}</div>
+          <div className="min-w-0 flex-1">
+            <span>{step.text}</span>
+            {step.link && (
+              <>
+                {" "}
+                <TextLink href={step.link.href}>{step.link.label}</TextLink>
+              </>
+            )}
+            {step.id === "dashboard" &&
+              (oneClick ? (
+                <div className="mt-2">
+                  <UpdateButton tag={tag} />
+                </div>
+              ) : (
+                <CodeBlock value={updateCommand(tag)} label="the update command" className="mt-2" wrap />
+              ))}
+          </div>
         </li>
       ))}
     </ol>
@@ -114,17 +121,7 @@ export function ReleaseSummary({ check, oneClick = false }: { check: ReleaseChec
             <ArrowUpCircleIcon aria-hidden className="size-4 text-info-text" />
             Update available: {latest.tag}
           </p>
-          {oneClick ? (
-            <div className="grid gap-3 text-[13px] text-muted" data-testid="update-one-click">
-              <p>The database is copied first, the dashboard restarts for about a minute, and it returns by itself to this version if the new one is not healthy.</p>
-              <div>
-                <UpdateButton tag={latest.tag} />
-              </div>
-              <p>Then update the agent of each server from its Update page.</p>
-            </div>
-          ) : (
-            <UpdateSteps tag={latest.tag} />
-          )}
+          <UpdateSteps tag={latest.tag} oneClick={oneClick} />
         </div>
       )}
       <Privacy enabled />

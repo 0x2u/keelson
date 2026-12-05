@@ -27,6 +27,7 @@
   "server-observed": "GET /v2/server/observed",
   "server-postgres": "GET /v2/server/postgres",
   "server-proxy": "GET /v2/server/proxy",
+  "server-update": "GET /v2/server/update",
   "server-validate": "POST /v2/server/config/validate",
   "server-validate-invalid": "POST /v2/server/config/validate",
   "service-db": "GET /v2/services/blog%2Fdb%40production",

@@ -38,7 +38,7 @@ describe("the table", () => {
     }
   });
 
-  it("leaves out, by name, what is not an API of the dashboard: endless streams, the metrics text, archives, the library of connections, and the rows of a database (the session's only)", () => {
+  it("leaves out, by name, what is not an API of the dashboard: endless streams, the metrics text, archives and the agent's own binary, the library of connections, and the rows of a database (the session's only)", () => {
     const left = Object.entries(endpoints)
       .filter(([, spec]) => !ALL.some((r) => r.method === spec.method && r.pattern === patternOf(spec.path)))
       .map(([key]) => key)
@@ -56,6 +56,7 @@ describe("the table", () => {
         "POST /v2/services/{ref}/explore/rows",
         "PUT /v2/artifacts/import",
         "PUT /v2/connections/{type}/{name}",
+        "PUT /v2/server/update",
       ].sort(),
     );
   });

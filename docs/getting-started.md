@@ -43,10 +43,12 @@ Home then lists what is left to do, in order: add a server, create the first pro
 Open *Servers*, *Add server*, then *Connect with one command* and press *Make the command*. It shows something like:
 
 ```bash
-curl -fsSL https://keelson.example.com/install | sudo sh -s -- --code <one-time code> --name vps-1
+curl -fsSL https://keelson.example.com/install | sudo sh -s -- --code <one-time code> --name server-a
 ```
 
 Run it as root on the server. It downloads the agent, creates a `keelson` account, and installs a systemd service. The agent opens one outbound HTTPS connection to the dashboard, so the server needs no open port. After a few seconds the server shows as online. The installer checks Docker before it uses the code and says what is missing if it stops.
+
+Later, when a release is out, the dashboard carries the new agent and shows *Update available* on the server: **Update to vX.Y.Z** on its *Update* page replaces the agent in one click, without a command, and *Servers* has **Update N servers** for all of them. An agent installed before v0.7.0 is updated once with a command first, which sets this up ([Updating an agent](./reference/servers.md#updating-an-agent)).
 
 The agent reads `/etc/keelson/config/server.yaml` and `/etc/keelson/config/projects.d/`. To serve a service on a public domain the server also needs a Caddy dedicated to Keelson: see [Reverse proxy](./reference/proxy.md#serve-services-on-a-domain).
 

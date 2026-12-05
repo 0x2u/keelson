@@ -21,7 +21,7 @@ const maxIdempotencyKey = 200
 // answer is the archive.
 func (s *Server) serveIdempotent(w http.ResponseWriter, r *http.Request, serve func(http.ResponseWriter)) {
 	key := r.Header.Get(apitypes.HeaderIdempotencyKey)
-	if key == "" || isArtifactImport(r) || r.URL.Path == apitypes.Prefix+"/artifacts/export" {
+	if key == "" || isArtifactImport(r) || isAgentUpdate(r) || r.URL.Path == apitypes.Prefix+"/artifacts/export" {
 		serve(w)
 		return
 	}

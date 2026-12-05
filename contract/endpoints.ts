@@ -87,6 +87,21 @@ export const endpoints = {
     stream: false,
     summary: 'The registry of capabilities (implemented and reserved) and the connection types.',
   },
+  'GET /v2/server/update': {
+    method: 'GET',
+    path: '/v2/server/update',
+    auth: 'read',
+    stream: false,
+    summary: 'Whether this server can update its own agent, and how the last update went.',
+  },
+  'PUT /v2/server/update': {
+    method: 'PUT',
+    path: '/v2/server/update',
+    auth: 'signed',
+    stream: false,
+    rawRequest: 'application/octet-stream',
+    summary: 'Replace the agent with the binary in the body: it is kept, checked against its sha256 and installed by the host\'s updater, with a return to the previous version when the new one does not come up.',
+  },
   'GET /v2/metrics': {
     method: 'GET',
     path: '/v2/metrics',
@@ -618,6 +633,8 @@ export interface EndpointTypes {
   'GET /v2/system/disk': { query: undefined; request: undefined; response: T.DiskUsage };
   'GET /v2/system/history': { query: T.HostHistoryQuery; request: undefined; response: T.HostHistory };
   'GET /v2/capabilities': { query: undefined; request: undefined; response: T.Capabilities };
+  'GET /v2/server/update': { query: undefined; request: undefined; response: T.AgentUpdate };
+  'PUT /v2/server/update': { query: T.AgentUpdateParams; request: Raw; response: T.AgentUpdate };
   'GET /v2/metrics': { query: undefined; request: undefined; response: Raw };
   'GET /v2/events': { query: T.EventsQuery; request: undefined; response: T.ServerEvent };
   'POST /v2/enroll': { query: undefined; request: T.EnrollRequest; response: T.EnrollResponse };

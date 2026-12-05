@@ -3,9 +3,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LiveRefresh } from "@/components/kit/live";
 import { ServersList } from "@/components/servers/ServersList";
+import { UpdateAllServers } from "@/components/servers/UpdateAllServers";
 import { Button } from "@/components/ui/button";
 import { MetaItem, PageHeader } from "@/components/ui/page";
 import { bundledAgentVersion } from "@/lib/agent-binaries";
+import { fleetUpdatePlan } from "@/lib/agent-update";
 import { attentionItems } from "@/lib/attention-core";
 import { fleetSnapshots } from "@/lib/fleet-cache";
 import { serverRows } from "@/lib/servers-view-core";
@@ -17,7 +19,9 @@ export const dynamic = "force-dynamic";
 export default async function ServersPage() {
   const fleet = await fleetSnapshots();
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
-  const rows = serverRows(fleet, attentionItems(fleet, now), bundledAgentVersion());
+  const carried = bundledAgentVersion();
+  const rows = serverRows(fleet, attentionItems(fleet, now), carried);
+  const plan = await fleetUpdatePlan(fleet, carried);
   const unreachable = rows.filter((r) => r.reach === "down" && !r.machine).length;
   const attention = rows.filter((r) => r.reach === "up" && r.verdict.count > 0).length;
   const online = rows.filter((r) => r.reach === "up" && r.verdict.count === 0).length;
@@ -60,6 +64,7 @@ export default async function ServersPage() {
           </Button>
         }
       />
+      {carried !== null && <UpdateAllServers plan={plan} target={carried} />}
       <ServersList rows={rows} />
     </>
   );

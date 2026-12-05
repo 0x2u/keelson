@@ -47,6 +47,9 @@ type Deps struct {
 	Host func(diskPaths ...string) sysinfo.Host
 	// DataDir is the agent's data directory: its size is part of /v2/system (versions of static and files services).
 	DataDir string
+	// UpdateUnit is the path unit of the host's updater (keelson-agent-update.path): the agent can update itself, through
+	// PUT /v2/server/update, only when that file exists. Empty switches updating off.
+	UpdateUnit string
 
 	// RequireClientCert says the listener is configured for mutual TLS (ServerTLSConfig): every request but the redemption
 	// of an enrolment code must carry a client certificate the TLS layer verified.

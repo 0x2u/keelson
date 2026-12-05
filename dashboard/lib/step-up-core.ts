@@ -147,5 +147,10 @@ export function dashboardUpdate(version: string): StepUp {
   return need(`Updating the dashboard to ${version} replaces the code that holds every server's credentials and restarts it.`);
 }
 
+/** Updating the agent of a server: the program that holds root-equivalent access to it is replaced by the one this dashboard sends, and restarted. */
+export function agentSelfUpdate(server: string, version: string): StepUp {
+  return need(`Updating the agent of "${server}" to ${version} replaces the program that deploys to it and restarts it.`);
+}
+
 /** What a session that has to be unlocked is told. */
 export const STEP_UP_MESSAGE = "This is a sensitive change. Unlock changes first (the padlock in the top bar: your password and an authenticator code), then try again.";

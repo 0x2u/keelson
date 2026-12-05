@@ -77,6 +77,7 @@ export const AGENT_ACTIONS: Record<string, AgentAction> = {
   "connection.set": action("Connection set", "warning", "change", "Gave the server connection", "Could not give the server connection"),
   "connection.delete": action("Connection removed", "warning", "change", "Removed connection", "Could not remove connection"),
   "connection.test": action("Connection tested", "info", "change", "Tested connection", "Could not test connection"),
+  "agent.update": action("Agent update", "warning", "change", "Accepted an update of the agent to", "Could not accept an update of the agent to"),
   "observed.adopt": action("Container adopted", "warning", "change", "Adopted container", "Could not adopt container"),
   "notifications.test": { label: "Test alert", tone: "info", kind: "change", done: () => "Sent a test alert", failed: () => "Could not send a test alert" },
   "job.run": action("Job run", "muted", "job", "Ran job", "Could not run job"),
@@ -290,6 +291,7 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   api_token_revoked: event("API token revoked", "warning", "security", (d) => (d === "" ? "Revoked an API token" : `Revoked API token ${d}`)),
   api_denied: event("API call refused", "danger", "security", (d) => (d === "" ? "An API call was refused" : `An API call was refused: ${d}`)),
   dashboard_backup: event("Dashboard copy downloaded", "info", "security", (d) => (d === "" ? "Downloaded a copy of the dashboard's database" : `Downloaded a copy of the dashboard's database (${d})`)),
+  agent_update_requested: event("Agent update requested", "warning", "security", (d) => (d === "" ? "Requested an update of a server's agent" : `Requested an update of a server's agent (${d})`)),
   dashboard_update_requested: event("Dashboard update requested", "warning", "security", (d) => (d === "" ? "Requested an update of the dashboard" : `Requested an update of the dashboard (${d})`)),
 
   // What an operator, or an API token, asked a server for (lib/ops): the agent's audit log says it too when it got through.

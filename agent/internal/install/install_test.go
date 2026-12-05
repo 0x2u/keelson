@@ -211,7 +211,7 @@ func TestInstallLaysOutFilesWithTheRightModesAndOwners(t *testing.T) {
 	for _, c := range r.sys.ctl {
 		cmds = append(cmds, strings.Join(c, " "))
 	}
-	if strings.Join(cmds, "|") != "daemon-reload|enable keelson-agent.service|restart keelson-agent.service" {
+	if strings.Join(cmds, "|") != "daemon-reload|enable keelson-agent.service|restart keelson-agent.service|enable --now keelson-agent-update.path" {
 		t.Errorf("systemctl: %v", cmds)
 	}
 }
@@ -467,8 +467,8 @@ func TestAFailedUpgradeRestoresThePreviousUnitBinaryAndSettings(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer cancel()
 	_, err := Install(ctx, r.opts)
-	if err == nil || !strings.Contains(err.Error(), "previous version was restored") {
-		t.Fatalf("want a restore message, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "previous version was restored") || !errors.Is(err, ErrRolledBack) {
+		t.Fatalf("want a restore message that says it was a return, got %v", err)
 	}
 	if r.read("etc/systemd/system/keelson-agent.service") != unitBefore || r.read("usr/local/bin/keelson-agent") != binBefore || r.read("etc/keelson/install.json") != metaBefore {
 		t.Error("the unit, the binary and the settings must be back as they were")

@@ -108,7 +108,7 @@ func TestConnectedInstallWritesOnlyWhatAnOutboundServerNeeds(t *testing.T) {
 	for _, c := range r.sys.ctl {
 		cmds = append(cmds, strings.Join(c, " "))
 	}
-	if got := strings.Join(cmds, "|"); got != "daemon-reload|enable keelson-agent.service|restart keelson-agent.service|is-active --quiet keelson-agent.service" {
+	if got := strings.Join(cmds, "|"); got != "daemon-reload|enable keelson-agent.service|restart keelson-agent.service|is-active --quiet keelson-agent.service|enable --now keelson-agent-update.path" {
 		t.Errorf("systemctl: %v", cmds)
 	}
 	if strings.Contains(strings.Join(log, "\n"), testToken) || strings.Contains(strings.Join(log, "\n"), "cred-do-not-print") {
@@ -251,7 +251,7 @@ func TestAConnectedUpgradeThatDoesNotStartPutsThePreviousVersionBack(t *testing.
 	r.sys.stillActive = false
 	r.opts = Options{Root: r.root, Binary: r.opts.Binary, Version: "1.3.0", Sys: r.sys, Upgrade: true, settle: time.Nanosecond}
 	_, err := InstallConnected(context.Background(), r.opts, nil)
-	if err == nil || !strings.Contains(err.Error(), "previous version was restored") {
+	if err == nil || !strings.Contains(err.Error(), "previous version was restored") || !errors.Is(err, ErrRolledBack) {
 		t.Fatalf("got %v", err)
 	}
 	if r.read("etc/systemd/system/keelson-agent.service") != unitBefore || r.read("usr/local/bin/keelson-agent") != binBefore {

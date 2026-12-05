@@ -34,6 +34,8 @@ type Server struct {
 	host    func(diskPaths ...string) sysinfo.Host
 	handler http.Handler
 	idem    keyedLock
+	// updating is held while a binary is received for the host's updater: one update at a time.
+	updating sync.Mutex
 
 	// The engine's disk accounting is slow and serialised on its side: one answer is shared for diskUsageTTL.
 	dfMu   sync.Mutex
@@ -116,6 +118,7 @@ func (s *Server) handlers() map[string]http.HandlerFunc {
 	s.trafficRoutes(h)
 	s.activityRoutes(h)
 	s.artifactRoutes(h)
+	s.updateRoutes(h)
 	return h
 }
 

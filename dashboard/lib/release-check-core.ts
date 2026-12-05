@@ -89,5 +89,42 @@ export function updateCommand(tag: string): string {
   return `curl -fsSL https://github.com/0x2u/keelson/releases/download/${tag}/install.sh | sudo sh -s -- --version ${tag}`;
 }
 
-/** The order in which to update, as the three steps the About card lists. */
-export const UPDATE_STEPS = ["Back up the dashboard (Settings, Backup)", "Update the dashboard with the command", "Update the agent of each server from its Update page"] as const;
+/** One step of updating, in the order the About card lists them. `link` is where the step is done, when it is somewhere in the dashboard. */
+export interface UpdateStep {
+  id: "backup" | "dashboard" | "agents";
+  text: string;
+  link?: { label: string; href: string };
+}
+
+/**
+ * The order in which to update. When the dashboard updates itself in one click (the host's updater is installed) there is no
+ * back-up step: the updater copies the database before it replaces anything, and goes back by itself. Otherwise the operator runs
+ * the command on the host, and a copy taken first is the way back. The agents come last either way: one click each from Servers
+ * once a server has its own updater, and once the long way for one that has not.
+ */
+export function updateSteps(oneClick: boolean): readonly UpdateStep[] {
+  const agents: UpdateStep = oneClick
+    ? { id: "agents", text: "Then update the agent of each server: on Servers, Update (one click each, or Update all). A server with no updater yet is updated once from its Update page, which sets it up.", link: { label: "Open Servers", href: "/servers" } }
+    : {
+        id: "agents",
+        text: "Update the agent of each server from Servers, Update, once the dashboard runs the new version: one click for a server that has the updater, otherwise its page gives the command or the SSH steps, which set it up.",
+        link: { label: "Open Servers", href: "/servers" },
+      };
+  if (oneClick) {
+    return [
+      {
+        id: "dashboard",
+        text: "Update the dashboard with the button below. The database is copied first, the dashboard restarts for about a minute, and it returns by itself to the current version if the new one is not healthy.",
+      },
+      agents,
+    ];
+  }
+  return [
+    { id: "backup", text: "Back up the dashboard: download a copy in Settings, Backup.", link: { label: "Open Backup", href: "/settings/backup" } },
+    {
+      id: "dashboard",
+      text: "Update the dashboard: run this on the machine that hosts it, once. It keeps your data, master key, settings and domain, and sets up the one-click update: after it, updates are one click here.",
+    },
+    agents,
+  ];
+}

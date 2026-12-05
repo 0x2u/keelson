@@ -51,6 +51,7 @@ var auditActions = map[string]string{
 	"POST /v2/notifications/test":                              "notifications.test",
 	"POST /v2/artifacts/export":                                "artifact.export",
 	"PUT /v2/artifacts/import":                                 "artifact.import",
+	"PUT /v2/server/update":                                    "agent.update",
 }
 
 type auditNoteKey struct{}
