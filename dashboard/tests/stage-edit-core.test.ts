@@ -19,6 +19,9 @@ import {
 const FILE = `
 schema: 2
 project: shop
+source: {dir: /srv/shop}
+routes:
+  - {host: shop.example, to: web}
 environments:
   production: {server: vps}
   staging:
@@ -45,6 +48,7 @@ services:
         timeout: 5m
   site:
     kind: static
+    from: ["**"]
   db:
     kind: database
     engine: postgres
