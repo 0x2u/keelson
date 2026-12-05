@@ -43,6 +43,8 @@ Open the link. Then:
 
 The home page then lists what is left to do, in order: add a server, create the first project, and three optional steps. The list goes away once the first project exists.
 
+![The home page after setup: Use this machine as a server, then the Get started checklist.](./images/first-run.webp)
+
 ## 3. Add a server
 
 **This machine.** Press **Use this machine as a server** on the home page. Keelson installs its agent here, as a systemd service running under its own `keelson` account, and connects it to the dashboard. It takes a few seconds. This gives the agent access to Docker on this machine, which is why it asks for your unlock when step-up is on.
@@ -55,7 +57,11 @@ curl -fsSL https://keelson.example.com/install | sudo sh -s -- --code <one-time 
 
 It downloads the agent, creates a `keelson` account and installs a systemd service. The agent opens one outbound HTTPS connection to the dashboard, so that server needs no open port. This needs the dashboard to have a public HTTPS address (step 1 with `--domain`). If the machine is reachable by SSH you can also use *Add server* over SSH.
 
-The server shows as online after a few seconds. Later, when a release is out, *Update available* appears on it and **Update to vX.Y.Z** replaces the agent in one click, while *Servers* has **Update N servers** for all of them. An agent installed before v0.7.0 is updated once with a command first, which sets this up ([Updating an agent](./reference/servers.md#updating-an-agent)).
+The server shows as online after a few seconds.
+
+![The Servers page with one server online: agent version, load, memory and disk.](./images/servers.webp)
+
+Later, when a release is out, *Update available* appears on it and **Update to vX.Y.Z** replaces the agent in one click, while *Servers* has **Update N servers** for all of them. An agent installed before v0.7.0 is updated once with a command first, which sets this up ([Updating an agent](./reference/servers.md#updating-an-agent)).
 
 ## 4. A first project from an image
 
