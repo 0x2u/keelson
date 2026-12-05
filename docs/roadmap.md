@@ -37,6 +37,7 @@ Still to do, in order of weight:
 4. **New project** offers three doors with paragraphs. Use a visual choice (repository, image, file) with the most likely one pre-selected from what exists (GitHub connected: repositories first).
 5. **Project and server configuration** are YAML in an editor with a side panel. Add a form view of the common keys (port, domain, health check, environment variables) with the YAML one click away, and keep the file as the source of truth.
 6. **Text density.** Help texts are long and the commands inside them are not copy-friendly. One sentence per field, the detail in a *Learn more* popover.
+7. **A GitHub App whose webhook address went stale.** The App keeps the address the dashboard had when it was created. When the dashboard's public address changes, GitHub keeps calling the old one and push-to-deploy stops with no sign anywhere. Compare the address GitHub holds (`GET /app/hook/config`) with the one expected, warn on *Settings, Integrations*, and repair it in one click (`PATCH /app/hook/config`).
 
 ## Interface redesign
 
