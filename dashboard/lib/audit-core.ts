@@ -78,6 +78,7 @@ export const AGENT_ACTIONS: Record<string, AgentAction> = {
   "connection.delete": action("Connection removed", "warning", "change", "Removed connection", "Could not remove connection"),
   "connection.test": action("Connection tested", "info", "change", "Tested connection", "Could not test connection"),
   "agent.update": action("Agent update", "warning", "change", "Accepted an update of the agent to", "Could not accept an update of the agent to"),
+  "proxy.enable": action("Proxy enabled", "warning", "change", "Enabled the proxy", "Could not enable the proxy"),
   "observed.adopt": action("Container adopted", "warning", "change", "Adopted container", "Could not adopt container"),
   "notifications.test": { label: "Test alert", tone: "info", kind: "change", done: () => "Sent a test alert", failed: () => "Could not send a test alert" },
   "job.run": action("Job run", "muted", "job", "Ran job", "Could not run job"),
@@ -240,7 +241,7 @@ const REASON = / \(([a-z_]+): (.*)\)$/s;
 
 /**
  * An operation of lib/ops, as `audited` writes it: "<server>: <subject> [what came of it]". The sentence names the server last
- * ("Approved deployment d1 on vps-1"); a failure's reason closes it.
+ * ("Approved deployment d1 on server-a"); a failure's reason closes it.
  */
 function opsSentence(verb: string, detail: string, onServer: boolean): string {
   const split = onServer ? /^(.+?): (.*)$/s.exec(detail) : null;
@@ -292,6 +293,7 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   api_denied: event("API call refused", "danger", "security", (d) => (d === "" ? "An API call was refused" : `An API call was refused: ${d}`)),
   dashboard_backup: event("Dashboard copy downloaded", "info", "security", (d) => (d === "" ? "Downloaded a copy of the dashboard's database" : `Downloaded a copy of the dashboard's database (${d})`)),
   agent_update_requested: event("Agent update requested", "warning", "security", (d) => (d === "" ? "Requested an update of a server's agent" : `Requested an update of a server's agent (${d})`)),
+  proxy_enable_requested: event("Proxy enabled", "warning", "change", (d) => (d === "" ? "Enabled the proxy of a server" : `Enabled the proxy of a server (${d})`)),
   dashboard_update_requested: event("Dashboard update requested", "warning", "security", (d) => (d === "" ? "Requested an update of the dashboard" : `Requested an update of the dashboard (${d})`)),
 
   // What an operator, or an API token, asked a server for (lib/ops): the agent's audit log says it too when it got through.
@@ -336,6 +338,7 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   relay_enrol: event("Build machine connected", "info", "change", (d) => (d === "" ? "A machine connected to this dashboard" : `Machine ${d} connected to this dashboard`)),
   relay_enrol_server: event("Server connected", "info", "change", (d) => (d === "" ? "A server connected to this dashboard" : `Server ${d} connected to this dashboard`)),
   relay_code_created: event("Machine code created", "info", "change", "Made a code for a machine that connects to this dashboard"),
+  connect_this_machine_requested: event("This machine added as a server", "warning", "change", "Asked the host to install the Keelson agent on the machine that runs this dashboard and connect it as a server"),
   agent_uninstalled: event("Agent uninstalled", "warning", "change", (d) => (d === "" ? "Uninstalled an agent" : `Uninstalled the agent of ${d}`)),
   github_connected: event("GitHub connected", "info", "change", (d) => (d === "" ? "Connected GitHub" : `Connected GitHub as ${d}`)),
   github_disconnected: event("GitHub disconnected", "warning", "change", "Disconnected GitHub"),

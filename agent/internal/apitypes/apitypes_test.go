@@ -91,7 +91,7 @@ var wanted = []string{
 	"GET /v2/secrets", "PUT /v2/secrets", "DELETE /v2/secrets",
 	"GET /v2/connections", "PUT /v2/connections/{type}/{name}", "DELETE /v2/connections/{type}/{name}",
 	"GET /v2/connections/{type}/{name}/fingerprint", "POST /v2/connections/{type}/{name}/test",
-	"GET /v2/server/proxy", "GET /v2/projects/{project}/routes", "GET /v2/server/observed", "POST /v2/server/observed/{container}/adopt",
+	"GET /v2/server/proxy", "GET /v2/server/proxy/status", "POST /v2/server/proxy/enable", "GET /v2/projects/{project}/routes", "GET /v2/server/observed", "POST /v2/server/observed/{container}/adopt",
 	"GET /v2/notifications/history", "POST /v2/notifications/test", "GET /v2/audit", "GET /v2/delivery",
 	"POST /v2/artifacts/export", "PUT /v2/artifacts/import",
 }

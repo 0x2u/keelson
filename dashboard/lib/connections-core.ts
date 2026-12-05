@@ -325,7 +325,7 @@ export interface ConnectionUser {
   ref: Ref;
   /** A service (or a publication or backup destination of one), a whole project (its notification channels), or the server itself. */
   kind: "service" | "project" | "server";
-  /** A sentence's subject: "shop/web@production", "project shop", "server vps-1". */
+  /** A sentence's subject: "shop/web@production", "project shop", "server server-a". */
   label: string;
 }
 

@@ -1,4 +1,4 @@
-import type { ErrorBody, ErrorCode, Issue, Ref } from "@/contract/types";
+import type { ErrorBody, ErrorCode, ErrorReason, Issue, Ref } from "@/contract/types";
 
 // The pure half of the agent client: what a failure looks like, how a query is written, what a server-sent frame is.
 // No network, no server-only: the transport is lib/agent.ts.
@@ -36,6 +36,11 @@ export class AgentError extends Error {
     return this.body?.code;
   }
 
+  /** The finer kind of the failure, for the requests that document some (enabling the proxy); undefined otherwise. */
+  get reason(): ErrorReason | undefined {
+    return this.body?.reason;
+  }
+
   /** The problems found in a document the request carried. */
   get issues(): Issue[] {
     return this.body?.issues ?? [];
@@ -67,6 +72,7 @@ export function parseErrorBody(value: unknown): ErrorBody | undefined {
   return {
     error: v.error,
     code: v.code as ErrorCode,
+    ...(typeof v.reason === "string" ? { reason: v.reason as ErrorReason } : {}),
     ...(Array.isArray(v.issues) ? { issues: v.issues as Issue[] } : {}),
     ...(typeof v.hash === "string" ? { hash: v.hash } : {}),
   };

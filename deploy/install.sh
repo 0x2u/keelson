@@ -23,6 +23,10 @@
 # asked for and goes back to the previous version by itself if that fails. DIR/run/updater.json tells the dashboard it is there.
 # Run this again, without --version, to add it to an install made before. Without root or systemd it is left out, with a line.
 #
+# Use this machine: the same host side also installs the Keelson agent here, and connects it to this dashboard, when the dashboard
+# asks (its button "Use this machine as a server"): connect.sh beside the compose files and the units keelson-connect.path and
+# keelson-connect.service, started by DIR/run/connect-request.json. updater.json then says "connect": true.
+#
 # Testing hooks (not for normal use): KEELSON_IMAGE=<image without tag> runs a local image (nothing is pulled),
 # KEELSON_PORT=<port> publishes it on another port, KEELSON_RELEASE_URL=<base url> fetches the files from there (file:// works),
 # KEELSON_SYSTEMD_DIR=<dir> is where the units are written (default /etc/systemd/system).
@@ -150,10 +154,16 @@ place() { # file [soft]
 }
 
 place compose.yaml
+connect=
 # update.sh is a file of the releases that have the updater: an older pinned version has none, and that is not a reason to stop.
 if [ -n "$updater" ]; then
   if place update.sh soft; then
     chmod 755 "$dir/update.sh"
+    # connect.sh ("Use this machine") comes with the releases that have it: without it the dashboard just has no such button.
+    if place connect.sh soft; then
+      chmod 755 "$dir/connect.sh"
+      connect=1
+    fi
   else
     updater=
     updater_skip="$version has no update.sh (it is older than the updater): run this with --version <a newer release> to get it"
@@ -267,6 +277,7 @@ fi
 
 # The updater: the units that start update.sh when the dashboard asks, then the file that tells the dashboard it is there.
 updater_on=
+connect_on=
 if [ -n "$updater" ]; then
   changed=
   unit() { # name: the unit text comes on stdin
@@ -301,8 +312,46 @@ Unit=keelson-update.service
 [Install]
 WantedBy=multi-user.target
 EOF
+  connect_units=
+  if [ -n "$connect" ]; then
+    unit keelson-connect.service <<EOF
+[Unit]
+Description=Install the Keelson agent on this machine and connect it to the dashboard
+Documentation=https://github.com/$repo/blob/main/docs/hosting.md
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$dir/connect.sh --dir $dir
+TimeoutStartSec=15min
+EOF
+    unit keelson-connect.path <<EOF
+[Unit]
+Description=Install the Keelson agent here when the dashboard asks to
+
+[Path]
+PathExists=$dir/run/connect-request.json
+Unit=keelson-connect.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    connect_units=1
+  fi
   if { [ -z "$changed" ] || systemctl daemon-reload; } && systemctl enable --now keelson-update.path >/dev/null 2>&1; then
-    printf '{"version":1,"installed":true}\n' >"$tmp/updater.json"
+    if [ -n "$connect_units" ]; then
+      if systemctl enable --now keelson-connect.path >/dev/null 2>&1; then
+        connect_on=1
+      else
+        say "warning: could not enable keelson-connect.path with systemctl: the button \"Use this machine\" is not set up (see: systemctl status keelson-connect.path)."
+      fi
+    fi
+    if [ -n "$connect_on" ]; then
+      printf '{"version":1,"installed":true,"connect":true}\n' >"$tmp/updater.json"
+    else
+      printf '{"version":1,"installed":true}\n' >"$tmp/updater.json"
+    fi
     chmod 644 "$tmp/updater.json"
     rm -rf "$dir/run/updater.json"
     mv -f "$tmp/updater.json" "$dir/run/updater.json"
@@ -356,11 +405,18 @@ if [ -n "$token_line" ]; then
   say "  1. Open the link above and choose a password. Nothing to copy: the link carries the token."
   say "  2. Download your recovery file when it offers it and keep it somewhere safe, apart from this server."
   say "     It holds the master key; without it a lost data volume cannot be read again."
-  say "  3. Then add your first server (Servers, Add server). The command it shows carries this dashboard's address,"
-  say "     so the server must be able to open that address:"
-  say "       - same machine as this dashboard: it works as is."
-  say "       - another machine: first re-run this script with --domain keelson.example.com (or put the dashboard"
-  say "         behind your own public https address). An SSH tunnel is not enough for that."
+  if [ -n "$connect_on" ]; then
+    say "  3. Press \"Use this machine as a server\" on the page that follows. This machine becomes your first server: it installs"
+    say "     the Keelson agent here as a service and opens nothing to the internet. Then create your first project."
+    say "     (Other machines: Servers, Add server. They must be able to open this dashboard's address: re-run this script with"
+    say "     --domain keelson.example.com first, or put the dashboard behind your own public https address.)"
+  else
+    say "  3. Then add your first server (Servers, Add server). The command it shows carries this dashboard's address,"
+    say "     so the server must be able to open that address:"
+    say "       - same machine as this dashboard: it works as is."
+    say "       - another machine: first re-run this script with --domain keelson.example.com (or put the dashboard"
+    say "         behind your own public https address). An SSH tunnel is not enough for that."
+  fi
 else
   say "  Open:   $url"
   say ""

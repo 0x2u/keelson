@@ -1,14 +1,17 @@
 "use client";
 
 import { PencilIcon, PlusIcon, Trash2Icon, XIcon } from "lucide-react";
-import { useId, useState } from "react";
+import Link from "next/link";
+import { useEffect, useId, useState } from "react";
 import { saveRoutesAction } from "@/app/project-config-actions";
+import { serverHasNoProxyAction } from "@/app/proxy-actions";
 import { toastSaved } from "@/components/config/saved-toast";
 import { KeyValueField, keyValueRows, SaveProblems, StringListField, type KeyValueRow } from "@/components/config/FormParts";
 import { ConfirmDialog, useOpAction } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTrigger } from "@/components/ui/dialog";
 import { Field, SelectField, TextField } from "@/components/ui/form";
+import { serverTabHref } from "@/lib/nav-core";
 import { describeRouteOps, newRouteDraft, REDIRECT_CODES, routeDraft, routeErrors, routeOps, TARGET_KINDS, type RouteDraft, type TargetKind } from "@/lib/routes-edit-core";
 import { isMap, same, type Path, type Raw } from "@/lib/stage-edit-core";
 
@@ -111,6 +114,15 @@ function RouteDialog({ serverId, project, baseHash, services, lists, index, raw,
   const [d, setDraft] = useState<RouteDraft>(initial);
   const [headerRows, setHeaderRows] = useState<KeyValueRow[]>(() => keyValueRows(Object.fromEntries(initial.headers.map((h) => [h.key, h.value]))));
   const [listKey, setListKey] = useState(0);
+  // A route on a server without a proxy is saved and served by nothing: the Proxy tab has the one click that changes that.
+  const [noProxy, setNoProxy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    serverHasNoProxyAction(serverId).then((none) => live && setNoProxy(none), () => {});
+    return () => {
+      live = false;
+    };
+  }, [serverId]);
   const list = lists[listKey]?.path ?? ["routes"];
   const isNew = index === undefined;
   const errors = routeErrors(d);
@@ -134,6 +146,11 @@ function RouteDialog({ serverId, project, baseHash, services, lists, index, raw,
     <>
       <DialogHeader title={isNew ? "Add a route" : `Route · ${initial.hosts.join(", ")}`} description={`The hosts the proxy answers to and where it sends them, as ${project}'s file writes it.`} />
       <DialogBody className="space-y-5">
+        {noProxy && (
+          <p data-testid="route-no-proxy" className="text-[13px] text-muted">
+            This server has no proxy yet, so nothing serves a route. <Link href={serverTabHref(serverId, "proxy")} className="font-medium text-accent-text hover:underline">Enable the proxy</Link>.
+          </p>
+        )}
         {isNew && lists.length > 1 && (
           <SelectField
             id={`${id}-list`}

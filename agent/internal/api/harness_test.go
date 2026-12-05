@@ -109,6 +109,8 @@ type fakeEngine struct {
 	lastDeploy deploy.Request
 	// adoptErr makes the in-place adoption fail after the file was written.
 	adoptErr error
+	// unsynced makes the proxy report that it does not serve what the agent generates.
+	unsynced bool
 }
 
 func (f *fakeEngine) call(s string) error {
@@ -232,6 +234,9 @@ func (f *fakeEngine) AdoptInPlace(ctx context.Context, container string, ref mod
 func (f *fakeEngine) View(context.Context) (*deploy.ProxyView, error) {
 	ok := true
 	v := &deploy.ProxyView{Routes: []deploy.RouteView{{Service: webRef, Version: "nginx:1", Running: true}}}
+	if f.unsynced {
+		ok = false
+	}
 	v.Where, v.Generated, v.InSync = "localhost:2019", "{}", &ok
 	v.Routes[0].Hosts, v.Routes[0].Kind, v.Routes[0].Target = []string{"shop.example.com"}, "upstream", "127.0.0.1:9000"
 	return v, nil

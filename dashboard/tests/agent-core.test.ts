@@ -14,6 +14,12 @@ describe("what a failure says", () => {
     expect([isInvalid(err), isBusy(err), isNotFound(err), isConflict(err), isUnreachable(err)]).toEqual([false, false, false, false, false]);
   });
 
+  it("keeps the finer reason of a failure that has one", () => {
+    const err = new AgentError(409, "ports", parseErrorBody({ error: "ports", code: "conflict", reason: "proxy_ports_busy" }));
+    expect([err.code, err.reason]).toEqual(["conflict", "proxy_ports_busy"]);
+    expect(new AgentError(409, "x", parseErrorBody({ error: "x", code: "conflict" })).reason).toBeUndefined();
+  });
+
   it("tells every code apart, and an unreachable agent by its status", () => {
     const of = (code: string) => new AgentError(400, "x", parseErrorBody({ error: "x", code }));
     expect([isInvalid(of("invalid")), isBusy(of("busy")), isNotFound(of("not_found")), isConflict(of("conflict"))]).toEqual([true, true, true, true]);

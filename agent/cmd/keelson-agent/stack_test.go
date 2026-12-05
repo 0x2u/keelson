@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -228,13 +229,50 @@ func TestAChangeAnApplierRefusesChangesNothing(t *testing.T) {
 	if s.engine.Config() != before || len(s.notifier.Channels()) != 0 || s.mgr.Current() != before {
 		t.Error("nothing may have changed")
 	}
+}
 
-	// The proxy driver is chosen at the start: adding the section is refused with its reason, not pretended.
-	if err := os.WriteFile(filepath.Join(cfg, "server.yaml"), []byte(install.StarterServer+"platform:\n  proxy: {type: caddy}\n"), 0o640); err != nil {
+// The server file gains platform.proxy while the agent runs (the dashboard's "Enable the proxy" writes it): the engine drives
+// the proxy from then on and loads the routes into it, with no restart. When the file loses the section the engine lets go.
+func TestAServerFileThatGainsOrLosesItsProxyIsFollowedWithoutARestart(t *testing.T) {
+	var loads atomic.Int32
+	caddy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/load" {
+			loads.Add(1)
+		}
+		io.WriteString(w, "{}")
+	}))
+	defer caddy.Close()
+	s, cfg := testStack(t, install.StarterServer, nil)
+	ctx := context.Background()
+	if v, err := s.engine.View(ctx); v != nil || err != nil || s.hasProxy.Load() {
+		t.Fatalf("no proxy yet: %v %v %v", v, err, s.hasProxy.Load())
+	}
+
+	if err := os.WriteFile(filepath.Join(cfg, "server.yaml"), []byte(install.StarterServer+"platform:\n  proxy: {type: caddy, admin: "+caddy.URL+"}\n"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if applied, _ := s.mgr.Reload(context.Background()); applied || !strings.Contains(s.mgr.Problem(), "restart") {
-		t.Errorf("applied %v, problem %q", applied, s.mgr.Problem())
+	if applied, err := s.mgr.Reload(ctx); !applied || err != nil {
+		t.Fatalf("applied %v, err %v (%s)", applied, err, s.mgr.Problem())
+	}
+	if v, err := s.engine.View(ctx); v == nil || err != nil || !s.hasProxy.Load() {
+		t.Fatalf("the engine must drive the proxy now: %v %v", v, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for loads.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if loads.Load() == 0 {
+		t.Error("the routes must be loaded into the proxy as soon as the file names it")
+	}
+
+	if err := os.WriteFile(filepath.Join(cfg, "server.yaml"), []byte(install.StarterServer), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if applied, err := s.mgr.Reload(ctx); !applied || err != nil {
+		t.Fatalf("applied %v, err %v (%s)", applied, err, s.mgr.Problem())
+	}
+	if v, _ := s.engine.View(ctx); v != nil || s.hasProxy.Load() {
+		t.Errorf("a file without the section has no proxy: %v", v)
 	}
 }
 

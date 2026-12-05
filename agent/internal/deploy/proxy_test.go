@@ -54,7 +54,7 @@ func proxyRig(t *testing.T, project string) (*rig, *inspectingProxy) {
 	}
 	r.e.cfg.Store(&model.Config{Server: srv, Projects: r.cfg.Projects})
 	ip := &inspectingProxy{fakeProxy: r.px}
-	r.e.o.Proxy = ip
+	r.e.SetProxy(ip)
 	return r, ip
 }
 
@@ -108,12 +108,40 @@ func driftEvents(r *rig) int {
 
 func TestReconcileDoesNothingWithoutAProxy(t *testing.T) {
 	r := newRig(t, webProject)
-	r.e.o.Proxy = nil
+	r.e.SetProxy(nil)
 	if err := r.e.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if v, err := r.e.View(context.Background()); v != nil || err != nil {
 		t.Errorf("a view of no proxy: %v %v", v, err)
+	}
+}
+
+// A proxy that is given to an engine that had none (the server file gained platform.proxy) is loaded with the routes at the
+// next reconcile, even when the engine had applied the very same routes to the proxy it had before.
+func TestAProxyGivenToTheEngineLaterGetsTheRoutesAtTheNextReconcile(t *testing.T) {
+	r := newRig(t, webProject)
+	r.serve(webRef, webV1)
+	ctx := context.Background()
+	if err := r.e.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first := r.px.count()
+	r.e.SetProxy(nil)
+	if err := r.e.Reconcile(ctx); err != nil || r.px.count() != first {
+		t.Fatalf("a proxy that was taken away is not applied to: %v %d/%d", err, r.px.count(), first)
+	}
+
+	later := &fakeProxy{}
+	r.e.SetProxy(later)
+	if err := r.e.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if later.count() != 1 || r.px.count() != first {
+		t.Errorf("the new proxy must be loaded once and the old one left alone: %d, %d/%d", later.count(), r.px.count(), first)
+	}
+	if v, err := r.e.View(ctx); v == nil || err != nil {
+		t.Errorf("the engine must describe the proxy it drives: %v %v", v, err)
 	}
 }
 
@@ -178,7 +206,7 @@ func (p *liveProxy) Inspect(context.Context, proxy.Desired) proxy.Inspection {
 func TestAChangedFileIsNoDriftAndTheServingContainerKeepsItsRoute(t *testing.T) {
 	r := newRig(t, webProject)
 	lp := &liveProxy{fakeProxy: r.px}
-	r.e.o.Proxy = lp
+	r.e.SetProxy(lp)
 	r.serve(webRef, webV1)
 	ctx := context.Background()
 	if err := r.e.Reconcile(ctx); err != nil {

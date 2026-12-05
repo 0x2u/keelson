@@ -11,6 +11,13 @@ describe("the get-started list", () => {
     expect(steps.find((s) => s.id === "project")?.waiting).toBe("Add a server first");
   });
 
+  it("says to use this machine, in one click, only when the host can do it", () => {
+    const detail = (input: StartedInput) => getStarted(input)!.find((s) => s.id === "server")!.detail;
+    expect(detail({ ...fresh, thisMachine: true })).toContain("Use this machine (one click) or connect another one");
+    expect(detail(fresh)).not.toContain("Use this machine");
+    expect(detail({ ...fresh, thisMachine: false })).not.toContain("Use this machine");
+  });
+
   it("moves to the project once a server exists, and marks the optional steps by what is set up", () => {
     const steps = getStarted({ ...fresh, servers: 1, secured: true })!;
     expect(steps.find((s) => s.id === "server")?.done).toBe(true);

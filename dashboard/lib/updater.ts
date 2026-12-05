@@ -17,7 +17,8 @@ export function runDir(): string {
 /** Every file of the protocol is a few hundred bytes; a bigger one is not one of them. */
 const READ_MAX = 8192;
 
-function readText(name: string): string | null {
+/** One file of the shared directory as text, or null when it is missing, unreadable or larger than any file of the protocol. */
+export function readText(name: string): string | null {
   let fd: number | null = null;
   try {
     fd = openSync(path.join(runDir(), name), "r");
@@ -42,18 +43,23 @@ export function updaterState(now: number = Date.now()): UpdatePayload {
 }
 
 /**
- * Writes the request file for the host: a temporary file in the same directory, then a rename, so the host never reads a
- * half-written one. World-readable (the host runs as root and reads it; it holds nothing secret).
+ * Writes a file of the shared directory for the host: a temporary file in the same directory, then a rename, so the host never
+ * reads a half-written one. World-readable (the host runs as root and reads it; what it holds is not secret by itself).
  */
-export function writeUpdateRequest(version: string, now: Date): void {
+export function writeRunFile(name: string, content: string): void {
   const dir = runDir();
-  const tmp = path.join(dir, `.${REQUEST_FILE}.${randomBytes(6).toString("hex")}.tmp`);
+  const tmp = path.join(dir, `.${name}.${randomBytes(6).toString("hex")}.tmp`);
   try {
-    writeFileSync(tmp, buildRequest(version, now), { mode: 0o644, flag: "wx" });
+    writeFileSync(tmp, content, { mode: 0o644, flag: "wx" });
     chmodSync(tmp, 0o644); // the process umask must not narrow it: the host reads it as another user
-    renameSync(tmp, path.join(dir, REQUEST_FILE));
+    renameSync(tmp, path.join(dir, name));
   } catch (err) {
     rmSync(tmp, { force: true });
     throw err;
   }
+}
+
+/** Writes the update request the host reads (see `writeRunFile`). */
+export function writeUpdateRequest(version: string, now: Date): void {
+  writeRunFile(REQUEST_FILE, buildRequest(version, now));
 }

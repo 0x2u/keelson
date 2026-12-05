@@ -154,7 +154,7 @@ type Options struct {
 	Secrets *secrets.Store
 	// Steps runs the steps of a recipe. It gets only what one step may see.
 	Steps steps.Runner
-	// Proxy applies the routes; nil when the server has no proxy.
+	// Proxy applies the routes; nil when the server has no proxy. SetProxy changes it while the engine runs.
 	Proxy proxy.Driver
 	// Builder and Workspaces enable the builds from source and the steps that need a workspace.
 	Builder    Builder
@@ -271,6 +271,9 @@ func New(o Options, cfg *model.Config) *Engine {
 	}
 	e.base, e.baseCancel = context.WithCancel(context.Background())
 	e.cfg.Store(cfg)
+	if o.Proxy != nil {
+		e.px.driver.Store(&driverBox{Driver: o.Proxy})
+	}
 	e.activators = map[string]Activator{}
 	e.Register(newContainerActivator(e))
 	e.registerKinds()

@@ -89,10 +89,10 @@ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:7070/v2/deployments?lim
 Every failure is JSON:
 
 ```json
-{"error": "a sentence for a person", "code": "conflict", "issues": [], "hash": ""}
+{"error": "a sentence for a person", "code": "conflict", "reason": "", "issues": [], "hash": ""}
 ```
 
-`code` is stable: key on it, never on the message. `issues` (where and why a document is refused, with its path, line and code) and `hash` (the current hash, with `changed`) are present only when they apply. The message never carries a secret.
+`code` is stable: key on it, never on the message. `reason` (a finer kind of failure, for the requests that document some: [enabling the proxy](./proxy.md#enable-the-proxy)), `issues` (where and why a document is refused, with its path, line and code) and `hash` (the current hash, with `changed`) are present only when they apply. The message never carries a secret.
 
 | `code` | Status | Meaning |
 |---|---|---|
@@ -281,7 +281,9 @@ A scope is written `server`, `project:shop`, `env:shop/@staging`, `service:shop/
 
 | Route | Auth | Summary |
 |---|---|---|
-| `GET /v2/server/proxy` | read | The reverse proxy: routes, drift, the generated configuration. |
+| `GET /v2/server/proxy` | read | The reverse proxy: routes, drift, the generated configuration. `503` on a server with no proxy. |
+| `GET /v2/server/proxy/status` | read | Whether the server can serve routes: the proxy the agent drives, whether its admin API answers, whether Keelson started the Caddy. Answers on a server with no proxy. |
+| `POST /v2/server/proxy/enable` | signed | Start a Caddy container the agent owns, add `platform.proxy` to the server file and wait until the proxy is in sync ([Proxy](./proxy.md#enable-the-proxy)). Does nothing that is already done. |
 | `GET /v2/projects/{project}/routes` | read | The routes of a project, per environment. |
 | `GET /v2/server/observed` | read | Containers Keelson shows and does not manage. |
 | `POST /v2/server/observed/{container}/adopt` | signed | Write a service of the production environment from the real state of an observed container, then manage the running container as it is, without recreating it; the service's first deployment replaces it ([Deployments](./deployments.md#adopting-a-running-container)). When the file is written and the container cannot be taken over, the answer is an error that says the file stays. |
@@ -350,9 +352,9 @@ Across servers, read from the dashboard's own copy of what the agents say, with 
   "ref": "shop/web@production",
   "sha": "9fceb02d0ae598e95dc970b74767f19372d61af8",
   "branch": "main",
-  "serving": { "id": "SERVER_ID", "name": "vps-1" },
-  "builder": { "id": "BUILDER_ID", "name": "humand", "deployment_id": "d-7c1e44a2" },
-  "message": "Building web on humand; vps-1 is not touched until the image is ready",
+  "serving": { "id": "SERVER_ID", "name": "server-a" },
+  "builder": { "id": "BUILDER_ID", "name": "builder", "deployment_id": "d-7c1e44a2" },
+  "message": "Building web on builder; server-a is not touched until the image is ready",
   "created_at": "2026-11-20T12:00:00.000Z",
   "updated_at": "2026-11-20T12:00:00.000Z"
 }

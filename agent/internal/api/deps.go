@@ -15,6 +15,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
 	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
@@ -72,6 +73,8 @@ type Deps struct {
 	Jobs      Jobs
 	Databases Databases
 	Postgres  Postgres
+	// ProxySetup starts the Caddy the agent owns, for POST /v2/server/proxy/enable (*proxy.Setup); nil answers CodeUnavailable.
+	ProxySetup ProxySetup
 	// Notifier gives the history of notifications and sends the test (*notify.Service); nil for none.
 	Notifier Notifier
 	// Builds reports the build queue (*build.Builder); nil when the agent cannot build.
@@ -126,6 +129,12 @@ type Docker interface {
 	Inspect(ctx context.Context, id string) (*docker.Detail, error)
 	Logs(ctx context.Context, id string, opt docker.LogOptions, fn func(docker.LogLine) error) error
 	Stats(ctx context.Context, id string, fn func(docker.Stats) error) error
+}
+
+// ProxySetup is *proxy.Setup.
+type ProxySetup interface {
+	State(ctx context.Context, admin string) (proxy.SetupState, error)
+	Ensure(ctx context.Context, admin string) (proxy.Ensured, error)
 }
 
 // Jobs is *jobs.Scheduler.

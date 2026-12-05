@@ -1,0 +1,3 @@
+# pnpm blocks install scripts by default. esbuild ships its binary as a prebuilt optional package, so its script is not needed.
+allowBuilds:
+  esbuild: false

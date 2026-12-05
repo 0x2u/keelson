@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -64,8 +63,11 @@ type stack struct {
 	traffic  *traffic.Recorder
 	conns    connections
 
-	// hasProxy says the engine was made with a proxy driver: the platform.proxy section was there at the start.
-	hasProxy bool
+	// hasProxy says the engine drives a proxy: the platform.proxy section is in the server file in force. A change of the
+	// file that adds or removes the section changes it (see stackCommit).
+	hasProxy atomic.Bool
+	// proxySetup starts the Caddy container the agent owns, for the API's "enable the proxy".
+	proxySetup *proxy.Setup
 	// release gives back the lock on the data directory and closes the store.
 	release func()
 	// bg counts the background loops (reconciler, scheduler, recorder...), which end with the stack's context: close
@@ -138,9 +140,11 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 
 	s.admin = docker.NewAdmin(c.socket)
 	var driver proxy.Driver
-	if s.hasProxy = cfg.Server.Platform != nil && cfg.Server.Platform.Proxy != nil; s.hasProxy {
+	if hasProxy(cfg) {
 		driver = proxy.New()
+		s.hasProxy.Store(true)
 	}
+	s.proxySetup = proxy.NewSetup(s.admin, proxy.SetupOptions{DataDir: c.dataDir, Log: c.log})
 	parallel, queue := cfg.Server.BuildQueue()
 	// Builds run on this server's own engine: the shared queue serves the deployments that build and the steps that do.
 	s.builder = build.NewBuilder(s.admin, parallel, queue)
@@ -218,7 +222,7 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.background(func() { s.pruneLoop(ctx) })
 	s.background(func() { s.mgr.Watch(ctx, configPollEvery) })
 
-	c.log.Info("agent state opened", "config", c.configDir, "data", c.dataDir, "services", len(instances), "proxy", s.hasProxy)
+	c.log.Info("agent state opened", "config", c.configDir, "data", c.dataDir, "services", len(instances), "proxy", s.hasProxy.Load())
 	return s, nil
 }
 
@@ -318,7 +322,7 @@ func (s *stack) apiDeps() api.Deps {
 	return api.Deps{
 		Version: s.cfg.version, Logger: s.log, DataDir: s.cfg.dataDir, DeploySecret: s.cfg.secret,
 		Store: s.st, Config: s.mgr, Secrets: s.sec,
-		Engine: s.engine, Docker: s.admin, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic,
+		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic,
 		OnConnectionsChanged: s.reloadConnections,
 		ProbeConnection:      probeConnection(s.conns, &http.Client{Timeout: probeTimeout}),
 	}
@@ -393,10 +397,6 @@ type stackApplier struct{ s *stack }
 
 func (a stackApplier) Prepare(old, next *model.Config) (confmgr.Commit, error) {
 	s := a.s
-	if hasProxy(next) != s.hasProxy {
-		// The engine's proxy driver is chosen when it is made: following a change of this would be a pretence.
-		return nil, errors.New("adding or removing platform.proxy needs a restart of the agent")
-	}
 	// The channels are made from the new definitions of the connections, which are not yet the configuration in force.
 	apply, err := s.notifier.Prepare(next, connections{cfg: func() *model.Config { return next }, sec: s.sec})
 	if err != nil {
@@ -418,6 +418,17 @@ type stackCommit struct {
 // Commit puts the configuration in force: the engine stops what the file stops and tells the proxy, the jobs and the
 // databases follow their services, the channels their definitions.
 func (c *stackCommit) Commit() {
+	// A server file that gains platform.proxy (the dashboard's "Enable the proxy") has the engine drive a proxy from now on,
+	// and one that loses it stops. The driver is set before the engine reads the new configuration: its reconcile loads the
+	// routes into the proxy at once.
+	if has := hasProxy(c.next); has != c.s.hasProxy.Load() {
+		if has {
+			c.s.engine.SetProxy(proxy.New())
+		} else {
+			c.s.engine.SetProxy(nil)
+		}
+		c.s.hasProxy.Store(has)
+	}
 	instances := c.next.Instances()
 	c.s.engine.Reload(c.next)
 	c.s.sched.Reload(instances)

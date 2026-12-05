@@ -152,5 +152,10 @@ export function agentSelfUpdate(server: string, version: string): StepUp {
   return need(`Updating the agent of "${server}" to ${version} replaces the program that deploys to it and restarts it.`);
 }
 
+/** Enabling the proxy of a server: a container is started on it that takes ports 80 and 443, and its server file changes. */
+export function enableProxy(server: string): StepUp {
+  return need(`Enabling the proxy of "${server}" starts a container on it that takes ports 80 and 443, and changes its server file.`);
+}
+
 /** What a session that has to be unlocked is told. */
 export const STEP_UP_MESSAGE = "This is a sensitive change. Unlock changes first (the padlock in the top bar: your password and an authenticator code), then try again.";
