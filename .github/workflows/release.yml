@@ -101,7 +101,6 @@ jobs:
       VERSION: ${{ github.event_name == 'push' && github.ref_name || 'v0.0.0-dry-run' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Log in to the registry
         if: github.event_name == 'push'
@@ -138,8 +137,8 @@ jobs:
             VERSION=${{ env.VERSION }}
             REVISION=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Read the cache the pull requests and main fill; write none: a tag is built once, and its cache is never read again.
+          cache-from: type=gha,scope=ci-dashboard
       - name: Check that the tag install.sh pulls exists
         if: github.event_name == 'push'
         run: docker buildx imagetools inspect "ghcr.io/${GITHUB_REPOSITORY}-dashboard:${GITHUB_REF_NAME}" > /dev/null

@@ -9,19 +9,24 @@
 
 # The agent: for the Linux servers it is installed on, and for the Macs and laptops that connect out as build machines. A static binary.
 # It runs on the builder's own architecture and cross-compiles all four targets, so a multi-platform image never emulates the Go build.
+# The four targets build side by side: each one compiles the standard library for its own platform, which is most of the time.
 FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS agent
 WORKDIR /src
 COPY agent/go.mod agent/go.sum ./
 RUN go mod download
 COPY agent/ ./
 ARG VERSION=dev
-RUN set -eu; for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
+RUN set -eu; pids=""; \
+    for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
       CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
-        -o /out/keelson-agent-${target%/*}-${target#*/} ./cmd/keelson-agent; \
+        -o /out/keelson-agent-${target%/*}-${target#*/} ./cmd/keelson-agent & pids="$pids $!"; \
     done; \
+    for pid in $pids; do wait "$pid"; done; \
     echo "${VERSION}" > /out/VERSION
 
-FROM node:24-bookworm-slim AS base
+# The dashboard is built once, on the builder's own architecture, and copied into each platform's image: its standalone output is
+# JavaScript only (next.config.ts keeps the native sharp binaries out), so a multi-platform image never emulates pnpm or next build.
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS base
 RUN npm install --global pnpm@12.14.0
 WORKDIR /app
 
@@ -35,6 +40,10 @@ COPY dashboard/ ./
 # dashboard/contract is a symlink to ../contract: the generated types of the agent API, outside the dashboard's folder.
 COPY contract/ /contract/
 RUN pnpm run build
+
+# The data directory, made here so that the final image runs no command: nothing in a platform's image needs emulating.
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS data
+RUN mkdir /data
 
 FROM node:24-bookworm-slim AS run
 ARG VERSION=dev
@@ -56,7 +65,7 @@ WORKDIR /app
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=agent --chown=node:node /out /app/agent-bin
-RUN mkdir /data && chown node:node /data
+COPY --from=data --chown=node:node /data /data
 USER node
 VOLUME /data
 EXPOSE 3000
