@@ -38,6 +38,21 @@ export async function restoreProjectConfigAction(serverId: string, project: stri
   return runOp(serverId, (ctx) => restoreConfig(ctx, { project, version, baseHash, force }), refreshing(project));
 }
 
+/**
+ * Saves a form of a service's pipeline (its triggers, its build, its roll out): the edits the form computed, applied by path
+ * so the rest of the file keeps its comments, on the `baseHash` the form was shown with. Only the service's own keys and its
+ * environment's triggers can be reached this way.
+ */
+export async function saveServiceStageAction(serverId: string, project: string, baseHash: string, ref: { service: string; env: string }, stage: string, ops: Op[]): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  if (ops.length === 0) return refusal("Nothing to change.", "invalid");
+  const reaches = (o: Op) => (o.path[0] === "services" && o.path[1] === ref.service && o.path.length > 2) || (o.path[0] === "environments" && o.path[1] === ref.env && o.path[2] === "on");
+  if (!ops.every(reaches)) return refusal(`These edits reach beyond ${ref.service}.`, "invalid");
+  const locked = await stepUpError(stepUp.configEdit(ops), `change the ${stage} of ${ref.service} in ${project}`);
+  if (locked) return refusal(locked);
+  return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash, comment: `${ref.service}: ${stage}, from the project page` }), refreshing(project));
+}
+
 /** Adds a name to the project's `secrets:`, so a value can be set for it. */
 export async function declareSecretAction(serverId: string, project: string, baseHash: string, declared: string[], name: string): Promise<ActionOutcome<ConfigOutcome>> {
   await requireSession();

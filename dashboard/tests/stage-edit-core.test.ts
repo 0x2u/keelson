@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import { parseDocument } from "yaml";
+import {
+  buildForm,
+  buildOps,
+  describeOps,
+  joinWords,
+  newStep,
+  rolloutForm,
+  rolloutOps,
+  serviceSource,
+  splitWords,
+  stepErrors,
+  triggerForm,
+  triggerOps,
+  type ServiceSource,
+} from "@/lib/stage-edit-core";
+
+const FILE = `
+schema: 2
+project: shop
+environments:
+  production: {server: vps}
+  staging:
+    server: vps
+    on: {push: {branches: [develop]}}
+    services:
+      web: {run: {soak: 5s}}
+services:
+  web:
+    kind: container
+    image: keelson-local/shop
+    # built here
+    build: {dockerfile: Dockerfile.keelson, memory: 3g, timeout: 30m}
+    on:
+      push: {branches: [main]}
+      tag: "v*"
+    run:
+      port: 3000
+      health: {path: /api/health}
+    before_activate:
+      - {name: backup, backup: db}
+      - name: migrate
+        run: {use: build, command: [npx, prisma, migrate, deploy]}
+        timeout: 5m
+  site:
+    kind: static
+  db:
+    kind: database
+    engine: postgres
+`;
+
+const doc = parseDocument(FILE).toJS();
+const source = (service: string, env = "production", kind: ServiceSource["kind"] = "container") => serviceSource(doc, service, env, kind, true) as ServiceSource;
+
+describe("the triggers form", () => {
+  it("edits the push of the service where it is written, and keeps the triggers it does not show", () => {
+    const s = source("web");
+    const form = triggerForm(s);
+    expect(form).toMatchObject({ scope: "service", draft: { push: true, branches: ["main"], gate: false }, others: ["Tag v*"] });
+    expect(triggerOps(s, form.draft, { ...form.draft, branches: ["main", "release"] })).toEqual([{ op: "set", path: ["services", "web", "on", "push"], value: { branches: ["main", "release"] } }]);
+    expect(triggerOps(s, form.draft, form.draft)).toEqual([]);
+  });
+
+  it("edits the environment's triggers when the environment has its own, since they are the ones that apply", () => {
+    const s = source("web", "staging");
+    const form = triggerForm(s);
+    expect(form).toMatchObject({ scope: "environment", draft: { branches: ["develop"] } });
+    expect(triggerOps(s, form.draft, { ...form.draft, paths: ["web/**"] })).toEqual([{ op: "set", path: ["environments", "staging", "on", "push"], value: { branches: ["develop"], paths: ["web/**"] } }]);
+  });
+
+  it("removes the whole `on` when nothing is left to start a deployment, and writes one where there was none", () => {
+    const s = source("web", "staging");
+    const form = triggerForm(s);
+    expect(triggerOps(s, form.draft, { ...form.draft, push: false })).toEqual([{ op: "delete", path: ["environments", "staging", "on"] }]);
+    const site = source("site", "production", "static");
+    const f2 = triggerForm(site);
+    expect(f2.canWatch).toBe(true);
+    expect(triggerOps(site, f2.draft, { ...f2.draft, watch: true, gate: true })).toEqual([
+      { op: "set", path: ["services", "site", "on"], value: { watch: true } },
+      { op: "set", path: ["services", "site", "gate"], value: "manual" },
+    ]);
+  });
+});
+
+describe("the build form", () => {
+  it("writes the keys that changed in the build block, removes an emptied one, and leaves the others alone", () => {
+    const s = source("web");
+    const form = buildForm(s);
+    expect(form.draft).toMatchObject({ dockerfile: "Dockerfile.keelson", memory: "3g", timeout: "30m" });
+    expect(buildOps(s, form, form.draft, { ...form.draft, memory: "4g", timeout: "", cpus: "1.5" })).toEqual([
+      { op: "set", path: ["services", "web", "build", "memory"], value: "4g" },
+      { op: "delete", path: ["services", "web", "build", "timeout"] },
+      { op: "set", path: ["services", "web", "build", "cpus"], value: 1.5 },
+    ]);
+  });
+});
+
+describe("the roll out form", () => {
+  it("sets a soak where the run block lacks one, and drops a health block that only held the path", () => {
+    const s = source("web");
+    const form = rolloutForm(s);
+    expect(form).toMatchObject({ container: true, healthEditable: true, draft: { health: "/api/health", soak: "" } });
+    expect(rolloutOps(s, form, form.draft, { ...form.draft, soak: "2m", health: "" })).toEqual([
+      { op: "set", path: ["services", "web", "run", "soak"], value: "2m" },
+      { op: "delete", path: ["services", "web", "run", "health"] },
+    ]);
+  });
+
+  it("reorders, adds and removes steps, keeping what the form does not show (a step's time limit)", () => {
+    const s = source("web");
+    const form = rolloutForm(s);
+    const [backup, migrate] = form.draft.steps.before_activate ?? [];
+    expect(migrate).toMatchObject({ kind: "run", use: "build", command: "npx prisma migrate deploy" });
+    const warm = { ...newStep("n1", "http"), name: "warm", url: "https://shop.example/api/warm" };
+    const ops = rolloutOps(s, form, form.draft, { ...form.draft, steps: { ...form.draft.steps, before_activate: [migrate, backup], after_activate: [warm] } });
+    expect(ops).toEqual([
+      {
+        op: "set",
+        path: ["services", "web", "before_activate"],
+        value: [
+          { name: "migrate", run: { use: "build", command: ["npx", "prisma", "migrate", "deploy"] }, timeout: "5m" },
+          { name: "backup", backup: "db" },
+        ],
+      },
+      { op: "set", path: ["services", "web", "after_activate"], value: [{ name: "warm", http: { url: "https://shop.example/api/warm" } }] },
+    ]);
+    expect(rolloutOps(s, form, form.draft, { ...form.draft, steps: { ...form.draft.steps, before_activate: [] } })).toEqual([{ op: "delete", path: ["services", "web", "before_activate"] }]);
+    expect(describeOps(s, ops)).toEqual(["Set before_activate to 2 steps", "Set after_activate to 1 step"]);
+  });
+
+  it("says what a step lacks before it is sent", () => {
+    expect(stepErrors(newStep("a", "run"))).toHaveProperty("image");
+    expect(stepErrors({ ...newStep("b", "http"), url: "shop.example" })).toHaveProperty("url");
+    expect(stepErrors({ ...newStep("c", "backup"), database: "db" })).toEqual({});
+  });
+});
+
+describe("a service its environment patches", () => {
+  it("is found with the keys the environment changes", () => {
+    expect(source("web", "staging").envRaw?.services).toEqual({ web: { run: { soak: "5s" } } });
+    expect(source("web", "staging").databases).toEqual(["db"]);
+    expect(serviceSource(doc, "nope", "production", "container", false)).toBeUndefined();
+  });
+});
+
+describe("the words of a command", () => {
+  it("splits on spaces, keeps quoted spaces, and joins back to the same words", () => {
+    const words = splitWords(`sh -c 'echo "a b"' ""`);
+    expect(words).toEqual(["sh", "-c", 'echo "a b"', ""]);
+    expect(splitWords(joinWords(words))).toEqual(words);
+  });
+});

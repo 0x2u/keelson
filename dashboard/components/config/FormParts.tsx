@@ -10,6 +10,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Callout } from "@/components/ui/feedback";
 import { describeField, Field, Input, Textarea, TextField } from "@/components/ui/form";
 import type { Issue } from "@/contract/types";
+import { DURATION_HINT } from "@/lib/duration-core";
 import { cn } from "@/lib/utils";
 
 /** What a write-only field holds while the agent keeps its value: shown as "Set", sent back to keep it. */
@@ -26,10 +27,6 @@ export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export const ENV_NAME_HINT = "Letters, digits and _, not starting with a digit.";
 
-const DURATION = /^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/;
-
-export const DURATION_HINT = "A number and a unit, for example 90s, 5m or 1h30m.";
-
 /** Trimmed, with empty entries dropped: what an optional list field submits. */
 export function compact(values: string[]): string[] {
   return values.map((v) => v.trim()).filter((v) => v !== "");
@@ -45,12 +42,6 @@ export function optionalText(value: string): string | undefined {
 export function optionalList(values: string[]): string[] | undefined {
   const list = compact(values);
   return list.length === 0 ? undefined : list;
-}
-
-export function durationError(value: string): string | undefined {
-  const text = value.trim();
-  if (text === "" || DURATION.test(text)) return undefined;
-  return `Not a duration. ${DURATION_HINT}`;
 }
 
 export function integerError(value: string, what: string, min: number, max: number): string | undefined {

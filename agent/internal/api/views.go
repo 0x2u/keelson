@@ -270,12 +270,13 @@ func usesOf(uses []model.Use) []apitypes.UseView {
 	return out
 }
 
-// effectiveTriggers is what deploys the service: its own `on`, or the environment's.
+// effectiveTriggers is what deploys the service, as the engine decides it (deploy.effectiveTriggers): the environment's
+// `on` when it has one (it overrides the service's), else the service's own.
 func effectiveTriggers(c *model.Common, env *model.Env) *model.Triggers {
-	if c.On != nil {
-		return c.On
+	if env.On != nil {
+		return env.On
 	}
-	return env.On
+	return c.On
 }
 
 func triggersOf(t *model.Triggers) apitypes.TriggerSummary {

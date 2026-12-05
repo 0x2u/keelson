@@ -4,6 +4,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Edit a service's pipeline without YAML.** On a project's page, a pencil on the Trigger, Build and Roll out stages opens a form that starts from what the file says (an empty field is the default):
+  - **Trigger**: a push and its branches and paths, a change of the folder (static and files services), a manual approval. When the environment has its own triggers, the form edits those, and says that they apply to every service of it.
+  - **Build**: the image of a container pulled from a registry; for one the agent builds, the preset or the Dockerfile, the memory, the CPUs, the network and the time limit.
+  - **Roll out**: blue/green or replace and its order, the health check path, how long the new version is watched and how long the old one is kept.
+  - **Steps** before the build, before and after the new version serves: added, reordered, removed and edited (a command in a container or on the server, an HTTP request, a database backup). What a step sets beyond the form (a time limit, secrets, retries) is kept.
+
+  The footer lists the changes before saving. A save writes only what changed, by path, so the rest of the file keeps its comments, as a new version of the file that Configuration can put back. A form warns when the environment patches the keys it edits.
+
+### Fixed
+- A service's triggers, as the dashboard, the API and the MCP server show them, are the ones that deploy it: an environment's `on` overrides the service's, as the agent already applied it. They showed the service's own.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
