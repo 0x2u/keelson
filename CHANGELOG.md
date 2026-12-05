@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
 ### Added
 - **More of a project without YAML.** On a project's page:
   - **Routes**: add, edit or remove a route from the Routes tab (hosts, a service or an ordered list of files services, a redirect or an upstream address, path rules, headers, certificate, allowed addresses), in the project's routes or an environment's own. The Live stage of a pipeline opens the routes of its service.
@@ -150,7 +152,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/0x2u/keelson/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/0x2u/keelson/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/0x2u/keelson/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/0x2u/keelson/compare/v0.3.1...v0.3.2
