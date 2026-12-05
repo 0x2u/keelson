@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/model"
 )
 
@@ -43,23 +44,30 @@ func soakChecks(run *model.Run) []soakCheck {
 // packet must not undo a good deployment. It always makes a round at the start and one at the end. When the service has
 // an analysis, each of its metrics is asked of Prometheus every interval (see gateRound) and a metric that is out of
 // bounds failure_limit times in a row ends the watch as a failure. A nil return means the new version held. label says
-// which watch it is ("canary 10%: " for a step of a canary) and is put before its events. Gates are made afresh, so a step
-// is judged by its own evaluations.
+// which watch it is ("canary 10%: " for a step of a canary) and is put before its events; w is its part of the roll out
+// (startWatch began it), which shows each round and how the watch ended. Gates are made afresh, so a step is judged by its
+// own evaluations.
 //
 // What the pages show is what 127.0.0.1 sees: the service, not Cloudflare, the proxy or DNS.
-func (e *Engine) watch(ctx context.Context, r *Run, t target, wait time.Duration, label string) error {
+func (e *Engine) watch(ctx context.Context, r *Run, t target, wait time.Duration, label string, w *apitypes.RolloutWatch) (err error) {
+	defer func() {
+		r.endPeriod(&w.RolloutPeriod, err)
+		if err != nil {
+			w.Error = clip(err.Error())
+		}
+	}()
 	run := r.Container().Run
 	checks := soakChecks(run)
 	an := analysisOf(r.Container())
 	gates := e.newGates(r, t.name)
 	r.Log.Info("%swatching the new version for %s (%s)", label, wait, describeChecks(checks, gates))
 	deadline := e.now().Add(wait)
-	rounds := 0
 	round := func() error {
-		if err := e.soakRound(ctx, t, checks); err != nil {
+		if err := e.soakRound(ctx, r, t, checks, w); err != nil {
 			return err
 		}
-		rounds++
+		w.Rounds++
+		r.rolloutProgress()
 		return e.gateRound(ctx, r, an, gates, false)
 	}
 	for {
@@ -94,7 +102,7 @@ func (e *Engine) watch(ctx context.Context, r *Run, t target, wait time.Duration
 	if len(gates) > 0 {
 		r.Log.Info("metrics: %s", summarizeGates(gates))
 	}
-	r.Log.Info("%sthe new version held for the full %s (%d checks of %s)", label, wait, rounds, describeChecks(checks, gates))
+	r.Log.Info("%sthe new version held for the full %s (%d checks of %s)", label, wait, w.Rounds, describeChecks(checks, gates))
 	return nil
 }
 
@@ -116,32 +124,45 @@ func describeChecks(checks []soakCheck, gates []*metricGate) string {
 	return parts[0] + " and " + strings.Join(parts[1:], " and ")
 }
 
-func (e *Engine) soakRound(ctx context.Context, t target, checks []soakCheck) error {
+// soakRound is one round of a watch: the container, then each page; w shows what each one found.
+func (e *Engine) soakRound(ctx context.Context, r *Run, t target, checks []soakCheck, w *apitypes.RolloutWatch) error {
 	det, err := e.eng.Inspect(ctx, t.name)
 	if err != nil {
-		return fmt.Errorf("look at %s: %w", t.name, err)
+		err = fmt.Errorf("look at %s: %w", t.name, err)
+	} else {
+		switch st := det.State; {
+		case st.Restarting:
+			err = fmt.Errorf("the new container is restarting in a loop (exit code %d)", st.ExitCode)
+		case !st.Running:
+			err = fmt.Errorf("the new container exited with code %d", st.ExitCode)
+		case st.Health == "unhealthy":
+			err = errors.New("the new container reported unhealthy")
+		}
 	}
-	switch st := det.State; {
-	case st.Restarting:
-		return fmt.Errorf("the new container is restarting in a loop (exit code %d)", st.ExitCode)
-	case !st.Running:
-		return fmt.Errorf("the new container exited with code %d", st.ExitCode)
-	case st.Health == "unhealthy":
-		return errors.New("the new container reported unhealthy")
+	if err != nil {
+		r.looked(&w.Checks[0], apitypes.RolloutFailed, err.Error())
+		return err
 	}
-	for _, c := range checks {
+	r.looked(&w.Checks[0], apitypes.RolloutPassed, "running")
+	for i, c := range checks {
 		port := t.hostPortOf(c.port)
 		if port == 0 {
-			return fmt.Errorf("%s: the container does not publish the port it is asked on", c.path)
-		}
-		url := fmt.Sprintf("http://127.0.0.1:%d%s", port, c.path)
-		err := e.httpCheck(ctx, url, c.status)
-		if err != nil && ctx.Err() == nil {
-			err = e.httpCheck(ctx, url, c.status) // once more before it counts
+			err = fmt.Errorf("%s: the container does not publish the port it is asked on", c.path)
+		} else {
+			url := fmt.Sprintf("http://127.0.0.1:%d%s", port, c.path)
+			err = e.httpCheck(ctx, url, c.status)
+			if err != nil && ctx.Err() == nil {
+				err = e.httpCheck(ctx, url, c.status) // once more before it counts
+			}
+			if err != nil {
+				err = fmt.Errorf("%s: %w", c.path, err)
+			}
 		}
 		if err != nil {
-			return fmt.Errorf("%s: %w", c.path, err)
+			r.looked(&w.Checks[i+1], apitypes.RolloutFailed, err.Error())
+			return err
 		}
+		r.looked(&w.Checks[i+1], apitypes.RolloutPassed, "answers as expected")
 	}
 	return nil
 }

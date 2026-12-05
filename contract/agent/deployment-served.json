@@ -15,6 +15,54 @@
   "id": "<deployment-1>",
   "kind": "container",
   "project": "blog",
+  "rollout": {
+    "canary": [],
+    "health": {
+      "checks": [
+        {
+          "at": "2026-01-01T00:00:00Z",
+          "attempts": 1,
+          "last": "running for 10s",
+          "name": "container",
+          "status": "passed"
+        }
+      ],
+      "finished_at": "2026-01-01T00:00:00Z",
+      "started_at": "2026-01-01T00:00:00Z",
+      "status": "passed",
+      "timeout_seconds": 90
+    },
+    "new": {
+      "container": "blog-web-<deployment-1>",
+      "host_port": 49153,
+      "since": "2026-01-01T00:00:00Z",
+      "state": "serving",
+      "version": "ghcr.io/example/blog:latest"
+    },
+    "order": "start_first",
+    "routed": true,
+    "strategy": "switch",
+    "traffic": {
+      "percent": 100,
+      "since": "2026-01-01T00:00:00Z",
+      "to": "new"
+    },
+    "transitions": [
+      {
+        "at": "2026-01-01T00:00:00Z",
+        "event": "new_started"
+      },
+      {
+        "at": "2026-01-01T00:00:00Z",
+        "event": "new_healthy"
+      },
+      {
+        "at": "2026-01-01T00:00:00Z",
+        "event": "traffic_new",
+        "percent": 100
+      }
+    ]
+  },
   "service": "web",
   "serving_version": "ghcr.io/example/blog:latest",
   "started_at": "2026-01-01T00:00:00Z",

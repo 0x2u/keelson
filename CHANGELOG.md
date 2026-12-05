@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   - **Steps** before the build, before and after the new version serves: added, reordered, removed and edited (a command in a container or on the server, an HTTP request, a database backup). What a step sets beyond the form (a time limit, secrets, retries) is kept.
 
   The footer lists the changes before saving. A save writes only what changed, by path, so the rest of the file keeps its comments, as a new version of the file that Configuration can put back. A form warns when the environment patches the keys it edits.
+- **Watch a container's roll out live.** The Roll out job of a deployment's page shows the previous and the new container side by side (state, port, share of the traffic), the health checks as they pass, the canary steps, the drain and the soak with their progress, and every transition with its time, including the way back on a rollback. The agent records it on the deployment as it happens (`rollout` in `GET /v2/deployments/{id}`) and sends `deployment.updated` at each transition, and at most every 2 seconds while it waits. Deployments made before this show nothing new.
 
 ### Fixed
 - A service's triggers, as the dashboard, the API and the MCP server show them, are the ones that deploy it: an environment's `on` overrides the service's, as the agent already applied it. They showed the service's own.

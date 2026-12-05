@@ -515,10 +515,12 @@ export interface DeployRequest {
   source?: SourceRef;
 }
 
-/** Deployment is GET /v2/deployments/{id}: the summary with its steps and its approval. */
+/** Deployment is GET /v2/deployments/{id}: the summary with its steps, its approval and, for a container, its roll out. */
 export interface Deployment extends DeploymentSummary {
-  /** Detail is JSON typed by the kind: for a container the image and its digest, for a static or files service the version identifier and the files, for a job the run, for a database the migration or the backup. */
+  /** Detail is JSON typed by the kind: for a container the image and its digest, for a static or files service the version identifier and the files, for a job the run, for a database the migration or the backup. A container's roll out is not in it: it is Rollout. */
   detail?: unknown;
+  /** Rollout is how a container deployment puts its version into service, live while it runs; absent for another kind, before the activation and for a deployment made before the agent recorded it. */
+  rollout?: Rollout;
   /** CommittedAt is when the code was committed, for the lead time of a change; set by a caller that knows it. */
   committed_at?: string;
   /** Steps are the steps planned or reached, in order. */
@@ -762,7 +764,7 @@ export type EventType =
   | 'resync'
   /** EventDeploymentCreated: a deployment was created. */
   | 'deployment.created'
-  /** EventDeploymentUpdated: a deployment changed status or step. */
+  /** EventDeploymentUpdated: a deployment changed status or step, or its roll out moved. */
   | 'deployment.updated'
   /** EventDeploymentFinished: a deployment reached a final status. */
   | 'deployment.finished'
@@ -1351,6 +1353,91 @@ export interface Retention {
   stats_seconds: number;
 }
 
+/** Rollout is how a container deployment puts its new version into service, as it happens: the container that served and the new one, where the visitors go, the health checks of the new container, the canary steps, the drain and the soak, and every transition with its time. The agent writes it at each transition while the deployment runs (and its progress every couple of seconds), so that a reader follows the roll out live; a deployment that never reached its activation, or that ran before the agent recorded roll outs, has none. */
+export interface Rollout {
+  strategy: RolloutStrategy;
+  order: RolloutOrder;
+  /** Routed is true when a route of the environment sends visitors to the service: the traffic is the proxy's. Without one the traffic says which container is the service's. */
+  routed: boolean;
+  /** Previous is the container that served when the roll out began; absent when nothing did. */
+  previous?: RolloutSlot;
+  /** New is the container of the version deployed. */
+  new: RolloutSlot;
+  traffic: RolloutTraffic;
+  /** Health is how the new container proved fit to serve; absent until it started. */
+  health?: RolloutHealth;
+  /** Canary are the steps of the canary, in order, planned from the start; empty without one (or with nothing serving before, when there are no visitors to share). */
+  canary: RolloutWatch[];
+  /** Drain is the wait between the switch and the release of the previous container; absent when there is none. */
+  drain?: RolloutPeriod;
+  /** Soak is the watch of the new version once it takes all the traffic; absent when there is none. */
+  soak?: RolloutWatch;
+  /** Transitions are what happened, oldest first. */
+  transitions: RolloutTransition[];
+}
+
+/** RolloutCheck is one thing a roll out looks at, again and again: the container, a probe, a page. */
+export interface RolloutCheck {
+  /** Name is what is looked at: "container", the probe ("http://127.0.0.1:3001/health", "tcp 127.0.0.1:3001", a command), or a page of the soak ("/health"). */
+  name: string;
+  status: RolloutStatus;
+  /** Attempts counts the looks. */
+  attempts: number;
+  /** Last is what the last look found, in words. */
+  last?: string;
+  at?: string;
+}
+
+/** RolloutEvent names a transition of a roll out. */
+export type RolloutEvent =
+  | 'new_started'
+  | 'new_healthy'
+  /** RolloutNewFailed: the new version is not fit to serve; Detail says why. */
+  | 'new_failed'
+  /** RolloutNewRemoved: the failed new container was removed. */
+  | 'new_removed'
+  /** RolloutTrafficSplit: a canary step gives the new version Percent of the visitors. */
+  | 'traffic_split'
+  /** RolloutTrafficNew: every visitor goes to the new version. */
+  | 'traffic_new'
+  /** RolloutTrafficPrevious: every visitor goes back to the previous version. */
+  | 'traffic_previous'
+  /** RolloutTrafficNone: nothing serves until the new container is up. */
+  | 'traffic_none'
+  | 'drain_started'
+  | 'drain_ended'
+  | 'soak_started'
+  | 'soak_passed'
+  | 'soak_failed'
+  | 'previous_stopped'
+  /** RolloutBackFailed: the previous version could not be put back; Detail says why. */
+  | 'rollback_failed';
+
+/** RolloutHealth is how the new container proved fit to serve before any visitor reached it: the container itself (running, the image's HEALTHCHECK, stable_after), then the probe of the file when there is one. Every check has to pass, in order. */
+export interface RolloutHealth {
+  status: RolloutStatus;
+  /** TimeoutSeconds is how long each check may take before the new container is given up. */
+  timeout_seconds: number;
+  started_at: string;
+  finished_at?: string;
+  checks: RolloutCheck[];
+}
+
+/** RolloutOrder says whether the new container starts before the previous one stops. */
+export type RolloutOrder =
+  /** RolloutStartFirst: both run for a while; a switch always starts first. */
+  | 'start_first'
+  /** RolloutStopFirst: the previous container stops before the new one starts, so nothing serves in between. */
+  | 'stop_first';
+
+/** RolloutPeriod is a timed part of a roll out: a drain, a canary step, a soak. */
+export interface RolloutPeriod {
+  status: RolloutStatus;
+  duration_seconds: number;
+  started_at?: string;
+  finished_at?: string;
+}
+
 /** RolloutPlan is the run block of a container, with the defaults that apply. */
 export interface RolloutPlan {
   /** Strategy is switch (blue/green behind the proxy) or replace; Order is a replace's (start_first, stop_first). */
@@ -1367,6 +1454,91 @@ export interface RolloutPlan {
   canary: number[];
   /** Verify are the pages requested on the new version during the soak. */
   verify: string[];
+}
+
+/** RolloutSlot is one of the two containers of a roll out. */
+export interface RolloutSlot {
+  container: string;
+  version: string;
+  /** HostPort is where it listens on the host; absent while it is not known or for a container that publishes no port. */
+  host_port?: number;
+  state: RolloutSlotState;
+  /** Since is when it reached its state. */
+  since: string;
+}
+
+/** RolloutSlotState is where a container of a roll out is. */
+export type RolloutSlotState =
+  /** SlotPending: not created yet. */
+  | 'pending'
+  /** SlotStarting: created and started, its health checks running. */
+  | 'starting'
+  /** SlotHealthy: its health checks passed; it gets no visitor yet. */
+  | 'healthy'
+  /** SlotServing: it gets visitors (all of them, or its share during a canary). */
+  | 'serving'
+  /** SlotDraining: the traffic left it; it finishes the requests under way. */
+  | 'draining'
+  /** SlotStandby: the previous container, running without visitors, kept until the new version is final so the traffic can go back to it. */
+  | 'standby'
+  /** SlotStopped: stopped (and removed, unless a replacement in place keeps it to go back to). */
+  | 'stopped'
+  /** SlotFailed: it did not become or stay fit to serve. */
+  | 'failed';
+
+/** RolloutStatus is where a part of a roll out is. */
+export type RolloutStatus =
+  | 'pending'
+  | 'running'
+  /** RolloutPassed: over, and fine (a drain that ran its time). */
+  | 'passed'
+  | 'failed';
+
+/** RolloutStrategy is how a new version replaces the old one. */
+export type RolloutStrategy =
+  /** RolloutSwitch: blue/green, the new container beside the old one behind the proxy, which switches once it is fit. */
+  | 'switch'
+  /** RolloutReplace: in place, without the proxy's canary, drain and soak. */
+  | 'replace';
+
+/** RolloutTraffic is where the visitors go. */
+export interface RolloutTraffic {
+  to: RolloutTrafficTarget;
+  /** Percent is the share of the visitors the new version gets: 0 on the previous one, the step's during a canary, 100 on the new one. */
+  percent: number;
+  /** Since is when it last moved. */
+  since: string;
+}
+
+/** RolloutTrafficTarget says which container the visitors go to. */
+export type RolloutTrafficTarget =
+  | 'previous'
+  | 'new'
+  /** TrafficSplit: a canary step shares them, Percent to the new version. */
+  | 'split'
+  /** TrafficNone: no container serves (a replacement in place between the stop and the start, or a first deployment). */
+  | 'none';
+
+/** RolloutTransition is one thing that happened in a roll out. */
+export interface RolloutTransition {
+  at: string;
+  event: RolloutEvent;
+  /** Percent is the share of a canary step. */
+  percent?: number;
+  /** Detail is the cause of a failure. */
+  detail?: string;
+}
+
+/** RolloutWatch is a canary step or the soak: the new version watched, with its share of the visitors, for a while. Each round looks at the container and requests the health page and the verify pages. */
+export interface RolloutWatch extends RolloutPeriod {
+  /** Percent is the share of the visitors the new version has meanwhile. */
+  percent: number;
+  /** Rounds counts the rounds that passed. */
+  rounds: number;
+  /** Checks are the container then the pages, with what the last round found. */
+  checks: RolloutCheck[];
+  /** Error is why the watch failed. */
+  error?: string;
 }
 
 /** RotatePasswordRequest is the body of POST /v2/services/{ref}/rotate-password: change the password of a managed database. The agent generates it and keeps it; it is shown to nobody and passed to the services that use the database when they are redeployed. */

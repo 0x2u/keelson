@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
@@ -21,6 +22,14 @@ func deploymentOf(d store.Deployment, approval *store.Approval) apitypes.Deploym
 	out := apitypes.Deployment{
 		DeploymentSummary: apitypes.SummaryOf(d), Detail: d.Detail, CommittedAt: utc(d.CommittedAt),
 		Steps: make([]apitypes.Step, 0, len(d.Steps)), Approval: approval,
+	}
+	// A container keeps its roll out in its detail (deploy.Detail); the answer gives it typed, and only once.
+	var detail map[string]json.RawMessage
+	if json.Unmarshal(d.Detail, &detail) == nil && detail["rollout"] != nil {
+		if err := json.Unmarshal(detail["rollout"], &out.Rollout); err == nil {
+			delete(detail, "rollout")
+			out.Detail, _ = json.Marshal(detail)
+		}
 	}
 	for _, st := range d.Steps {
 		out.Steps = append(out.Steps, apitypes.Step{

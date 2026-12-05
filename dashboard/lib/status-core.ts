@@ -1,4 +1,4 @@
-import type { DeploymentStatus, ServiceState, StepStatus } from "@/contract/types";
+import type { DeploymentStatus, RolloutSlotState, RolloutStatus, ServiceState, StepStatus } from "@/contract/types";
 
 // The one status vocabulary: every state the dashboard shows as a badge or a dot has exactly one tone and one label here,
 // in one table per domain. Components never write a {tone, label} of their own; they look a state up (or use the badge
@@ -61,6 +61,33 @@ export const STEPS: Record<StepStatus, StatusView> = {
   failed: { tone: "danger", label: "Failed" },
   skipped: { tone: "muted", label: "Skipped" },
 };
+
+/** A container of a roll out: the one that served, the new one. */
+export const ROLLOUT_SLOTS: Record<RolloutSlotState, StatusView> = {
+  pending: { tone: "muted", label: "Not started" },
+  starting: { tone: "info", label: "Starting", live: true },
+  healthy: { tone: "success", label: "Healthy" },
+  serving: { tone: "success", label: "Serving" },
+  draining: { tone: "info", label: "Draining", live: true },
+  /** Running without visitors, kept so that the traffic can go back to it. */
+  standby: { tone: "muted", label: "Standby" },
+  stopped: { tone: "muted", label: "Stopped" },
+  failed: { tone: "danger", label: "Failed" },
+};
+
+/** A check, a canary step or the soak of a roll out. */
+export const ROLLOUT_PARTS: Record<RolloutStatus, StatusView> = {
+  pending: { tone: "muted", label: "Not started" },
+  running: { tone: "info", label: "In progress", live: true },
+  passed: { tone: "success", label: "Passed" },
+  failed: { tone: "danger", label: "Failed" },
+};
+
+/** A drain that ran its time: nothing was judged, so it is done rather than passed. */
+export const DRAINED: StatusView = { tone: "success", label: "Done" };
+
+/** A part of a roll out the record left under way while the deployment is over: the agent stopped before it ended. */
+export const INTERRUPTED: StatusView = { tone: "muted", label: "Interrupted" };
 
 /** One run of a job (or of a backup, a restore). */
 export const JOB_RUNS: Record<string, StatusView> = {

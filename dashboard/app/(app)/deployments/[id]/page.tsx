@@ -6,6 +6,7 @@ import { DeploymentActions } from "@/components/deployments/DeploymentActions";
 import { ApprovalBlock, DeploymentFacts, DeploymentSummary } from "@/components/deployments/DeploymentFacts";
 import { DeploymentLog, LogPanel } from "@/components/deployments/DeploymentLog";
 import { DeploymentSteps } from "@/components/deployments/DeploymentSteps";
+import { RolloutPanel } from "@/components/deployments/RolloutPanel";
 import { Version } from "@/components/deployments/Version";
 import { LiveRefresh } from "@/components/kit/live";
 import { CantTell } from "@/components/kit/unanswered";
@@ -19,6 +20,7 @@ import { RelativeTime } from "@/components/ui/time";
 import { pipelineOf, focusedJob, type Job } from "@/lib/pipeline-core";
 import { loadPipeline } from "@/lib/pipeline-data";
 import { deploymentActions, deploymentFacts, deploymentLayout, pendingExplanation } from "@/lib/deployment-view-core";
+import { rolloutView } from "@/lib/rollout-view-core";
 import { messageOf } from "@/lib/handoff-core";
 import { serviceCrumbs } from "@/lib/nav-core";
 import { loadFleet } from "@/lib/project-data";
@@ -69,6 +71,8 @@ export default async function DeploymentPage({ params, searchParams }: { params:
   const facts = d ? deploymentFacts(d, now) : undefined;
   const actions = d ? deploymentActions(d, { canDeploy: records.canDeploy, latest: service?.last_deployment?.id === d.id, previousVersion: service?.previous_version, otherEnvironments: targets.map((t) => t.env) }) : [];
   const failedStep = job?.steps.find((s) => s.view.tone === "danger");
+  // The containers of the roll out, as the agent recorded them: none for another kind or a deployment made before it did.
+  const rollout = job?.key === "rollout" && d ? rolloutView(d) : undefined;
   const servers = [...new Set(pipeline.jobs.map((j) => j.serverId).filter((s): s is string => s !== undefined))];
 
   const hrefOf = (j: Job): string => {
@@ -133,6 +137,8 @@ export default async function DeploymentPage({ params, searchParams }: { params:
         )}
 
         <PipelineJobs jobs={pipeline.jobs} current={job?.key} hrefOf={hrefOf} />
+
+        {rollout && <RolloutPanel view={rollout} />}
 
         {job && (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">

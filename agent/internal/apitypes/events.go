@@ -18,7 +18,7 @@ const (
 	EventResync EventType = "resync"
 	// EventDeploymentCreated: a deployment was created.
 	EventDeploymentCreated EventType = "deployment.created"
-	// EventDeploymentUpdated: a deployment changed status or step.
+	// EventDeploymentUpdated: a deployment changed status or step, or its roll out moved.
 	EventDeploymentUpdated EventType = "deployment.updated"
 	// EventDeploymentFinished: a deployment reached a final status.
 	EventDeploymentFinished EventType = "deployment.finished"
