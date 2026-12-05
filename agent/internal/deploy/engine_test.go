@@ -688,7 +688,7 @@ func TestPromotionDeploysTheSameVersionElsewhere(t *testing.T) {
 }
 
 // The dashboard keeps its lists current from the server's stream: a deployment is there from its creation to its end, under
-// the types and with the data the contract names.
+// the types and with the data the contract names. In between, it is updated when it starts and as its roll out moves.
 func TestTheStreamTellsADeploymentFromItsCreationToItsEnd(t *testing.T) {
 	r := newRig(t, shopYAML(shopOpts{}))
 	d := r.deploy(webRef, Request{Tag: "v1"})
@@ -707,8 +707,8 @@ func TestTheStreamTellsADeploymentFromItsCreationToItsEnd(t *testing.T) {
 			t.Fatalf("%s: %v", e.Type, err)
 		}
 	}
-	if want := []string{"deployment.created", "deployment.updated", "deployment.finished"}; !slices.Equal(types, want) {
-		t.Fatalf("events %v, want %v", types, want)
+	if n := len(types); n < 3 || types[0] != "deployment.created" || types[n-1] != "deployment.finished" || slices.ContainsFunc(types[1:n-1], func(t string) bool { return t != "deployment.updated" }) {
+		t.Fatalf("events %v, want created, updated..., finished", types)
 	}
 	if last.ID != d.ID || last.Status != apitypes.DeploymentSucceeded || last.Version != webV1 || last.Project != "shop" || last.FinishedAt == nil {
 		t.Errorf("the last event says %+v", last)

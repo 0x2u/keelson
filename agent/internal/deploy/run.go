@@ -302,10 +302,7 @@ func (e *Engine) begin(r *Run, name string) {
 
 // end closes the running step of the record.
 func (e *Engine) end(r *Run, status, detail string) {
-	if len(detail) > 300 {
-		detail = detail[:300] + "…"
-	}
-	if err := e.st.EndStep(context.Background(), r.ID, status, detail, e.now()); err != nil {
+	if err := e.st.EndStep(context.Background(), r.ID, status, clip(detail), e.now()); err != nil {
 		e.log.Error("record a deployment step", "id", r.ID, "err", err)
 	}
 }

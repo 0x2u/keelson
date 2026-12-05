@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -58,6 +59,7 @@ func (c *containerActivator) activateReplace(ctx context.Context, r *Run) (Undo,
 		}
 	}
 
+	r.beginRollout(model.OrderStopFirst, old, hadOld, name, port)
 	u := &replaceUndo{c: c, r: r, name: name, prev: prev, old: old, hadOld: hadOld}
 	if hadOld {
 		// The serving container goes away from here until the new one is up or the old one is back.
@@ -74,6 +76,11 @@ func (c *containerActivator) activateReplace(ctx context.Context, r *Run) (Undo,
 			}
 			return nil, fmt.Errorf("rename %s: %w", old.Container, err)
 		}
+		// From here until the new container serves, nothing does: the gap a stop-first replacement accepts.
+		r.slotTo(r.Detail.Rollout.Previous, apitypes.SlotStopped)
+		r.rolloutMoved(apitypes.RolloutPrevStopped, 0, "")
+		r.trafficTo(apitypes.TrafficNone, 0)
+		r.rolloutMoved(apitypes.RolloutTrafficNone, 0, "")
 	}
 
 	t, err := c.startNew(hctx, r, spec, port)
@@ -95,6 +102,9 @@ func (c *containerActivator) activateReplace(ctx context.Context, r *Run) (Undo,
 	}
 	r.live = t
 	r.Detail.Container, r.Detail.HostPort = name, t.hostPort
+	r.trafficTo(apitypes.TrafficNew, 100)
+	r.slotTo(&r.Detail.Rollout.New, apitypes.SlotServing)
+	r.rolloutMoved(apitypes.RolloutTrafficNew, 100, "")
 	return u, nil
 }
 
@@ -126,10 +136,13 @@ func (u *replaceUndo) revert(ctx context.Context, cause error, beforeServing boo
 	cctx, cancel := cleanupContext(ctx)
 	defer cancel()
 	r.Log.Error("the new container failed: %v", cause)
+	r.newFailed(cause)
 	e.recordOutput(r.ID, u.name) // before the container goes: its output is the cause
 	if !u.hadOld {
 		if beforeServing {
-			u.c.removeContainer(cctx, r.Log, u.name, int(r.Container().Run.Stop().Seconds()))
+			if u.c.removeContainer(cctx, r.Log, u.name, int(r.Container().Run.Stop().Seconds())) {
+				r.rolloutMoved(apitypes.RolloutNewRemoved, 0, "")
+			}
 			return store.StatusFailed, cause
 		}
 		r.Log.Warn("nothing was serving before this version, so there is no previous version to go back to: %s stays", u.name)
@@ -137,15 +150,20 @@ func (u *replaceUndo) revert(ctx context.Context, cause error, beforeServing boo
 	}
 	if err := e.eng.Remove(cctx, u.name); err != nil && !docker.IsNotFound(err) {
 		r.Log.Warn("could not remove failed container %s: %v", u.name, err)
+	} else {
+		r.rolloutMoved(apitypes.RolloutNewRemoved, 0, "")
 	}
 	r.Log.Info("restoring previous container (%s)", u.old.Version)
 	rctx, cancelRestore := restoreContext(ctx, r.Container().Run)
 	defer cancelRestore()
 	if err := u.c.restorePrevious(rctx, r.Ref, r.Container().Run, r.Log, restoredName(r.Ref, u.old)); err != nil {
 		e.recordOutput(r.ID, u.name) // the restored container stays: its output tells why it did not come back
+		r.slotTo(r.Detail.Rollout.Previous, apitypes.SlotFailed)
+		r.rolloutMoved(apitypes.RolloutBackFailed, 0, err.Error())
 		return store.StatusRollbackFailed, fmt.Errorf("%v; rollback failed: %w", cause, err)
 	}
 	r.Log.Info("previous version restored and healthy")
+	r.trafficBack()
 	return store.StatusRolledBack, cause
 }
 
@@ -177,7 +195,7 @@ func (c *containerActivator) restorePrevious(ctx context.Context, ref model.Ref,
 	if err := e.eng.Start(ctx, name); err != nil {
 		return fmt.Errorf("start restored container: %w", err)
 	}
-	if err := e.waitStable(ctx, run.HealthSpec(), name); err != nil {
+	if err := e.waitStable(ctx, run.HealthSpec(), name, func(string) {}); err != nil {
 		return err
 	}
 	return c.fixState(ctx, ref, run, name)

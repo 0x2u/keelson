@@ -127,12 +127,16 @@ func utcOf(t *time.Time) *time.Time {
 	return &u
 }
 
-// Deployment is GET /v2/deployments/{id}: the summary with its steps and its approval.
+// Deployment is GET /v2/deployments/{id}: the summary with its steps, its approval and, for a container, its roll out.
 type Deployment struct {
 	DeploymentSummary
 	// Detail is JSON typed by the kind: for a container the image and its digest, for a static or files service the
-	// version identifier and the files, for a job the run, for a database the migration or the backup.
+	// version identifier and the files, for a job the run, for a database the migration or the backup. A container's roll
+	// out is not in it: it is Rollout.
 	Detail json.RawMessage `json:"detail,omitempty"`
+	// Rollout is how a container deployment puts its version into service, live while it runs; absent for another kind,
+	// before the activation and for a deployment made before the agent recorded it.
+	Rollout *Rollout `json:"rollout,omitempty"`
 	// CommittedAt is when the code was committed, for the lead time of a change; set by a caller that knows it.
 	CommittedAt *time.Time `json:"committed_at,omitempty"`
 	// Steps are the steps planned or reached, in order.

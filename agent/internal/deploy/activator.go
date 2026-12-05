@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -221,6 +223,9 @@ type Run struct {
 	produced map[string]string
 	// live is where the new container of a container service listens, once it is up: what the soak watches.
 	live target
+	// rolloutSaved is when the roll out (Detail.Rollout) was last written: its progress is written at most every
+	// rolloutEvery.
+	rolloutSaved time.Time
 }
 
 // Inputs are what a service is given at a deployment: its variables, and the fingerprint of the secrets and connections
@@ -254,4 +259,6 @@ type Detail struct {
 	// Container is the name of the container that serves after the deployment.
 	Container string `json:"container,omitempty"`
 	HostPort  int    `json:"host_port,omitempty"`
+	// Rollout is how the version was put into service, written as it goes (see rollout.go).
+	Rollout *apitypes.Rollout `json:"rollout,omitempty"`
 }

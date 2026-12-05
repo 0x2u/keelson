@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 )
@@ -46,8 +47,8 @@ func (e *Engine) pollEvery(h *model.Health) time.Duration {
 
 // waitStable waits until the container is fit to be probed. With a HEALTHCHECK in the image that means "healthy"; without
 // one (or with `health: {none: true}`, which ignores it) it means "has kept running for stable_after". A container that
-// exits, restarts or turns unhealthy fails at once.
-func (e *Engine) waitStable(ctx context.Context, h *model.Health, name string) error {
+// exits, restarts or turns unhealthy fails at once. look is told, at every look that does not fail, what it found.
+func (e *Engine) waitStable(ctx context.Context, h *model.Health, name string, look func(what string)) error {
 	ignoreImage := h.Probe().Kind == model.ProbeNone
 	deadline := e.now().Add(h.Wait())
 	var healthySince time.Time
@@ -68,16 +69,28 @@ func (e *Engine) waitStable(ctx context.Context, h *model.Health, name string) e
 			// An image with a HEALTHCHECK counts at its first healthy report, unless the file sets stable_after: it has to
 			// stay healthy that long.
 			if !h.StableAfterSet() {
+				look("healthy")
 				return nil
 			}
 			if healthySince.IsZero() {
 				healthySince = e.now()
 			}
-			if e.now().Sub(healthySince) >= h.Stable() {
+			held := e.now().Sub(healthySince)
+			if held >= h.Stable() {
+				look(fmt.Sprintf("healthy for %s", h.Stable()))
 				return nil
 			}
-		case (ignoreImage || st.Health == "") && st.StartedAt != nil && e.now().Sub(*st.StartedAt) >= h.Stable():
-			return nil
+			look(fmt.Sprintf("healthy for %s of %s", held.Round(time.Second), h.Stable()))
+		case !ignoreImage && st.Health != "":
+			look("the image's health check says " + st.Health)
+		case st.StartedAt != nil:
+			// A container found long up (adopted, or a slow first look) is said to be up stable_after, not for how long.
+			up := e.now().Sub(*st.StartedAt)
+			if up >= h.Stable() {
+				look(fmt.Sprintf("running for %s", h.Stable()))
+				return nil
+			}
+			look(fmt.Sprintf("running for %s of %s", up.Round(time.Second), h.Stable()))
 		}
 		if !e.now().Before(deadline) {
 			return fmt.Errorf("container not healthy after %s", h.Wait())
@@ -142,6 +155,10 @@ func (e *Engine) probe(ctx context.Context, r *Run, t target) error {
 		return nil
 	}
 
+	// The probe is the last check of the new container's health (startNew planned it); it is named once its address is known.
+	checks := r.Detail.Rollout.Health.Checks
+	c := &checks[len(checks)-1]
+	c.Name, c.Status = what, apitypes.RolloutRunning
 	deadline := e.now().Add(h.Wait())
 	failures := 0
 	var last error
@@ -150,12 +167,15 @@ func (e *Engine) probe(ctx context.Context, r *Run, t target) error {
 		err := attempt(actx)
 		cancel()
 		if err == nil {
+			r.looked(c, apitypes.RolloutPassed, "passes")
 			r.Log.Info("health check %s passes", what)
 			return nil
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		r.looked(c, apitypes.RolloutRunning, err.Error())
+		r.rolloutProgress()
 		last = err
 		failures++
 		if (h != nil && h.Retries != nil && failures >= *h.Retries) || !e.now().Before(deadline) {

@@ -2,7 +2,7 @@
   "api": "v2",
   "config_hash": "<hash>",
   "labels": {},
-  "last_event_seq": 7,
+  "last_event_seq": 11,
   "name": "node-a",
   "read_only": false,
   "schema": 2,
