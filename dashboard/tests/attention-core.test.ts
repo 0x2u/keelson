@@ -62,6 +62,14 @@ describe("deployments that went wrong", () => {
     expect(item.actions[0].href).toBe("/deployments/d1");
   });
 
+  it("says a service once: the failed deployment that degraded it, or the service when it is down", () => {
+    const degraded = items(withService({ state: "degraded", state_reason: "the deployment of v2 was rolled back", last_deployment: deployment({ status: "rolled_back", error: "unhealthy" }) }));
+    expect(degraded.map((i) => i.kind)).toEqual(["deployment"]);
+    expect(degraded[0].actions.map((a) => a.label)).toEqual(["Deployment", "Service"]);
+    const down = items(withService({ state: "down", state_reason: "connection refused", last_deployment: deployment({ status: "failed", error: "unhealthy" }) }));
+    expect(down.map((i) => [i.kind, i.severity])).toEqual([["service", "critical"]]);
+  });
+
   it("flags a rolled back deployment as a warning and a failed rollback as critical", () => {
     expect(items(last({ status: "rolled_back", error: "unhealthy" }))[0]).toMatchObject({ severity: "warning", message: "Deploy of shop/web v2 was rolled back: unhealthy" });
     const notRestored = items(last({ status: "rollback_failed" }))[0];

@@ -5,9 +5,11 @@ import { Version } from "@/components/deployments/Version";
 import { KIND_LABEL } from "@/components/projects/project-model";
 import { StageEditButton, type EditableStage } from "@/components/projects/StageEditor";
 import { Badge, StatusDot } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { RelativeTime } from "@/components/ui/time";
 import type { StepPlan } from "@/contract/types";
+import { projectTabHref } from "@/lib/nav-core";
 import type { ServicePipeline, Stage } from "@/lib/project-pipeline-core";
 import type { ServiceSource } from "@/lib/stage-edit-core";
 import { cn } from "@/lib/utils";
@@ -25,7 +27,8 @@ const EDITABLE: Partial<Record<Stage["key"], EditableStage>> = { trigger: "trigg
 /**
  * The pipeline of each service, one card per service and environment: its stages side by side as the file sets them up
  * (what starts it, where and with what it builds, the steps around the roll out, the hosts it serves), each closed by how
- * it went the last time, which opens that job of that run. With `edit`, a pencil on a stage opens its form.
+ * it went the last time, which opens that job of that run. With `edit`, a pencil on a stage opens its form; the one of
+ * Live opens the Routes tab on the routes of the service (on the form of a new one when it has none).
  */
 export function ServicePipelines({ pipelines, hrefOf, editHref, edit }: { pipelines: readonly ServicePipeline[]; hrefOf: (p: ServicePipeline) => string; editHref: (line?: number) => string; edit?: PipelineEdit }) {
   return (
@@ -33,6 +36,15 @@ export function ServicePipelines({ pipelines, hrefOf, editHref, edit }: { pipeli
       {pipelines.map((p) => {
         const source = edit?.sourceOf(p);
         const pencil = (key: Stage["key"]): ReactNode => {
+          if (edit && key === "live") {
+            return (
+              <Button asChild variant="ghost" size="icon-xs">
+                <Link href={`${projectTabHref(edit.project, "routes")}?${new URLSearchParams({ server: edit.serverId, service: p.service, env: p.env })}`} aria-label={`Edit the routes of ${p.service}`} title="Edit the routes">
+                  <PencilIcon />
+                </Link>
+              </Button>
+            );
+          }
           const stage = EDITABLE[key];
           return edit && source && stage ? <StageEditButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} stage={stage} source={source} /> : undefined;
         };

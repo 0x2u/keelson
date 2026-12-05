@@ -56,9 +56,16 @@ function EnvRow({ env, cell }: { env: string; cell: MatrixCell }) {
             ) : (
               <span className="text-[13px] text-muted">{cell.view.label}</span>
             )}
+            {cell.moreVersions > 0 && <span className="shrink-0 text-xs text-muted">+{cell.moreVersions}</span>}
             {cell.at && cell.version !== null && <RelativeTime at={cell.at} className="relative z-10 ml-auto shrink-0 rounded-sm text-xs whitespace-nowrap text-faint outline-none focus-visible:ring-2 focus-visible:ring-accent" />}
           </p>
-          {cell.cause !== null && <p className={cn("mt-1 text-xs leading-5 [overflow-wrap:anywhere]", CAUSE[cell.view.tone] ?? "text-muted")}>{cell.cause}</p>}
+          {cell.others !== null && <p className="mt-1 text-xs text-faint">and {cell.others}</p>}
+          {cell.cause !== null && (
+            // Two lines at most, so that cards keep one height; the whole cause is in the tooltip and on the project's page.
+            <p title={cell.cause} className={cn("mt-1 line-clamp-2 text-xs leading-5 [overflow-wrap:anywhere]", CAUSE[cell.view.tone] ?? "text-muted")}>
+              {cell.cause}
+            </p>
+          )}
         </div>
       )}
     </li>

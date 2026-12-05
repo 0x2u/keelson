@@ -105,11 +105,13 @@ func main() {
 		err = enrollCodeCmd(ctx, args)
 	case "uninstall":
 		err = uninstallCmd(ctx, args)
-	// Hidden: what the backups of a sqlite database run in their throwaway container.
+	// Hidden: what the backups of a sqlite database, and the database explorer, run in their throwaway container.
 	case "sqlite-snapshot":
 		err = sqliteSnapshotCmd(ctx, args, os.Stdout)
 	case "sqlite-check":
 		err = sqliteCheckCmd(ctx, args, os.Stdout)
+	case "sqlite-explore":
+		err = sqliteExploreCmd(ctx, args, os.Stdout)
 	case "version":
 		fmt.Println(version)
 	case "-h", "--help", "help":

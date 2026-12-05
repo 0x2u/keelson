@@ -11,12 +11,15 @@ To put a service on `https://www.example.com`, a server needs a Caddy that Keels
 **1. A Caddy dedicated to Keelson.** The agent replaces its whole configuration on every change, so do not share it with anything else. It must own ports 80 and 443 and reach the host's loopback, where the agent publishes each version of a service. Run it natively (the admin API on `127.0.0.1:2019`, Caddy's default) or as a container on the host network:
 
 ```bash
+mkdir -p /var/log/caddy
 docker run -d --name caddy --restart unless-stopped --network host \
+  --log-opt max-size=10m --log-opt max-file=3 \
   -v caddy_data:/data -v caddy_config:/config \
+  -v /var/log/caddy:/var/log/caddy \
   caddy:2-alpine
 ```
 
-The volume keeps certificates across container replacement. Stop anything else listening on ports 80 and 443 first, and open them in the server's firewall. The admin API must stay on loopback.
+The volume keeps certificates across container replacement; `/var/log/caddy` is where the access log goes (see `access_log`), at the same path for Caddy and for the agent. Stop anything else listening on ports 80 and 443 first, and open them in the server's firewall. The admin API must stay on loopback.
 
 **2. A route** in the project file. `platform.proxy.admin` defaults to `http://127.0.0.1:2019`, so a Caddy on the same host needs no other key.
 
@@ -47,7 +50,7 @@ A route sends a host to one thing: services (`to`), a redirect or an address. Ro
 | `host` / `hosts` | The names the route answers for: lowercase letters, digits, `-` and dots. A leading `*.` makes a wildcard; an exact host wins over a wildcard. `{pr}` stands for the pull request number in a [preview](./previews.md). A route needs one of the two keys. |
 | `to` | A service name, or an ordered list of `static` and `files` services: the first that has the requested file answers. A container service answers alone: a list takes no container (use `paths` to put a container next to files). A `job` or `database` is refused. |
 | `paths` | Rules by path prefix, first match wins: `[{path: /api, to: api}]`. A path starts with `/` and matches itself and everything below it (`/api` matches `/api/users`, not `/apis`). The path is not stripped. Refines a route that has `to`; what no rule matches goes to `to`. |
-| `headers` | Headers set on every response of the route, errors included. |
+| `headers` | Headers set on every response of the route, errors included. A header the app sends too is replaced, not repeated. |
 | `tls.certificate` | The name of a certificate of `platform.proxy.certificates` to serve for these hosts. |
 | `redirect` | `{to, code}` answers every request with a redirect. `code` is 301, 302, 303, 307 or 308 (308 by default). In `to`, `{uri}` (path and query), `{path}`, `{query}` and `{host}` stand for parts of the request. |
 | `upstream` | An `http(s)` URL, host and port only, for something that is not a Keelson service (a program run by systemd, say). The `Host` header of the visitor is kept. |
@@ -111,7 +114,7 @@ platform:
     admin: http://127.0.0.1:2019     # Caddy's admin API (default)
     acme_email: ops@example.com      # optional: the contact the certificate authority uses
     # tls: internal                  # Caddy's local CA instead of a public one (development)
-    access_log: /data/access.log     # absolute path as Caddy sees it
+    access_log: /var/log/caddy/access.log   # the same path for Caddy and for the agent
     trusted_proxies: [173.245.48.0/20, 103.21.244.0/22]
     client_ip_header: CF-Connecting-IP
     certificates:
@@ -124,7 +127,7 @@ platform:
 | `admin` | `http://127.0.0.1:2019` | The `http(s)` URL of Caddy's admin API. |
 | `acme_email` | none | Contact address for the certificate authority. |
 | `tls` | empty | Empty for public certificates (ACME); `internal` for Caddy's own local CA. |
-| `access_log` | none | An absolute path, as Caddy sees it. Caddy writes one JSON line per request it serves; the entries are kept off Caddy's own output. |
+| `access_log` | none | An absolute path, the same for Caddy and on the host. Caddy writes one JSON line per request it serves (kept off Caddy's own output, rotated by Caddy at 100 MB); the agent reads it for the traffic of the services. |
 | `trusted_proxies` | none | Ranges (CIDR or plain IPs) of the proxies in front of this Caddy. Their headers are believed. |
 | `client_ip_header` | none | The header a trusted proxy puts the client in. Needs `trusted_proxies`. |
 | `certificates` | none | Certificates served as they are: `name` (lowercase letters, digits, `-`, `_`, unique), `cert_file` and `key_file` (PEM, absolute paths *as Caddy sees them*). |
@@ -133,7 +136,9 @@ platform:
 
 **Trusted proxies and the client address.** Behind a CDN, Caddy sees the CDN's address, not the visitor's. `trusted_proxies` lists the ranges whose headers Caddy believes, and `client_ip_header` names the header they put the client in. Every reverse proxy route then sends its upstream `X-Forwarded-For: <real client address>`, overwriting what the client wrote. A request from outside `trusted_proxies` is never believed. Without `trusted_proxies`, Caddy's own defaults apply. `access.allow` and the access log use the same address.
 
-**Access log.** With the container above, `/data` is the volume `caddy_data`, so a tool on the host (fail2ban, say) can read `/var/lib/docker/volumes/caddy_data/_data/access.log`. Each line has the client address Caddy worked out (`request.client_ip`), the method, host, URI and status. Filters for the JSON lines are in [`examples/fail2ban-caddy`](../examples/fail2ban-caddy/). Rotating the file is up to you.
+**Access log and traffic.** With `access_log`, Caddy writes a JSON line per request (the client address Caddy worked out in `request.client_ip`, the method, host, URI, status, duration and size) with mode `0644`; the directory, writable by root only, keeps it to the machine. The agent reads the file as it grows, at the same path on the host (with Caddy in a container, mount the directory at the same path, as above), and keeps per host and per minute the requests, the answers by status class, the bytes and the latency (p50, p95, p99), for 48 hours, then per hour for 30 days, with the latest 5xx answers. The dashboard shows it on the service page and the server's Traffic tab; `GET /v2/traffic` gives it. Caddy rolls the file at 100 MB; the agent follows it across a roll and a restart without counting a line twice. A tool on the host (fail2ban, say) can read the same file: filters for the JSON lines are in [`examples/fail2ban-caddy`](../examples/fail2ban-caddy/).
+
+**Traffic alerts.** `traffic.errors` is sent when a host answers at least `traffic_error_percent` (default 5) percent of its requests over 5 minutes with a 5xx, and has served at least `traffic_min_requests` (default 20) in that time; it is critical from 50 %. `traffic.recovered` follows once the share is under half the threshold. Both are in `notifications.thresholds` of the server file and need the access log. Requests for a host no route answers (scanners, stale names) never alert.
 
 **Static roots.** A `static` or `files` service is served from the agent's data directory, so Caddy must see that directory at the same path: with a container, mount it read-only. The image starts with a default configuration that serves a placeholder on port 80; the agent replaces it at startup.
 

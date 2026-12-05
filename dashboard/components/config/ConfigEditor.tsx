@@ -2,7 +2,7 @@
 
 import { CircleAlertIcon, CircleCheckIcon, FileDiffIcon, LoaderCircleIcon, LockIcon, SaveIcon, TriangleAlertIcon, Undo2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { toast } from "sonner";
+import { toastSaved } from "@/components/config/saved-toast";
 import { DiffView } from "@/components/config/DiffView";
 import { YamlEditor, type YamlEditorHandle } from "@/components/config/YamlEditor";
 import { ActionError, useOpAction } from "@/components/kit/actions";
@@ -220,7 +220,7 @@ export function ConfigEditor({
       (o) => {
         setBaseHash(o.hash);
         setExternal(false);
-        toast.success(savedText({ unchanged: o.unchanged, version: o.version, warnings: o.issues.filter((i) => i.severity !== "error").length }));
+        toastSaved(o, savedText({ unchanged: o.unchanged, version: o.version, warnings: o.issues.filter((i) => i.severity !== "error").length }), null);
       },
     );
   }

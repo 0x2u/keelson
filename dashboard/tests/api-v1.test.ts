@@ -601,6 +601,42 @@ describe("writes", () => {
     expect(JSON.stringify(store.recentAudit(500))).not.toContain(value);
   });
 
+  it("brings the builder's copy of a project's file along (build.on), and says so when it already differed", async () => {
+    const builder = await FakeAgent.start({ name: "builder" });
+    const builderId = servers.createServer({ name: "builder", url: builder.url, token: builder.token, deploySecret: builder.deploySecret });
+    const { refreshServer } = await import("@/lib/fleet-cache");
+    const web = alpha.find("shop", "web");
+    const same = { content: "name: shop\nservices:\n  web:\n    image: shop\n", version: 1 };
+    alpha.state.configs.projects.shop = { ...same };
+    builder.state.configs.projects.shop = { ...same };
+    web.build_on = "builder";
+    try {
+      await refreshServer(alphaId, [{ kind: "all" }]);
+      const { token } = mint({ scope: "config" });
+      const url = `servers/${alphaId}/projects/shop/config`;
+      const before = await json<{ hash: string }>(await get(url, token));
+      const patched = await call("PATCH", url, token, { body: { ops: [{ op: "set", path: "services.web.image", value: "shop:2" }], base_hash: before.hash } });
+      expect(patched.status).toBe(200);
+      const written = await json<{ hash: string; content: string; issues: { code?: string }[] }>(patched);
+      expect(written.issues.filter((i) => i.code === "copy_not_followed")).toEqual([]);
+      expect(builder.state.configs.projects.shop.content).toBe(written.content);
+
+      // The builder's copy changed meanwhile: it is left as it is, and the write says so.
+      builder.state.configs.projects.shop = { content: `${written.content}# edited on the builder\n`, version: 9 };
+      const again = await json<{ hash: string; issues: { code?: string; message: string }[] }>(
+        await call("PATCH", url, token, { body: { ops: [{ op: "set", path: "services.web.image", value: "shop:3" }], base_hash: written.hash } }),
+      );
+      expect(again.issues.find((i) => i.code === "copy_not_followed")?.message).toBe(
+        "builder also holds this project (build.on) and its copy was not changed: it already differed before this change. Make it the same, or a build there uses the old file.",
+      );
+      expect(builder.state.configs.projects.shop.content).toContain("# edited on the builder");
+    } finally {
+      delete web.build_on;
+      servers.deleteServer(builderId);
+      await builder.close();
+    }
+  });
+
   it("shows the result of a write in the dashboard's own view of the server at once", async () => {
     const { token } = mint({ scope: "deploy" });
     const created = await json<Deployment>(await call("POST", deployPath(alphaId), token, { body: { tag: "v12" } }));

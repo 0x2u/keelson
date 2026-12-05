@@ -146,11 +146,17 @@ type ServerNotifications struct {
 	Cooldown   *Duration   `yaml:"cooldown"`
 }
 
-// Thresholds are the percentages and delays that raise a host alert.
+// Thresholds are the percentages and delays that raise a host or a traffic alert.
 type Thresholds struct {
 	DiskPercent   *int `yaml:"disk_percent"`
 	MemoryPercent *int `yaml:"memory_percent"`
 	CertWarnDays  *int `yaml:"cert_warn_days"`
+	// TrafficErrorPercent is the share of a host's requests answered with a 5xx, over 5 minutes, from which traffic.errors
+	// is raised (default 5). It needs the access log of platform.proxy.
+	TrafficErrorPercent *int `yaml:"traffic_error_percent"`
+	// TrafficMinRequests is how many requests a host must have served over those 5 minutes for its share of errors to
+	// count (default 20): a handful of failures on a quiet site says little.
+	TrafficMinRequests *int `yaml:"traffic_min_requests"`
 }
 
 // ObservedRef is a container the agent shows but does not manage.

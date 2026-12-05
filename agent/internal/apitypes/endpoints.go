@@ -183,6 +183,8 @@ var Endpoints = []Endpoint{
 	post("/services/{ref}/verify-key", "Prove that an age identity opens a backup.", of[VerifyKeyRequest](), of[KeyCheck]()),
 	post("/services/{ref}/clone", "Replace this database's data with a copy of another database's, with a safety backup first.", of[CloneRequest](), of[JobRun]()),
 	post("/services/{ref}/rotate-password", "Change the password of a managed database; the services that use it become stale.", of[RotatePasswordRequest](), of[RotatePasswordResult]()),
+	get("/services/{ref}/explore", "What the database server says of itself and of its tables, read in a read-only session.", of[DatabaseOverview]()),
+	post("/services/{ref}/explore/rows", "One page of the rows of a table, read-only, sensitive columns hidden unless revealed; audited.", of[ExploreRowsRequest](), of[ExploreRows]()),
 	get("/server/postgres", "The platform's shared PostgreSQL: its state and its managed databases.", of[PostgresStatus]()),
 	list[store.Proof, PageQuery]("/proofs", "The latest successful proofs: keys that opened a backup, restore tests, alerts that were delivered."),
 
@@ -198,6 +200,8 @@ var Endpoints = []Endpoint{
 
 	// ---- routes, proxy, observed
 	get("/server/proxy", "The reverse proxy: routes, drift, the generated configuration.", of[ProxyView]()),
+	get("/traffic", "What the proxy served, from its access log: requests, errors and latency per host over time, and the latest 5xx answers.", of[Traffic]()).
+		query(of[TrafficQuery]()),
 	list[RouteView, PageQuery]("/projects/{project}/routes", "The routes of a project, per environment."),
 	list[Observed, PageQuery]("/server/observed", "Containers on the server that Keelson shows and does not manage."),
 	post("/server/observed/{container}/adopt", "Write a service from the real state of an observed container and manage that container as it runs.", of[AdoptRequest](), of[AdoptResult]()),

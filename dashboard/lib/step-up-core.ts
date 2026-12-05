@@ -132,6 +132,11 @@ export function passwordRotation(database: string): StepUp {
   return need(`Rotating the password of ${database} changes a credential its services connect with.`);
 }
 
+/** The hidden columns of a database's table shown in clear: passwords, tokens, keys, card numbers. */
+export function dataReveal(database: string): StepUp {
+  return need(`Revealing hidden columns of ${database} shows values that look like secrets (passwords, tokens, keys).`);
+}
+
 /** Downloading a copy of the dashboard's own database. */
 export function dashboardCopy(): StepUp {
   return need("The copy holds every server's credentials (encrypted) and the sign-in data of this dashboard.");

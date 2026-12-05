@@ -71,7 +71,11 @@ func (c *containerActivator) build(ctx context.Context, r *Run) error {
 		return err
 	}
 	before := c.e.danglingImages(bctx)
-	ref, err := b.Build(bctx, req, func(level, msg string) { c.e.event(r.ID, level, "%s", msg) })
+	seen := &buildSeen{}
+	ref, err := b.Build(bctx, req, func(level, msg string) {
+		seen.note(level, msg)
+		c.e.event(r.ID, level, "%s", msg)
+	})
 	if err != nil {
 		return err
 	}
@@ -83,7 +87,7 @@ func (c *containerActivator) build(ctx context.Context, r *Run) error {
 	if err := c.e.st.RecordVersion(rctx, r.Ref, ref, store.OriginBuilt, c.e.now()); err != nil {
 		return fmt.Errorf("record the new version: %w", err)
 	}
-	c.e.removeOldBuildLeftovers(bctx, r.ID, before)
+	c.e.settleBuildLeftovers(bctx, r.ID, r.Ref.String(), before, seen)
 	r.Detail.Built = true
 	r.Detail.Digest = ""
 	return nil
@@ -126,47 +130,6 @@ func (c *containerActivator) digestOf(ctx context.Context, ref string) string {
 		}
 	}
 	return ""
-}
-
-// danglingImages are the ids of the untagged leaf images now on the engine; nil when they cannot be listed.
-func (e *Engine) danglingImages(ctx context.Context) map[string]bool {
-	imgs, err := e.eng.ListDanglingImages(ctx)
-	if err != nil {
-		return nil
-	}
-	out := make(map[string]bool, len(imgs))
-	for _, img := range imgs {
-		out[img.ID] = true
-	}
-	return out
-}
-
-// removeOldBuildLeftovers removes, after a successful build, the untagged images that were already there when it started:
-// the stages the builds before it left behind, which nothing needs. What this build left stays, because the next one
-// reuses its cached layers (a Next.js dependency install is minutes), and goes after that one. Without it every multi-stage
-// build keeps a few hundred megabytes for ever. The engine refuses to remove an image a container uses, and nothing is
-// forced. It never fails a build: what it cannot do is reported.
-func (e *Engine) removeOldBuildLeftovers(ctx context.Context, id string, before map[string]bool) {
-	if len(before) == 0 {
-		return
-	}
-	now := e.danglingImages(ctx)
-	removed := 0
-	for imgID := range before {
-		if !now[imgID] {
-			continue
-		}
-		switch err := e.eng.RemoveImage(ctx, imgID); {
-		case err == nil:
-			removed++
-		case errors.Is(err, docker.ErrImageInUse):
-		default:
-			e.event(id, "warn", "could not remove an image left by an earlier build: %v", err)
-		}
-	}
-	if removed > 0 {
-		e.event(id, "info", "removed %s left by earlier builds", plural(removed, "untagged image"))
-	}
 }
 
 func plural(n int, noun string) string {

@@ -47,7 +47,7 @@ func handlersOf(t *testing.T, srv map[string]any) []any {
 
 func TestConfigOfAPlainUpstreamIsExactlyWhatItWas(t *testing.T) {
 	got, _ := json.Marshal(mustBuild(t, Desired{Vhosts: []Vhost{app("a", "a.example.com", "127.0.0.1:1")}}))
-	want := `{"apps":{"http":{"servers":{"keelson":{"listen":[":443"],"routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:1"}]}],"match":[{"host":["a.example.com"]}],"terminal":true}]}}}}}`
+	want := `{"apps":{"http":{"grace_period":"5m","servers":{"keelson":{"listen":[":443"],"routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:1"}]}],"match":[{"host":["a.example.com"]}],"terminal":true}]}}}},"logging":{"logs":{"default":{"exclude":["admin.api"]}}}}`
 	if string(got) != want {
 		t.Errorf("an upstream-only configuration changed:\n got %s\nwant %s", got, want)
 	}
@@ -67,7 +67,7 @@ func TestFilesVhostRoute(t *testing.T) {
 	if len(handle) != 2 {
 		t.Fatalf("want the headers, then the files: %s", compact(handle))
 	}
-	if got := compact(handle[0]); got != `{"handler":"headers","response":{"set":{"X-Content-Type-Options":["nosniff"],"X-Frame-Options":["DENY"]}}}` {
+	if got := compact(handle[0]); got != `{"handler":"headers","response":{"deferred":true,"set":{"X-Content-Type-Options":["nosniff"],"X-Frame-Options":["DENY"]}}}` {
 		t.Errorf("the headers of the vhost come first: %s", got)
 	}
 	sub := handle[1].(map[string]any)
@@ -177,7 +177,7 @@ func TestSeveralFileSourcesAreTriedInOrderThenTheLastAnswers(t *testing.T) {
 func TestUpstreamVhostRoute(t *testing.T) {
 	v := Vhost{ID: "k", Hosts: []string{"keelson.example.com"}, Headers: map[string]string{"X-Robots-Tag": "noindex"}, Rules: []Rule{{Handler: Upstream{Address: "127.0.0.1:3100"}}}}
 	got := compact(server(t, Desired{Vhosts: []Vhost{v}})["routes"])
-	want := `[{"handle":[{"handler":"headers","response":{"set":{"X-Robots-Tag":["noindex"]}}},{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:3100"}]}],"match":[{"host":["keelson.example.com"]}],"terminal":true}]`
+	want := `[{"handle":[{"handler":"headers","response":{"deferred":true,"set":{"X-Robots-Tag":["noindex"]}}},{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:3100"}]}],"match":[{"host":["keelson.example.com"]}],"terminal":true}]`
 	if got != want {
 		t.Errorf("got %s\nwant %s", got, want)
 	}

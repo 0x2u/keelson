@@ -23,4 +23,6 @@ const (
 	EventAgentStarted              = "agent.started"
 	EventDashboardUnreachable      = "dashboard.unreachable"
 	EventDashboardRecovered        = "dashboard.recovered"
+	EventTrafficErrors             = "traffic.errors"
+	EventTrafficRecovered          = "traffic.recovered"
 )

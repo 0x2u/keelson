@@ -1,4 +1,4 @@
-import type { RolloutPlan, ServicePlan, ServiceView, SourceView, StepPlan, TriggerSummary } from "@/contract/types";
+import type { RolloutPlan, RouteView, ServicePlan, ServiceView, SourceView, StepPlan, TriggerSummary } from "@/contract/types";
 import type { JobKey, Pipeline } from "@/lib/pipeline-core";
 import { serviceStatus, type StatusView } from "@/lib/status-core";
 
@@ -43,6 +43,8 @@ export interface ServicePipeline {
   version?: string;
   /** Where the service's file starts, for the link to edit it. */
   line?: number;
+  /** A route sends traffic to it by name (`to`): its roll out is blue/green unless the file says otherwise. */
+  routed: boolean;
   stages: Stage[];
 }
 
@@ -104,13 +106,43 @@ function rolloutFacts(r: RolloutPlan | undefined, plan: ServicePlan, kind: Servi
 /** The href of a job of the last pipeline. */
 export const jobHref = (pipelineHref: string, key: JobKey): string => `${pipelineHref}${pipelineHref.includes("?") ? "&" : "?"}job=${key}`;
 
+const LOOPBACK: Record<string, true> = { "127.0.0.1": true, localhost: true, "::1": true, "[::1]": true };
+
+/**
+ * Whether a route's upstream is a port the service publishes on the server (`run.publish: [127.0.0.1:3140:3140]` and
+ * `upstream: http://127.0.0.1:3140`): such a route reaches the service though it does not name it. A port published on
+ * every address (no address, 0.0.0.0) answers on the loopback too.
+ */
+export function upstreamReaches(upstream: string, published: readonly string[]): boolean {
+  let url: URL;
+  try {
+    url = new URL(upstream);
+  } catch {
+    return false;
+  }
+  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+  return published.some((p) => {
+    const m = /^(?:(.+):)?(\d+):\d+(?:\/(?:tcp|udp))?$/.exec(p);
+    if (!m || m[2] !== port) return false;
+    const address = m[1] ?? "0.0.0.0";
+    return url.hostname === address || (LOOPBACK[url.hostname] === true && (address === "0.0.0.0" || LOOPBACK[address] === true));
+  });
+}
+
+/** Whether a route of the service's environment sends traffic to it: by name (`to`, a path rule) or through its published port. */
+export function routeReaches(r: RouteView, s: ServiceView): boolean {
+  if (r.env !== s.env) return false;
+  if (r.to.includes(s.service) || r.paths.some((p) => p.to.includes(s.service))) return true;
+  return r.upstream !== undefined && upstreamReaches(r.upstream, s.plan?.rollout?.published ?? []);
+}
+
 /**
  * The pipeline of one service of one environment: its stages as configured, each with its last run when `last` (the
  * latest pipeline of the service, lib/pipeline-core) went through it. `undefined` for a job or a database. An agent older
  * than the plan (before 0.4) gives none: the stages are shown with what the service view says (where it builds, its
  * triggers, its hosts) and without the rest of the configuration.
  */
-export function servicePipeline(s: ServiceView, ctx: { server: string; source?: SourceView; last?: Pipeline; lastHref?: string; changedAt?: string }): ServicePipeline | undefined {
+export function servicePipeline(s: ServiceView, ctx: { server: string; source?: SourceView; last?: Pipeline; lastHref?: string; changedAt?: string; routes?: readonly RouteView[] }): ServicePipeline | undefined {
   if (s.kind === "job" || s.kind === "database") return undefined;
   const plan: ServicePlan = s.plan ?? { line: 0, steps: [], before_build: [], before_activate: [], after_activate: [], publish: [], ...(s.build_on ? { build: { on: s.build_on, database: false } } : {}) };
   const { last, lastHref } = ctx;
@@ -141,6 +173,8 @@ export function servicePipeline(s: ServiceView, ctx: { server: string; source?: 
     }),
   );
   const state = serviceStatus(s.state);
-  stages.push(stage("live", "Live", { hosts: s.hosts, facts: s.hosts.length === 0 ? ["No route"] : [], last: { view: state, ...(ctx.changedAt ? { at: ctx.changedAt } : {}) } }));
-  return { service: s.service, env: s.env, kind: s.kind, state, ...(s.version ? { version: s.version } : {}), ...(plan.line ? { line: plan.line } : {}), stages };
+  // The agent gives the hosts of the routes that name the service; one whose upstream is its published port reaches it too.
+  const hosts = [...new Set([...s.hosts, ...(ctx.routes ?? []).filter((r) => routeReaches(r, s)).flatMap((r) => r.hosts)])];
+  stages.push(stage("live", "Live", { hosts, facts: hosts.length === 0 ? ["No route"] : [], last: { view: state, ...(ctx.changedAt ? { at: ctx.changedAt } : {}) } }));
+  return { service: s.service, env: s.env, kind: s.kind, state, ...(s.version ? { version: s.version } : {}), ...(plan.line ? { line: plan.line } : {}), routed: s.hosts.length > 0, stages };
 }

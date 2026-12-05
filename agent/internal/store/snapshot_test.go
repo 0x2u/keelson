@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,7 +107,7 @@ func TestAnUpgradeOfAnExistingDatabaseKeepsTheOldOneBesideIt(t *testing.T) {
 	released := migrations
 	migrations = append(slices.Clone(released), `CREATE TABLE next (id INTEGER PRIMARY KEY);`)
 	t.Cleanup(func() { migrations = released })
-	if SchemaVersion() != 2 {
+	if SchemaVersion() != len(released)+1 {
 		t.Fatalf("schema version %d", SchemaVersion())
 	}
 
@@ -115,17 +116,17 @@ func TestAnUpgradeOfAnExistingDatabaseKeepsTheOldOneBesideIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	kept := path + ".before-upgrade-from-v1"
+	kept := fmt.Sprintf("%s.before-upgrade-from-v%d", path, len(released))
 	if n := countRows(t, kept, "SELECT count(*) FROM deployments"); n != 1 {
 		t.Errorf("the copy must hold the data as it was: %d", n)
 	}
-	if v := countRows(t, kept, "PRAGMA user_version"); v != 1 {
+	if v := countRows(t, kept, "PRAGMA user_version"); v != len(released) {
 		t.Errorf("the copy must keep the old schema, so that the previous agent can use it: version %d", v)
 	}
 	if n := countRows(t, path, "SELECT count(*) FROM next"); n != 0 {
 		t.Errorf("the upgrade ran: %d", n)
 	}
-	if v, err := ReadSchemaVersion(path); err != nil || v != 2 {
+	if v, err := ReadSchemaVersion(path); err != nil || v != len(released)+1 {
 		t.Errorf("version %d, %v", v, err)
 	}
 

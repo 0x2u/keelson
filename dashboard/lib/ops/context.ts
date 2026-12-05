@@ -1,4 +1,4 @@
-import type { Ref, SourceRef } from "@/contract/types";
+import type { ConfigOutcome, Issue, Ref, SourceRef } from "@/contract/types";
 import type { AgentClient } from "@/lib/agent";
 import type { Handoff } from "@/lib/handoff-core";
 import type { OpResult } from "@/lib/ops/result";
@@ -61,6 +61,12 @@ export interface OpsContext {
   sourceFor?: (ref: Ref, sha: string) => Promise<SourceRef | undefined>;
   /** Hands a commit of a service that builds on another server (`build.on`) to the server that builds it. */
   handoff?: HandoffHost;
+  /**
+   * Writes a write of a project's file that the agent accepted to the copies other servers hold because one builds for the
+   * other (`build.on`, lib/builder-copies.ts), and answers a warning for each that could not follow. Absent where nothing
+   * can (a test): the other copies are then left as they are.
+   */
+  followCopies?: (ctx: OpsContext, project: string, baseHash: string | undefined, written: ConfigOutcome, comment: string | undefined) => Promise<Issue[]>;
 }
 
 /** Refuses an operation the credential's scope does not cover, naming the scope it needs. */

@@ -21,6 +21,9 @@ type RetentionPolicy struct {
 	Stats time.Duration
 	// ServerEvents is how long the events of the server's stream are kept.
 	ServerEvents time.Duration
+	// TrafficMinutes and TrafficHours are how long the traffic of the proxy is kept per minute and per hour (the latest 5xx
+	// answers go with the hours): TrafficMinutesKept and TrafficHoursKept.
+	TrafficMinutes, TrafficHours time.Duration
 }
 
 // PruneResult counts the rows Prune deleted. The steps, log lines and approvals that went with deleted deployments are not
@@ -32,6 +35,7 @@ type PruneResult struct {
 	Stats        int64 `json:"stats"`
 	HostStats    int64 `json:"host_stats"`
 	ServerEvents int64 `json:"server_events"`
+	Traffic      int64 `json:"traffic"`
 }
 
 // inFlight are the statuses of a deployment that is not over: Prune never touches it nor its log.
@@ -85,6 +89,22 @@ func (s *Store) Prune(ctx context.Context, p RetentionPolicy, now time.Time) (Pr
 		if err := run(&out.ServerEvents, `DELETE FROM server_events WHERE time < ?`, ms(now.Add(-p.ServerEvents))); err != nil {
 			return out, fmt.Errorf("prune server events: %w", err)
 		}
+	}
+	if p.TrafficMinutes > 0 {
+		if err := run(&out.Traffic, `DELETE FROM traffic_minutes WHERE ts < ?`, ms(now.Add(-p.TrafficMinutes))); err != nil {
+			return out, fmt.Errorf("prune traffic: %w", err)
+		}
+	}
+	if p.TrafficHours > 0 {
+		var hours, errs int64
+		cutoff := ms(now.Add(-p.TrafficHours))
+		if err := run(&hours, `DELETE FROM traffic_hours WHERE ts < ?`, cutoff); err != nil {
+			return out, fmt.Errorf("prune traffic: %w", err)
+		}
+		if err := run(&errs, `DELETE FROM traffic_errors WHERE time < ?`, cutoff); err != nil {
+			return out, fmt.Errorf("prune traffic errors: %w", err)
+		}
+		out.Traffic += hours + errs
 	}
 	return out, nil
 }

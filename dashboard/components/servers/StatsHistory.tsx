@@ -38,7 +38,8 @@ export function Chart<P extends { time: string }>({
   from: number;
   to: number;
   gap: number;
-  range: Range;
+  /** Names the range in the chart's description ("24h"); the axis is laid out over [from, to]. */
+  range: string;
 }) {
   const s = shape(points, pick, from, to, max, WIDTH, HEIGHT, gap);
   const avg = points.reduce((sum, p) => sum + pick(p).avg, 0) / points.length;
@@ -70,7 +71,7 @@ export function Chart<P extends { time: string }>({
         <span className="pointer-events-none absolute top-0 left-0 -translate-y-1/2 rounded bg-surface pr-1.5 text-[11px] text-faint tabular">{format(max)}</span>
       </div>
       <div className="mt-2 flex justify-between text-[11px] text-faint">
-        <span>{ago(rangeSeconds(range))}</span>
+        <span>{ago((to - from) / 1000)}</span>
         <span>now</span>
       </div>
     </figure>

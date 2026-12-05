@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { DeploymentList } from "@/components/service/DeploymentList";
 import { HandoffNotice } from "@/components/service/HandoffNotice";
 import { serviceTabHref } from "@/components/service/nav";
@@ -7,6 +8,7 @@ import { HeaderActions } from "@/components/service/header-actions";
 import { servicePage } from "@/components/service/service-page";
 import { ServiceLive } from "@/components/service/ServiceLive";
 import { ServingCard } from "@/components/service/ServingCard";
+import { TrafficSkeleton, TrafficView } from "@/components/traffic/TrafficView";
 import { Callout, EmptyState } from "@/components/ui/feedback";
 import { Card } from "@/components/ui/card";
 import { ICONS } from "@/components/ui/icons";
@@ -16,7 +18,9 @@ import { handoffForPage } from "@/lib/handoff";
 import { noticeOf } from "@/lib/handoff-core";
 import { activityHref } from "@/lib/nav-core";
 import { loadCapabilities, loadServiceDeployments } from "@/lib/project-data";
+import { serverTraffic } from "@/lib/server-data";
 import { deploymentRail, healthProbe } from "@/lib/service-view-core";
+import { parseTrafficRange } from "@/lib/traffic-core";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +42,7 @@ export default function ServicePage({ params, searchParams }: { params: Params; 
     const notice = noticeOf(handoff, generatedAt);
     const server = Array.isArray(query.server) ? query.server[0] : query.server;
     const configHref = serviceTabHref(ref, "configuration", server);
+    const trafficRange = parseTrafficRange(query.traffic);
     return {
       actions: <HeaderActions ctx={ctx} deployments={deployments} />,
       children: (
@@ -71,6 +76,17 @@ export default function ServicePage({ params, searchParams }: { params: Params; 
               </Card>
             )}
           </Section>
+          {view.hosts.length > 0 && (
+            <Suspense key={trafficRange} fallback={<TrafficSkeleton />}>
+              <TrafficView
+                traffic={serverTraffic(serverId, trafficRange, refKey(ref))}
+                range={trafficRange}
+                href={(r) => `${serviceTabHref(ref, "overview", server)}&traffic=${r}`}
+                hosts={view.hosts.length > 1}
+                description={`What the proxy served on ${view.hosts.join(", ")}, from its access log.`}
+              />
+            </Suspense>
+          )}
           {view.kind === "container" && (
             <Section title="Live" description="CPU, memory and network over the last minute, and the container's log as it is written.">
               <ServiceLive serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} />

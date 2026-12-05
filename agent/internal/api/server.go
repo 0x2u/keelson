@@ -113,6 +113,7 @@ func (s *Server) handlers() map[string]http.HandlerFunc {
 	s.databaseRoutes(h)
 	s.secretRoutes(h)
 	s.proxyRoutes(h)
+	s.trafficRoutes(h)
 	s.activityRoutes(h)
 	s.artifactRoutes(h)
 	return h
@@ -179,6 +180,12 @@ func (s *statusRecorder) WriteHeader(code int) {
 
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
+// slowRequest is how long a read may take before its line is worth reading.
+const slowRequest = 2 * time.Second
+
+// logRequests writes a line per request. The reads that went well are most of them (the dashboard follows every server
+// every few seconds): they are at DEBUG, so the journal keeps what is worth reading at INFO, a write, a refusal, a failure
+// or a slow answer.
 func (s *Server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -188,9 +195,14 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		if status == 0 {
 			status = http.StatusOK
 		}
-		s.log.Info("request",
+		took := time.Since(start)
+		level := slog.LevelInfo
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && status < 400 && took < slowRequest {
+			level = slog.LevelDebug
+		}
+		s.log.Log(r.Context(), level, "request",
 			"method", r.Method, "path", r.URL.Path, "status", status,
-			"duration", time.Since(start).Round(time.Millisecond).String(),
+			"duration", took.Round(time.Millisecond).String(),
 			"remote", r.RemoteAddr)
 	})
 }

@@ -71,8 +71,12 @@ export type MatrixCell =
   | {
       kind: "answered";
       view: StatusView;
-      /** What the environment serves ("v2", "web v2, worker v1"); null when nothing does. */
+      /** What its applications serve ("v2", "web v2, worker v1"), at most two of them; null when nothing does. */
       version: string | null;
+      /** How many more applications serve a version than `version` names. */
+      moreVersions: number;
+      /** Its other services in a few words ("1 database · 3 jobs"); null when it has none. */
+      others: string | null;
       /** When what serves last changed (ISO); null when unknown. */
       at: string | null;
       /** Why it is not fine, in one line ("Down: connection refused"); null when it is fine. */
@@ -134,7 +138,26 @@ const BADNESS = ["down", "degraded", "blocked", "stale", "unknown", "live", "sto
 function cellOf(e: ProjectEnvironment, silent: ReadonlyMap<string, number | null>, now: number): MatrixCell {
   if (silent.has(e.server.id)) return { kind: "silent", server: e.server.name, lastSeen: silent.get(e.server.id) ?? null };
   const view = environmentState(e, now);
-  return { kind: "answered", view, version: servingVersion(e), at: changedAt(e.services), cause: causeOf(e, view, now) };
+  return { kind: "answered", view, ...servedSummary(e), at: changedAt(e.services), cause: causeOf(e, view, now) };
+}
+
+/** The kinds a version is worth showing for on the overview: what visitors get. A job's or a database's is a timestamp. */
+const APPLICATION_KINDS = new Set(["container", "static", "files"]);
+const SHOWN_VERSIONS = 2;
+
+/**
+ * What an environment serves, short enough for a card of the overview whatever the number of its services: the versions of
+ * its applications (two at most, the rest counted), and its other services by kind. An environment of jobs only shows theirs.
+ */
+function servedSummary(e: ProjectEnvironment): { version: string | null; moreVersions: number; others: string | null } {
+  const apps = e.services.filter((s) => APPLICATION_KINDS.has(s.kind));
+  const rest = e.services.filter((s) => !APPLICATION_KINDS.has(s.kind));
+  if (apps.length === 0) return { version: servingVersion(e), moreVersions: 0, others: null };
+  const shown = servingVersion({ ...e, services: apps.slice(0, SHOWN_VERSIONS) });
+  const counts = new Map<string, number>();
+  for (const s of rest) counts.set(s.kind, (counts.get(s.kind) ?? 0) + 1);
+  const others = [...counts].map(([kind, n]) => `${n} ${n === 1 ? kind : `${kind}s`}`).join(" · ");
+  return { version: shown, moreVersions: Math.max(0, apps.filter((s) => s.version !== undefined).length - SHOWN_VERSIONS), others: others || null };
 }
 
 const problemCell = (c: MatrixCell): boolean => c.kind === "silent" || c.cause !== null;

@@ -210,8 +210,11 @@ function serviceItems(s: ServerSnapshot, now: number): AttentionItem[] {
   for (const p of s.projects) {
     for (const svc of p.services) {
       if (!svc.enabled || svc.state === "stopped") continue;
-      out.push(...stateItem(s, svc), ...runItems(s, svc));
-      if (svc.last_deployment) out.push(...deploymentItem(s, svc, svc.last_deployment, now));
+      // One line per service: a failed deployment usually is why it is degraded, and both lines link to both pages. The
+      // deployment says more (which version, what failed); a service that is down is more urgent than how it got there.
+      const state = stateItem(s, svc);
+      const deployment = svc.last_deployment ? deploymentItem(s, svc, svc.last_deployment, now) : [];
+      out.push(...(deployment.length > 0 && state[0]?.severity !== "critical" ? deployment : state), ...runItems(s, svc));
     }
   }
   return out;

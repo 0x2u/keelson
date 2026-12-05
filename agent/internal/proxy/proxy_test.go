@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -201,16 +202,19 @@ func TestBuildConfigWritesAnAccessLogOnlyWhenAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := got.Apps.HTTP.Servers["keelson"].Logs["default_logger_name"]
-	if d := got.Logging.Logs["default"]; len(d.Exclude) != 1 || d.Exclude[0] != "http.log.access."+name {
-		t.Errorf("Caddy's default logger must not take the access entries as well: %s", b)
+	if d := got.Logging.Logs["default"]; !slices.Equal(d.Exclude, []string{"admin.api", "http.log.access." + name}) {
+		t.Errorf("Caddy's default logger must take neither the access entries nor the admin API's: %s", b)
 	}
 	l, ok := got.Logging.Logs[name]
 	if name == "" || !ok || l.Writer["output"] != "file" || l.Writer["filename"] != "/data/access.log" || l.Encoder["format"] != "json" || len(l.Include) != 1 || l.Include[0] != "http.log.access."+name {
 		t.Errorf("the server must name a logger that writes JSON lines to the file, and only collect that server's entries: %s", b)
 	}
 	none, _ := json.Marshal(mustBuild(t, Desired{}))
-	if strings.Contains(string(none), `"logging"`) || strings.Contains(string(none), `"logs"`) {
+	if strings.Contains(string(none), `"access"`) || strings.Contains(string(none), `"default_logger_name"`) {
 		t.Errorf("no access log unless asked: %s", none)
+	}
+	if !strings.Contains(string(none), `"logging":{"logs":{"default":{"exclude":["admin.api"]}}}`) {
+		t.Errorf("the admin API's requests (the agent's drift reads) must stay out of Caddy's own log: %s", none)
 	}
 }
 

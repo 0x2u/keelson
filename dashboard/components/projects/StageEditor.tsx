@@ -2,8 +2,8 @@
 
 import { PencilIcon, PlusIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
-import { toast } from "sonner";
 import { saveServiceStageAction } from "@/app/project-config-actions";
+import { toastSaved } from "@/components/config/saved-toast";
 import { DurationField, moveItem, ReorderButtons, SaveProblems, StringListField } from "@/components/config/FormParts";
 import { useOpAction } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
@@ -69,8 +69,8 @@ function StageDialog({ serverId, project, baseHash, stage, source, onDone }: { s
   const submit = () =>
     save.run(
       () => saveServiceStageAction(serverId, project, baseHash, { service: source.service, env: source.env }, TITLE[stage].toLowerCase(), ops),
-      () => {
-        toast.success(`${source.service}: ${TITLE[stage].toLowerCase()} saved`, { description: "A new version of the project's file is in Configuration." });
+      (o) => {
+        toastSaved(o, `${source.service}: ${TITLE[stage].toLowerCase()} saved`);
         onDone();
       },
     );

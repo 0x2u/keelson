@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { AgentClient } from "@/lib/agent";
 import { KEY_PROBLEM } from "@/lib/database-restore-core";
 import type { OpAuditEntry, OpScope, OpsContext } from "@/lib/ops/context";
-import { backupDatabase, cloneDatabase, restoreDatabase, restoreTest, restoreTestStatus, rotatePassword, verifyKey } from "@/lib/ops/databases";
+import { backupDatabase, cloneDatabase, exploreRows, restoreDatabase, restoreTest, restoreTestStatus, rotatePassword, verifyKey } from "@/lib/ops/databases";
 import { FakeAgent } from "./fake-agent";
 import { ago, MIN, service } from "./fixtures";
 
@@ -239,5 +239,26 @@ describe("rotatePassword", () => {
 
   it("brings the agent's refusal back: a database that is not managed has no password to rotate", async () => {
     expect(await rotatePassword(ctx(), { ref: at("external"), confirm: "shop/external@production" })).toMatchObject({ ok: false, error: { code: "conflict" } });
+  });
+});
+
+describe("exploreRows", () => {
+  it("reads a page signed, hides the secrets, and audits the table and the filter's column but never its value", async () => {
+    const r = await exploreRows(ctx({ scope: "deploy" }), { ref: db, request: { table: "customers", filter: { column: "email", op: "contains", value: "client12@" } } });
+    expect(r.ok && r.value.rows.map((row) => row[1].value)).toEqual(["client12@example.fr"]);
+    expect(r.ok && r.value.rows[0][4]).toEqual({ hidden: true });
+    expect(fake.requests.at(-1)).toMatchObject({ method: "POST", path: "/v2/services/shop%2Fdb%40production/explore/rows" });
+    expect(audits.at(-1)).toMatchObject({ event: "database_read" });
+    expect(auditText()).toContain("customers where email contains");
+    expect(auditText()).not.toContain("client12@");
+  });
+
+  it("needs the deploy scope: a read token never reads data", async () => {
+    expect(await exploreRows(ctx({ scope: "read" }), { ref: db, request: { table: "customers" } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(fake.requests).toEqual([]);
+  });
+
+  it("answers an unknown table as the agent does", async () => {
+    expect(await exploreRows(ctx(), { ref: db, request: { table: "nope" } })).toMatchObject({ ok: false, error: { code: "not_found" } });
   });
 });

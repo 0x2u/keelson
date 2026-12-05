@@ -90,7 +90,9 @@ func buildConfig(d Desired) map[string]any {
 	// redirect.
 	server["listen"] = []any{":443"}
 
-	apps := map[string]any{"http": map[string]any{"servers": map[string]any{serverName: server}}}
+	// A reload (each switch of a blue/green deployment is one) lets the connections of the configuration it replaces finish
+	// for gracePeriod, then closes them: without it an old instance of the server lives as long as a stream it holds.
+	apps := map[string]any{"http": map[string]any{"grace_period": gracePeriod, "servers": map[string]any{serverName: server}}}
 
 	// Without an issuer Caddy uses its defaults (public ACME CA, no contact).
 	var issuer map[string]any
@@ -120,21 +122,29 @@ func buildConfig(d Desired) map[string]any {
 		apps["tls"] = tls
 	}
 	out := map[string]any{"apps": apps}
+	// The agent reads the live configuration from the admin API every few seconds to find a drift: Caddy logs each of those
+	// requests, thousands a day, in its own output (the container's log). They say nothing, so the default logger leaves them.
+	logs := map[string]any{"default": map[string]any{"exclude": []any{"admin.api"}}}
 	if p.AccessLog != "" {
 		// The logger the server names below: its name decides where its entries go. Caddy's default logger takes whatever no
-		// other one claims, so the access entries are excluded from it: otherwise every request is also written to Caddy's
-		// own output (the container's log, which Docker keeps).
-		out["logging"] = map[string]any{"logs": map[string]any{
-			"default": map[string]any{"exclude": []any{"http.log.access." + accessLogger}},
-			accessLogger: map[string]any{
-				"writer":  map[string]any{"output": "file", "filename": p.AccessLog},
-				"encoder": map[string]any{"format": "json"},
-				"include": []any{"http.log.access." + accessLogger},
-			},
-		}}
+		// other one claims, so the access entries are excluded from it too: otherwise every request is also written to Caddy's
+		// own output.
+		logs["default"] = map[string]any{"exclude": []any{"admin.api", "http.log.access." + accessLogger}}
+		logs[accessLogger] = map[string]any{
+			// The agent, which is not root, reads the file for the traffic of the services: Caddy's 0600 would keep it out.
+			// The directory is what keeps the others out (see docs/reference/proxy.md).
+			"writer":  map[string]any{"output": "file", "filename": p.AccessLog, "mode": "0644"},
+			"encoder": map[string]any{"format": "json"},
+			"include": []any{"http.log.access." + accessLogger},
+		}
 	}
+	out["logging"] = map[string]any{"logs": logs}
 	return out
 }
+
+// gracePeriod is how long the connections of a replaced configuration may go on: well beyond the drain of a deployment,
+// short enough that the instances a day of deployments replaces do not pile up.
+const gracePeriod = "5m"
 
 // serverName is the Caddy HTTP server the agent owns.
 const serverName = "keelson"

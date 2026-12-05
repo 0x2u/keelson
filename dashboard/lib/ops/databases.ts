@@ -1,4 +1,4 @@
-import type { JobRun, KeyCheck, Ref, RestoreStarted, RestoreTest, RestoreTestStarted, RotatePasswordResult } from "@/contract/types";
+import type { ExploreRows, ExploreRowsRequest, JobRun, KeyCheck, Ref, RestoreStarted, RestoreTest, RestoreTestStarted, RotatePasswordResult } from "@/contract/types";
 import { refKey } from "@/lib/agent-core";
 import { keyInput, TARGET_PATTERN } from "@/lib/database-restore-core";
 import { audited } from "@/lib/ops/audit";
@@ -255,4 +255,24 @@ export async function restoreTestStatus(ctx: OpsContext, input: RestoreTestStatu
   } catch (err) {
     return fromError(err);
   }
+}
+
+/**
+ * Reads one page of a table of the database, read-only. It needs the deploy scope: it shows data, which a read token never
+ * does. The dashboard's log gets the table, the filter's column and whether hidden columns were revealed, never the filter's
+ * value (an address, a name).
+ */
+export async function exploreRows(ctx: OpsContext, input: { ref: Ref; request: ExploreRowsRequest }): Promise<OpResult<ExploreRows>> {
+  const q = input.request;
+  const what = `${subjectOf(input.ref)} ${q.schema ? `${q.schema}.` : ""}${q.table}${q.filter ? ` where ${q.filter.column} ${q.filter.op}` : ""}${q.reveal ? ", hidden columns revealed" : ""}`;
+  return audited(ctx, "database_read", what, async () => {
+    const refused = requireScope(ctx, "deploy");
+    if (refused) return refused;
+    if (!q.table) return invalid("table", "Say which table to read.");
+    try {
+      return ok(await ctx.agent.send("POST /v2/services/{ref}/explore/rows", { params: { ref: refKey(input.ref) }, body: q }));
+    } catch (err) {
+      return fromError(err);
+    }
+  });
 }

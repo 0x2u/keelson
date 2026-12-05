@@ -1,7 +1,7 @@
-// Package sqlitesnap takes consistent copies of SQLite databases and checks them. It is what the hidden agent commands
-// `sqlite-snapshot` and `sqlite-check` run, inside the throwaway container of a backup, a restore test or a probe: the agent
-// binary is static, so it runs in any image, and the database file is reached through a mount the agent itself could not
-// read.
+// Package sqlitesnap takes consistent copies of SQLite databases, checks them, and reads them for the database explorer.
+// It is what the hidden agent commands `sqlite-snapshot`, `sqlite-check` and `sqlite-explore` run, inside the throwaway
+// container of a backup, a restore test, a probe or a read: the agent binary is static, so it runs in any image, and the
+// database file is reached through a mount the agent itself could not read.
 //
 // A snapshot is `VACUUM INTO` on a read-only connection: SQLite copies the database as one read transaction sees it, the
 // pages of its write-ahead log included, while the application keeps writing. The source is never written; the only files
@@ -161,9 +161,14 @@ func regular(file string) error {
 	return nil
 }
 
-// open opens a database file read-only, on one connection.
-func open(file string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", "file:"+uriPath(file)+"?mode=ro&_pragma=busy_timeout("+strconv.Itoa(busyTimeoutMS)+")")
+// open opens a database file read-only, on one connection, with the pragmas given ("query_only(1)") besides the busy
+// timeout.
+func open(file string, pragmas ...string) (*sql.DB, error) {
+	dsn := "file:" + uriPath(file) + "?mode=ro&_pragma=busy_timeout(" + strconv.Itoa(busyTimeoutMS) + ")"
+	for _, p := range pragmas {
+		dsn += "&_pragma=" + p
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/steps"
 	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
+	"github.com/0x2u/keelson/agent/internal/traffic"
 )
 
 const (
@@ -60,6 +61,7 @@ type stack struct {
 	dbs      *databases.Service
 	pg       *postgres.Manager
 	notifier *notify.Service
+	traffic  *traffic.Recorder
 	conns    connections
 
 	// hasProxy says the engine was made with a proxy driver: the platform.proxy section was there at the start.
@@ -208,6 +210,9 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	recorder := statshistory.New(docker.New(c.socket), s.st, c.log)
 	recorder.SampleHost(func() sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), c.dataDir, "/") }, s.st)
 	s.background(func() { recorder.Run(ctx) })
+	// What the proxy serves, from its access log when the server file names one; each host is put on its route's service.
+	s.traffic = traffic.New(traffic.Options{Path: func() string { return s.mgr.Current().Server.ProxyAccessLog() }, Hosts: s.engine.ServedHosts, Sink: s.st, Log: c.log})
+	s.background(func() { s.traffic.Run(ctx) })
 	// When the services went down and came back, as the alerts judge it, whether or not notifications are configured.
 	s.background(func() { notify.NewAvailabilityWatcher(s.engine, s.st, c.log).Run(ctx) })
 	s.background(func() { s.pruneLoop(ctx) })
@@ -256,6 +261,14 @@ func (s *stack) notifyHooks(ctx context.Context) notify.Hooks {
 		},
 		CertNames: func() []string { return notify.CertNames(s.mgr.Current()) },
 		CertProbe: notify.LocalCertProbe,
+		Traffic: func(ctx context.Context, since time.Time) ([]notify.TrafficCount, error) {
+			windows, err := s.st.TrafficWindows(ctx, since)
+			out := make([]notify.TrafficCount, len(windows))
+			for i, w := range windows {
+				out[i] = notify.TrafficCount{Host: w.Host, Ref: w.Ref, Requests: w.Requests, Errors: w.Errors}
+			}
+			return out, err
+		},
 	}
 }
 
@@ -275,11 +288,14 @@ func (s *stack) auditPreviewRemoval(r deploy.PreviewRemoval) {
 func (s *stack) pruneLoop(ctx context.Context) {
 	for {
 		p := s.mgr.Current().Server.RetentionPolicy()
-		res, err := s.st.Prune(ctx, store.RetentionPolicy{Deployments: p.Deployments, Logs: p.Logs, Stats: p.Stats, ServerEvents: p.Logs}, time.Now())
+		res, err := s.st.Prune(ctx, store.RetentionPolicy{
+			Deployments: p.Deployments, Logs: p.Logs, Stats: p.Stats, ServerEvents: p.Logs,
+			TrafficMinutes: store.TrafficMinutesKept, TrafficHours: store.TrafficHoursKept,
+		}, time.Now())
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("could not prune the history", "err", err)
 		} else if err == nil && res != (store.PruneResult{}) {
-			s.log.Info("pruned the history", "deployments", res.Deployments, "events", res.Events, "job_runs", res.JobRuns, "stats", res.Stats, "server_events", res.ServerEvents)
+			s.log.Info("pruned the history", "deployments", res.Deployments, "events", res.Events, "job_runs", res.JobRuns, "stats", res.Stats, "server_events", res.ServerEvents, "traffic", res.Traffic)
 		}
 		select {
 		case <-ctx.Done():
@@ -302,7 +318,7 @@ func (s *stack) apiDeps() api.Deps {
 	return api.Deps{
 		Version: s.cfg.version, Logger: s.log, DataDir: s.cfg.dataDir, DeploySecret: s.cfg.secret,
 		Store: s.st, Config: s.mgr, Secrets: s.sec,
-		Engine: s.engine, Docker: s.admin, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder,
+		Engine: s.engine, Docker: s.admin, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic,
 		OnConnectionsChanged: s.reloadConnections,
 		ProbeConnection:      probeConnection(s.conns, &http.Client{Timeout: probeTimeout}),
 	}

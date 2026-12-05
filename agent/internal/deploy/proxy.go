@@ -265,11 +265,17 @@ func (e *Engine) liveStates(ctx context.Context) ([]store.ServiceState, error) {
 			}
 			return nil, err
 		}
+		// The engine may have given a restarted container another host port: what the container publishes says where it
+		// listens. The file only names which of its ports to look for, and a file changed since the container started
+		// (another network, another port) describes the next deployment: until then the container keeps serving where it
+		// was recorded, rather than losing its route.
 		port := st.HostPort
-		if len(hostPortsOf(ct.Run)) == 0 && containerPort(ct) > 0 {
-			port = hostPortIn(det, containerPort(ct)) // the engine may have given a restarted container another port
+		if cp := containerPort(ct); len(hostPortsOf(ct.Run)) == 0 && cp > 0 {
+			if p := hostPortIn(det, cp); p != 0 {
+				port = p
+			}
 		}
-		if !det.State.Running || (st.HostPort != 0 && port == 0) {
+		if !det.State.Running {
 			e.log.Warn("a container of a service is not serving; its routes have no upstream", "service", st.Ref.String(), "container", st.Container)
 			continue
 		}
@@ -315,11 +321,12 @@ func (e *Engine) Reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Drift means the proxy lost what *this* agent had put there. Before the first apply of the process there is
-	// nothing to have lost: a proxy that serves something else is simply not configured yet.
+	// Drift means the proxy lost what *this* agent had put there: the live configuration is compared with the one applied
+	// last, not with the new one (a change of a file makes those differ, and that is no drift). Before the first apply of
+	// the process there is nothing to have lost: a proxy that serves something else is simply not configured yet.
 	hadApplied := e.px.appliedSet
 	same := hadApplied && reflect.DeepEqual(d, e.px.applied)
-	drifted := hadApplied && e.o.Proxy.Drifted(ctx, d)
+	drifted := hadApplied && e.o.Proxy.Drifted(ctx, e.px.applied)
 	if same && !drifted {
 		e.px.driftSince = time.Time{}
 		return nil

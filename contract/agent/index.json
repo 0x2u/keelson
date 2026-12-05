@@ -39,5 +39,6 @@
   "service-web-stats": "GET /v2/services/blog%2Fweb%40production/stats?range=24h",
   "system": "GET /v2/system",
   "system-disk": "GET /v2/system/disk",
-  "system-history": "GET /v2/system/history?range=24h"
+  "system-history": "GET /v2/system/history?range=24h",
+  "traffic": "GET /v2/traffic?range=1h"
 }

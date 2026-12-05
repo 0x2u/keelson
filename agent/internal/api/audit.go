@@ -39,6 +39,7 @@ var auditActions = map[string]string{
 	"POST /v2/services/{ref}/restore":                          "database.restore",
 	"POST /v2/services/{ref}/restore-test":                     "database.restore_test",
 	"POST /v2/services/{ref}/verify-key":                       "database.verify_key",
+	"POST /v2/services/{ref}/explore/rows":                     "database.read",
 	"POST /v2/services/{ref}/clone":                            "database.clone",
 	"POST /v2/services/{ref}/rotate-password":                  "database.rotate_password",
 	"PUT /v2/secrets":                                          "secrets.set", // secrets.unset when the request only removes names

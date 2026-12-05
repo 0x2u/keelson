@@ -69,14 +69,15 @@ func subroute(routes ...any) map[string]any {
 	return map[string]any{"handler": "subroute", "routes": routes}
 }
 
-// responseHeaders sets headers on every response. Caddy applies them when the response is written, so they also
-// reach what a later handler produces.
+// responseHeaders sets headers on every response. They are deferred: Caddy sets them when the response is written, after
+// the later handler (a reverse proxy copying the upstream's headers, a file server), so a route's value replaces the app's
+// instead of going out next to it.
 func responseHeaders(h map[string]string) map[string]any {
 	set := make(map[string]any, len(h))
 	for k, v := range h {
 		set[k] = []any{v}
 	}
-	return map[string]any{"handler": "headers", "response": map[string]any{"set": set}}
+	return map[string]any{"handler": "headers", "response": map[string]any{"set": set, "deferred": true}}
 }
 
 // allowOnly answers 403 to a client outside the ranges and lets the others through. The client is the one Caddy worked

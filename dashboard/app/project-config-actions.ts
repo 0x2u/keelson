@@ -7,12 +7,16 @@ import { projectHref } from "@/lib/nav-core";
 import { runOp } from "@/lib/ops/action";
 import { deleteProject, patchConfig, putConfig, restoreConfig, validateConfig } from "@/lib/ops/config";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
+import { projectDocument } from "@/lib/project-pipeline-data";
 import { getCredentials } from "@/lib/servers";
+import { serviceNames } from "@/lib/service-edit-core";
 import { requireSession } from "@/lib/session";
+import { isMap } from "@/lib/stage-edit-core";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
 
-// A project's file: the editor's check and save, the history, the declaration of a secret, the deletion of the project.
+// A project's file: the editor's check and save, the forms of its page, the history, the declaration of a secret, a new
+// service, the deletion of the project.
 
 const refreshing = (project: string) => ({ refresh: [{ kind: "project" as const, project }], paths: [projectHref(project)] });
 
@@ -84,4 +88,39 @@ export async function projectConfigVersionAction(serverId: string, project: stri
     if (err instanceof AgentError) return { ok: false, error: err.message };
     throw err;
   }
+}
+
+/**
+ * Saves a form of the Routes tab: the edits of one route (or its removal, or a new one) applied by path, on the `baseHash`
+ * the form was shown with. Only the project's routes and an environment's own routes can be reached this way: an insert
+ * adds to such a list, the other edits reach into one of its routes, never the list as a whole.
+ */
+export async function saveRoutesAction(serverId: string, project: string, baseHash: string, what: string, ops: Op[]): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  if (ops.length === 0) return refusal("Nothing to change.", "invalid");
+  const reaches = (o: Op) => {
+    const p = o.path;
+    const list = p[0] === "routes" ? 1 : p[0] === "environments" && typeof p[1] === "string" && p[2] === "routes" ? 3 : 0;
+    return list > 0 && (o.op === "insert" ? p.length === list : p.length > list && typeof p[list] === "number");
+  };
+  if (!ops.every(reaches)) return refusal("These edits reach beyond the routes.", "invalid");
+  const locked = await stepUpError(stepUp.configEdit(ops), `change the routes of ${project}`);
+  if (locked) return refusal(locked);
+  return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash, comment: `routes: ${what}, from the project page` }), refreshing(project));
+}
+
+/**
+ * Adds a service to the project's file: one `set` of `services.<name>`, on the `baseHash` the dialog was shown with. The
+ * name must be new: a service already written under it is refused here rather than replaced, since a set would overwrite it.
+ */
+export async function addServiceAction(serverId: string, project: string, baseHash: string, name: string, value: Record<string, unknown>): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  if (!isMap(value) || typeof value.kind !== "string") return refusal("A service needs a kind.", "invalid");
+  const file = await projectDocument(serverId, project);
+  if (!file) return refusal(`The file of ${project} cannot be read.`, "invalid");
+  if (serviceNames(file.doc).includes(name)) return refusal(`${project} already has a service named ${name}.`, "invalid");
+  const ops: Op[] = [{ op: "set", path: ["services", name], value }];
+  const locked = await stepUpError(stepUp.configEdit(ops), `add the service ${name} to ${project}`);
+  if (locked) return refusal(locked);
+  return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash, comment: `add ${value.kind} service ${name}, from the project page` }), refreshing(project));
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
+	"github.com/0x2u/keelson/agent/internal/traffic"
 )
 
 // MinTokenLength is the minimum accepted length of the bearer token and of the deploy secret.
@@ -72,6 +73,8 @@ type Deps struct {
 	Notifier Notifier
 	// Builds reports the build queue (*build.Builder); nil when the agent cannot build.
 	Builds interface{ QueueLength() int }
+	// Traffic says whether the proxy's access log is being read (*traffic.Recorder); nil reports it as not read.
+	Traffic interface{ Status() traffic.Status }
 
 	// OnConnectionsChanged is called, after the answer's state is written, when the secret half of a connection was
 	// written or deleted: the agent reloads what follows connections (notifications, jobs, the registries).
@@ -138,6 +141,8 @@ type Databases interface {
 	StartRestoreTest(ctx context.Context, req databases.RestoreTestRequest) (store.RestoreTest, error)
 	RestoreTests(ctx context.Context, ref model.Ref, limit int) ([]store.RestoreTest, error)
 	VerifyKey(ctx context.Context, ref model.Ref, identity, backup string) (databases.KeyCheck, error)
+	Explore(ctx context.Context, ref model.Ref) (apitypes.DatabaseOverview, error)
+	ExploreRows(ctx context.Context, ref model.Ref, q apitypes.ExploreRowsRequest) (apitypes.ExploreRows, error)
 }
 
 // Postgres is *postgres.Manager.

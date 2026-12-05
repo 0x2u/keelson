@@ -113,7 +113,7 @@ describe("project tabs", () => {
 
 describe("server tabs", () => {
   it("offers a machine that only builds its overview, system and settings", () => {
-    expect(serverTabs("s1").map((t) => t.id)).toEqual(["overview", "containers", "jobs", "databases", "proxy", "system", "observed", "config", "settings"]);
+    expect(serverTabs("s1").map((t) => t.id)).toEqual(["overview", "containers", "jobs", "databases", "proxy", "traffic", "system", "observed", "config", "settings"]);
     expect(serverTabs("s1", true).map((t) => t.href)).toEqual(["/servers/s1", "/servers/s1/system", "/servers/s1/settings"]);
     expect(activeServerTab("/servers/s1/observed", "s1")).toBe("observed");
     expect(activeServerTab("/servers/s1/jobs/nightly", "s1")).toBe("jobs");

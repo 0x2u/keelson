@@ -441,7 +441,7 @@ export function keyValueError(rows: KeyValueRow[], noun: string, keyPattern: Reg
 
 /**
  * A table of names and write-only values. Existing values arrive hidden and show as Set; removing a stored entry is
- * explicit and can be undone until the form is saved.
+ * explicit and can be undone until the form is saved. `masked` false shows the values as typed (a header is no secret).
  */
 export function KeyValueField({
   id,
@@ -455,6 +455,7 @@ export function KeyValueField({
   keyPlaceholder,
   keyList,
   addLabel,
+  masked = true,
 }: {
   id: string;
   label: string;
@@ -468,6 +469,7 @@ export function KeyValueField({
   keyPlaceholder?: string;
   keyList?: string;
   addLabel: string;
+  masked?: boolean;
 }) {
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
   const describedBy = describeField(id, Boolean(help), error)["aria-describedby"];
@@ -518,6 +520,7 @@ export function KeyValueField({
                 invalid={Boolean(error)}
                 describedBy={describedBy}
                 placeholder="Value"
+                masked={masked}
               />
               <Button
                 type="button"

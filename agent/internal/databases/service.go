@@ -168,6 +168,8 @@ type Service struct {
 	testing map[model.Ref]bool
 	backups map[model.Ref]int
 	closed  bool
+	// explorers bounds the reads of the database explorer that run at once: each is a container.
+	explorers chan struct{}
 }
 
 // state is what the last Reload gave: the database services of this server, in the order they were given.
@@ -200,6 +202,7 @@ func New(o Options) *Service {
 		user: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), agentBin: o.AgentBinary, sweepWait: defaultSweepWait,
 		majors: map[string]cached[int]{}, lives: map[string]cached[Live]{}, liveFlies: map[string]*liveFlight{},
 		restoring: map[model.Ref]bool{}, testing: map[model.Ref]bool{}, backups: map[model.Ref]int{},
+		explorers: make(chan struct{}, maxExplorers),
 	}
 	s.newDest = func(d model.Destination) (Destination, error) { return s.newDestination(d, hc) }
 	s.state.Store(&state{byRef: map[model.Ref]model.Instance{}})
@@ -627,6 +630,11 @@ func conn(db resolved, dbname string) []string {
 // says why. binds mount the staging directory. The password is the container's PGPASSWORD for the seconds the
 // command runs: it is in no argument and in no file.
 func (s *Service) pg(ctx context.Context, db resolved, image string, binds, cmd []string) ([]string, error) {
+	return s.throwaway(ctx, db, docker.ContainerSpec{Image: image, Env: pgEnv(db), Cmd: cmd, Binds: binds, NetworkMode: db.Network, User: s.user})
+}
+
+// pgEnv is the environment of a PostgreSQL client container: how it connects, and the password.
+func pgEnv(db resolved) []string {
 	env := []string{"PGCONNECT_TIMEOUT=15"}
 	if password := db.password.Reveal(); password != "" {
 		env = append(env, "PGPASSWORD="+password)
@@ -634,7 +642,7 @@ func (s *Service) pg(ctx context.Context, db resolved, image string, binds, cmd 
 	if db.SSLMode != "" {
 		env = append(env, "PGSSLMODE="+db.SSLMode)
 	}
-	return s.throwaway(ctx, db, docker.ContainerSpec{Image: image, Env: env, Cmd: cmd, Binds: binds, NetworkMode: db.Network, User: s.user})
+	return env
 }
 
 // throwaway runs spec in a throwaway container named after the database and labelled as a job's step, and returns what

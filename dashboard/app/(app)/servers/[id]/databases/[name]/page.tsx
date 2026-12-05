@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CloneDialog } from "@/components/databases/CloneDialog";
+import { DatabaseData, DatabaseDataSkeleton } from "@/components/databases/DatabaseData";
 import { BackupActions, BackupList, BackupSettings, LiveFacts, LiveFactsSkeleton, LiveSize, Proofs, RunsSection } from "@/components/databases/DatabaseSections";
 import { LatestRuns } from "@/components/databases/LatestRuns";
 import { RefreshWhile } from "@/components/databases/RefreshWhile";
@@ -29,7 +30,7 @@ import { entityMetadata, routeName } from "@/lib/metadata";
 import { serverCrumbs, serviceHref } from "@/lib/nav-core";
 import { anyRunning, highlightedRun, latestRun, splitRuns } from "@/lib/run-core";
 import { serverSnapshot } from "@/lib/server-data";
-import { databaseLive, serviceRuns } from "@/lib/service-data";
+import { databaseExplore, databaseLive, serviceRuns } from "@/lib/service-data";
 
 const RUNS_SHOWN = 30;
 
@@ -189,6 +190,12 @@ export default async function DatabasePage({ params, searchParams }: { params: P
             <BackupSettings backups={db.backups} />
           </Section>
         </div>
+
+        <Section title="Data" description="Its tables and their rows, read in a read-only session. Columns that look like secrets stay hidden until you reveal them.">
+          <Suspense fallback={<DatabaseDataSkeleton />}>
+            <DatabaseData serverId={id} dbRef={ref} overview={databaseExplore(id, ref)} canDeploy={canDeploy} />
+          </Suspense>
+        </Section>
 
         {db.backups && (
           <Section title="Backups" description="What is at the destinations, newest first. Restore one into a new database, or over this one.">

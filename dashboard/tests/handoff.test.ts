@@ -21,7 +21,7 @@ const { deploy } = await import("@/lib/ops/deployments");
 const { cancelHandoff } = await import("@/lib/ops/handoffs");
 
 // The orchestration of a build handed to another server, against two real in-memory agents over HTTP (tests/fake-agent.ts): the
-// serving server, whose service says `build_on: humand`, and the builder, whose copy of the service is build-only. Each test
+// serving server, whose service says `build_on: builder`, and the builder, whose copy of the service is build-only. Each test
 // asserts what the serving agent was and was not asked to do: a build that fails must leave it alone.
 
 const pool = new Agent();
@@ -39,8 +39,8 @@ const IMAGE = `keelson-local/web:${SHA}`;
 const SLOT = `shop/web@production ${IMAGE}`;
 
 beforeAll(async () => {
-  serving = await FakeAgent.start({ name: "vps-1" });
-  builder = await FakeAgent.start({ name: "humand", token: "builder-read", deploySecret: "builder-secret" });
+  serving = await FakeAgent.start({ name: "serving" });
+  builder = await FakeAgent.start({ name: "builder", token: "builder-read", deploySecret: "builder-secret" });
 });
 afterAll(async () => {
   await pool.close();
@@ -65,18 +65,18 @@ function reset(fake: FakeAgent, over: Partial<ServiceView>): void {
 
 beforeEach(() => {
   db().exec("DELETE FROM handoffs");
-  reset(serving, { build_on: "humand" });
+  reset(serving, { build_on: "builder" });
   reset(builder, { build_only: true, version: undefined, state: "stopped" });
   audits = [];
   announced = [];
   clock = NOW;
   registry = [
-    { id: "s1", name: "vps-1", canDeploy: true },
-    { id: "b1", name: "humand", canDeploy: true },
+    { id: "s1", name: "serving", canDeploy: true },
+    { id: "b1", name: "builder", canDeploy: true },
   ];
   snapshots = {
-    s1: snapshot({ server: meta({ id: "s1", name: "vps-1" }) }),
-    b1: snapshot({ server: meta({ id: "b1", name: "humand" }), info: info({ name: "humand" }), system: system() }),
+    s1: snapshot({ server: meta({ id: "s1", name: "serving" }) }),
+    b1: snapshot({ server: meta({ id: "b1", name: "builder" }), info: info({ name: "builder" }), system: system() }),
   };
 });
 
@@ -98,7 +98,7 @@ const env = (over: Partial<HandoffEnv> = {}): HandoffEnv => {
 
 const ctxOf = (handoffs: ReturnType<typeof createHandoffs> | null, over: Partial<OpsContext> = {}): OpsContext => ({
   agent: new AgentClient(serving.connection(), pool),
-  server: { id: "s1", name: "vps-1" },
+  server: { id: "s1", name: "serving" },
   actor: "token:ci",
   scope: "deploy",
   audit: (e) => audits.push(e),
@@ -122,12 +122,12 @@ describe("a commit of a service that builds on another server", () => {
     const h = createHandoffs(env());
     const { handoff } = await begin(h);
 
-    expect(handoff).toMatchObject({ kind: "handoff", status: "building", ref: "shop/web@production", sha: SHA, branch: "main", serving: { id: "s1", name: "vps-1" }, builder: { id: "b1", name: "humand", deployment_id: builder.state.deployments[0].id } });
+    expect(handoff).toMatchObject({ kind: "handoff", status: "building", ref: "shop/web@production", sha: SHA, branch: "main", serving: { id: "s1", name: "serving" }, builder: { id: "b1", name: "builder", deployment_id: builder.state.deployments[0].id } });
     // The builder got the commit and where to download it, the way a server that builds for itself would; the serving server nothing.
     expect(startedBuilds()).toHaveLength(1);
     expect(bodyOf(startedBuilds()[0])).toEqual({ sha: SHA, branch: "main", source: { url: `https://api.github.com/repos/acme/shop/tarball/${SHA}`, token: "ghs_x" }, trigger: "push", committed_at: "2026-11-20T10:00:00Z" });
     expect(serving.writes).toEqual([]);
-    expect(audits).toEqual([{ event: "handoff_start", detail: expect.stringContaining(`vps-1: shop/web@production building on humand (${handoff.id})`), actor: "token:ci" }]);
+    expect(audits).toEqual([{ event: "handoff_start", detail: expect.stringContaining(`serving: shop/web@production building on builder (${handoff.id})`), actor: "token:ci" }]);
 
     await h.tick();
 
@@ -146,12 +146,12 @@ describe("a commit of a service that builds on another server", () => {
     expect(announced).toContain("s1");
     // What the dashboard did is written down, phase by phase, for the page of the pipeline.
     expect(handoffEvents(handoff.id).map((e) => [e.phase, e.level, e.message])).toEqual([
-      ["build", "info", expect.stringMatching(/^Asked humand to build a{7} of main: deployment \S+ there\. vps-1 deploys the image/)],
-      ["build", "info", `humand built ${IMAGE}.`],
-      ["transfer", "info", `Asking humand for ${IMAGE}.`],
-      ["transfer", "info", expect.stringMatching(/^humand sends \S+ \S+, SHA-256 [0-9a-f]{64}; it goes through this dashboard to vps-1\.$/)],
-      ["transfer", "info", expect.stringMatching(/^vps-1 received \S+ B, .*\/s; the SHA-256 matched and the image is loaded\.$/)],
-      ["deploy", "info", `vps-1 started deployment ${serving.state.deployments[0].id} of ${IMAGE}.`],
+      ["build", "info", expect.stringMatching(/^Asked builder to build a{7} of main: deployment \S+ there\. serving deploys the image/)],
+      ["build", "info", `builder built ${IMAGE}.`],
+      ["transfer", "info", `Asking builder for ${IMAGE}.`],
+      ["transfer", "info", expect.stringMatching(/^builder sends \S+ \S+, SHA-256 [0-9a-f]{64}; it goes through this dashboard to serving\.$/)],
+      ["transfer", "info", expect.stringMatching(/^serving received \S+ B, .*\/s; the SHA-256 matched and the image is loaded\.$/)],
+      ["deploy", "info", `serving started deployment ${serving.state.deployments[0].id} of ${IMAGE}.`],
     ]);
   });
 
@@ -198,7 +198,7 @@ describe("a commit of a service that builds on another server", () => {
   it("is refused, nothing done, by a caller that cannot hand a build over", async () => {
     const result = await deploy(ctxOf(null), { ref: REF, sha: SHA });
     expect(result).toMatchObject({ ok: false, error: { code: "conflict", status: 409 } });
-    expect(!result.ok && result.error.message).toContain("vps-1 is untouched");
+    expect(!result.ok && result.error.message).toContain("serving is untouched");
     expect(serving.writes).toEqual([]);
     expect(builder.requests).toEqual([]);
   });
@@ -211,7 +211,7 @@ describe("a builder that cannot build is refused before anything is asked of it"
     if (result.ok) return;
     expect(result.error.code).toBe(code);
     expect(result.error.message).toMatch(why);
-    expect(result.error.message).toContain("vps-1 is untouched: it still serves what it served before.");
+    expect(result.error.message).toContain("serving is untouched: it still serves what it served before.");
     // The serving agent was only read; the builder was not called at all; no handoff exists.
     expect(serving.writes).toEqual([]);
     expect(builder.requests).toEqual([]);
@@ -221,11 +221,11 @@ describe("a builder that cannot build is refused before anything is asked of it"
 
   it("when no server has the name", async () => {
     registry = registry.filter((s) => s.id !== "b1");
-    await refused(/no server named humand is registered/);
+    await refused(/no server named builder is registered/);
   });
 
   it("when it is read-only", async () => {
-    snapshots.b1 = snapshot({ server: meta({ id: "b1", name: "humand" }), info: info({ read_only: true }) });
+    snapshots.b1 = snapshot({ server: meta({ id: "b1", name: "builder" }), info: info({ read_only: true }) });
     await refused(/read-only/);
   });
 
@@ -235,12 +235,12 @@ describe("a builder that cannot build is refused before anything is asked of it"
   });
 
   it("when its agent does not answer, which may pass", async () => {
-    snapshots.b1 = snapshot({ server: meta({ id: "b1", name: "humand" }), reach: "down", error: "connection refused" });
+    snapshots.b1 = snapshot({ server: meta({ id: "b1", name: "builder" }), reach: "down", error: "connection refused" });
     await refused(/does not answer \(connection refused\)/, "unavailable");
   });
 
   it("when it is the server that runs the service", async () => {
-    serving.state.projects[0].services[0].build_on = "vps-1";
+    serving.state.projects[0].services[0].build_on = "serving";
     await refused(/build\.on must name another server/);
   });
 
@@ -248,9 +248,26 @@ describe("a builder that cannot build is refused before anything is asked of it"
     builder.state.deployRefusal = { code: "busy", message: "the build queue is full" };
     const result = await deploy(ctxOf(createHandoffs(env())), { ref: REF, sha: SHA });
     expect(result).toMatchObject({ ok: false, error: { code: "busy" } });
-    expect(!result.ok && result.error.message).toBe("The build could not start on humand: the build queue is full. vps-1 is untouched: it still serves what it served before.");
+    expect(!result.ok && result.error.message).toBe("The build could not start on builder: the build queue is full. serving is untouched: it still serves what it served before.");
     expect(serving.writes).toEqual([]);
     expect(listHandoffs(10)).toEqual([]);
+  });
+
+  it("when its copy of the project's file differs from the serving server's, before any build", async () => {
+    const same = builder.state.configs.projects.shop;
+    builder.state.configs.projects.shop = { content: `${same.content}\n# an older recipe\n`, version: same.version + 1 };
+    try {
+      const result = await deploy(ctxOf(createHandoffs(env())), { ref: REF, sha: SHA });
+      expect(result).toMatchObject({ ok: false, error: { code: "conflict", status: 409 } });
+      expect(!result.ok && result.error.message).toBe(
+        "The file of shop on builder differs from the one on serving, and builder builds from its own. Make the two the same (Configuration on each), then deploy again. serving is untouched: it still serves what it served before.",
+      );
+      expect(startedBuilds()).toEqual([]);
+      expect(serving.writes).toEqual([]);
+      expect(listHandoffs(10)).toEqual([]);
+    } finally {
+      builder.state.configs.projects.shop = same;
+    }
   });
 });
 
@@ -292,7 +309,7 @@ describe("a build that does not succeed", () => {
 
     const row = getHandoff(handoff.id);
     expect(row?.status).toBe("failed");
-    expect(row?.error).toBe("The build failed on humand: npm run build exited 1. vps-1 still serves v2 for web in production.");
+    expect(row?.error).toBe("The build failed on builder: npm run build exited 1. serving still serves v2 for web in production.");
     expect(serving.writes).toEqual([]);
     expect(writes(builder, "/artifacts/export")).toEqual([]);
     expect(audits.at(-1)).toMatchObject({ event: "handoff_failed", actor: "token:ci", detail: expect.stringContaining("npm run build exited 1") });
@@ -304,7 +321,7 @@ describe("a build that does not succeed", () => {
     const { h, handoff } = await begin();
     builder.settle(handoff.builder.deployment_id as string, "cancelled");
     await h.tick();
-    expect(getHandoff(handoff.id)).toMatchObject({ status: "failed", error: expect.stringContaining("The build on humand was cancelled") });
+    expect(getHandoff(handoff.id)).toMatchObject({ status: "failed", error: expect.stringContaining("The build on builder was cancelled") });
     expect(serving.writes).toEqual([]);
   });
 
@@ -313,7 +330,7 @@ describe("a build that does not succeed", () => {
     const { h, handoff } = await begin();
     builder.state.deployments = [];
     await h.tick();
-    expect(getHandoff(handoff.id)).toMatchObject({ status: "failed", error: expect.stringContaining("Could not read the build on humand") });
+    expect(getHandoff(handoff.id)).toMatchObject({ status: "failed", error: expect.stringContaining("Could not read the build on builder") });
   });
 
   it("keeps waiting while the builder does not answer, and gives up at the build's time limit, stopping the build", async () => {
@@ -339,10 +356,10 @@ describe("an image that does not cross", () => {
 
     await h.tick();
 
-    expect(getHandoff(handoff.id)).toMatchObject({ status: "failed", error: expect.stringMatching(/vps-1 did not take the image: the archive does not hash to the sha256 given\. vps-1 still serves v2/) });
+    expect(getHandoff(handoff.id)).toMatchObject({ status: "failed", error: expect.stringMatching(/serving did not take the image: the archive does not hash to the sha256 given\. serving still serves v2/) });
     expect(serving.state.artifacts.size).toBe(0);
     expect(servingDeploys()).toEqual([]);
-    expect(handoffEvents(handoff.id).at(-1)).toMatchObject({ phase: "transfer", level: "error", message: expect.stringContaining("vps-1 did not take the image") });
+    expect(handoffEvents(handoff.id).at(-1)).toMatchObject({ phase: "transfer", level: "error", message: expect.stringContaining("serving did not take the image") });
   });
 
   it("is not sent at all when the builder gives no checksum", async () => {
@@ -358,7 +375,7 @@ describe("an image that does not cross", () => {
     const { h, handoff } = await begin();
     serving.state.importRefusal = "no space left on the device";
     await h.tick();
-    expect(getHandoff(handoff.id)).toMatchObject({ status: "failed", error: expect.stringContaining("vps-1 did not take the image: no space left on the device") });
+    expect(getHandoff(handoff.id)).toMatchObject({ status: "failed", error: expect.stringContaining("serving did not take the image: no space left on the device") });
     expect(servingDeploys()).toEqual([]);
   });
 
@@ -366,7 +383,7 @@ describe("an image that does not cross", () => {
     const { h, handoff } = await begin();
     builder.state.artifacts.clear();
     await h.tick();
-    expect(getHandoff(handoff.id)).toMatchObject({ status: "failed", error: expect.stringContaining("humand could not give the image: no such version") });
+    expect(getHandoff(handoff.id)).toMatchObject({ status: "failed", error: expect.stringContaining("builder could not give the image: no such version") });
     expect(writes(serving, "/artifacts/import")).toEqual([]);
   });
 });
@@ -380,7 +397,7 @@ describe("a serving server that does not accept the deployment", () => {
 
     const row = getHandoff(handoff.id);
     expect(row).toMatchObject({ status: "failed", servingDeploymentId: null });
-    expect(row?.error).toContain(`vps-1 did not accept the deployment of the image (${IMAGE}, which is now on it): the environment is frozen`);
+    expect(row?.error).toContain(`serving did not accept the deployment of the image (${IMAGE}, which is now on it): the environment is frozen`);
     expect(serving.state.artifacts.has(SLOT)).toBe(true);
   });
 
@@ -391,7 +408,7 @@ describe("a serving server that does not accept the deployment", () => {
     await h.tick();
     expect(getHandoff(handoff.id)?.status).toBe("deploying");
     // The wait is seen at every pass and written once.
-    expect(handoffEvents(handoff.id).filter((e) => e.phase === "deploy")).toEqual([expect.objectContaining({ level: "warn", message: "vps-1 is running another deployment of shop/web@production: the image waits on it and the deployment is asked again in a moment." })]);
+    expect(handoffEvents(handoff.id).filter((e) => e.phase === "deploy")).toEqual([expect.objectContaining({ level: "warn", message: "serving is running another deployment of shop/web@production: the image waits on it and the deployment is asked again in a moment." })]);
 
     serving.state.deployRefusal = undefined;
     await h.tick();
@@ -519,7 +536,7 @@ describe("cancelling a handoff", () => {
     expect(result).toMatchObject({ ok: true, value: { status: "cancelled" } });
     expect(builder.state.deployments[0].status).toBe("cancelled");
     expect(getHandoff(handoff.id)?.status).toBe("cancelled");
-    expect(audits.at(-1)).toMatchObject({ event: "handoff_cancel", detail: `vps-1: handoff ${handoff.id}` });
+    expect(audits.at(-1)).toMatchObject({ event: "handoff_cancel", detail: `serving: handoff ${handoff.id}` });
 
     await h.tick();
     expect(getHandoff(handoff.id)?.status).toBe("cancelled");
@@ -576,7 +593,7 @@ describe("cancelling a handoff", () => {
     expect(await cancelHandoff(ctxOf(h), { id: "../x" })).toMatchObject({ ok: false, error: { code: "invalid" } });
 
     const other = await begin(h);
-    expect(await cancelHandoff(ctxOf(h, { server: { id: "s2", name: "vps-2" } }), { id: other.handoff.id })).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(await cancelHandoff(ctxOf(h, { server: { id: "s2", name: "serving-2" } }), { id: other.handoff.id })).toMatchObject({ ok: false, error: { code: "not_found" } });
     expect(await cancelHandoff(ctxOf(h, { scope: "read" }), { id: other.handoff.id })).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(getHandoff(other.handoff.id)?.status).toBe("building");
   });
@@ -597,7 +614,7 @@ describe("the record", () => {
 
   it("allows one in flight per service of a server, in the table itself", () => {
     const insert = db().prepare(
-      "INSERT INTO handoffs (id, created_at, updated_at, serving_server_id, serving_server_name, builder_server_id, builder_server_name, project, service, env, sha, trigger, actor, status) VALUES (?, 1, 1, 's1', 'vps-1', 'b1', 'humand', 'shop', 'web', 'production', 'abc', 'api', 'dashboard', ?)",
+      "INSERT INTO handoffs (id, created_at, updated_at, serving_server_id, serving_server_name, builder_server_id, builder_server_name, project, service, env, sha, trigger, actor, status) VALUES (?, 1, 1, 's1', 'serving', 'b1', 'builder', 'shop', 'web', 'production', 'abc', 'api', 'dashboard', ?)",
     );
     insert.run("h-000000000001", "building");
     expect(() => insert.run("h-000000000002", "transferring")).toThrow(/UNIQUE/);

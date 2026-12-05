@@ -85,7 +85,7 @@ A complete server file is [`docs/examples/server.yaml`](../examples/server.yaml)
 | `platform.retention.stats` | `24h` | How long resource history stays. |
 | `connections` | none | `<type>/<name>` to the non-secret half of a connection. See [Connections](./connections.md). |
 | `registries` | none | Connections of type `registry` the agent pulls private images with. |
-| `notifications` | see [Notifications](./notifications.md) | `name`, `events`, `channels` (connections), `thresholds` (`disk_percent` 85, `memory_percent` 90, `cert_warn_days` 14), `cooldown` (5m). |
+| `notifications` | see [Notifications](./notifications.md) | `name`, `events`, `channels` (connections), `thresholds` (`disk_percent` 85, `memory_percent` 90, `cert_warn_days` 14, `traffic_error_percent` 5, `traffic_min_requests` 20), `cooldown` (5m). |
 | `observed` | none | Containers that are shown but not managed: `- {container: legacy-api}`. `adopt` turns one into a container service. |
 
 ## The project file

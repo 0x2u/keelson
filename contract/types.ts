@@ -454,6 +454,31 @@ export interface DatabaseInfo {
   backups?: BackupInfo;
 }
 
+/** DatabaseOverview is GET /v2/services/{ref}/explore: what a database server says of itself and of its tables, read in a read-only session. It holds names, sizes and counts, never a row. */
+export interface DatabaseOverview {
+  /** Engine is the database service's: "postgres" or "sqlite". */
+  engine: string;
+  /** ServerVersion is the PostgreSQL server's version, or the version of SQLite that read the file. */
+  server_version: string;
+  /** Database is the name of the database on its server, or the file's name. */
+  database: string;
+  size_bytes: number;
+  /** Connections are the sessions open on the database now, the explorer's own left out; MaxConnections is the server's limit. PostgreSQL only. */
+  connections?: number;
+  max_connections?: number;
+  /** StartedAt is when the PostgreSQL server started. */
+  started_at?: string;
+  /** LongQueries are the queries running for more than a minute that the role can see (its own, unless it may read every session's statistics). PostgreSQL only. */
+  long_queries?: number;
+  /** PageSize, PageCount and JournalMode describe a SQLite file. */
+  page_size?: number;
+  page_count?: number;
+  journal_mode?: string;
+  /** Tables are the tables and views the role may read, biggest first; TablesCapped says there were more than were listed. */
+  tables: ExploreTable[];
+  tables_capped: boolean;
+}
+
 /** DeleteProjectQuery is the query of DELETE /v2/projects/{project}. Volumes has no default: data is never deleted by omission. */
 export interface DeleteProjectQuery {
   volumes: VolumePolicy;
@@ -794,6 +819,98 @@ export interface EventsQuery {
   env?: string;
 }
 
+/** ExploreCell is one value of a row. Only one of Value, Null and Hidden says what it is; a binary value has neither and only its size. */
+export interface ExploreCell {
+  /** Value is the value as text, cut to its first 2048 bytes when Truncated. */
+  value?: string;
+  null?: boolean;
+  truncated?: boolean;
+  /** SizeBytes is the size of a binary value, or of the whole text of a truncated one. */
+  size_bytes?: number;
+  /** Hidden is the value of a sensitive column that was not revealed. */
+  hidden?: boolean;
+}
+
+/** ExploreColumn is one column of a table. */
+export interface ExploreColumn {
+  name: string;
+  /** Type is the column's type as the engine writes it ("character varying(255)", "INTEGER"). */
+  type: string;
+  nullable: boolean;
+  /** Default is the expression of the column's default, absent when it has none. */
+  default?: string;
+  primary_key: boolean;
+  /** Sensitive is a column whose name looks secret: its values are hidden unless the request reveals them. */
+  sensitive: boolean;
+  /** Binary is a bytea or blob column: its cells say only their size. */
+  binary: boolean;
+}
+
+/** ExploreFilter narrows the rows of a table to those whose column matches a value. The value is sent to the database as a parameter, never as part of the statement. */
+export interface ExploreFilter {
+  column: string;
+  op: FilterOp;
+  /** Value is at most 1024 bytes. */
+  value: string;
+}
+
+/** ExploreIndex is one index of a table. */
+export interface ExploreIndex {
+  name: string;
+  columns: string[];
+  unique: boolean;
+  primary: boolean;
+  /** Definition is the statement that would create the index, when the engine keeps it. */
+  definition?: string;
+}
+
+/** ExploreRows is one page of the rows of a table, with what the table is made of. */
+export interface ExploreRows {
+  schema: string;
+  table: string;
+  kind: TableKind;
+  columns: ExploreColumn[];
+  indexes: ExploreIndex[];
+  /** OrderBy are the columns the rows are ordered by: the primary key. Empty when the table has none: the rows are then in the order they are stored (PostgreSQL's ctid, SQLite's rowid), or in none for a view. */
+  order_by: string[];
+  /** Rows are the cells of each row, in the order of Columns. */
+  rows: ExploreCell[][];
+  offset: number;
+  limit: number;
+  /** More says there is at least one row after this page. */
+  more: boolean;
+  /** Revealed says the sensitive columns are shown. */
+  revealed: boolean;
+}
+
+/** ExploreRowsRequest is the body of POST /v2/services/{ref}/explore/rows: one page of the rows of a table, read in a read-only transaction with a statement timeout. Every request is in the agent's audit log, with the table and the filter. */
+export interface ExploreRowsRequest {
+  /** Schema is the PostgreSQL schema, "public" when empty; SQLite ignores it. */
+  schema?: string;
+  table: string;
+  /** Limit is the number of rows, 1 to 200; 50 when 0. */
+  limit?: number;
+  /** Offset is the number of rows skipped, at most 100000. */
+  offset?: number;
+  filter?: ExploreFilter;
+  /** Reveal shows the values of the columns whose name looks secret (password, token, key...); they are hidden otherwise, and cannot be filtered on. */
+  reveal?: boolean;
+}
+
+/** ExploreTable is one table or view of a database. */
+export interface ExploreTable {
+  /** Schema is the PostgreSQL schema; "main" for SQLite. */
+  schema: string;
+  name: string;
+  kind: TableKind;
+  /** Rows is the number of rows, as RowCount says it was found; 0 when unknown. */
+  rows: number;
+  row_count: RowCount;
+  /** SizeBytes is the table with its indexes (and, for PostgreSQL, its TOAST); absent when the engine cannot tell. */
+  size_bytes?: number;
+  indexes: number;
+}
+
 /** FieldKind says how a non-secret field is checked. */
 export type FieldKind =
   | 'string'
@@ -801,6 +918,13 @@ export type FieldKind =
   | 'int'
   | 'duration'
   | 'bool';
+
+/** FilterOp is how a filter compares a column with its value. */
+export type FilterOp =
+  /** FilterEquals keeps the rows whose column is the value (compared as the column's type when it is a number, a boolean or a UUID, else as text). */
+  | 'equals'
+  /** FilterContains keeps the rows whose column, as text, contains the value, ignoring case. */
+  | 'contains';
 
 /** Health is the answer of the unauthenticated liveness probe: the agent runs and its API answers. */
 export interface Health {
@@ -1454,6 +1578,8 @@ export interface RolloutPlan {
   canary: number[];
   /** Verify are the pages requested on the new version during the soak. */
   verify: string[];
+  /** Published are the fixed host ports `run.publish` maps, as written ("127.0.0.1:3140:3140"): a route whose upstream is one of them reaches the service. Absent when it maps none. */
+  published?: string[];
 }
 
 /** RolloutSlot is one of the two containers of a roll out. */
@@ -1582,6 +1708,17 @@ export interface RouteView {
   /** Allow restricts the route to these IP addresses or ranges. */
   allow: string[];
 }
+
+/** RowCount says how a number of rows was found. */
+export type RowCount =
+  /** RowsExact is a count of every row. */
+  | 'exact'
+  /** RowsEstimated is PostgreSQL's estimate, from its statistics: no row was counted. */
+  | 'estimated'
+  /** RowsAtLeast is a count that stopped at a bound: there are at least that many rows. */
+  | 'at_least'
+  /** RowsUnknown is a table nothing could be said of: never analysed, or a view. */
+  | 'unknown';
 
 /** RunRequest is the body of POST /v2/services/{ref}/runs: run the job now, outside its schedule. The run skips when one is already going (CodeBusy). */
 export interface RunRequest {
@@ -1907,6 +2044,17 @@ export interface TableCount {
   live_rows: number | null;
 }
 
+/** TableKind is what a relation of the explorer is. */
+export type TableKind =
+  | 'table'
+  /** TableKindPartitioned is a PostgreSQL table whose rows are in its partitions. */
+  | 'partitioned'
+  | 'view'
+  /** TableKindMaterialized is a PostgreSQL materialized view. */
+  | 'materialized'
+  /** TableKindForeign is a PostgreSQL foreign table. */
+  | 'foreign';
+
 /** TableSize is the room one table takes in the database. */
 export interface TableSize {
   name: string;
@@ -1918,6 +2066,98 @@ export interface TableSize {
 /** TestResult is the answer of POST /v2/notifications/test: a test message sent on every channel. */
 export interface TestResult {
   channels: ChannelResult[];
+}
+
+/** Traffic is GET /v2/traffic: what the proxy served, from its access log, per host and in total. */
+export interface Traffic {
+  source: TrafficSource;
+  range: TrafficRange;
+  /** StepSeconds is the width of a point. */
+  step_seconds: number;
+  /** AlertPercent is the share of 5xx answers over 5 minutes from which a host raises traffic.errors. */
+  alert_percent: number;
+  /** Totals are the selected hosts together over the range. */
+  totals: TrafficTotals;
+  /** Points are the selected hosts together, oldest first, one per step from the first one recorded in the range to now: a step without a request is a point of zero. */
+  points: TrafficPoint[];
+  /** Hosts are the selected hosts, the busiest first. */
+  hosts: TrafficHost[];
+  /** Errors are the latest requests of the selected hosts answered with a 5xx in the range, newest first (at most 20). */
+  errors: TrafficError[];
+}
+
+/** TrafficError is one request a host answered with a 5xx. */
+export interface TrafficError {
+  host: string;
+  /** Ref is the service the host's route sends visitors to; absent for none. */
+  service?: Ref;
+  time: string;
+  method: string;
+  path: string;
+  status: number;
+  duration_ms: number;
+}
+
+/** TrafficHost is one host of the proxy. */
+export interface TrafficHost {
+  /** Host is the name the proxy answers for; empty for the requests to a name no route answers for (scanners, a name whose route is gone), counted together. */
+  host: string;
+  /** Service is the service its route sends visitors to; absent for a redirect, an address, or no route. */
+  service?: Ref;
+  totals: TrafficTotals;
+  /** Points are as Traffic.Points, for this host alone. */
+  points: TrafficPoint[];
+}
+
+/** TrafficPoint is what was served over one step. */
+export interface TrafficPoint extends TrafficTotals {
+  time: string;
+}
+
+/** TrafficQuery is the query of GET /v2/traffic. The filters narrow together; none is every host. */
+export interface TrafficQuery {
+  /** Range is how far back to look; 24h when absent. */
+  range?: TrafficRange;
+  /** Host keeps one host, as the proxy answers for it ("*.example.com" for a wildcard; empty for every host). */
+  host?: string;
+  /** Project keeps the hosts whose route sends visitors to a service of this project. */
+  project?: string;
+  /** Service keeps the hosts whose route sends visitors to this service: "project/service@env". */
+  service?: string;
+}
+
+/** TrafficRange is a window of the traffic. */
+export type TrafficRange =
+  | '1h'
+  | '24h'
+  | '7d'
+  | '30d';
+
+/** TrafficSource says where the traffic comes from and whether it is being read. */
+export interface TrafficSource {
+  /** AccessLog is platform.proxy.access_log; absent when the server has none, and then there is no traffic. */
+  access_log?: string;
+  /** Reading is true while the agent follows the file. */
+  reading: boolean;
+  /** Error says why the file is not read, or why the last read failed. */
+  error?: string;
+  /** LastLine is when the agent last read a request from the file. */
+  last_line?: string;
+}
+
+/** TrafficTotals is what was served over a span: requests by class of status, bytes sent, the share of 5xx and the latency percentiles (milliseconds, estimated from a histogram). */
+export interface TrafficTotals {
+  requests: number;
+  status_2xx: number;
+  status_3xx: number;
+  status_4xx: number;
+  status_5xx: number;
+  bytes: number;
+  /** ErrorPercent is the share of requests answered with a 5xx, in percent. */
+  error_percent: number;
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
 }
 
 /** TriggerSummary is what starts a deployment of a service. */

@@ -3,7 +3,7 @@ import { cache } from "react";
 import { agentFor, all, type AgentClient } from "@/lib/agent";
 import { load, loadServer } from "@/lib/data";
 import { fleetSnapshot } from "@/lib/fleet-cache";
-import type { HistoryRange } from "@/contract/types";
+import type { HistoryRange, TrafficRange } from "@/contract/types";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { notFound } from "next/navigation";
 
@@ -24,6 +24,9 @@ export const serverSnapshot = cache(async (id: string): Promise<ServerSnapshot> 
 
 /** The machine's load, memory and disk over a range. */
 export const serverHostHistory = cache((id: string, range: HistoryRange) => load(serverAgent(id).get("GET /v2/system/history", { query: { range } })));
+
+/** What the proxy served over a range, from its access log: every host, or those of one service ("project/service@env"). */
+export const serverTraffic = cache((id: string, range: TrafficRange, service?: string) => load(serverAgent(id).get("GET /v2/traffic", { query: { range, ...(service ? { service } : {}) } })));
 
 /** What Docker keeps on the host: images, containers, volumes, build cache. */
 export const serverDisk = cache((id: string) => load(serverAgent(id).get("GET /v2/system/disk", {})));

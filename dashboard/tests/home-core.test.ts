@@ -51,3 +51,22 @@ describe("recent events", () => {
     expect(recentEvents([snapshot({ deployments: [pending] })], NOW)[0]).toMatchObject({ status: "pending", waitingFor: "approval" });
   });
 });
+
+describe("an environment of many services on the overview", () => {
+  it("shows the versions of its applications, two at most, and counts its jobs and databases instead of listing them", () => {
+    const shop = project({
+      name: "shop",
+      environments: [environment({ services: ["web", "api", "admin", "db", "purge", "report"] })],
+      services: [
+        service({ project: "shop", service: "web", version: "c364eba" }),
+        service({ project: "shop", service: "api", version: "v1.8" }),
+        service({ project: "shop", service: "admin", kind: "static", version: "r-12" }),
+        service({ project: "shop", service: "db", kind: "database", version: "20261204T191906Z-local" }),
+        service({ project: "shop", service: "purge", kind: "job", version: "20261201T153946Z-local" }),
+        service({ project: "shop", service: "report", kind: "job", version: "20261201T153951Z-local" }),
+      ],
+    });
+    const cell = homeMatrix([snapshot({ projects: [shop] })], NOW).rows[0].cells.production;
+    expect(cell).toMatchObject({ kind: "answered", version: "web c364eba, api v1.8", moreVersions: 1, others: "1 database · 2 jobs" });
+  });
+});

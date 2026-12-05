@@ -32,6 +32,20 @@ func TestScrubberReplacesTheLongestValueWhole(t *testing.T) {
 	}
 }
 
+func TestScrubberKeepsTheValuesOfPublicNames(t *testing.T) {
+	s := newScrubber(map[string]string{
+		"NODE_ENV":            "production",
+		"NEXT_PUBLIC_SITE":    "https://shop.example.com",
+		"DATABASE_URL":        "postgres://shop:hunter22@db/shop_production",
+		"SENTRY_PROJECT_SLUG": "production-shop",
+	})
+	in := "Environment check (NODE_ENV=production) for https://shop.example.com, db postgres://shop:hunter22@db/shop_production, sentry production-shop"
+	want := "Environment check (NODE_ENV=production) for https://shop.example.com, db [redacted], sentry [redacted]"
+	if got := s.clean(in); got != want {
+		t.Errorf("clean = %q\nwant  %q", got, want)
+	}
+}
+
 func TestScrubbedErrorsKeepTheirChain(t *testing.T) {
 	cause := errors.New("denied: tok_123456789")
 	wrapped := newScrubber(map[string]string{"T": "tok_123456789"}).err(cause)

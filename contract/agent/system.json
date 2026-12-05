@@ -53,7 +53,7 @@
   "os": "linux",
   "storage": {
     "artifacts_bytes": 0,
-    "database_bytes": 200704,
+    "database_bytes": 229376,
     "retention": {
       "artifacts_seconds": 1209600,
       "deployments": 100,
@@ -138,6 +138,21 @@
       },
       {
         "bytes": 8192,
+        "name": "traffic_errors",
+        "rows": 0
+      },
+      {
+        "bytes": 8192,
+        "name": "traffic_hours",
+        "rows": 0
+      },
+      {
+        "bytes": 8192,
+        "name": "traffic_minutes",
+        "rows": 0
+      },
+      {
+        "bytes": 8192,
         "name": "transitions",
         "rows": 0
       },
@@ -155,6 +170,11 @@
         "bytes": 4096,
         "name": "host_stats",
         "rows": 1
+      },
+      {
+        "bytes": 4096,
+        "name": "traffic_cursor",
+        "rows": 0
       }
     ]
   },
