@@ -85,7 +85,7 @@ func installCmd(ctx context.Context, args []string) error {
 		AllowFrom: from, Upgrade: *upgrade, NoEnrolmentCode: *noCode, Log: log,
 	})
 	if err != nil {
-		return err
+		return rolledBackExit(err)
 	}
 	if bundle.Enrolment != "" {
 		// stdout is the bundle (a file or a pipe); the human reading the terminal gets the string on stderr too.
@@ -94,6 +94,15 @@ func installCmd(ctx context.Context, args []string) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(bundle)
+}
+
+// rolledBackExit gives an install that put the previous version back its own exit status (install.ExitRolledBack), which
+// `apply-update` reads to tell it from a failure; the message is unchanged.
+func rolledBackExit(err error) error {
+	if errors.Is(err, install.ErrRolledBack) {
+		return &exitError{install.ExitRolledBack, err}
+	}
+	return err
 }
 
 // connectionFor returns the connection string the flags name: --connect as given, or one made of --dashboard and --code
@@ -123,7 +132,7 @@ func connectionFor(connect, dashboard, code string) (string, error) {
 func installConnected(ctx context.Context, o install.Options, reg install.Register) error {
 	c, err := install.InstallConnected(ctx, o, reg)
 	if err != nil {
-		return err
+		return rolledBackExit(err)
 	}
 	if o.Upgrade {
 		o.Log("upgraded to %s; %s stays connected to %s", c.AgentVersion, c.Name, c.Dashboard)

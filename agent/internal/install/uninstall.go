@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/0x2u/keelson/agent/internal/selfupdate"
 )
 
 // UninstallOptions say how far an uninstall goes.
@@ -70,7 +72,8 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 
 	hasUnit, hasBinary := fileExists(p.Unit()), fileExists(p.Binary())
 	hasConf, hasData := fileExists(p.ConfDir()), fileExists(p.DataDir())
-	rep.Installed = hasUnit || hasBinary || hasConf || hasData
+	hasUpdater := fileExists(p.UpdatePathUnit()) || fileExists(p.UpdateServiceUnit())
+	rep.Installed = hasUnit || hasBinary || hasConf || hasData || hasUpdater
 	rep.Service = hasUnit
 	if !rep.Installed {
 		return rep, nil
@@ -78,6 +81,13 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 	did := func(what string) { rep.Removed = append(rep.Removed, what) }
 	kept := func(what string) { rep.Kept = append(rep.Kept, what) }
 	problem := func(what string, err error) { rep.Problems = append(rep.Problems, fmt.Sprintf("%s: %v", what, err)) }
+
+	// 0. The updater stops watching for requests, so that none starts it while the agent is being removed.
+	if hasUpdater && !uo.DryRun {
+		if err := sys.Systemctl("disable", "--now", selfupdate.PathUnit); err != nil {
+			problem("stop the updater ("+selfupdate.PathUnit+")", err)
+		}
+	}
 
 	// 1. Stop the agent. Nothing else is touched until it is stopped.
 	if hasUnit {
@@ -95,7 +105,9 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 
 	// 2. Its program and unit, and the credential a connected server holds: a dashboard that has been told to forget this
 	// server refuses it, and keeping the file would stop it from being connected again.
-	for _, f := range []string{p.Unit(), p.Binary(), p.Binary() + ".prev", p.Relay()} {
+	// The updater's units go with it, and so does a request or a staged binary it has not installed: a later install
+	// must not find an update to run.
+	for _, f := range []string{p.Unit(), p.UpdatePathUnit(), p.UpdateServiceUnit(), p.Binary(), p.Binary() + ".prev", p.Relay(), p.UpdateRequest(), p.UpdateStaged()} {
 		if !fileExists(f) {
 			continue
 		}
@@ -105,7 +117,7 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 		}
 		did(displayPath(o.Root, f))
 	}
-	if hasUnit && !uo.DryRun {
+	if (hasUnit || hasUpdater) && !uo.DryRun {
 		_ = sys.Systemctl("daemon-reload")
 		_ = sys.Systemctl("reset-failed", unitName)
 	}

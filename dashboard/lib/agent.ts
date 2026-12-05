@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { Agent, fetch as undiciFetch } from "undici";
 import { conventions, endpoints, type EndpointKey, type ParamsOf, type QueryOf, type RequestOf, type ResponseOf } from "@/contract/endpoints";
-import type { ArtifactParams, ArtifactResult, ErrorBody, Page } from "@/contract/types";
+import type { AgentUpdate, AgentUpdateParams, ArtifactParams, ArtifactResult, ErrorBody, Page } from "@/contract/types";
 import { AgentError, EtagCache, SseParser, parseErrorBody, queryString, scrub } from "@/lib/agent-core";
 import { RelayError, relayFetch } from "@/lib/relay";
 import { newNonce, sign } from "@/lib/sign";
@@ -188,6 +188,8 @@ interface Wire {
   body?: string;
   /** A body too large to hold in memory (an artifact archive). The signature covers the request without a body: what the body is, is in the signed query. */
   stream?: Readable;
+  /** What a streamed body is, when not an archive. */
+  contentType?: string;
   headers?: Record<string, string>;
   signal?: AbortSignal;
   redact?: string[];
@@ -223,7 +225,7 @@ export class AgentClient {
       headers.Authorization = `Bearer ${this.server.token}`;
     }
     if (w.body !== undefined) headers["Content-Type"] = "application/json";
-    if (w.stream) headers["Content-Type"] = "application/x-tar";
+    if (w.stream) headers["Content-Type"] = w.contentType ?? "application/x-tar";
 
     let res: Response;
     try {
@@ -378,6 +380,23 @@ export class AgentClient {
       signal,
     });
     return (await res.json()) as ArtifactResult;
+  }
+
+  /**
+   * Streams the agent binary for this server's platform into it, to replace the agent that runs (the host's updater installs it
+   * and restarts the agent; see `AgentUpdateParams`). The signed query says which release it is and what it hashes to, and the
+   * agent checks the body against that. The answer is the update as it stands: `running`, to be followed with GET /v2/server/update.
+   */
+  async updateAgent(params: AgentUpdateParams, binary: Readable, signal?: AbortSignal): Promise<AgentUpdate> {
+    const res = await this.exchange({
+      method: "PUT",
+      uri: fill("PUT /v2/server/update", undefined) + queryString(params),
+      signed: true,
+      stream: binary,
+      contentType: endpoints["PUT /v2/server/update"].rawRequest,
+      signal,
+    });
+    return (await res.json()) as AgentUpdate;
   }
 }
 

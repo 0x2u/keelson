@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Update an agent in one click.** *Servers → Update* offers **Update to vX.Y.Z** for a server whose agent can update itself, directly reached or connected out, and the Servers page offers **Update N servers**, which goes one server at a time and stops at the first failure. The dashboard sends the agent it carries, the agent checks its SHA-256, platform and version (only forward), and a root systemd unit (`keelson-agent-update.path`, installed by `keelson-agent install`) installs it the way `install --upgrade` does, with the same automatic return to the previous version when the new one does not answer. `GET /v2/server/update` and `PUT /v2/server/update` are the API, `keelson-agent apply-update` is the root side. An agent installed before this release needs one last update the usual way (the command, or the SSH wizard), which installs the updater; after that it is one click. A busy server (a build, a backup) is not updated unless you say so.
+- Settings → About: when the dashboard updates in one click, the manual *back up first* step is gone (the updater already copies the database) and the last step points to Servers → Update.
+
+### Fixed
+- `keelson-agent install` and `install --upgrade` on a directly reached server asked the agent for `/v1/health`, which answers 401: the install reported that the agent did not come up, and an upgrade went back to the previous version. It asks `/v2/health`.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added

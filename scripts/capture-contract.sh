@@ -76,7 +76,7 @@ done
 
 KEELSON_PROC_DIR="$work/proc" "$work/keelson-agent" run \
   --listen "127.0.0.1:$port" --token-file "$work/token" --deploy-secret-file "$work/secret" \
-  --config-dir "$work/config" --data-dir "$work/data" --docker-socket "$work/engine.sock" --enroll-dir "" > "$work/agent.log" 2>&1 &
+  --config-dir "$work/config" --data-dir "$work/data" --docker-socket "$work/engine.sock" --enroll-dir "" --update-unit "" > "$work/agent.log" 2>&1 &
 pids="$pids $!"
 i=0
 until curl -fsS "http://127.0.0.1:$port/v2/health" > /dev/null 2>&1; do

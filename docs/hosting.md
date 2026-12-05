@@ -89,14 +89,14 @@ The SSH login you type when adding a server is used for that one request and nev
 Back up, update the dashboard, then update each server's agent.
 
 1. **Back up.** *Settings → Backup* downloads a copy of the database (see [What to back up](#what-to-back-up)). Keep the recovery file with your master key too.
-2. **Update the dashboard.** With the [one-click update](#one-click-update) set up, press **Update to vX.Y.Z** in *Settings*. Otherwise, on the machine that hosts it, run the install command of the release you want:
+2. **Update the dashboard.** With the [one-click update](#one-click-update) set up, press **Update to vX.Y.Z** in *Settings* (it copies the database itself, so step 1 is only needed without it). Otherwise, on the machine that hosts it, run the install command of the release you want:
 
    ```bash
    curl -fsSL https://github.com/0x2u/keelson/releases/download/vX.Y.Z/install.sh | sudo sh -s -- --version vX.Y.Z
    ```
 
    The command is the same with or without a domain. It keeps the data volume, the master key, the settings in `.env` (and `dashboard.env`) and the domain. A changed compose file is replaced, and the old one is kept as `compose.yaml.old`. A newer release upgrades the database's schema in place, and an older one cannot read the result. So before each update of a running dashboard the script **copies the database** to `/opt/keelson/backups/dashboard-<date>.db` (mode 0600, the last three are kept). If the copy fails it says so and goes on, which is why step 1 comes first. The release notes list what changed.
-3. **Update each server's agent** from its **Update** page. A server that connects out shows a command to run on that server (there is no button). A server added over SSH has a wizard on the same page. Servers keep running their services while the agent is updated.
+3. **Update each server's agent.** On *Servers*, **Update N servers** updates every server that can do it with one click, one after the other; or press **Update to vX.Y.Z** on a server's **Update** page. The agent restarts, running containers and the proxy are not touched, and the previous version is put back by itself if the new one does not answer. This needs the agent's own updater, which `keelson-agent install` sets up from v0.7.0: an older agent is updated **once** the long way (a command to run on a server that connects out, a wizard for a server added over SSH), which installs the updater, and every later update is a click. See [Updating an agent](./reference/servers.md#updating-an-agent). Servers keep running their services while the agent is updated.
 
 **Downgrades are not supported.** The new version may already have changed the database's schema. To go back, restore the copy taken before the update (the one the script printed, or your download from *Settings → Backup*; see [Restore the dashboard](#restore-the-dashboard)) and run the install command with the previous `--version`.
 

@@ -18,6 +18,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/install"
 	"github.com/0x2u/keelson/agent/internal/notify"
 	"github.com/0x2u/keelson/agent/internal/relay"
+	"github.com/0x2u/keelson/agent/internal/selfupdate"
 )
 
 // run is the agent: it starts what the configuration describes and serves the API on a listener, over a connection it
@@ -35,6 +36,7 @@ func run(ctx context.Context, args []string) error {
 	secretFile := fs.String("deploy-secret-file", env("KEELSON_DEPLOY_SECRET_FILE", ""), "file holding the HMAC secret that signs write requests (or set KEELSON_DEPLOY_SECRET)")
 	enrollDir := fs.String("enroll-dir", env("KEELSON_ENROLL_DIR", "/etc/keelson/enroll"), "directory of pending enrolment codes (see enroll-code): enrolment is on whenever mutual TLS is; empty turns it off")
 	relayFile := fs.String("relay-file", env("KEELSON_RELAY_FILE", ""), "relay.json (see install --connect): also connect out to the dashboard and serve it, over that connection, what the listener serves. With --listen=\"\" the agent has no listener at all")
+	updateUnit := fs.String("update-unit", env("KEELSON_UPDATE_UNIT", "/etc/systemd/system/"+selfupdate.PathUnit), "path unit of the host's updater: the agent offers to update itself (PUT /v2/server/update) only when this file exists; empty turns it off")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -92,6 +94,7 @@ func run(ctx context.Context, args []string) error {
 
 	deps := stk.apiDeps()
 	deps.Token = token
+	deps.UpdateUnit = *updateUnit
 
 	// The client CA is read once: it verifies client certificates and is what a redeemed enrolment code hands out.
 	var clientCAPEM []byte

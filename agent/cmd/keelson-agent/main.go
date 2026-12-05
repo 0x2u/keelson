@@ -62,6 +62,8 @@ Usage:
                                          (root) set this server up and connect it OUT to the dashboard: systemd, no port, no certificates
   keelson-agent install --upgrade        (root) replace the installed agent with this binary, keeping how it was set up
   keelson-agent install --host HOST      set the agent up on this server for a dashboard that reaches it (systemd, TLS, secrets); prints the bundle
+  keelson-agent apply-update             (root, started by the keelson-agent-update systemd unit) install the binary the agent
+                                         received from the dashboard, with a return to the previous version if it fails
   keelson-agent enroll-code [--ttl 15m]  (root) print a one-time enrolment string to paste into the dashboard's Add server
   keelson-agent uninstall [--purge [--purge-operator-files]] [--dry-run]   remove the agent from this server (the services keep running)
   keelson-agent version
@@ -101,6 +103,8 @@ func main() {
 		err = capabilitiesCmd(args, os.Stdout)
 	case "install":
 		err = installCmd(ctx, args)
+	case "apply-update":
+		err = applyUpdateCmd(ctx, args)
 	case "enroll-code":
 		err = enrollCodeCmd(ctx, args)
 	case "uninstall":

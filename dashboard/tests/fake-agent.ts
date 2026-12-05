@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { conventions, endpoints, type EndpointKey, type ParamsOf, type RequestOf, type ResponseOf } from "@/contract/endpoints";
 import type {
+  AgentUpdate,
   ArtifactParams,
   ArtifactResult,
   Capabilities,
@@ -44,6 +45,7 @@ import type {
   ExploreRows,
 } from "@/contract/types";
 import { sign } from "@/lib/sign";
+import { comparePlain, plainVersion } from "@/lib/updater-core";
 import { HOUR, MIN, NOW, ago, environment, info, iso, project, service, system } from "./fixtures";
 
 // One in-memory agent for every test that talks to one: it implements the endpoint table (contract/endpoints.ts) for what the
@@ -154,6 +156,21 @@ export class FakeAgent {
     exportDelayMs: 0,
     /** An export leaves out its checksum header. */
     exportWithoutChecksum: false,
+    /**
+     * The host's updater, as the agent reports it (GET /v2/server/update) and takes a binary (PUT). An accepted binary goes through
+     * the phases one look at a time, the way a run is followed: every GET after the PUT moves it on, and it ends as `outcome` says.
+     */
+    update: {
+      /** false: an agent from before the updater, which answers 404 to both routes. */
+      supported: true,
+      /** false: the updater is not installed on the host: GET says so and PUT is refused (conflict). */
+      available: true,
+      /** How an accepted update ends: the new version runs, it fails (nothing was changed), it goes back to the previous version, or it never settles. */
+      outcome: "succeed" as "succeed" | "fail" | "roll_back" | "stall",
+      status: { state: "idle" } as Omit<AgentUpdate, "available">,
+      /** What every accepted PUT carried, in order. */
+      received: [] as { version: string; sha256: string; bytes: number; contentType: string | undefined }[],
+    },
     /** What POST /v2/notifications/test answers, and the records of GET /v2/notifications/history (newest first). */
     notificationTest: [] as ChannelResult[],
     notificationHistory: [] as NotificationRecord[],
@@ -193,6 +210,8 @@ export class FakeAgent {
   private readonly streams = new Set<{ res: ServerResponse; filter: URLSearchParams }>();
   private readonly idempotent = new Map<string, { status: number; body: string }>();
   private resyncNext = false;
+  /** How far the update that was accepted has gone: one phase per look. */
+  private updatePhase = 0;
   private down = false;
   private autoFinishDeployments: boolean;
   private readonly server: Server;
@@ -335,6 +354,10 @@ export class FakeAgent {
         record.body = key === "PUT /v2/artifacts/import" ? `<${raw.length} bytes>` : body;
         return this.artifact(key, url, body, raw, record, res, answer, fail);
       }
+      if (key === "PUT /v2/server/update") {
+        record.body = `<${raw.length} bytes>`;
+        return this.updatePut(url, raw, record, answer, fail);
+      }
       const handler = (this.handlers as Record<string, Handler<EndpointKey> | undefined>)[key];
       if (!handler) return fail("not_found", `the fake agent does not implement ${key}`);
 
@@ -407,6 +430,52 @@ export class FakeAgent {
     const existed = this.state.artifacts.has(slot(p, p.version));
     this.state.artifacts.set(slot(p, p.version), { data: raw });
     answer(200, `${JSON.stringify({ ...p, bytes: raw.length, existed } satisfies ArtifactResult)}\n`);
+  }
+
+  /** PUT /v2/server/update (agent/internal/api): the binary is the raw body; what it is, is in the signed query. */
+  private updatePut(
+    url: URL,
+    raw: Buffer,
+    record: RecordedRequest,
+    answer: (status: number, payload: string, headers?: Record<string, string>) => void,
+    fail: (code: ErrorCode, message: string, extra?: Pick<ErrorBody, "issues" | "hash">) => void,
+  ): void {
+    const u = this.state.update;
+    if (!u.supported) return fail("not_found", "not found");
+    const version = url.searchParams.get("version") ?? "";
+    const sha256 = url.searchParams.get("sha256") ?? "";
+    if (plainVersion(version) === null) return fail("invalid", "the version must be vMAJOR.MINOR.PATCH");
+    if (createHash("sha256").update(raw).digest("hex") !== sha256) return fail("invalid", "the binary does not hash to the sha256 given");
+    // Only forward: a version that is not a plain release (a dev build) has no order and is replaced.
+    const order = comparePlain(this.state.info.version, version);
+    if (order === 1 || order === 0) return fail("invalid", `${version} is not newer than the running ${this.state.info.version}`);
+    if (!u.available) return fail("conflict", "the host's updater is not installed");
+    if (u.status.state === "running") return fail("conflict", "an update is already running");
+    u.received.push({ version, sha256, bytes: raw.length, contentType: record.headers["content-type"] });
+    this.updatePhase = 0;
+    u.status = { state: "running", phase: "verifying", from: this.state.info.version, to: version, started_at: iso(Date.now()) };
+    answer(200, `${JSON.stringify({ available: true, ...u.status } satisfies AgentUpdate)}\n`);
+  }
+
+  /** GET /v2/server/update: each look at a running update moves it one phase on. */
+  private updateStatus(): AgentUpdate {
+    const u = this.state.update;
+    if (!u.supported) throw new Fail("not_found", "not found");
+    if (u.status.state === "running" && u.outcome !== "stall") {
+      const phases = ["verifying", "installing", "starting"] as const;
+      if (this.updatePhase < phases.length) u.status = { ...u.status, phase: phases[this.updatePhase++] };
+      else {
+        const from = u.status.from ?? "";
+        const to = u.status.to ?? "";
+        const finished_at = iso(Date.now());
+        if (u.outcome === "succeed") {
+          u.status = { ...u.status, state: "done", phase: "done", message: `Updated to ${to}.`, finished_at };
+          this.state.info = { ...this.state.info, version: to };
+        } else if (u.outcome === "roll_back") u.status = { ...u.status, state: "rolled_back", phase: "rolling-back", message: `${to} did not answer its health check; ${from} runs again.`, finished_at };
+        else u.status = { ...u.status, state: "failed", phase: "installing", message: "The installer stopped before changing anything. Read update/update.log on the server.", finished_at };
+      }
+    }
+    return { available: u.available, ...u.status };
   }
 
   private verifySigned(req: IncomingMessage, record: RecordedRequest, body: string): string | undefined {
@@ -755,6 +824,7 @@ export class FakeAgent {
     "GET /v2/info": () => this.state.info,
     "GET /v2/system": () => this.state.system,
     "GET /v2/capabilities": () => this.state.capabilities,
+    "GET /v2/server/update": () => this.updateStatus(),
     "GET /v2/events": () => ({}) as ServerEvent,
 
     "GET /v2/projects": ({ query }) =>

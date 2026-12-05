@@ -113,6 +113,7 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 	o.Log("installing the agent")
 	prevUnit, unitErr := os.ReadFile(p.Unit())
 	hadUnit := unitErr == nil
+	hadUpdater := fileExists(p.UpdatePathUnit())
 	prevBinary := p.Binary() + ".prev"
 	hadBinary := fileExists(p.Binary()) && copyBinary(p.Binary(), prevBinary) == nil
 	dbBefore := snapshotsOf(p)
@@ -120,6 +121,9 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 		return Connected{}, fmt.Errorf("install the binary: %w", err)
 	}
 	if err := put(sys, p.Unit(), []byte(renderUnit(unitSpec{Connected: true})), 0o644, "", ""); err != nil {
+		return Connected{}, err
+	}
+	if err := ensureUpdater(sys, p); err != nil {
 		return Connected{}, err
 	}
 
@@ -140,7 +144,7 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 		}
 	}
 
-	o.Log("starting the service")
+	o.Log(logStarting)
 	if err := sys.Systemctl("daemon-reload"); err != nil {
 		return Connected{}, err
 	}
@@ -156,15 +160,16 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 	if err != nil {
 		if o.Upgrade && hadUnit {
 			// An upgrade that does not start must not take a working agent down: put the previous one back.
-			o.Log("the new version did not start: restoring the previous one")
+			o.Log(logRestoring)
 			_ = put(sys, p.Unit(), prevUnit, 0o644, "", "")
 			if hadBinary {
 				_ = os.Rename(prevBinary, p.Binary())
 			}
 			restoreDatabase(sys, p, dbBefore, o.Log)
+			dropUpdater(sys, p, hadUpdater)
 			_ = sys.Systemctl("daemon-reload")
 			_ = sys.Systemctl("restart", unitName)
-			return Connected{}, fmt.Errorf("%w (the previous version was restored; see: journalctl -u keelson-agent)", err)
+			return Connected{}, rolledBack{fmt.Errorf("%w (the previous version was restored; see: journalctl -u keelson-agent)", err)}
 		}
 		if o.Upgrade {
 			return Connected{}, fmt.Errorf("%w (see: journalctl -u keelson-agent)", err)
@@ -172,6 +177,7 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 		return Connected{}, fmt.Errorf("%w: the dashboard already lists this server (see: journalctl -u keelson-agent; once the cause is fixed, `systemctl restart keelson-agent` connects it)", err)
 	}
 	_ = os.Remove(prevBinary)
+	_ = enableUpdater(sys, o.Log)
 	return Connected{Name: reg.Name, ServerID: reg.ServerID, Dashboard: reg.Dashboard, AgentVersion: o.Version}, nil
 }
 

@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/selfupdate"
 )
 
 // Names and defaults.
@@ -257,6 +259,7 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 	previous := readMeta(p)
 	prevUnit, unitErr := os.ReadFile(p.Unit())
 	hadUnit := unitErr == nil
+	hadUpdater := fileExists(p.UpdatePathUnit())
 	prevBinary := p.Binary() + ".prev"
 	hadBinary := fileExists(p.Binary()) && copyBinary(p.Binary(), prevBinary) == nil
 	dbBefore := snapshotsOf(p)
@@ -265,6 +268,9 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 	}
 	unit := renderUnit(unitSpec{Listen: o.Listen})
 	if err := put(sys, p.Unit(), []byte(unit), 0o644, "", ""); err != nil {
+		return Bundle{}, err
+	}
+	if err := ensureUpdater(sys, p); err != nil {
 		return Bundle{}, err
 	}
 
@@ -290,7 +296,7 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 		return Bundle{}, err
 	}
 
-	o.Log("starting the service")
+	o.Log(logStarting)
 	if err := sys.Systemctl("daemon-reload"); err != nil {
 		return Bundle{}, err
 	}
@@ -303,7 +309,7 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 	if err := waitHealthy(ctx, o, ca.PEM, client); err != nil {
 		if hadUnit {
 			// An upgrade that does not start must not take a working agent down: put the previous one back.
-			o.Log("the new version did not start: restoring the previous one")
+			o.Log(logRestoring)
 			_ = put(sys, p.Unit(), prevUnit, 0o644, "", "")
 			if hadBinary {
 				_ = os.Rename(prevBinary, p.Binary())
@@ -312,13 +318,17 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 				_ = writeMeta(sys, p, previous)
 			}
 			restoreDatabase(sys, p, dbBefore, o.Log)
+			dropUpdater(sys, p, hadUpdater)
 			_ = sys.Systemctl("daemon-reload")
 			_ = sys.Systemctl("restart", unitName)
-			return Bundle{}, fmt.Errorf("the agent did not come up: %w (the previous version was restored; see: journalctl -u keelson-agent)", err)
+			return Bundle{}, rolledBack{fmt.Errorf("the agent did not come up: %w (the previous version was restored; see: journalctl -u keelson-agent)", err)}
 		}
 		return Bundle{}, fmt.Errorf("the agent did not come up: %w (see: journalctl -u keelson-agent)", err)
 	}
 	_ = os.Remove(prevBinary)
+	if enableUpdater(sys, o.Log) != nil {
+		notes = append(notes, "the updater ("+selfupdate.PathUnit+") could not be started: the agent cannot update itself from the dashboard until it runs")
+	}
 
 	b := Bundle{
 		Version: 1, Name: o.Name,
@@ -518,7 +528,7 @@ func waitHealthy(ctx context.Context, o Options, caPEM []byte, client Leaf) erro
 	return last
 }
 
-// checkHealth asks the agent for /v1/health the way the dashboard will: over TLS 1.3 with a client certificate.
+// checkHealth asks the agent for /v2/health the way the dashboard will: over TLS 1.3 with a client certificate.
 func checkHealth(listen string, caPEM []byte, client Leaf) error {
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(caPEM) {
@@ -535,7 +545,7 @@ func checkHealth(listen string, caPEM []byte, client Leaf) error {
 			RootCAs: pool, Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13, ServerName: "localhost",
 		}},
 	}
-	resp, err := hc.Get("https://" + net.JoinHostPort("127.0.0.1", port) + "/v1/health")
+	resp, err := hc.Get("https://" + net.JoinHostPort("127.0.0.1", port) + "/v2/health")
 	if err != nil {
 		return err
 	}

@@ -76,7 +76,7 @@ func (s *Server) verifySigned(w http.ResponseWriter, r *http.Request, next http.
 
 	// An artifact archive is not read here: the signature covers the request without it, and the handler checks the
 	// archive against the SHA-256 that the signed query announces.
-	streamed := isArtifactImport(r)
+	streamed := isArtifactImport(r) || isAgentUpdate(r)
 	var body []byte
 	if !streamed {
 		limit := int64(maxSignedBody)
@@ -136,6 +136,11 @@ func bigBody(r *http.Request) bool {
 // isArtifactImport says the request carries an archive as its body.
 func isArtifactImport(r *http.Request) bool {
 	return r.Method == http.MethodPut && r.URL.Path == apitypes.Prefix+"/artifacts/import"
+}
+
+// isAgentUpdate says the request carries the agent's new binary as its body.
+func isAgentUpdate(r *http.Request) bool {
+	return r.Method == http.MethodPut && r.URL.Path == apitypes.Prefix+"/server/update"
 }
 
 // diskFull says whether a database error is the disk running out of room (SQLITE_FULL).
