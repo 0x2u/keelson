@@ -30,6 +30,8 @@ A server file without a `notifications` section sends nothing. A section without
 | `thresholds.disk_percent` | `85` | The share of a filesystem in use from which `disk.high` is raised (1 to 100). |
 | `thresholds.memory_percent` | `90` | The share of memory in use from which `memory.low` is raised, so 90 means 10% left (1 to 100). |
 | `thresholds.cert_warn_days` | `14` | How many days before a certificate runs out `certificate.expiring` is raised (1 to 365). |
+| `thresholds.traffic_error_percent` | `5` | The share of a host's requests answered with a 5xx, over 5 minutes, from which `traffic.errors` is raised (1 to 100). Needs the proxy's [access log](./proxy.md#platformproxy). |
+| `thresholds.traffic_min_requests` | `20` | How many requests a host must have served over those 5 minutes to be judged. |
 | `cooldown` | `5m` | How long after a `service.down` the next one for the same service is held back. `0s` is off. |
 
 ## Channels
@@ -92,6 +94,7 @@ What is about the server itself (disk, memory, engine, the agent, the dashboard 
 | `certificate.expiring` | The certificate the proxy serves for one of this server's names runs out in `cert_warn_days` days or fewer. Said once at the threshold and again at 7, 3, 1 and 0 days, critical from 3 days. | on |
 | `certificate.renewed` | A name that had been announced is served with a certificate that runs well past the threshold again. | on |
 | `proxy.drifted` | The proxy no longer served what the agent had applied (it restarted empty, or something edited it) and the agent applied its routes again. At most one message an hour while the drift lasts. | on |
+| `traffic.errors` / `traffic.recovered` | A host answers `traffic_error_percent` or more of its requests over 5 minutes with a 5xx (critical from 50 %) / is back under half of it, or served nothing for 5 minutes. Needs the proxy's access log. | on |
 | `engine.down` / `engine.recovered` | The Docker engine stopped answering for three probes 15 s apart / answers again. | off |
 | `disk.high` / `disk.recovered` | The filesystem that holds Docker's data or the agent's is more than `disk_percent` full, and back 5 points below. | off |
 | `memory.low` | Memory in use passes `memory_percent`; it re-arms 5 points below. | off |

@@ -5,6 +5,7 @@ import { JobsTable } from "@/components/jobs/JobsTable";
 import { DeploymentBadge } from "@/components/kit/status";
 import { VersionChip } from "@/components/kit/version";
 import { changedAt, chipOf, serviceLink } from "@/components/projects/project-model";
+import { BackupsEditButton, JobEditButton, NewServiceButton, type JobContext } from "@/components/projects/ServiceEditors";
 import { ServicePipelines } from "@/components/projects/ServicePipelines";
 import { Card } from "@/components/ui/card";
 import { Callout, EmptyState } from "@/components/ui/feedback";
@@ -12,7 +13,7 @@ import { ICONS } from "@/components/ui/icons";
 import { Section, TextLink } from "@/components/ui/page";
 import { RowLink } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/time";
-import type { DeploymentSummary } from "@/contract/types";
+import type { ConnectionView, DeploymentSummary } from "@/contract/types";
 import { refKey } from "@/lib/agent-core";
 import { databaseRows } from "@/lib/database-view-core";
 import { jobRows } from "@/lib/job-view-core";
@@ -21,13 +22,16 @@ import type { LastPipeline, ProjectDocument } from "@/lib/project-pipeline-data"
 import { servicePipeline, type ServicePipeline } from "@/lib/project-pipeline-core";
 import { environmentColumns } from "@/lib/project-view-core";
 import type { FleetProject, Placement } from "@/lib/projects-core";
+import { declaredSecrets, serviceNames, serviceVariables } from "@/lib/service-edit-core";
 import { serviceSource } from "@/lib/stage-edit-core";
 
 /**
  * The home of a project: what needs doing first (a file not in force, issues, services to deploy again), then the pipeline
- * of each service that is built and rolled out, its jobs, its databases, and the latest deployments.
+ * of each service that is built and rolled out, its jobs, its databases, and the latest deployments. With the file at hand and
+ * the right to deploy, a job, the backups of a database and a new service are edited here too (`connections`: the server's,
+ * for a backup's destination).
  */
-export function ServicesTab({ project, placement, last, deployments, canDeploy, file }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; deployments: readonly DeploymentSummary[]; canDeploy: boolean; file?: ProjectDocument }) {
+export function ServicesTab({ project, placement, last, deployments, canDeploy, file, connections }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; deployments: readonly DeploymentSummary[]; canDeploy: boolean; file?: ProjectDocument; connections: readonly ConnectionView[] }) {
   const p = placement.project;
   const server = placement.server;
   const stale = p.services.filter((s) => s.stale.length > 0);
@@ -40,7 +44,7 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy, 
     .flatMap((s) => {
       const lp = last.get(refKey(s));
       const at = changedAt(s);
-      const one = servicePipeline(s, { server: server.name, source: p.source, ...(lp ? { last: lp.pipeline, lastHref: lp.href } : {}), ...(at ? { changedAt: at } : {}) });
+      const one = servicePipeline(s, { server: server.name, source: p.source, routes: p.routes, ...(lp ? { last: lp.pipeline, lastHref: lp.href } : {}), ...(at ? { changedAt: at } : {}) });
       return one ? [one] : [];
     });
   const jobs = jobRows([p]);
@@ -58,9 +62,25 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy, 
           serverId: server.id,
           project: p.name,
           baseHash: file.hash,
-          sourceOf: (sp: ServicePipeline) => serviceSource(file.doc, sp.service, sp.env, sp.kind, sp.stages.some((st) => st.hosts.length > 0)),
+          sourceOf: (sp: ServicePipeline) => serviceSource(file.doc, sp.service, sp.env, sp.kind, sp.routed),
         }
       : undefined;
+  // So do the forms of a job, of a database's backups and of a new service.
+  const doc = edit && file?.doc;
+  const notRunning = new Set([...serviceNames(doc, "job"), ...serviceNames(doc, "database")]);
+  const context: JobContext = {
+    secrets: declaredSecrets(doc),
+    databases: serviceNames(doc, "database"),
+    variables: Object.fromEntries(
+      serviceNames(doc)
+        .filter((n) => !notRunning.has(n))
+        .map((n) => [n, serviceVariables(doc, n)]),
+    ),
+  };
+  const s3 = connections.filter((c) => c.type === "s3" && c.defined).map((c) => c.name);
+  const newService = edit && <NewServiceButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} existing={serviceNames(doc)} environments={envs} context={context} />;
+  // The button goes in the head of the first section shown: the one at the top of the page.
+  const newIn = pipelines.length > 0 ? "pipelines" : jobs.length > 0 ? "jobs" : "databases";
 
   return (
     <div className="space-y-10">
@@ -92,24 +112,46 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy, 
           <EmptyState
             icon={<ICONS.services />}
             title="No services yet"
-            description="This project's file declares none. Add one in Configuration: a container, a static site, a job or a database."
-            actions={<ConfigLink href={configHref} label="Open Configuration" />}
+            description={newService ? "This project's file declares none. Add a container, a static site, a job or a database." : "This project's file declares none. Add one in Configuration: a container, a static site, a job or a database."}
+            actions={
+              <>
+                {newService}
+                <ConfigLink href={configHref} label="Open Configuration" />
+              </>
+            }
           />
         </Card>
       )}
       {pipelines.length > 0 && (
-        <Section title="Pipelines" description={`From what starts a deployment to what serves, on ${server.name}. Each stage opens its last run.`}>
+        <Section title="Pipelines" description={`From what starts a deployment to what serves, on ${server.name}. Each stage opens its last run.`} actions={newService}>
           <ServicePipelines pipelines={pipelines} hrefOf={hrefOf} editHref={editHref} edit={edit} />
         </Section>
       )}
       {jobs.length > 0 && (
-        <Section title="Jobs">
-          <JobsTable serverId={server.id} rows={jobs} canDeploy={canDeploy} />
+        <Section title="Jobs" actions={newIn === "jobs" ? newService : undefined}>
+          <JobsTable
+            serverId={server.id}
+            rows={jobs}
+            canDeploy={canDeploy}
+            edit={(row) => {
+              const source = edit && serviceSource(doc, row.ref.service, row.ref.env, "job", false);
+              return source && edit ? <JobEditButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} source={source} context={context} /> : null;
+            }}
+          />
         </Section>
       )}
       {databases.length > 0 && (
-        <Section title="Databases">
-          <DatabasesTable serverId={server.id} rows={databases} canDeploy={canDeploy} tests={false} />
+        <Section title="Databases" actions={newIn === "databases" ? newService : undefined}>
+          <DatabasesTable
+            serverId={server.id}
+            rows={databases}
+            canDeploy={canDeploy}
+            tests={false}
+            edit={(row) => {
+              const source = edit && serviceSource(doc, row.ref.service, row.ref.env, "database", false);
+              return source && edit ? <BackupsEditButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} source={source} connections={s3} /> : null;
+            }}
+          />
         </Section>
       )}
       {latest.length > 0 && (

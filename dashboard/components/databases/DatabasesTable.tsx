@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { RefreshWhile } from "@/components/databases/RefreshWhile";
 import { RestoreTestStatus, RestoreTestStatusSkeleton } from "@/components/databases/RestoreTestStatus";
 import { RunJobButton } from "@/components/jobs/RunJobButton";
@@ -18,9 +18,10 @@ const DETAIL_MAX = 140;
  * The databases of one server, the ones whose backup needs a look first (failed, overdue, none, paused): each with its
  * engine, whether the platform manages it, where it is, how its backups stand (schedule, destination, last and next) and how
  * its latest restore test ended. Back up now is gated like every action that changes a server; restoring needs the list of
- * backups, so it lives on the database's own page. `tests` false leaves the restore tests out (one call to the agent each).
+ * backups, so it lives on the database's own page. `tests` false leaves the restore tests out (one call to the agent each);
+ * `edit` adds a row's own control (the project's page puts the pencil of the backups' form there).
  */
-export function DatabasesTable({ serverId, rows, canDeploy, tests = true }: { serverId: string; rows: DatabaseRow[]; canDeploy: boolean; tests?: boolean }) {
+export function DatabasesTable({ serverId, rows, canDeploy, tests = true, edit }: { serverId: string; rows: DatabaseRow[]; canDeploy: boolean; tests?: boolean; edit?: (row: DatabaseRow) => ReactNode }) {
   return (
     <>
       <RefreshWhile active={rows.some((r) => r.state === "running")} />
@@ -39,7 +40,8 @@ export function DatabasesTable({ serverId, rows, canDeploy, tests = true }: { se
             </TR>
           </THead>
           <TBody>
-            {rows.map(({ ref, database: db, state, detail }) => {
+            {rows.map((row) => {
+              const { ref, database: db, state, detail } = row;
               const backups = db.backups;
               const run = backups?.last_run;
               const address = addressOf(db);
@@ -97,7 +99,10 @@ export function DatabasesTable({ serverId, rows, canDeploy, tests = true }: { se
                     </TD>
                   )}
                   <TD className="relative z-10 text-right">
-                    {backups && <RunJobButton serverId={serverId} service={ref} kind="backup" blocked={run?.status === "running" ? "A backup is already running." : null} canDeploy={canDeploy} size="xs" />}
+                    <div className="flex items-center justify-end gap-1">
+                      {edit?.(row)}
+                      {backups && <RunJobButton serverId={serverId} service={ref} kind="backup" blocked={run?.status === "running" ? "A backup is already running." : null} canDeploy={canDeploy} size="xs" />}
+                    </div>
                   </TD>
                 </TR>
               );

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Version } from "@/components/deployments/Version";
 import { Callout } from "@/components/ui/feedback";
 import { RelativeTime } from "@/components/ui/time";
+import type { RolloutTraffic } from "@/contract/types";
 import { servingAfter, waitedSince, whenFact, type DeploymentFacts as Facts } from "@/lib/deployment-view-core";
 import { shortRef } from "@/lib/format";
 import type { Tone } from "@/lib/status-core";
@@ -16,9 +17,10 @@ const CALLOUT_TONE: Record<Tone, "success" | "info" | "warning" | "danger" | "mu
 
 /**
  * The deployment in one paragraph, as a callout in its tone. One that did not go out says why, at which step, and what still
- * serves; one that did says what serves since when; a pending one says what it waits for.
+ * serves; one that did says what serves since when; a pending one says what it waits for. While one runs, `traffic` (from
+ * its roll out, when the agent records one) says where the visitors are, so the sentence follows the switch.
  */
-export function DeploymentSummary({ facts, status, env, waiting, failedStep }: { facts: Facts; status: string; env: string; waiting?: string; failedStep?: string }) {
+export function DeploymentSummary({ facts, status, env, waiting, failedStep, traffic }: { facts: Facts; status: string; env: string; waiting?: string; failedStep?: string; traffic?: RolloutTraffic }) {
   const version = <V value={facts.version} />;
   const serving = facts.servingVersion ?? facts.previousVersion;
   const stillServing = serving ? (
@@ -32,11 +34,16 @@ export function DeploymentSummary({ facts, status, env, waiting, failedStep }: {
   let body: ReactNode;
   if (waiting) body = waiting;
   else if (status === "running")
-    body = (
-      <>
-        Deploying {version} to {env}.{serving ? <> <V value={serving} /> keeps serving until it is healthy.</> : " Nothing serves yet."}
-      </>
-    );
+    body =
+      traffic?.to === "new" ? (
+        <>{version} serves {env} and is watched before the deployment ends.{facts.previousVersion ? <> <V value={facts.previousVersion} /> is kept to go back to.</> : null}</>
+      ) : traffic?.to === "split" ? (
+        <>{version} gets {traffic.percent} % of the visitors of {env}, the rest still go to {facts.previousVersion ? <V value={facts.previousVersion} /> : "the previous version"}.</>
+      ) : (
+        <>
+          Deploying {version} to {env}.{serving ? <> <V value={serving} /> keeps serving until it is healthy.</> : " Nothing serves yet."}
+        </>
+      );
   else if (status === "succeeded")
     body = (
       <>

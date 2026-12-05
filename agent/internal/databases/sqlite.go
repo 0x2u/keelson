@@ -65,21 +65,9 @@ func (s *Service) agentBinary() (string, error) {
 }
 
 // sqliteCmd runs one of the agent's hidden sqlite commands (sqlite-snapshot, sqlite-check) in a throwaway container and
-// returns the summary it printed. The container runs the mounted agent binary as root, so that it can read a file whatever
-// its owner, with no network; binds add the database's directory and the staging directory.
+// returns the summary it printed.
 func (s *Service) sqliteCmd(ctx context.Context, db resolved, binds []string, args ...string) (sqlitesnap.Summary, error) {
-	exe, err := s.agentBinary()
-	if err != nil {
-		return sqlitesnap.Summary{}, err
-	}
-	lines, err := s.throwaway(ctx, db, docker.ContainerSpec{
-		Image:       sqliteImage,
-		Entrypoint:  []string{agentMount},
-		Cmd:         args,
-		Binds:       append([]string{exe + ":" + agentMount + ":ro"}, binds...),
-		NetworkMode: "none",
-		User:        "0:0",
-	})
+	lines, err := s.sqliteRun(ctx, db, binds, args...)
 	if err != nil {
 		return sqlitesnap.Summary{}, err
 	}
@@ -90,6 +78,24 @@ func (s *Service) sqliteCmd(ctx context.Context, db resolved, binds []string, ar
 		}
 	}
 	return sqlitesnap.Summary{}, fmt.Errorf("%s printed no summary", args[0])
+}
+
+// sqliteRun runs one of the agent's hidden sqlite commands in a throwaway container and returns what it printed. The
+// container runs the mounted agent binary as root, so that it can read a file whatever its owner, with no network; binds
+// add the database's directory and the staging directory.
+func (s *Service) sqliteRun(ctx context.Context, db resolved, binds []string, args ...string) ([]string, error) {
+	exe, err := s.agentBinary()
+	if err != nil {
+		return nil, err
+	}
+	return s.throwaway(ctx, db, docker.ContainerSpec{
+		Image:       sqliteImage,
+		Entrypoint:  []string{agentMount},
+		Cmd:         args,
+		Binds:       append([]string{exe + ":" + agentMount + ":ro"}, binds...),
+		NetworkMode: "none",
+		User:        "0:0",
+	})
 }
 
 // liveFile is the database file as the containers see it.

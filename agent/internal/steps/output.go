@@ -19,12 +19,16 @@ const maxStepLines = 2000
 
 // scrubber hides the values a step was given from what it prints and from the errors it returns. It covers a value as it
 // is and each line of a multi-line one (a private key). A value that the step transforms (encoded, split across lines) is
-// not recognised: the step's author keeps those out of the log.
+// not recognised: the step's author keeps those out of the log. The values of the names that are public by convention
+// (publicName) stay: hiding "production" would blank ordinary words out of the log, and protect nothing.
 type scrubber struct{ values []string }
 
 func newScrubber(env map[string]string) *scrubber {
 	s := &scrubber{}
-	for _, v := range env {
+	for name, v := range env {
+		if publicName(name) {
+			continue
+		}
 		for _, part := range append([]string{v}, strings.Split(v, "\n")...) {
 			if p := strings.TrimSpace(part); len(p) >= minScrubbed {
 				s.values = append(s.values, p)
@@ -34,6 +38,29 @@ func newScrubber(env map[string]string) *scrubber {
 	// Longest first, so that a value that contains another one is replaced whole.
 	sort.Slice(s.values, func(i, j int) bool { return len(s.values[i]) > len(s.values[j]) })
 	return s
+}
+
+// publicNames are variables whose value says how a program runs, never a credential.
+var publicNames = map[string]bool{
+	"NODE_ENV": true, "APP_ENV": true, "RAILS_ENV": true, "RACK_ENV": true, "ENV": true, "ENVIRONMENT": true,
+	"PORT": true, "HOST": true, "HOSTNAME": true, "TZ": true, "LANG": true, "LC_ALL": true, "PATH": true, "HOME": true,
+	"LOG_LEVEL": true, "NEXT_TELEMETRY_DISABLED": true,
+}
+
+// publicPrefixes are the prefixes a framework puts into the code it sends to browsers: anyone can read those values.
+var publicPrefixes = []string{"NEXT_PUBLIC_", "PUBLIC_", "VITE_", "REACT_APP_", "NUXT_PUBLIC_"}
+
+// publicName says whether the value of the variable is public by convention: hiding it from a log protects nothing.
+func publicName(name string) bool {
+	if publicNames[name] {
+		return true
+	}
+	for _, p := range publicPrefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // clean returns s with every known value replaced.

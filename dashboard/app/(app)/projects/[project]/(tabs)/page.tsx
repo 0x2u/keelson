@@ -20,6 +20,7 @@ export default function ProjectPage({ params, searchParams }: { params: Promise<
         deployments={snapshot.deployments.filter((d) => d.project === placement.project.name)}
         canDeploy={canDeploy}
         file={file}
+        connections={snapshot.connections}
       />
     );
   });

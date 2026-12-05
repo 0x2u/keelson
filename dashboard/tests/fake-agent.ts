@@ -35,6 +35,13 @@ import type {
   ServiceView,
   Step,
   StepName,
+  Traffic,
+  TrafficPoint,
+  TrafficRange,
+  DatabaseOverview,
+  ExploreCell,
+  ExploreColumn,
+  ExploreRows,
 } from "@/contract/types";
 import { sign } from "@/lib/sign";
 import { HOUR, MIN, NOW, ago, environment, info, iso, project, service, system } from "./fixtures";
@@ -616,6 +623,125 @@ export class FakeAgent {
     return { hash: hashOf(content), content, version: file.version, unchanged, issues: [] };
   }
 
+  /**
+   * What the proxy served, made up: each service with hosts serves a daily wave of requests, with a
+   * few errors (more on the first service, so a page shows a rate above the threshold), over the range asked, up to now.
+   */
+  private traffic(query: URLSearchParams): Traffic {
+    const range = (query.get("range") ?? "24h") as TrafficRange;
+    const [span, step] = ({ "1h": [3600, 60], "24h": [86400, 300], "7d": [604800, 3600], "30d": [2592000, 14400] } as const)[range];
+    const service = query.get("service");
+    const served = this.state.projects.flatMap((p) => p.services).filter((sv) => sv.hosts.length > 0 && (!service || `${sv.project}/${sv.service}@${sv.env}` === service));
+    const totals = (points: TrafficPoint[]) => {
+      const sum = (k: "requests" | "status_2xx" | "status_3xx" | "status_4xx" | "status_5xx" | "bytes") => points.reduce((n, x) => n + x[k], 0);
+      const requests = sum("requests");
+      const pct = (k: "p50_ms" | "p95_ms" | "p99_ms") => (requests ? Math.round(points.reduce((n, x) => n + x[k] * x.requests, 0) / requests) : 0);
+      return { requests, status_2xx: sum("status_2xx"), status_3xx: sum("status_3xx"), status_4xx: sum("status_4xx"), status_5xx: sum("status_5xx"), bytes: sum("bytes"), error_percent: requests ? Math.round((sum("status_5xx") / requests) * 10000) / 100 : 0, p50_ms: pct("p50_ms"), p95_ms: pct("p95_ms"), p99_ms: pct("p99_ms") };
+    };
+    // The current time, not the fixtures' NOW: the pages draw the range up to now.
+    const clock = Date.now();
+    const now = clock - (clock % (step * 1000));
+    const hosts = served.flatMap((sv, si) =>
+      sv.hosts.map((host, hi) => {
+        const points: TrafficPoint[] = Array.from({ length: span / step }, (_, i) => {
+          const at = now - (span / step - 1 - i) * step * 1000;
+          const hour = new Date(at).getUTCHours();
+          const requests = Math.round(((40 + 30 * Math.sin(((hour - 9) / 24) * 2 * Math.PI)) * step) / 60 / (hi + 1) / (si + 1));
+          const errors = Math.round(requests * (si === 0 && i > (span / step) * 0.8 ? 0.07 : 0.004));
+          const redirects = Math.round(requests * 0.05);
+          return { time: new Date(at).toISOString(), requests, status_2xx: requests - errors - redirects - 1, status_3xx: redirects, status_4xx: 1, status_5xx: errors, bytes: requests * 18_000, error_percent: requests ? Math.round((errors / requests) * 10000) / 100 : 0, p50_ms: 35 + (i % 7) * 3, p95_ms: 180 + (i % 11) * 20, p99_ms: 420 + (i % 5) * 60 };
+        });
+        return { host, service: { project: sv.project, service: sv.service, env: sv.env }, totals: totals(points), points };
+      }),
+    );
+    const points = hosts[0]?.points.map((p, i) => ({ ...totals(hosts.map((h) => h.points[i])), time: p.time })) ?? [];
+    const errors = served.length === 0 ? [] : [{ host: hosts[0].host, service: hosts[0].service, time: iso(clock - 4 * MIN), method: "POST", path: "/api/checkout", status: 502, duration_ms: 30012 }, { host: hosts[0].host, service: hosts[0].service, time: iso(clock - HOUR), method: "GET", path: "/catalogue", status: 500, duration_ms: 812 }];
+    return {
+      source: { access_log: "/var/log/caddy/access.log", reading: true, last_line: iso(clock - 10_000) },
+      range,
+      step_seconds: step,
+      alert_percent: 5,
+      totals: totals(points),
+      points,
+      hosts: hosts.sort((a, b) => b.totals.requests - a.totals.requests),
+      errors,
+    };
+  }
+
+  /**
+   * A small shop the database explorer reads: customers (with a password hash, hidden until revealed), orders (a long note,
+   * a binary receipt), products, and a view. Rows are ordered by id; a filter is an equality or a case-blind "contains".
+   */
+  private explorer(): { overview: DatabaseOverview; rows: (q: { table: string; limit?: number; offset?: number; reveal?: boolean; filter?: { column: string; op: string; value: string } }) => ExploreRows } {
+    const col = (name: string, type: string, over: Partial<ExploreColumn> = {}): ExploreColumn => ({ name, type, nullable: true, primary_key: false, sensitive: false, binary: false, ...over });
+    const cities = ["Lyon", "Paris", "Nantes", "Lille", "Bordeaux"];
+    const tables: Record<string, { columns: ExploreColumn[]; rows: (string | null | { bytes: number })[][] }> = {
+      customers: {
+        columns: [col("id", "integer", { primary_key: true, nullable: false }), col("email", "text", { nullable: false }), col("name", "text"), col("city", "text"), col("password_hash", "text", { sensitive: true }), col("created_at", "timestamp with time zone", { nullable: false })],
+        rows: Array.from({ length: 137 }, (_, i) => [String(i + 1), `client${i + 1}@example.fr`, `Client ${i + 1}`, i % 9 === 0 ? null : cities[i % cities.length], `$argon2id$v=19$m=65536$${(i * 7919).toString(36)}`, `2026-0${1 + (i % 9)}-1${i % 10} 10:${String(i % 60).padStart(2, "0")}:00+00`]),
+      },
+      orders: {
+        columns: [col("id", "bigint", { primary_key: true, nullable: false }), col("customer_id", "integer"), col("total", "numeric(10,2)"), col("status", "text"), col("note", "text"), col("receipt", "bytea", { binary: true })],
+        rows: Array.from({ length: 412 }, (_, i) => [String(i + 1), String(1 + (i % 137)), (19.9 + (i % 13) * 7.5).toFixed(2), ["paid", "shipped", "delivered", "refunded"][i % 4], i % 5 === 0 ? "Gift wrap, please. ".repeat(140) : null, { bytes: 18_000 + i }]),
+      },
+      products: {
+        columns: [col("id", "integer", { primary_key: true, nullable: false }), col("name", "text"), col("price", "numeric(10,2)"), col("stock", "integer")],
+        rows: Array.from({ length: 24 }, (_, i) => [String(i + 1), `Item n°${i + 1}`, (24.9 + i).toFixed(2), String((i * 37) % 90)]),
+      },
+    };
+    const overview: DatabaseOverview = {
+      engine: "postgres",
+      server_version: "16.4",
+      database: "shop",
+      size_bytes: 71_303_168,
+      connections: 7,
+      max_connections: 100,
+      started_at: ago(39 * 24 * HOUR),
+      long_queries: 0,
+      tables: [
+        { schema: "public", name: "orders", kind: "table", rows: 412, row_count: "estimated", size_bytes: 9_437_184, indexes: 2 },
+        { schema: "public", name: "customers", kind: "table", rows: 137, row_count: "estimated", size_bytes: 196_608, indexes: 2 },
+        { schema: "public", name: "products", kind: "table", rows: 24, row_count: "estimated", size_bytes: 65_536, indexes: 1 },
+        { schema: "public", name: "big_orders", kind: "view", rows: 0, row_count: "unknown", indexes: 0 },
+      ],
+      tables_capped: false,
+    };
+    const rows = (q: { table: string; limit?: number; offset?: number; reveal?: boolean; filter?: { column: string; op: string; value: string } }): ExploreRows => {
+      const t = tables[q.table];
+      if (!t) throw new Fail("not_found", "no such table");
+      const limit = q.limit ?? 50;
+      const offset = q.offset ?? 0;
+      const f = q.filter;
+      const at = f ? t.columns.findIndex((c) => c.name === f.column) : -1;
+      const kept = t.rows.filter((r) => {
+        if (!f) return true;
+        const v = r[at];
+        if (typeof v !== "string") return false;
+        return f.op === "equals" ? v === f.value : v.toLowerCase().includes(f.value.toLowerCase());
+      });
+      const cell = (c: ExploreColumn, v: string | null | { bytes: number }): ExploreCell => {
+        if (v === null) return { null: true };
+        if (c.sensitive && !q.reveal) return { hidden: true };
+        if (typeof v !== "string") return { size_bytes: v.bytes };
+        return v.length > 2048 ? { value: v.slice(0, 2048), truncated: true, size_bytes: v.length } : { value: v };
+      };
+      return {
+        schema: "public",
+        table: q.table,
+        kind: "table",
+        columns: t.columns,
+        indexes: [{ name: `${q.table}_pkey`, columns: ["id"], unique: true, primary: true }],
+        order_by: ["id"],
+        rows: kept.slice(offset, offset + limit).map((r) => r.map((v, i) => cell(t.columns[i], v))),
+        offset,
+        limit,
+        more: offset + limit < kept.length,
+        revealed: q.reveal ?? false,
+      };
+    };
+    return { overview, rows };
+  }
+
   private page<T>(items: T[], query: URLSearchParams): Page<T> {
     const limit = Math.min(Number(query.get("limit") ?? conventions.defaultPageSize) || conventions.defaultPageSize, conventions.maxPageSize);
     const offset = query.get("cursor") ? Number(Buffer.from(query.get("cursor") as string, "base64url").toString()) : 0;
@@ -828,6 +954,7 @@ export class FakeAgent {
     },
     "POST /v2/connections/{type}/{name}/test": () => ({ ok: true }),
 
+    "GET /v2/traffic": ({ query }) => this.traffic(query),
     "GET /v2/server/proxy": () => ({
       type: "caddy",
       admin: "http://127.0.0.1:2019",
@@ -901,6 +1028,14 @@ export class FakeAgent {
     "GET /v2/services/{ref}/restore-tests": ({ params, query }) => {
       const svc = this.databaseOf(params.ref);
       return this.page(this.state.restoreTests.filter((t) => sameRef(t, svc)), query);
+    },
+    "GET /v2/services/{ref}/explore": ({ params }) => {
+      this.databaseOf(params.ref);
+      return this.explorer().overview;
+    },
+    "POST /v2/services/{ref}/explore/rows": ({ params, body }) => {
+      this.databaseOf(params.ref);
+      return this.explorer().rows(body);
     },
     "POST /v2/services/{ref}/verify-key": ({ params, body }) => {
       const svc = this.databaseOf(params.ref);

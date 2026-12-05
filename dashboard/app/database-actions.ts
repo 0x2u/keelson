@@ -1,10 +1,10 @@
 "use server";
 
-import type { JobRun, KeyCheck, Ref, RestoreRequest, RestoreStarted, RestoreTest, RestoreTestStarted, RotatePasswordResult } from "@/contract/types";
+import type { ExploreRows, ExploreRowsRequest, JobRun, KeyCheck, Ref, RestoreRequest, RestoreStarted, RestoreTest, RestoreTestStarted, RotatePasswordResult } from "@/contract/types";
 import { refKey } from "@/lib/agent-core";
 import { databaseHref, databasesHref } from "@/lib/database-view-core";
 import { runOp } from "@/lib/ops/action";
-import { backupDatabase, cloneDatabase, restoreDatabase, restoreTest, restoreTestStatus, rotatePassword, verifyKey } from "@/lib/ops/databases";
+import { backupDatabase, cloneDatabase, exploreRows, restoreDatabase, restoreTest, restoreTestStatus, rotatePassword, verifyKey } from "@/lib/ops/databases";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
 import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
@@ -67,4 +67,14 @@ export async function rotatePasswordAction(serverId: string, ref: Ref, confirm: 
   const locked = await stepUpError(stepUp.passwordRotation(refKey(ref)), `rotate the password of ${refKey(ref)}`);
   if (locked) return refusal(locked);
   return runOp(serverId, (ctx) => rotatePassword(ctx, { ref, confirm }), after(serverId, ref));
+}
+
+/** One page of a table of the database, read-only. Showing the columns that look like secrets needs the unlock. */
+export async function exploreRowsAction(serverId: string, ref: Ref, request: ExploreRowsRequest): Promise<ActionOutcome<ExploreRows>> {
+  await requireSession();
+  if (request.reveal) {
+    const locked = await stepUpError(stepUp.dataReveal(refKey(ref)), `reveal the hidden columns of ${refKey(ref)}`);
+    if (locked) return refusal(locked);
+  }
+  return runOp(serverId, (ctx) => exploreRows(ctx, { ref, request }), { refresh: [], paths: [] });
 }

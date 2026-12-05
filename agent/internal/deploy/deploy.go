@@ -246,6 +246,11 @@ type Engine struct {
 	px proxyState
 	// dbs is what a deployment of a database service creates the database with (see SetDatabaseEnsurer).
 	dbs *databaseEnsurer
+
+	// leftoversMu serializes the record of the images each service's latest build left (build_leftovers.go); leftovers is
+	// that record when there is no data directory to keep it in.
+	leftoversMu sync.Mutex
+	leftovers   map[string][]string
 }
 
 // New returns an Engine for the given configuration.

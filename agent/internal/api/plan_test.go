@@ -48,6 +48,10 @@ func TestThePlanOfAServiceSaysWhatEachJobDoesWithTheDefaults(t *testing.T) {
 	if w.Build != nil || w.Rollout.Strategy != model.StrategyReplace || w.Rollout.Order != model.OrderStopFirst || w.Rollout.Soak != "" {
 		t.Errorf("worker plan %+v, rollout %+v", w, w.Rollout)
 	}
+	// Its fixed ports are given, so that a route to one of them (an upstream) is known to reach it.
+	if !reflect.DeepEqual(w.Rollout.Published, []string{"127.0.0.1:3140:3140"}) || r.Published != nil {
+		t.Errorf("published %v, web's %v", w.Rollout.Published, r.Published)
+	}
 
 	if planOf(&model.Service{Name: "nightly", Kind: "job", Spec: &model.Job{}}, "", false) != nil {
 		t.Error("a job has a plan")

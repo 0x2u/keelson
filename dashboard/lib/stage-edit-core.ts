@@ -7,11 +7,11 @@ import { durationError } from "@/lib/duration-core";
 // and the layout of everything the form did not change. Only what the operator changed is written. Pure.
 
 export type Raw = Record<string, unknown>;
-type Path = (string | number)[];
+export type Path = (string | number)[];
 
 export const isMap = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
-const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(text) : []);
+export const text = (v: unknown): string => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+export const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(text) : []);
 
 /** Data in a stable text: maps with their keys sorted, so that equal data compares equal. */
 function canon(v: unknown): string {
@@ -19,7 +19,7 @@ function canon(v: unknown): string {
   if (isMap(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(",")}}`;
   return JSON.stringify(v ?? null);
 }
-const same = (a: unknown, b: unknown): boolean => canon(a) === canon(b);
+export const same = (a: unknown, b: unknown): boolean => canon(a) === canon(b);
 
 /** A service as its project's file writes it, with what its environment changes over it. */
 export interface ServiceSource {
@@ -65,7 +65,7 @@ export function patchedKeys(s: ServiceSource): string[] {
  * Edits of a mapping, key by key: a key whose value changed is set (the mappings on the way are made), a key emptied is
  * removed when the file has it. `next` names only the keys the form owns; `undefined` is "not written".
  */
-function keyOps(base: Path, raw: Raw | undefined, next: Record<string, unknown>): Op[] {
+export function keyOps(base: Path, raw: Raw | undefined, next: Record<string, unknown>): Op[] {
   const ops: Op[] = [];
   for (const [key, value] of Object.entries(next)) {
     const old = raw?.[key];

@@ -126,7 +126,7 @@ export default async function DeploymentPage({ params, searchParams }: { params:
           deploymentLayout(d) === "deciding" ? (
             <ApprovalBlock facts={facts} env={d.env} />
           ) : (
-            <DeploymentSummary facts={facts} status={d.status} env={d.env} waiting={pendingExplanation(d)} failedStep={failedStep?.label} />
+            <DeploymentSummary facts={facts} status={d.status} env={d.env} waiting={pendingExplanation(d)} failedStep={failedStep?.label} traffic={d.rollout?.traffic} />
           )
         ) : (
           handoff && (

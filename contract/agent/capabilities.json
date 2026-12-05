@@ -956,6 +956,8 @@
     "memory.low",
     "agent.started",
     "dashboard.unreachable",
-    "dashboard.recovered"
+    "dashboard.recovered",
+    "traffic.errors",
+    "traffic.recovered"
   ]
 }

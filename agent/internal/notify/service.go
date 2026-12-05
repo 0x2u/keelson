@@ -61,6 +61,9 @@ type Hooks struct {
 	// CertProbe reads the certificate served for one of them; without either, certificate.expiring is never sent.
 	CertNames func() []string
 	CertProbe CertProbe
+	// Traffic reads what each host of the proxy served (from its access log); without it traffic.errors and
+	// traffic.recovered are never sent.
+	Traffic TrafficReader
 }
 
 // SetHooks must be called before the first Reload.
@@ -224,6 +227,13 @@ func (s *Service) startWatchers() {
 	if s.hooks.CertNames != nil && s.hooks.CertProbe != nil {
 		warn := func() int { return s.n.plan.Load().certWarn }
 		go NewCertWatcher(s.hooks.CertNames, s.hooks.CertProbe, warn, s.n.Emit, s.log).Run(s.ctx)
+	}
+	if s.hooks.Traffic != nil {
+		thresholds := func() (int, int, time.Duration) {
+			p := s.n.plan.Load()
+			return p.trafficPercent, p.trafficMinimum, p.cooldown
+		}
+		go NewTrafficMonitor(s.hooks.Traffic, s.n.Emit, thresholds, s.log).Run(s.ctx)
 	}
 }
 

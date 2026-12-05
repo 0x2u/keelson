@@ -342,6 +342,72 @@ CREATE TABLE host_stats (
   disk_total INTEGER,
   disk_free  INTEGER
 );
+`, `
+-- What the proxy served, from its access log, per host: one row per minute (kept 48 hours) and one per hour (kept 30 days),
+-- both added to as the lines are read. project, service and env are the service the host's route sent visitors to when the
+-- row was last written (empty for a redirect, an address, or a host no route names, which is counted under host ''). The
+-- latency of the requests is a histogram: lat<i> counts those that took at most LatencyBoundsMs[i], the last one the rest.
+CREATE TABLE traffic_minutes (
+  ts       INTEGER NOT NULL,
+  host     TEXT NOT NULL,
+  project  TEXT NOT NULL DEFAULT '',
+  service  TEXT NOT NULL DEFAULT '',
+  env      TEXT NOT NULL DEFAULT '',
+  requests INTEGER NOT NULL,
+  s2xx     INTEGER NOT NULL,
+  s3xx     INTEGER NOT NULL,
+  s4xx     INTEGER NOT NULL,
+  s5xx     INTEGER NOT NULL,
+  bytes    INTEGER NOT NULL,
+  max_ms   REAL NOT NULL,
+  lat0 INTEGER NOT NULL, lat1 INTEGER NOT NULL, lat2 INTEGER NOT NULL, lat3 INTEGER NOT NULL,
+  lat4 INTEGER NOT NULL, lat5 INTEGER NOT NULL, lat6 INTEGER NOT NULL, lat7 INTEGER NOT NULL,
+  lat8 INTEGER NOT NULL, lat9 INTEGER NOT NULL, lat10 INTEGER NOT NULL, lat11 INTEGER NOT NULL,
+  lat12 INTEGER NOT NULL, lat13 INTEGER NOT NULL, lat14 INTEGER NOT NULL, lat15 INTEGER NOT NULL,
+  PRIMARY KEY (ts, host)
+);
+CREATE TABLE traffic_hours (
+  ts       INTEGER NOT NULL,
+  host     TEXT NOT NULL,
+  project  TEXT NOT NULL DEFAULT '',
+  service  TEXT NOT NULL DEFAULT '',
+  env      TEXT NOT NULL DEFAULT '',
+  requests INTEGER NOT NULL,
+  s2xx     INTEGER NOT NULL,
+  s3xx     INTEGER NOT NULL,
+  s4xx     INTEGER NOT NULL,
+  s5xx     INTEGER NOT NULL,
+  bytes    INTEGER NOT NULL,
+  max_ms   REAL NOT NULL,
+  lat0 INTEGER NOT NULL, lat1 INTEGER NOT NULL, lat2 INTEGER NOT NULL, lat3 INTEGER NOT NULL,
+  lat4 INTEGER NOT NULL, lat5 INTEGER NOT NULL, lat6 INTEGER NOT NULL, lat7 INTEGER NOT NULL,
+  lat8 INTEGER NOT NULL, lat9 INTEGER NOT NULL, lat10 INTEGER NOT NULL, lat11 INTEGER NOT NULL,
+  lat12 INTEGER NOT NULL, lat13 INTEGER NOT NULL, lat14 INTEGER NOT NULL, lat15 INTEGER NOT NULL,
+  PRIMARY KEY (ts, host)
+);
+
+-- The latest requests each host answered with a 5xx (a few per host): the path without its query, never the client.
+CREATE TABLE traffic_errors (
+  host        TEXT NOT NULL,
+  project     TEXT NOT NULL DEFAULT '',
+  service     TEXT NOT NULL DEFAULT '',
+  env         TEXT NOT NULL DEFAULT '',
+  time        INTEGER NOT NULL,
+  method      TEXT NOT NULL,
+  path        TEXT NOT NULL,
+  status      INTEGER NOT NULL,
+  duration_ms REAL NOT NULL
+);
+CREATE INDEX traffic_errors_host_time ON traffic_errors (host, time DESC);
+
+-- Where the reading of the access log stands: the file (its path and inode) and the offset after the last line counted.
+-- It is written in the same transaction as the counts, so a restart neither counts a line twice nor skips one.
+CREATE TABLE traffic_cursor (
+  id     INTEGER PRIMARY KEY CHECK (id = 1),
+  path   TEXT NOT NULL,
+  inode  INTEGER NOT NULL,
+  pos    INTEGER NOT NULL
+);
 `}
 
 // Open opens (creating if needed) the database at path.

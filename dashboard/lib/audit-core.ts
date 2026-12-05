@@ -84,6 +84,7 @@ export const AGENT_ACTIONS: Record<string, AgentAction> = {
   "database.restore": action("Database restore", "warning", "backup", "Restored", "Could not restore"),
   "database.restore_test": action("Restore test", "info", "backup", "Tested a restore of", "Could not test a restore of"),
   "database.verify_key": action("Key proof", "info", "backup", "Checked the backup key of", "Could not check the backup key of"),
+  "database.read": action("Data read", "info", "backup", "Read the data of", "Could not read the data of"),
   "database.clone": action("Database clone", "warning", "backup", "Cloned", "Could not clone"),
   "database.rotate_password": action("Database password rotated", "warning", "security", "Rotated the password of", "Could not rotate the password of"),
   enroll: action("Dashboard enrolment", "warning", "security", "Enrolled a dashboard with this agent", "Refused a dashboard's enrolment"),

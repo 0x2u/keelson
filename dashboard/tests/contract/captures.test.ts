@@ -26,6 +26,7 @@ const endpointOf = (request: string): string => {
 // The reads that are not captured, and why: each needs something the capture does not stand up.
 const notCaptured: Record<string, string> = {
   "GET /v2/services/{ref}/live": "reads the live database, which the capture does not run",
+  "GET /v2/services/{ref}/explore": "reads the live database, which the capture does not run",
   "GET /v2/connections/{type}/{name}/fingerprint": "needs the stored secrets of a connection",
 };
 

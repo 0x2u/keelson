@@ -4,6 +4,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **More of a project without YAML.** On a project's page:
+  - **Routes**: add, edit or remove a route from the Routes tab (hosts, a service or an ordered list of files services, a redirect or an upstream address, path rules, headers, certificate, allowed addresses), in the project's routes or an environment's own. The Live stage of a pipeline opens the routes of its service.
+  - **Jobs**: a pencil on each job edits its schedule, its action (an HTTP request with a bearer from a secret or from a service's variable, a command in a container or on the server, a database backup), its time limit and retries.
+  - **Backups**: a pencil on each database edits its backups (schedule, retention, age recipients, local or S3 destinations).
+  - **New service**: add a container (from an image or built here), a static site, a job or a database to the project's file.
+
+  As with the pipeline forms, only what changed is written, by path, so the rest of the file keeps its comments.
+- The Live stage shows the hosts of a route whose `upstream` is a port the service publishes (`run.publish`) instead of "No route". The agent gives those ports in the service's plan (`rollout.published`).
+- **Traffic of the apps.** With `platform.proxy.access_log`, the agent reads the access log Caddy writes (across its rolls and the agent's restarts) and keeps, per host and minute, the requests, the answers by status class, the bytes and the latency (p50, p95, p99): 48 hours by minute, 30 days by hour, with the latest 5xx answers. A service's page has a Traffic section and a server a Traffic tab (1h, 24h, 7d, 30d); `GET /v2/traffic` gives it. New events `traffic.errors` and `traffic.recovered`, when a host answers 5% or more of its requests over 5 minutes with a 5xx (`thresholds.traffic_error_percent`, `traffic_min_requests`). See [the proxy](docs/reference/proxy.md#platformproxy) for the directory to mount.
+- **A database's data, read-only.** A database's page has a Data section: the version, size, connections and long queries (or SQLite's pages), the tables with their rows and sizes, and the rows of a table a page at a time, with a filter on one column. It is read in a read-only transaction with a 5 s timeout (SQLite: a read-only file). Columns that look like secrets (password, token, key, hash, card...) are hidden; revealing them needs the unlock when step-up is on. Each read is audited, with the table and the filter's column but not its value. The rows need the deploy secret and are not part of the operator API.
+
+### Changed
+- **A project built on another server keeps one file.** When a service builds elsewhere (`build.on`), both servers hold the project's file and the builder builds from its own copy. A save on either one (an editor, a form, a restore, the API or the MCP) now writes the same file to the other when the two were the same before, and says so when the other copy already differed. A build is refused, before anything starts, when the two copies differ, instead of building from the other recipe.
+- The overview is calmer: a project's card shows the versions of its applications (two at most) and counts its databases and jobs instead of listing each, and Needs attention says a service once. Cards have rounder corners and a hair of depth.
+
+### Fixed
+- **Changing how a running container is reached no longer cuts its route.** After a change of the file that moves a service to another network or port, the agent looked for the running container where the *new* file said, found nothing, and took its route out of the proxy until the next deployment switched (about 12 seconds of errors on a production site when it left the host network). The running container now keeps serving where it is until it is replaced.
+- A change of a project's file is no longer reported as a drift of the proxy (`proxy.drifted`, "The proxy's live configuration differs from what Keelson generates"): the live configuration is compared with what the agent applied last.
+- The dashboard image's health check asks the port and address the dashboard listens on (`PORT`, `HOSTNAME`), not a fixed `127.0.0.1:3000`, which on a host-network server could be another app's.
+- **A build no longer throws away another service's build cache.** After a build, the agent removed every untagged image that was there before it, so building one project emptied the cache of the next (a dependency install rebuilt from scratch). Each service now keeps the stages its latest build left or reused; what an earlier build of the same service left and this one did not use goes, and an untagged image no service claims goes after 7 days.
+- A route's `headers` replace the same headers sent by the app behind it (an `upstream` or a service) instead of going out twice.
+- Caddy's own log no longer gets a line for each of the agent's reads of its configuration (thousands a day); a reload lets the connections of the replaced configuration finish for 5 minutes, then closes them, instead of keeping old instances alive as long as a stream lasts.
+- The agent logs the reads that went well at DEBUG: its journal at INFO keeps the writes, the refusals, the failures and the slow answers.
+- The output of steps no longer hides the values of variables that are public by convention (`NODE_ENV=[redacted]` now reads `NODE_ENV=production`; `NEXT_PUBLIC_*`, `PORT`, `HOSTNAME`...).
+- The sentence at the top of a running deployment follows its roll out: once the traffic moved, it says that the new version serves and is watched, and which one is kept to go back to (during a canary, the share each gets). It said the previous version kept serving until the end.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added

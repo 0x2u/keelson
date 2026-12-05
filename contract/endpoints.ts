@@ -445,6 +445,20 @@ export const endpoints = {
     stream: false,
     summary: 'Change the password of a managed database; the services that use it become stale.',
   },
+  'GET /v2/services/{ref}/explore': {
+    method: 'GET',
+    path: '/v2/services/{ref}/explore',
+    auth: 'read',
+    stream: false,
+    summary: 'What the database server says of itself and of its tables, read in a read-only session.',
+  },
+  'POST /v2/services/{ref}/explore/rows': {
+    method: 'POST',
+    path: '/v2/services/{ref}/explore/rows',
+    auth: 'signed',
+    stream: false,
+    summary: 'One page of the rows of a table, read-only, sensitive columns hidden unless revealed; audited.',
+  },
   'GET /v2/server/postgres': {
     method: 'GET',
     path: '/v2/server/postgres',
@@ -521,6 +535,13 @@ export const endpoints = {
     auth: 'read',
     stream: false,
     summary: 'The reverse proxy: routes, drift, the generated configuration.',
+  },
+  'GET /v2/traffic': {
+    method: 'GET',
+    path: '/v2/traffic',
+    auth: 'read',
+    stream: false,
+    summary: 'What the proxy served, from its access log: requests, errors and latency per host over time, and the latest 5xx answers.',
   },
   'GET /v2/projects/{project}/routes': {
     method: 'GET',
@@ -648,6 +669,8 @@ export interface EndpointTypes {
   'POST /v2/services/{ref}/verify-key': { query: undefined; request: T.VerifyKeyRequest; response: T.KeyCheck };
   'POST /v2/services/{ref}/clone': { query: undefined; request: T.CloneRequest; response: T.JobRun };
   'POST /v2/services/{ref}/rotate-password': { query: undefined; request: T.RotatePasswordRequest; response: T.RotatePasswordResult };
+  'GET /v2/services/{ref}/explore': { query: undefined; request: undefined; response: T.DatabaseOverview };
+  'POST /v2/services/{ref}/explore/rows': { query: undefined; request: T.ExploreRowsRequest; response: T.ExploreRows };
   'GET /v2/server/postgres': { query: undefined; request: undefined; response: T.PostgresStatus };
   'GET /v2/proofs': { query: T.PageQuery; request: undefined; response: T.Page<T.Proof> };
   'GET /v2/secrets': { query: T.SecretsQuery; request: undefined; response: T.Page<T.SecretInfo> };
@@ -659,6 +682,7 @@ export interface EndpointTypes {
   'GET /v2/connections/{type}/{name}/fingerprint': { query: undefined; request: undefined; response: T.ConnectionFingerprint };
   'POST /v2/connections/{type}/{name}/test': { query: undefined; request: undefined; response: T.ConnectionTestResult };
   'GET /v2/server/proxy': { query: undefined; request: undefined; response: T.ProxyView };
+  'GET /v2/traffic': { query: T.TrafficQuery; request: undefined; response: T.Traffic };
   'GET /v2/projects/{project}/routes': { query: T.PageQuery; request: undefined; response: T.Page<T.RouteView> };
   'GET /v2/server/observed': { query: T.PageQuery; request: undefined; response: T.Page<T.Observed> };
   'POST /v2/server/observed/{container}/adopt': { query: undefined; request: T.AdoptRequest; response: T.AdoptResult };

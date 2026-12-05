@@ -23,6 +23,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/explore"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
@@ -345,6 +346,19 @@ func (f *fakeDatabases) VerifyKey(_ context.Context, _ model.Ref, identity, _ st
 		return databases.KeyCheck{OK: true, Backup: "db/b2", BackupTime: time.Now()}, nil
 	}
 	return databases.KeyCheck{Reason: databases.ReasonWrongKey}, nil
+}
+func (f *fakeDatabases) Explore(context.Context, model.Ref) (apitypes.DatabaseOverview, error) {
+	return apitypes.DatabaseOverview{Engine: "postgres", ServerVersion: "16.1", Tables: []apitypes.ExploreTable{{Schema: "public", Name: "customers", Kind: apitypes.TableKindTable, Rows: 2, RowCount: apitypes.RowsEstimated}}}, nil
+}
+func (f *fakeDatabases) ExploreRows(_ context.Context, _ model.Ref, q apitypes.ExploreRowsRequest) (apitypes.ExploreRows, error) {
+	if q.Table != "customers" {
+		return apitypes.ExploreRows{}, explore.ErrUnknownTable
+	}
+	if q.Limit > explore.MaxLimit {
+		return apitypes.ExploreRows{}, &explore.RequestError{Msg: "limit is 1 to 200"}
+	}
+	email := "a@x.fr"
+	return apitypes.ExploreRows{Schema: "public", Table: "customers", Columns: []apitypes.ExploreColumn{{Name: "email"}}, Rows: [][]apitypes.ExploreCell{{{Value: &email}}}, Revealed: q.Reveal}, nil
 }
 
 type fakePostgres struct{}

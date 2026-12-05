@@ -97,6 +97,9 @@ func rolloutPlanOf(r *model.Run, routed bool) *apitypes.RolloutPlan {
 	for _, v := range r.Verify {
 		out.Verify = append(out.Verify, v.Path)
 	}
+	if len(r.Publish) > 0 {
+		out.Published = append([]string{}, r.Publish...)
+	}
 	return out
 }
 

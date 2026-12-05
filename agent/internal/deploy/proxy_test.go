@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -155,6 +156,47 @@ func TestReconcilePutsBackWhatTheProxyLostAndSaysSoOncePerHour(t *testing.T) {
 	n := ip.count()
 	if err := r.e.Reconcile(ctx); err != nil || ip.count() != n {
 		t.Errorf("a proxy in sync was applied: %v", err)
+	}
+}
+
+// liveProxy is a proxy whose live configuration is what was applied to it last, so that Drifted compares that with what it
+// is given, as Caddy's does.
+type liveProxy struct{ *fakeProxy }
+
+func (p *liveProxy) Drifted(_ context.Context, d proxy.Desired) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.applied) > 0 && !reflect.DeepEqual(p.applied[len(p.applied)-1], d)
+}
+
+func (p *liveProxy) Inspect(context.Context, proxy.Desired) proxy.Inspection {
+	return proxy.Inspection{}
+}
+
+// A change of the file is applied as a change, not reported as a drift; and the container that serves keeps its route
+// until the next deployment, even when the file now names another port (in production: a site moved off the host network).
+func TestAChangedFileIsNoDriftAndTheServingContainerKeepsItsRoute(t *testing.T) {
+	r := newRig(t, webProject)
+	lp := &liveProxy{fakeProxy: r.px}
+	r.e.o.Proxy = lp
+	r.serve(webRef, webV1)
+	ctx := context.Background()
+	if err := r.e.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := upstreamsOf(lp.applied[len(lp.applied)-1])
+
+	moved := loadConfig(t, strings.Replace(webProject, "      port: 3000\n", "      port: 8080\n", 1))
+	r.e.cfg.Store(&model.Config{Server: r.e.config().Server, Projects: moved.Projects})
+	if err := r.e.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if driftEvents(r) != 0 {
+		t.Error("a change of the file was reported as a drift of the proxy")
+	}
+	after := upstreamsOf(lp.applied[len(lp.applied)-1])
+	if len(before) != 1 || len(after) != 1 || after[0].Address != before[0].Address {
+		t.Fatalf("the serving container lost its route: before %+v, after %+v", before, after)
 	}
 }
 

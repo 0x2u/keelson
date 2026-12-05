@@ -1,0 +1,23 @@
+{
+  "alert_percent": 5,
+  "errors": [],
+  "hosts": [],
+  "points": [],
+  "range": "1h",
+  "source": {
+    "reading": false
+  },
+  "step_seconds": 60,
+  "totals": {
+    "bytes": 0,
+    "error_percent": 0,
+    "p50_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0,
+    "requests": 0,
+    "status_2xx": 0,
+    "status_3xx": 0,
+    "status_4xx": 0,
+    "status_5xx": 0
+  }
+}

@@ -537,6 +537,22 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
     if ("refusal" in checked) return failure(checked.refusal.code, checked.refusal.message, checked.refusal.code === "unavailable" ? 503 : 409);
     const builder = env.agent(checked.id, request.actor);
     if (!builder) return failure("conflict", `The credentials of ${checked.name} cannot be read. ${stays}`, 409);
+    const serving = env.agent(request.serving.id, request.actor);
+    if (!serving) return failure("conflict", `The credentials of ${request.serving.name} cannot be read. ${stays}`, 409);
+
+    // The builder builds from its own copy of the project's file: one that differs from the serving server's would build an
+    // image from another recipe (other build arguments, another Dockerfile), and nothing would say so.
+    try {
+      const [mine, theirs] = await Promise.all(
+        [serving, builder].map((a) => a.get("GET /v2/projects/{project}/config", { params: { project: request.ref.project }, fresh: true, signal: AbortSignal.timeout(SHORT_WAIT_MS) })),
+      );
+      if (mine.hash !== theirs.hash)
+        return failure("conflict", `The file of ${request.ref.project} on ${checked.name} differs from the one on ${request.serving.name}, and ${checked.name} builds from its own. Make the two the same (Configuration on each), then deploy again. ${stays}`, 409);
+    } catch (err) {
+      const refused = fromError(err);
+      if (refused.ok) return refused;
+      return { ok: false, error: { ...refused.error, message: `The files of ${request.ref.project} could not be compared before the build: ${refused.error.message}. ${stays}` } };
+    }
 
     const id = `h-${randomBytes(6).toString("hex")}`;
     let started: Deployment;

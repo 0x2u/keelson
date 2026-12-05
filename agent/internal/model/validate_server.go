@@ -70,7 +70,8 @@ func (s *Server) validate() Issues {
 				name string
 				val  *int
 				max  int
-			}{{"disk_percent", t.DiskPercent, 100}, {"memory_percent", t.MemoryPercent, 100}, {"cert_warn_days", t.CertWarnDays, 365}} {
+			}{{"disk_percent", t.DiskPercent, 100}, {"memory_percent", t.MemoryPercent, 100}, {"cert_warn_days", t.CertWarnDays, 365},
+				{"traffic_error_percent", t.TrafficErrorPercent, 100}, {"traffic_min_requests", t.TrafficMinRequests, 1_000_000}} {
 				if p.val != nil && (*p.val < 1 || *p.val > p.max) {
 					v.fail(CodeBadValue, k("notifications", "thresholds", p.name), "%s must be between 1 and %d", p.name, p.max)
 				}

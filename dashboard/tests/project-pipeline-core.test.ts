@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ServicePlan } from "@/contract/types";
 import type { Pipeline } from "@/lib/pipeline-core";
-import { servicePipeline, triggerFacts } from "@/lib/project-pipeline-core";
+import { servicePipeline, triggerFacts, upstreamReaches } from "@/lib/project-pipeline-core";
 import { service } from "./fixtures";
 
 const plan = (over: Partial<ServicePlan> = {}): ServicePlan => ({ line: 14, steps: [], before_build: [], before_activate: [], after_activate: [], publish: [], ...over });
@@ -94,6 +94,15 @@ describe("the pipeline of a service on its project's page", () => {
     expect(p?.line).toBeUndefined();
   });
 
+  it("serves the hosts of a route whose upstream is a port the service publishes", () => {
+    const api = service({ service: "api", hosts: [], plan: plan({ rollout: { strategy: "replace", canary: [], verify: [], published: ["127.0.0.1:3140:3140"] } }) });
+    const route = { env: "production", hosts: ["api.shop.example"], to: [], paths: [], upstream: "http://127.0.0.1:3140", headers: {}, allow: [] };
+    const p = servicePipeline(api, { server: "builder", routes: [route, { ...route, env: "staging", hosts: ["s.example"] }] });
+    expect(p?.stages.at(-1)).toMatchObject({ key: "live", hosts: ["api.shop.example"], facts: [] });
+    // It is not routed by name: its roll out stays a replace.
+    expect(p?.routed).toBe(false);
+  });
+
   it("is none for a job or a database, which the page lists apart", () => {
     expect(servicePipeline(service({ kind: "job" }), { server: "vps-1" })).toBeUndefined();
   });
@@ -103,5 +112,16 @@ describe("what starts a deployment", () => {
   it("names each trigger, and says on demand when there is none", () => {
     expect(triggerFacts({ manual: false, push: true, push_branches: [], push_paths: ["web/**"], tag: "v*", pull_request: true }, { branch: "master", hosts: [] })).toEqual(["Push to master, in web/**", "Tag v*", "A pull request opens a preview"]);
     expect(triggerFacts({ manual: true, push: false, push_branches: [], push_paths: [], pull_request: false }, undefined)).toEqual(["On demand"]);
+  });
+});
+
+describe("whether an upstream is a port a service publishes", () => {
+  it("matches the port on the address it listens on, the loopback answering for every address", () => {
+    expect(upstreamReaches("http://127.0.0.1:3140", ["127.0.0.1:3140:3140"])).toBe(true);
+    expect(upstreamReaches("http://localhost:3140/", ["3140:80"])).toBe(true);
+    expect(upstreamReaches("http://127.0.0.1:3141", ["127.0.0.1:3140:3140"])).toBe(false);
+    expect(upstreamReaches("http://10.0.0.5:3140", ["127.0.0.1:3140:3140/tcp"])).toBe(false);
+    expect(upstreamReaches("http://10.0.0.5:3140", ["10.0.0.5:3140:3140"])).toBe(true);
+    expect(upstreamReaches("https://backend.example", ["127.0.0.1:443:443"])).toBe(false);
   });
 });

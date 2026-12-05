@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { RefreshWhile } from "@/components/databases/RefreshWhile";
 import { RecentRuns, RecentRunsSkeleton } from "@/components/jobs/RecentRuns";
 import { RunJobButton } from "@/components/jobs/RunJobButton";
@@ -15,9 +15,10 @@ import { JOB_STATES, jobActionLabel, jobHref, runNowBlocked, type JobRow } from 
  * The jobs of one server, the ones that need a look first (failed, missed, running): each with its state, its schedule in
  * words, the strip of its recent runs and when it runs next. Run now is gated like every action that changes a server: a
  * read-only server's is disabled and says why, and a job that is switched off or already running says why it cannot start.
- * `history` false leaves the strips out (they read each job's runs from the agent).
+ * `history` false leaves the strips out (they read each job's runs from the agent); `edit` adds a row's own control (the
+ * project's page puts the pencil of the job's form there).
  */
-export function JobsTable({ serverId, rows, canDeploy, history = true }: { serverId: string; rows: JobRow[]; canDeploy: boolean; history?: boolean }) {
+export function JobsTable({ serverId, rows, canDeploy, history = true, edit }: { serverId: string; rows: JobRow[]; canDeploy: boolean; history?: boolean; edit?: (row: JobRow) => ReactNode }) {
   return (
     <>
       <RefreshWhile active={rows.some((r) => r.state === "running")} />
@@ -77,7 +78,10 @@ export function JobsTable({ serverId, rows, canDeploy, history = true }: { serve
                   )}
                   <TD className="hidden whitespace-nowrap text-muted md:table-cell">{nextRunText({ running: row.state === "running", paused: row.paused, next_run: row.nextRun })}</TD>
                   <TD className="relative z-10 text-right">
-                    <RunJobButton serverId={serverId} service={row.ref} blocked={runNowBlocked(row)} canDeploy={canDeploy} size="xs" />
+                    <div className="flex items-center justify-end gap-1">
+                      {edit?.(row)}
+                      <RunJobButton serverId={serverId} service={row.ref} blocked={runNowBlocked(row)} canDeploy={canDeploy} size="xs" />
+                    </div>
                   </TD>
                 </TR>
               );

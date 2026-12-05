@@ -11,6 +11,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/explore"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/postgres"
@@ -30,6 +31,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		blocked  *deploy.BlockedError
 		stopped  *deploy.StoppedError
 		dbReq    *databases.RequestError
+		exReq    *explore.RequestError
+		dbQuery  *databases.QueryError
 		pgReq    *postgres.RequestError
 		pgClash  *postgres.ConflictError
 		pgInst   *postgres.InstanceError
@@ -52,14 +55,14 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, apitypes.CodeBusy, cfgBusy.Error())
 	case errors.As(err, &blocked), errors.As(err, &stopped), errors.As(err, &pgClash):
 		writeError(w, apitypes.CodeConflict, err.Error())
-	case errors.As(err, &dbReq), errors.As(err, &pgReq):
+	case errors.As(err, &dbReq), errors.As(err, &pgReq), errors.As(err, &exReq), errors.As(err, &dbQuery):
 		writeError(w, apitypes.CodeInvalid, err.Error())
 	case errors.As(err, &pgInst):
 		writeError(w, apitypes.CodeUnavailable, pgInst.Error())
 
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, confmgr.ErrNotFound), errors.Is(err, secrets.ErrNotFound),
 		errors.Is(err, deploy.ErrUnknownService), errors.Is(err, deploy.ErrNoPreview), errors.Is(err, deploy.ErrNotObserved),
-		errors.Is(err, deploy.ErrNoContainer), errors.Is(err, databases.ErrUnknownDatabase), errors.Is(err, postgres.ErrUnknownDatabase),
+		errors.Is(err, deploy.ErrNoContainer), errors.Is(err, databases.ErrUnknownDatabase), errors.Is(err, postgres.ErrUnknownDatabase), errors.Is(err, explore.ErrUnknownTable),
 		errors.Is(err, jobs.ErrUnknownJob), docker.IsNotFound(err):
 		writeError(w, apitypes.CodeNotFound, "not found")
 

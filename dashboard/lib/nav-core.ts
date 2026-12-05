@@ -151,7 +151,7 @@ export function activeProjectTab(pathname: string, project: string): ProjectTabI
 
 // --- Tabs of a server ----------------------------------------------------------------------------------------------------
 
-export type ServerTabId = "overview" | "containers" | "jobs" | "databases" | "proxy" | "system" | "observed" | "config" | "settings";
+export type ServerTabId = "overview" | "containers" | "jobs" | "databases" | "proxy" | "traffic" | "system" | "observed" | "config" | "settings";
 
 const SERVER_TABS: { id: ServerTabId; label: string }[] = [
   { id: "overview", label: "Overview" },
@@ -159,6 +159,7 @@ const SERVER_TABS: { id: ServerTabId; label: string }[] = [
   { id: "jobs", label: "Jobs" },
   { id: "databases", label: "Databases" },
   { id: "proxy", label: "Proxy" },
+  { id: "traffic", label: "Traffic" },
   { id: "system", label: "System" },
   { id: "observed", label: "Observed" },
   { id: "config", label: "Configuration" },

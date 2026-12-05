@@ -220,7 +220,7 @@
     },
     "Thresholds": {
       "additionalProperties": false,
-      "description": "Thresholds are the percentages and delays that raise a host alert.",
+      "description": "Thresholds are the percentages and delays that raise a host or a traffic alert.",
       "properties": {
         "cert_warn_days": {
           "type": "integer"
@@ -229,6 +229,14 @@
           "type": "integer"
         },
         "memory_percent": {
+          "type": "integer"
+        },
+        "traffic_error_percent": {
+          "description": "TrafficErrorPercent is the share of a host's requests answered with a 5xx, over 5 minutes, from which traffic.errors is raised (default 5). It needs the access log of platform.proxy.",
+          "type": "integer"
+        },
+        "traffic_min_requests": {
+          "description": "TrafficMinRequests is how many requests a host must have served over those 5 minutes for its share of errors to count (default 20): a handful of failures on a quiet site says little.",
           "type": "integer"
         }
       },

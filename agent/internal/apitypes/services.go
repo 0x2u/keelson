@@ -169,6 +169,9 @@ type RolloutPlan struct {
 	Canary []int `json:"canary"`
 	// Verify are the pages requested on the new version during the soak.
 	Verify []string `json:"verify"`
+	// Published are the fixed host ports `run.publish` maps, as written ("127.0.0.1:3140:3140"): a route whose upstream is
+	// one of them reaches the service. Absent when it maps none.
+	Published []string `json:"published,omitempty"`
 }
 
 // PublishPlan is one place the files go.

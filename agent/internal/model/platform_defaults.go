@@ -31,6 +31,10 @@ const (
 	DefaultMemoryPercent = 90
 	DefaultCertWarnDays  = 14
 	DefaultCooldown      = 5 * time.Minute
+	// DefaultTrafficErrorPercent and DefaultTrafficMinRequests raise traffic.errors when 5% of a host's requests over 5
+	// minutes, and at least 20 of them, were answered with a 5xx.
+	DefaultTrafficErrorPercent = 5
+	DefaultTrafficMinRequests  = 20
 )
 
 func (s *Server) platform() *Platform {
@@ -49,6 +53,14 @@ func (s *Server) ProxyAdmin() string {
 		return px.Admin
 	}
 	return DefaultProxyAdmin
+}
+
+// ProxyAccessLog is the file the proxy writes its access log to; empty for none.
+func (s *Server) ProxyAccessLog() string {
+	if px := s.platform().Proxy; px != nil {
+		return px.AccessLog
+	}
+	return ""
 }
 
 // PostgresSettings are the settings of the platform's PostgreSQL with every default filled in.
@@ -217,7 +229,7 @@ func (s *Server) RetentionPolicy() RetentionPolicy {
 var defaultEvents = []string{
 	"deployment.failed", "deployment.rolled_back", "deployment.rollback_failed", "deployment.pending_approval",
 	"service.down", "service.recovered", "job.failed", "job.recovered",
-	"certificate.expiring", "certificate.renewed", "proxy.drifted",
+	"certificate.expiring", "certificate.renewed", "proxy.drifted", "traffic.errors", "traffic.recovered",
 }
 
 // DefaultEvents lists the events sent when none is chosen.
@@ -260,6 +272,23 @@ func (n *ServerNotifications) CertWarnDaysBefore() int {
 		return *t.CertWarnDays
 	}
 	return DefaultCertWarnDays
+}
+
+// TrafficErrorPercent is the share of a host's requests, over 5 minutes, answered with a 5xx from which traffic.errors is
+// raised.
+func (n *ServerNotifications) TrafficErrorPercent() int {
+	if t := n.thresholds(); t.TrafficErrorPercent != nil {
+		return *t.TrafficErrorPercent
+	}
+	return DefaultTrafficErrorPercent
+}
+
+// TrafficMinRequests is how many requests a host must have served over 5 minutes for traffic.errors to judge it.
+func (n *ServerNotifications) TrafficMinRequests() int {
+	if t := n.thresholds(); t.TrafficMinRequests != nil {
+		return *t.TrafficMinRequests
+	}
+	return DefaultTrafficMinRequests
 }
 
 // CooldownFor is the time a service that went down must wait before a new service.down is sent for it.

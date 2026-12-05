@@ -43,6 +43,13 @@ export interface PutConfigInput {
   idempotencyKey?: string;
 }
 
+/** The write as the agent answered it, with a warning for each other server's copy of the file that could not follow it. */
+async function followed(ctx: OpsContext, project: string, baseHash: string | undefined, written: ConfigOutcome, comment: string | undefined): Promise<ConfigOutcome> {
+  if (!ctx.followCopies || written.unchanged) return written;
+  const warnings = await ctx.followCopies(ctx, project, baseHash, written, comment);
+  return warnings.length === 0 ? written : { ...written, issues: [...written.issues, ...warnings] };
+}
+
 /** Replaces the whole file. */
 export async function putConfig(ctx: OpsContext, input: PutConfigInput): Promise<OpResult<ConfigOutcome>> {
   return audited(
@@ -56,13 +63,12 @@ export async function putConfig(ctx: OpsContext, input: PutConfigInput): Promise
       if (bad) return bad;
       if (input.content.trim() === "") return invalid("content", "A project's file is not empty: delete the project instead.");
       try {
-        return ok(
-          await ctx.agent.send("PUT /v2/projects/{project}/config", {
-            params: { project: input.project },
-            body: { content: input.content, ...(input.baseHash ? { base_hash: input.baseHash } : {}), ...(input.comment ? { comment: input.comment } : {}), ...(input.force ? { force: true } : {}) },
-            idempotencyKey: input.idempotencyKey,
-          }),
-        );
+        const written = await ctx.agent.send("PUT /v2/projects/{project}/config", {
+          params: { project: input.project },
+          body: { content: input.content, ...(input.baseHash ? { base_hash: input.baseHash } : {}), ...(input.comment ? { comment: input.comment } : {}), ...(input.force ? { force: true } : {}) },
+          idempotencyKey: input.idempotencyKey,
+        });
+        return ok(await followed(ctx, input.project, input.baseHash, written, input.comment));
       } catch (err) {
         return fromError(err);
       }
@@ -93,13 +99,12 @@ export async function patchConfig(ctx: OpsContext, input: PatchConfigInput): Pro
       if (bad) return bad;
       if (input.ops.length === 0) return invalid("ops", "Say what to change.");
       try {
-        return ok(
-          await ctx.agent.send("PATCH /v2/projects/{project}/config", {
-            params: { project: input.project },
-            body: { ops: input.ops, base_hash: input.baseHash, ...(input.comment ? { comment: input.comment } : {}), ...(input.force ? { force: true } : {}) },
-            idempotencyKey: input.idempotencyKey,
-          }),
-        );
+        const written = await ctx.agent.send("PATCH /v2/projects/{project}/config", {
+          params: { project: input.project },
+          body: { ops: input.ops, base_hash: input.baseHash, ...(input.comment ? { comment: input.comment } : {}), ...(input.force ? { force: true } : {}) },
+          idempotencyKey: input.idempotencyKey,
+        });
+        return ok(await followed(ctx, input.project, input.baseHash, written, input.comment));
       } catch (err) {
         return fromError(err);
       }
@@ -131,13 +136,12 @@ export async function restoreConfig(ctx: OpsContext, input: RestoreConfigInput):
       if (bad) return bad;
       if (!Number.isInteger(input.version) || input.version < 1) return invalid("version", "That is not a version's number.");
       try {
-        return ok(
-          await ctx.agent.send("POST /v2/projects/{project}/config/versions/{id}/restore", {
-            params: { project: input.project, id: String(input.version) },
-            body: { base_hash: input.baseHash, ...(input.comment ? { comment: input.comment } : {}), ...(input.force ? { force: true } : {}) },
-            idempotencyKey: input.idempotencyKey,
-          }),
-        );
+        const written = await ctx.agent.send("POST /v2/projects/{project}/config/versions/{id}/restore", {
+          params: { project: input.project, id: String(input.version) },
+          body: { base_hash: input.baseHash, ...(input.comment ? { comment: input.comment } : {}), ...(input.force ? { force: true } : {}) },
+          idempotencyKey: input.idempotencyKey,
+        });
+        return ok(await followed(ctx, input.project, input.baseHash, written, input.comment ?? `restore version ${input.version}`));
       } catch (err) {
         return fromError(err);
       }

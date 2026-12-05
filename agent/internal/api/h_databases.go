@@ -17,6 +17,8 @@ func (s *Server) databaseRoutes(h map[string]http.HandlerFunc) {
 	h["POST /v2/services/{ref}/runs"] = s.runJob
 	h["GET /v2/services/{ref}/backups"] = s.listBackups
 	h["GET /v2/services/{ref}/live"] = s.liveDatabase
+	h["GET /v2/services/{ref}/explore"] = s.exploreDatabase
+	h["POST /v2/services/{ref}/explore/rows"] = s.exploreRows
 	h["POST /v2/services/{ref}/backups"] = s.backupDatabase
 	h["POST /v2/services/{ref}/restore"] = s.restoreDatabase
 	h["POST /v2/services/{ref}/restore-test"] = s.restoreTest
@@ -151,6 +153,60 @@ func (s *Server) liveDatabase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, apitypes.Live{ServerVersion: live.ServerVersion, SizeBytes: live.SizeBytes, ClientImage: live.ClientImage})
+}
+
+// exploreDatabase describes a database and its tables, read in a read-only session.
+func (s *Server) exploreDatabase(w http.ResponseWriter, r *http.Request) {
+	if s.d.Databases == nil {
+		unavailable(w, "the backup service")
+		return
+	}
+	ref, ok := refOf(w, r)
+	if !ok {
+		return
+	}
+	c, cancel := contextWithTimeout(r, probeTimeout)
+	defer cancel()
+	out, err := s.d.Databases.Explore(c, ref)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, out)
+}
+
+// exploreRows reads one page of a table. It is a signed request, so that only the dashboard (and whoever holds the deploy
+// secret) reads data, and it is written to the audit log with the table, the filter's column and whether hidden columns
+// were revealed: never the filter's value, which may be a person's address.
+func (s *Server) exploreRows(w http.ResponseWriter, r *http.Request) {
+	if s.d.Databases == nil {
+		unavailable(w, "the backup service")
+		return
+	}
+	ref, ok := refOf(w, r)
+	if !ok {
+		return
+	}
+	var q apitypes.ExploreRowsRequest
+	if !decode(w, r, &q, true) {
+		return
+	}
+	c, cancel := contextWithTimeout(r, probeTimeout)
+	defer cancel()
+	out, err := s.d.Databases.ExploreRows(c, ref, q)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	detail := ref.String() + " " + out.Schema + "." + out.Table
+	if q.Filter != nil {
+		detail += " where " + q.Filter.Column + " " + string(q.Filter.Op)
+	}
+	if q.Reveal {
+		detail += ", hidden columns revealed"
+	}
+	noteAudit(r, detail)
+	writeJSON(w, r, http.StatusOK, out)
 }
 
 // probeTimeout bounds a request that starts a throwaway container to ask a database.
