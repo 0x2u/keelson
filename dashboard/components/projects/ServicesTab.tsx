@@ -17,16 +17,17 @@ import { refKey } from "@/lib/agent-core";
 import { databaseRows } from "@/lib/database-view-core";
 import { jobRows } from "@/lib/job-view-core";
 import { deploymentHref, projectTabHref } from "@/lib/nav-core";
-import type { LastPipeline } from "@/lib/project-pipeline-data";
+import type { LastPipeline, ProjectDocument } from "@/lib/project-pipeline-data";
 import { servicePipeline, type ServicePipeline } from "@/lib/project-pipeline-core";
 import { environmentColumns } from "@/lib/project-view-core";
 import type { FleetProject, Placement } from "@/lib/projects-core";
+import { serviceSource } from "@/lib/stage-edit-core";
 
 /**
  * The home of a project: what needs doing first (a file not in force, issues, services to deploy again), then the pipeline
  * of each service that is built and rolled out, its jobs, its databases, and the latest deployments.
  */
-export function ServicesTab({ project, placement, last, deployments, canDeploy }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; deployments: readonly DeploymentSummary[]; canDeploy: boolean }) {
+export function ServicesTab({ project, placement, last, deployments, canDeploy, file }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; deployments: readonly DeploymentSummary[]; canDeploy: boolean; file?: ProjectDocument }) {
   const p = placement.project;
   const server = placement.server;
   const stale = p.services.filter((s) => s.stale.length > 0);
@@ -50,6 +51,16 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy }
   const latest = [...deployments].sort((a, b) => (b.finished_at ?? b.started_at ?? b.created_at).localeCompare(a.finished_at ?? a.started_at ?? a.created_at)).slice(0, 5);
   const hrefOf = (sp: ServicePipeline) => serviceLink({ project: p.name, service: sp.service, env: sp.env }, project, server.id);
   const editHref = (line?: number) => `${configHref}?${new URLSearchParams({ ...(project.placements.length > 1 ? { server: server.id } : {}), ...(line ? { line: String(line) } : {}) })}`;
+  // The forms of the stages start from the file as written; without it (unreadable, or no right to write) there are none.
+  const edit =
+    canDeploy && file
+      ? {
+          serverId: server.id,
+          project: p.name,
+          baseHash: file.hash,
+          sourceOf: (sp: ServicePipeline) => serviceSource(file.doc, sp.service, sp.env, sp.kind, sp.stages.some((st) => st.hosts.length > 0)),
+        }
+      : undefined;
 
   return (
     <div className="space-y-10">
@@ -88,7 +99,7 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy }
       )}
       {pipelines.length > 0 && (
         <Section title="Pipelines" description={`From what starts a deployment to what serves, on ${server.name}. Each stage opens its last run.`}>
-          <ServicePipelines pipelines={pipelines} hrefOf={hrefOf} editHref={editHref} />
+          <ServicePipelines pipelines={pipelines} hrefOf={hrefOf} editHref={editHref} edit={edit} />
         </Section>
       )}
       {jobs.length > 0 && (
