@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-06
+
 ### Fixed
 - **`curl ... | sudo sh` no longer stops half way.** From v0.7.0 on, `install.sh` run from a pipe could end with `Syntax error: end of file unexpected` after the containers had started: the script had grown past what the shell reads at once, and `docker compose` read the rest from the same input. The script is now read whole before it runs. Running it from a file was not affected. If you installed or updated with v0.7.0 from a pipe, run it again from a file, or with v0.7.1.
 - **Routes' `headers` now reach a 404 of a static site.** Since v0.6.0 the headers of a route are applied when the response is written, which a file server that answers 404 never does, so a missing page went out without the `nosniff` and cache headers of its site. The error answers of a vhost with headers now carry them too (the same for an upstream that fails).
@@ -177,7 +179,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/0x2u/keelson/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/0x2u/keelson/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/0x2u/keelson/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/0x2u/keelson/compare/v0.4.0...v0.5.0
