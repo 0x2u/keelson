@@ -26,6 +26,8 @@ The title says how the fleet is in one line (*Everything is fine*, or how many t
 
 Home has *New project* and *Add server* in its header. A new installation gets a checklist of first steps instead.
 
+![The home: five figures for the last day, what needs attention, the applications with their traffic, the servers with their load and security.](./images/home.webp)
+
 ## Projects
 
 `/projects` lists every project: its state, its environments with their dots, its latest deployment and the servers that hold it. A line says when services need a redeploy or the project's file has issues.
@@ -93,6 +95,8 @@ Actions follow the state. One button leads: *Approve* while a decision is owed, 
 | System | *Health*: what the agent sees of the machine itself, read only, by what it protects. *Exposure*: ports Docker publishes on every address (Docker's rules come before ufw's, so they are open whatever ufw says), databases and control ports (PostgreSQL, Redis, the Docker or Caddy admin API...) on a public address, UDP services that can amplify an attack, other open ports. *Containers*: those that hold the Docker socket, run privileged or share the machine's processes. *System*: security updates and a restart waiting, root signing in with a password over SSH, the firewall weighed by what it protects. *Resources*: disk and memory. *Note* is worth knowing and not counted; what the agent may not read says *Cannot tell*, never *Fine*. What is not fine reaches *Needs attention* on Home. Then the build queue, the machine's resources over a range of hours, what the agent stores and for how long, the platform (agent, Docker and system facts, *Agent update available*) and, folded away, what Docker keeps on disk. |
 | Observed | The containers Docker holds that no project's file declares. Keelson shows them and does not manage them. *Adopt* writes one into a project's file from its real state, as a service of the production environment, and from then on Keelson manages the running container as it is (status, logs, start, stop, restart) without recreating it; the service's first deployment replaces it, and the adopted version is not offered by *Roll back* afterwards ([Deployments](./reference/deployments.md#adopting-a-running-container)). |
 | Settings | How the dashboard reaches the server (its address and certificates, or the connection the server keeps open), the *Agent* card with its update and uninstall, the public address, the domain new projects get by default, and *Remove this server*. |
+
+![The System tab: health checks by what they protect, with what to do about each.](./images/system-health.webp)
 
 A server page also has the tabs *Containers* (`/servers/[id]/containers`, with a page per container), *Jobs* and *Databases* (`/servers/[id]/jobs`, `/servers/[id]/databases`, each with a *Run now*, *Back up now* or *Restore* where the kind has it) and *Configuration* (`/servers/[id]/config`, the server's own file as text with versions, see [Configuration](./reference/configuration.md)). A machine that only builds has Overview, System and Settings. *Update the agent* and *Uninstall the agent* are reached from Settings. *Update the agent* shows the version running and the one this dashboard carries. For a server that connects out it shows the command to run on the server, and for one added over SSH a wizard. A server whose agent is newer than the dashboard is not offered the update: update the dashboard first.
 
