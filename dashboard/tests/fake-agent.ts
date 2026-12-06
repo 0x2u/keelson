@@ -874,7 +874,7 @@ export class FakeAgent {
       if (!p) throw new Fail("not_found", "not found");
       return p;
     },
-    "GET /v2/projects/{project}/services": ({ params, query }) => this.page(this.views().filter((s) => s.project === params.project && (!query.get("env") || s.env === query.get("env"))), query),
+    "GET /v2/projects/{project}/services": ({ params, query }) => this.page(this.views().filter((s) => s.project === params.project && (!query.get("env") || s.env === query.get("env")) && (!query.get("kind") || s.kind === query.get("kind"))), query),
     "GET /v2/projects/{project}/environments": ({ params, query }) => this.page(this.state.projects.find((p) => p.name === params.project)?.environments ?? [], query),
     "GET /v2/projects/{project}/config": ({ params }) => this.config(params.project),
     "PUT /v2/projects/{project}/config": ({ params, body }) => this.write(params.project, body.content, body.base_hash, body.force),
@@ -980,7 +980,7 @@ export class FakeAgent {
       const svc = this.serviceOf(params.ref);
       // A build-only service builds the commit into an image and stops there; its version is the image's reference. Nothing
       // named deploys what the file names (here: what the service runs).
-      const version = svc.build_only && body.sha ? `keelson-local/${svc.service}:${body.sha}` : (body.version ?? body.tag ?? body.digest ?? body.sha ?? svc.version);
+      const version = svc.build_only && body.sha ? `keelson-local/${svc.service}:${body.sha}` : (body.version ?? body.tag ?? body.digest ?? body.sha ?? svc.version ?? (svc.plan?.image && !svc.plan.build ? "tag-from-file" : undefined));
       if (!version) throw new Fail("invalid", "the file names no version of this service: say one, or a commit to build");
       if (this.state.deployRefusal) throw new Fail(this.state.deployRefusal.code, this.state.deployRefusal.message);
       // What was built elsewhere is deployed from the engine: an image that was never imported is not there to start.

@@ -5,6 +5,7 @@ import { fleetSnapshot } from "@/lib/fleet-cache";
 import { projectHref } from "@/lib/nav-core";
 import { nameIssue } from "@/lib/new-project-wizard-core";
 import { runOp } from "@/lib/ops/action";
+import { deployNewImages } from "@/lib/ops/first-deploy";
 import { putConfig } from "@/lib/ops/config";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
 import { RepoReadError, readRepo, type RepoRead } from "@/lib/repo-read";
@@ -50,5 +51,14 @@ export async function createProjectAction(serverId: string, project: string, con
   if (!snapshot) return refusal("Unknown server.", "not_found");
   const taken = nameIssue(project, snapshot.projects.map((p) => p.name));
   if (taken !== null) return refusal(taken, "conflict");
-  return runOp(serverId, (ctx) => putConfig(ctx, { project, content, comment: "created from the new-project wizard" }), { refresh: [{ kind: "project", project }], paths: [projectHref(project), "/projects"] });
+  return runOp(
+    serverId,
+    async (ctx) => {
+      const written = await putConfig(ctx, { project, content, comment: "created from the new-project wizard" });
+      // What runs from an image is on its way when the page opens: the first thing to do with a new project is to see it run.
+      if (written.ok) await deployNewImages(ctx, project);
+      return written;
+    },
+    { refresh: [{ kind: "project", project }], paths: [projectHref(project), "/projects"] },
+  );
 }
