@@ -13,6 +13,27 @@ describe("a healthy fleet", () => {
   });
 });
 
+describe("the machine itself", () => {
+  const health = (checks: { id: string; status: "ok" | "warn" | "critical" | "unknown" }[]) => ({
+    checked_at: ago(MIN),
+    checks: checks.map((c) => ({ ...c, title: `Check ${c.id}`, detail: `found ${c.status}` })),
+  });
+
+  it("raises what the agent found on the host, worst first, and says nothing of what is fine or cannot be told", () => {
+    const got = items(snapshot({ health: health([{ id: "reboot", status: "warn" }, { id: "ssh-root", status: "critical" }, { id: "firewall", status: "unknown" }, { id: "updates", status: "ok" }]) }));
+    expect(got.map((i) => [i.kind, i.subject, i.severity])).toEqual([["host", "ssh-root", "critical"], ["host", "reboot", "warning"]]);
+    expect(got[1]).toMatchObject({ message: "Check reboot: found warn", actions: [{ label: "Health", href: "/servers/s1/system" }] });
+  });
+
+  it("leaves disk and memory to the resource signals, which already raise them", () => {
+    expect(items(snapshot({ health: health([{ id: "disk", status: "critical" }, { id: "memory", status: "warn" }]) }))).toEqual([]);
+  });
+
+  it("is silent for an agent that does not report it", () => {
+    expect(items(snapshot({ health: undefined }))).toEqual([]);
+  });
+});
+
 describe("services", () => {
   it("flags a down service as critical with the agent's reason, since when, and links to the service and its deployment", () => {
     const [item] = items(withService({ state: "down", state_reason: "the container exited with code 1\nsecond line", updated_at: ago(2 * MIN) }));

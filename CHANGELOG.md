@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **A health check of the machine itself.** The agent answers `GET /v2/system/health`: free disk and memory, operating system updates waiting (and which are security updates), automatic security updates, a restart waiting, SSH root and password login, the ufw switch. It only reads, and what an unprivileged agent cannot read is reported as unknown, never as fine. The *System* tab of a server lists the checks, and what is not fine shows under *Needs attention* on Home. Debian and Ubuntu; other systems report *Cannot tell* for the checks that need apt.
+
 ### Security
 - The documentation toolchain (VitePress, `docs/`) is moved to Vite 6.4 and esbuild 0.25 through an override: VitePress 1.6 asks for Vite 5, a line without fixes for the nine open advisories (dev server file access and path traversal, cross-origin requests, launch-editor). They concerned `vitepress dev` only, not the published site, and no package of the dashboard, the MCP server or the agent was affected (`pnpm audit` and `govulncheck` report nothing).
 - The dashboard image upgrades the operating system packages published since its base image (libpam, zlib, libzstd) and no longer carries npm, whose own copy of `tar` scanners flag. A scan of the image finds no fixable high or critical vulnerability.

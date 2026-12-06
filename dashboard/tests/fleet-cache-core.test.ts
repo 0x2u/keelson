@@ -101,7 +101,7 @@ describe("applying an event", () => {
 });
 
 describe("loading and losing a server", () => {
-  const data = (over: Partial<Loaded> = {}): Loaded => ({ info: info({ last_event_seq: 12 }), system: system(), projects: [project()], deployments: [deployment()], proxy: undefined, observed: [], connections: [], ...over });
+  const data = (over: Partial<Loaded> = {}): Loaded => ({ info: info({ last_event_seq: 12 }), system: system(), health: undefined, projects: [project()], deployments: [deployment()], proxy: undefined, observed: [], connections: [], ...over });
 
   it("marks the server up with its data, resuming after what the load saw and after an event that came first", () => {
     const s = loaded(emptySnapshot(meta()), data(), 1_000);

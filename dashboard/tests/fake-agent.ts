@@ -19,6 +19,7 @@ import type {
   Environment,
   EnvironmentResult,
   Event,
+  HostHealth,
   Backup,
   JobRun,
   KeyCheck,
@@ -128,6 +129,8 @@ export class FakeAgent {
   readonly state = {
     info: info({ name: "fake-1" }),
     system: system(),
+    /** What the machine reports about itself: everything fine until a test says otherwise. */
+    health: { checked_at: ago(MIN), checks: [{ id: "reboot", title: "Restart needed", status: "ok", detail: "No update is waiting for a restart." }] } as HostHealth,
     projects: [
       project({
         environments: [environment({ name: "production", services: ["web", "worker", "db"] }), environment({ name: "staging", services: ["web"], gate: "manual" })],
@@ -851,6 +854,7 @@ export class FakeAgent {
     "GET /v2/health": () => ({ ok: true }),
     "GET /v2/info": () => this.state.info,
     "GET /v2/system": () => this.state.system,
+    "GET /v2/system/health": () => this.state.health,
     "GET /v2/capabilities": () => this.state.capabilities,
     "GET /v2/server/update": () => this.updateStatus(),
     "GET /v2/server/proxy/status": () => {

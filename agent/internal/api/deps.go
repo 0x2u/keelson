@@ -11,6 +11,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
@@ -46,6 +47,8 @@ type Deps struct {
 	Now func() time.Time
 	// Host reads the machine's load, memory and disk; nil reads /proc and statfs.
 	Host func(diskPaths ...string) sysinfo.Host
+	// HostCheck looks at the machine itself for GET /v2/system/health. Nil: the real machine.
+	HostCheck *hostcheck.Checker
 	// DataDir is the agent's data directory: its size is part of /v2/system (versions of static and files services).
 	DataDir string
 	// UpdateUnit is the path unit of the host's updater (keelson-agent-update.path): the agent can update itself, through

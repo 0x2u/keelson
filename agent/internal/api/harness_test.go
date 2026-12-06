@@ -24,6 +24,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/explore"
+	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
@@ -453,6 +454,9 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 		Postgres: fakePostgres{}, Notifier: r.notes, DataDir: t.TempDir(),
 		OnConnectionsChanged: func() { r.changed++ },
 		Host:                 func(...string) sysinfo.Host { return sysinfo.Host{CPUs: 4} },
+		// An empty folder as the machine: nothing is run and nothing of the test machine is read.
+		HostCheck: &hostcheck.Checker{Root: t.TempDir(), Now: time.Now, TTL: time.Minute,
+			Run: func(context.Context, ...string) (string, error) { return "", nil }},
 	}
 	for _, o := range opts {
 		o(r)

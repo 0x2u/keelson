@@ -74,7 +74,8 @@ while [ ! -S "$work/engine.sock" ]; do
   sleep 0.1
 done
 
-KEELSON_PROC_DIR="$work/proc" "$work/keelson-agent" run \
+mkdir -p "$work/hostroot"
+KEELSON_PROC_DIR="$work/proc" KEELSON_HOST_ROOT="$work/hostroot" "$work/keelson-agent" run \
   --listen "127.0.0.1:$port" --token-file "$work/token" --deploy-secret-file "$work/secret" \
   --config-dir "$work/config" --data-dir "$work/data" --docker-socket "$work/engine.sock" --enroll-dir "" --update-unit "" > "$work/agent.log" 2>&1 &
 pids="$pids $!"

@@ -1006,11 +1006,42 @@ export type HistoryRange =
   | '7d'
   | '30d';
 
+/** HostCheck is one thing looked at on the machine. */
+export interface HostCheck {
+  /** ID is stable: disk, memory, reboot, updates, auto-updates, ssh-root, ssh-password, firewall. */
+  id: string;
+  /** Title is what it is, in a few words. */
+  title: string;
+  status: HostCheckStatus;
+  /** Detail says what was found, in a sentence. */
+  detail: string;
+  /** Fix is what to do about it, when there is something to do. */
+  fix?: string;
+}
+
+/** HostCheckStatus is how one look at the machine came out. */
+export type HostCheckStatus =
+  /** HostCheckOK: nothing to do. */
+  | 'ok'
+  /** HostCheckWarn: worth doing soon. */
+  | 'warn'
+  /** HostCheckCritical: do it now. */
+  | 'critical'
+  /** HostCheckUnknown: the agent cannot tell (a file it may not read, a tool this machine does not have). Detail says what. */
+  | 'unknown';
+
 /** Disk is a filesystem's size in bytes; Free is what an unprivileged process can still use. Dev identifies the filesystem, so two paths on the same one are not counted twice; it is not part of the API answer. */
 export interface HostDisk {
   path: string;
   total: number;
   free: number;
+}
+
+/** HostHealth is GET /v2/system/health: what the agent can see of the machine's own condition, apart from the services on it. It reads and changes nothing. The agent runs as an unprivileged account, so a check that needs root (the rules of a firewall other than the ufw switch, the sshd settings of a file it may not open) answers unknown, not ok. */
+export interface HostHealth {
+  /** CheckedAt is when the answer was worked out: it is kept for a few minutes, since looking for operating system updates is slow. */
+  checked_at: string;
+  checks: HostCheck[];
 }
 
 /** HostHistory is GET /v2/system/history: the host's load, memory and disk over time. */

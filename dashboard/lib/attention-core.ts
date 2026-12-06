@@ -20,6 +20,7 @@ export type AttentionKind =
   | "memory"
   | "load"
   | "build"
+  | "host"
   | "service"
   | "deployment"
   | "approval"
@@ -291,6 +292,30 @@ function hostItems(s: ServerSnapshot): AttentionItem[] {
   const build = s.system?.build;
   if (build && build.queue_capacity > 0 && build.queued >= build.queue_capacity) {
     out.push({ id: `${s.server.id}:build`, severity: "warning", kind: "build", server: s.server, subject: "", message: `The build queue is full (${build.queued} waiting, ${build.running} running)`, since: null, actions: [{ label: "Server", href: serverHref(s.server.id) }] });
+  }
+  out.push(...hostCheckItems(s));
+  return out;
+}
+
+/**
+ * What the agent found on the machine itself that is not already said by the resource signals above: updates waiting, a restart
+ * waiting, SSH and the firewall. Disk and memory are the signals' own. A check the agent could not make (unknown) is not an
+ * incident: the System page lists it, and it would be noise on every machine whose agent may not read a file.
+ */
+function hostCheckItems(s: ServerSnapshot): AttentionItem[] {
+  const out: AttentionItem[] = [];
+  for (const c of s.health?.checks ?? []) {
+    if (c.id === "disk" || c.id === "memory" || (c.status !== "warn" && c.status !== "critical")) continue;
+    out.push({
+      id: `${s.server.id}:host:${c.id}`,
+      severity: c.status === "critical" ? "critical" : "warning",
+      kind: "host",
+      server: s.server,
+      subject: c.id,
+      message: `${c.title}: ${c.detail}`,
+      since: null,
+      actions: [{ label: "Health", href: serverTabHref(s.server.id, "system") }],
+    });
   }
   return out;
 }

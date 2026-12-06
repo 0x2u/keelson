@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { HostHistory, HostHistorySkeleton } from "@/components/servers/HostHistory";
 import { DockerDisk } from "@/components/servers/ServerHealth";
+import { HostChecks } from "@/components/servers/HostChecks";
 import { BuildSection, PlatformSection, StorageSection } from "@/components/servers/ServerSystem";
 import { Callout, Skeleton } from "@/components/ui/feedback";
 import { PageBody } from "@/components/ui/page";
@@ -38,6 +39,7 @@ export default async function ServerSystemPage({ params, searchParams }: { param
 
   return (
     <PageBody>
+      {!machine && <HostChecks health={snapshot.health} />}
       <BuildSection snapshot={snapshot} />
       {!machine && (
         <Suspense key={range} fallback={<HostHistorySkeleton />}>

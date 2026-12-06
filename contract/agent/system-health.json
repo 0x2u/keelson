@@ -1,0 +1,47 @@
+{
+  "checked_at": "2026-01-01T00:00:00Z",
+  "checks": [
+    {
+      "detail": "40% of 93.1 GiB used (37.3 GiB free).",
+      "id": "disk",
+      "status": "ok",
+      "title": "Disk space"
+    },
+    {
+      "detail": "4.0 GiB available of 8.0 GiB (50%).",
+      "id": "memory",
+      "status": "ok",
+      "title": "Memory"
+    },
+    {
+      "detail": "No update is waiting for a restart.",
+      "id": "reboot",
+      "status": "ok",
+      "title": "Restart needed"
+    },
+    {
+      "detail": "Not a Debian or Ubuntu system: Keelson only knows apt.",
+      "id": "updates",
+      "status": "unknown",
+      "title": "Operating system updates"
+    },
+    {
+      "detail": "No sshd configuration found: no SSH server here, or one this check does not know.",
+      "id": "ssh-root",
+      "status": "unknown",
+      "title": "Root login over SSH"
+    },
+    {
+      "detail": "No sshd configuration found: no SSH server here, or one this check does not know.",
+      "id": "ssh-password",
+      "status": "unknown",
+      "title": "Password login over SSH"
+    },
+    {
+      "detail": "No ufw here. Keelson cannot see nftables, iptables or the firewall of your provider.",
+      "id": "firewall",
+      "status": "unknown",
+      "title": "Firewall"
+    }
+  ]
+}

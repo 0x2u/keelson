@@ -28,6 +28,7 @@ func (s *Server) serverRoutes(h map[string]http.HandlerFunc) {
 	h["GET /v2/info"] = s.info
 	h["GET /v2/system"] = s.system
 	h["GET /v2/system/disk"] = s.systemDisk
+	h["GET /v2/system/health"] = s.systemHealth
 	h["GET /v2/system/history"] = s.systemHistory
 	h["GET /v2/capabilities"] = s.capabilities
 	h["GET /v2/metrics"] = s.metrics
@@ -309,4 +310,17 @@ func wantedEvent(project, service, env string, ref model.Ref) bool {
 		return false
 	}
 	return true
+}
+
+// systemHealth is what the agent can see of the machine's own condition. It reads only; the answer is kept for a few minutes.
+func (s *Server) systemHealth(w http.ResponseWriter, r *http.Request) {
+	c, cancel := reqCtx(r)
+	defer cancel()
+	root := ""
+	if s.d.Docker != nil {
+		if info, err := s.d.Docker.Info(c); err == nil {
+			root = info.RootDir
+		}
+	}
+	writeJSON(w, r, http.StatusOK, s.hostCheck.Report(c, s.host(root, "/")))
 }
