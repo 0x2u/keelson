@@ -60,6 +60,10 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     KEELSON_DASHBOARD_DATA_DIR=/data \
     KEELSON_AGENT_BIN_DIR=/app/agent-bin
+# The operating system packages with the security fixes published since the base image was built, and no package manager: the
+# dashboard runs `node server.js`, nothing here installs anything, and npm brings a copy of tar of its own that scanners flag.
+RUN apt-get update && apt-get -y --no-install-recommends upgrade && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 WORKDIR /app
 # The standalone output carries its own minimal node_modules and server.js.
 COPY --from=build --chown=node:node /app/.next/standalone ./
