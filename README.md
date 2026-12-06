@@ -73,6 +73,10 @@ Services can also be static sites, scheduled jobs and versioned files. More in [
 
 Keelson fits one operator running Docker hosts who wants each server to own its deploys, rollbacks and backups. If you want one-click app catalogues, Docker Compose or several users, look at Coolify, Dokploy or CapRover. If you want deploys over SSH with nothing left on the server, look at Kamal.
 
+## Where it is going
+
+Deploying is the part that works today. The aim is wider: to run a whole infrastructure from one dashboard, with no need to connect to a server to check it, update it or change its configuration. The [roadmap](docs/roadmap.md) lays it out in three layers (run, operate, provision).
+
 ## Status
 
 Pre-1.0, used on its author's own servers. The agent, the dashboard and the install and update paths have automated tests, including against a real Docker engine. Not yet verified on a real server: Linux distributions other than Debian, certificate renewal by ACME, GitHub Enterprise Server, S3 backups beyond MinIO, previews from a real pull request. [Known limits](docs/limitations.md) has the full list.

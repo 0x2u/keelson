@@ -8,6 +8,22 @@ Rules for every item:
 - It is off by default when it acts on its own, and every automatic action leaves an audit entry and can be gated, windowed and rolled back.
 - It works on one server with no extra service, and scales to many through the dashboard.
 
+## Where this is going
+
+The aim is to run a whole infrastructure from Keelson: no need to connect to a server to check it, update it or change its configuration. That is wider than deploying, and it comes in three layers, each one built on the one before:
+
+| Layer | What it covers | State |
+|---|---|---|
+| **Run** | Deploy, roll back, routes and certificates, secrets, jobs, backups | Exists. This is what is verified today |
+| **Operate** | See (logs, metrics, alerts), secure (scan images, audit the host), update (images, agents, the operating system), change the configuration of a host from the dashboard | Sections 1 to 3 below, in the order at the end |
+| **Provision** | Create and describe the machines themselves: servers at a cloud provider, DNS, firewall, networks, as files in the same format as a project, planned before applied, with the same audit | Later. Not started, no design yet: it comes after Operate, and it does not need to copy Terraform to be useful |
+
+How the Operate layer acts on a machine, so that no layer needs a shell:
+
+- **A closed list of host actions, never a command line.** Each action (update the packages, restart a service, change a firewall rule, reboot) is named, takes typed arguments and checks them. The agent runs as an unprivileged user, so what needs root goes through a small root helper started by a request file, the way the dashboard's updater, *Use this machine* and *Settings, Address* already work.
+- **Read first.** A host check only reports. Every action that changes a host is off until it is turned on for that server, can be gated and windowed, writes an audit entry, and says how it is undone.
+- **No remote terminal.** If a task still needs one, that is a gap to fill with an action, not a feature to add.
+
 ## Simple first, detailed on request
 
 Every setup has two doors. The first door is one click or one command: Keelson talks to the provider's API, asks for the one approval it needs and fills the fields itself. The second door, folded under *Advanced*, is the manual form for whoever wants to control each field. No flow starts with a form of credentials.
@@ -123,6 +139,7 @@ Gaps today: no watching of base images or tags; updating an agent is a command; 
 
 ## Suggested order
 
+0. A read-only health page per server: disk, pending operating system updates and reboot-required, SSH and firewall settings, unused images, certificates. It is the Host audit and Host updates reports below, and it comes with the image findings of the next step, because both answer the same question: what needs attention on this machine.
 1. Persistent logs and the proxy RED metrics, because every later feature (SLOs, canary decisions, incident timelines) reads them.
 2. Image scanning and the findings page with acknowledge and mute, then the deployment policy gate.
 3. Image update watch with notify-only, then automatic updates inside a window using the existing canary and rollback.
