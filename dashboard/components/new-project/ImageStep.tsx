@@ -1,11 +1,12 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { TextField } from "@/components/ui/form";
 import { hostIssue, imageIssue, portIssue, type ImageInput } from "@/lib/new-project-wizard-core";
 
 /** The image door's form: which image, on which port, probed how, and under which domain. Each field says what is wrong as it is typed. */
-export function ImageStep({ input, onChange, host, onHost }: { input: ImageInput; onChange: (next: ImageInput) => void; host: string; onHost: (host: string) => void }) {
+export function ImageStep({ input, onChange, host, onHost, hostHelp }: { input: ImageInput; onChange: (next: ImageInput) => void; host: string; onHost: (host: string) => void; hostHelp?: ReactNode }) {
   const touched = input.image !== "";
   return (
     <Card>
@@ -39,6 +40,7 @@ export function ImageStep({ input, onChange, host, onHost }: { input: ImageInput
           error={hostIssue(host) ?? undefined}
           hint="Point its DNS at the server first: the proxy gets the certificate when the domain answers."
         />
+        {hostHelp && <div className="sm:col-span-2">{hostHelp}</div>}
       </CardBody>
     </Card>
   );

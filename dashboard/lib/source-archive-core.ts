@@ -11,6 +11,16 @@ export function githubArchive(repo: string, sha: string, token: string): SourceR
   return { url: `https://api.github.com/repos/${repo}/tarball/${sha}`, token };
 }
 
+/**
+ * The archive of a commit of a PUBLIC repository, for a project with no GitHub credential: the download host, which does not
+ * count against the anonymous API quota, and no token. `public: true` is the mark the agent requires for a source without a
+ * token (it accepts it for this host only); a private repository answers 404 and the build says so.
+ */
+export function githubPublicArchive(repo: string, sha: string): SourceRef | undefined {
+  if (!REPO.test(repo) || !SHA.test(sha)) return undefined;
+  return { url: `https://codeload.github.com/${repo}/tar.gz/${sha}`, public: true };
+}
+
 /** The repository a project's code comes from, when it is on GitHub: a project with no provider named is read as GitHub, as the file's `source.repo` is. */
 export function githubRepoOf(source: { provider?: string; repo?: string } | undefined): string | undefined {
   if (!source?.repo) return undefined;

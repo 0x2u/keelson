@@ -1,6 +1,6 @@
 "use client";
 
-import { BlocksIcon, DatabaseBackupIcon, LayoutGridIcon, ListChecksIcon, TimerResetIcon, type LucideIcon } from "lucide-react";
+import { BlocksIcon, DatabaseBackupIcon, GlobeIcon, LayoutGridIcon, ListChecksIcon, TimerResetIcon, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ICONS } from "@/components/ui/icons";
@@ -16,6 +16,7 @@ const ICON: Record<SettingsTabId, LucideIcon> = {
   notifications: ICONS.notification,
   retention: TimerResetIcon,
   capabilities: ListChecksIcon,
+  address: GlobeIcon,
   backup: DatabaseBackupIcon,
 };
 

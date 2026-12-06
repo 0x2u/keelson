@@ -12,7 +12,7 @@ import { Checkbox, Segmented, TextField } from "@/components/ui/form";
 import { ICONS } from "@/components/ui/icons";
 import { Section } from "@/components/ui/page";
 import type { PickerData } from "@/lib/connections-core";
-import { connectionNeeds, hostIssue, pickerOfType, type Option, type WizardServer } from "@/lib/new-project-wizard-core";
+import { anonymousTriggerNote, connectionNeeds, hostIssue, pickerOfType, type Option, type WizardServer } from "@/lib/new-project-wizard-core";
 import type { TriggerChoice } from "@/lib/project-file-core";
 import { MANUAL_STACKS, type ServiceDraft } from "@/lib/stack-detect-core";
 import { cn } from "@/lib/utils";
@@ -81,6 +81,7 @@ export function ShapeStep({
   triggers,
   kinds,
   onAddManual,
+  anonymous = false,
 }: {
   state: ShapeState;
   onState: (next: ShapeState) => void;
@@ -92,10 +93,13 @@ export function ShapeStep({
   triggers: Option[];
   kinds: Option[];
   onAddManual: (id: (typeof MANUAL_STACKS)[number]["id"]) => void;
+  /** The repository was read with no GitHub connection: no push can reach Keelson, and the trigger says so. */
+  anonymous?: boolean;
 }) {
   const kept = services.filter((s) => !state.excluded.includes(s.name));
   const needs = connectionNeeds(kept);
   const set = (patch: Partial<ShapeState>) => onState({ ...state, ...patch });
+  const pushNote = anonymousTriggerNote(anonymous, state.trigger, state.branch);
 
   return (
     <div className="grid gap-10">
@@ -154,9 +158,15 @@ export function ShapeStep({
                 { value: "auto", label: "As suggested" },
                 { value: "push", label: "Every push" },
                 { value: "tag", label: "A release tag" },
+                { value: "manual", label: "On demand" },
               ]}
             />
-            {state.trigger.kind !== "tag" ? (
+            {pushNote !== null && (
+              <Callout tone="info" title="No push webhook">
+                {pushNote}
+              </Callout>
+            )}
+            {state.trigger.kind === "manual" ? null : state.trigger.kind !== "tag" ? (
               <TextField id="deploy-branch" label="Branch" value={state.branch} onChange={(e) => set({ branch: e.target.value })} autoComplete="off" mono className="max-w-xs" />
             ) : (
               <TextField id="deploy-tag" label="Tag pattern" value={state.trigger.glob} onChange={(e) => set({ trigger: { kind: "tag", glob: e.target.value } })} autoComplete="off" mono className="max-w-xs" hint="A glob: v* matches v1.2.0." />

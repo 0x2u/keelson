@@ -65,7 +65,7 @@ new_case() { # name: root or not
 # The install command of a release, from the checkout.
 install() { # args
   PATH=$root/bin:$PATH KEELSON_IMAGE=keelson-test KEELSON_PORT=39999 KEELSON_SYSTEMD_DIR=$sysd \
-    sh "$deploy/install.sh" --dir "$dir" "$@" >"$out" 2>&1
+    sh "$deploy/install.sh" --dir "$dir" --private "$@" >"$out" 2>&1
   rc=$?
 }
 
@@ -168,7 +168,7 @@ new_case old-release
 mkdir -p "$root/old-release/rel"
 cp "$deploy/compose.yaml" "$root/old-release/rel/"
 PATH=$root/bin:$PATH KEELSON_IMAGE=keelson-test KEELSON_PORT=39999 KEELSON_SYSTEMD_DIR=$sysd KEELSON_RELEASE_URL=file://$root/old-release/rel \
-  sh "$deploy/install.sh" --dir "$dir" --version v0.1.0 >"$out" 2>&1
+  sh "$deploy/install.sh" --dir "$dir" --private --version v0.1.0 >"$out" 2>&1
 rc=$?
 check "an old release installs" [ "$rc" -eq 0 ]
 check "it says it has no update.sh" has "$out" "has no update.sh"
@@ -182,7 +182,7 @@ mkdir -p "$root/from-release/rel"
 cp "$deploy/compose.yaml" "$root/from-release/rel/"
 printf '#!/bin/sh\n# the update.sh of the release\n' >"$root/from-release/rel/update.sh"
 PATH=$root/bin:$PATH KEELSON_IMAGE=keelson-test KEELSON_PORT=39999 KEELSON_SYSTEMD_DIR=$sysd KEELSON_RELEASE_URL=file://$root/from-release/rel \
-  sh "$deploy/install.sh" --dir "$dir" --version v0.2.0 >"$out" 2>&1
+  sh "$deploy/install.sh" --dir "$dir" --private --version v0.2.0 >"$out" 2>&1
 rc=$?
 check "installs" [ "$rc" -eq 0 ]
 check "update.sh comes from the release, not from the checkout" has "$dir/update.sh" "the update.sh of the release"

@@ -2,6 +2,7 @@
 
 import { ArrowLeftIcon } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
+import { GeneratedHost } from "@/components/new-project/GeneratedHost";
 import { ImageStep } from "@/components/new-project/ImageStep";
 import { ProjectCard } from "@/components/new-project/ProjectCard";
 import { ProposalFile } from "@/components/new-project/ProposalFile";
@@ -10,7 +11,7 @@ import { SourceStep, type Found } from "@/components/new-project/SourceStep";
 import { Stepper } from "@/components/new-project/Stepper";
 import { Button } from "@/components/ui/button";
 import type { PickerData } from "@/lib/connections-core";
-import { blockers, imageName, imageService, initialServer, slugName, unroutedServices, type DoorId, type ImageInput, type Option, type PickableRepo, type WizardServer } from "@/lib/new-project-wizard-core";
+import { blockers, imageName, imageService, initialServer, initialTrigger, pinnedRefNote, slugName, unroutedServices, type DoorId, type ImageInput, type Option, type PickableRepo, type WizardServer } from "@/lib/new-project-wizard-core";
 import { projectNameOf, renderProject, type SourceSpec } from "@/lib/project-file-core";
 import { manualDraft, MANUAL_STACKS, type Detection, type ServiceDraft } from "@/lib/stack-detect-core";
 
@@ -30,7 +31,7 @@ const STEPS: Record<Exclude<DoorId, "import">, readonly { id: StepId; label: str
 
 /** The heading of each step: what it asks, in one line under it. */
 const HEADINGS: Record<StepId, { title: string; text: string }> = {
-  source: { title: "Where is the code?", text: "Keelson reads a GitHub repository and proposes what to run. A checkout on the server is described by you." },
+  source: { title: "Where is the code?", text: "Keelson reads a GitHub repository (a public one needs no connection) and proposes what to run. A checkout on the server is described by you." },
   shape: { title: "What it is", text: "Keep or drop what was found, give a host to what answers HTTP, choose what deploys it." },
   image: { title: "Which image?", text: "The image, the port it listens on and the domain it answers to." },
   file: { title: "The project file", text: "Everything you answered, as the file the server will hold. Edit it freely: the agent checks it as you type." },
@@ -73,6 +74,7 @@ export function NewProjectWizard({
   kinds,
   initialRepo,
   initialServerId,
+  publicUrl = null,
 }: {
   door: DoorId;
   servers: WizardServer[];
@@ -83,6 +85,8 @@ export function NewProjectWizard({
   kinds: Option[];
   initialRepo?: string;
   initialServerId?: string;
+  /** The address the dashboard is served at: a generated one lets a service with no domain have one with no DNS (components/new-project/GeneratedHost.tsx). */
+  publicUrl?: string | null;
 }) {
   const [step, setStep] = useState<StepId>(FIRST[door]);
   const [furthest, setFurthest] = useState(0);
@@ -129,7 +133,7 @@ export function NewProjectWizard({
       services,
       hosts,
       connections: shape.connections,
-      origin: origin?.kind === "repo" ? `Proposed by Keelson from ${origin.found.repo}@${origin.found.branch}. Edit freely: the agent checks the text as you type.` : "Proposed by Keelson. Edit freely: the agent checks the text as you type.",
+      origin: origin?.kind === "repo" ? `Proposed by Keelson from ${origin.found.repo}@${origin.found.ref.name}. Edit freely: the agent checks the text as you type.` : "Proposed by Keelson. Edit freely: the agent checks the text as you type.",
     });
   }, [door, projectName, shape.branch, shape.trigger, hosts, shape.connections, services, origin]);
   const content = text ?? proposal;
@@ -140,8 +144,9 @@ export function NewProjectWizard({
   function found(f: Found, detection: Detection) {
     setOrigin({ kind: "repo", found: f });
     setDrafts(detection.services);
-    setNotes([...detection.notes, ...(f.truncated ? ["The repository is large: its list of files is partial, so something may have been missed."] : [])]);
-    setShape((s) => ({ ...s, name: slugName(f.repo), branch: f.branch, excluded: [], hosts: {}, connections: {} }));
+    const pinned = pinnedRefNote(f.ref, f.branch);
+    setNotes([...detection.notes, ...(pinned ? [pinned] : []), ...(f.truncated ? ["The repository is large: its list of files is partial, so something may have been missed."] : [])]);
+    setShape((s) => ({ ...s, name: slugName(f.repo), branch: f.branch, trigger: initialTrigger(f.anonymous), excluded: [], hosts: {}, connections: {} }));
     setText(null);
     go("shape");
   }
@@ -191,7 +196,7 @@ export function NewProjectWizard({
         {step === "image" && (
           <>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
-              <ImageStep input={image} onChange={setImage} host={imageHost} onHost={setImageHost} />
+              <ImageStep input={image} onChange={setImage} host={imageHost} onHost={setImageHost} hostHelp={<GeneratedHost publicUrl={publicUrl} project={projectName} service={imageName(image.image)} value={imageHost} onUse={setImageHost} />} />
               <ProjectCard name={projectName} onName={(n) => setShape({ ...shape, name: n })} server={shape.server} onServer={(id) => setShape({ ...shape, server: id })} servers={servers} compact />
             </div>
             <StepNav>
@@ -211,7 +216,7 @@ export function NewProjectWizard({
 
         {step === "shape" && (
           <>
-            <ShapeStep state={shape} onState={setShape} servers={servers} pickers={pickers} services={drafts} notes={notes} triggers={triggers} kinds={kinds} onAddManual={addManual} />
+            <ShapeStep state={shape} onState={setShape} servers={servers} pickers={pickers} services={drafts} notes={notes} triggers={triggers} kinds={kinds} onAddManual={addManual} anonymous={origin?.kind === "repo" && origin.found.anonymous} />
             <StepNav back={() => go("source")}>
               <Button variant="primary" onClick={() => go("file")}>
                 Review the file

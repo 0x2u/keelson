@@ -66,6 +66,7 @@ const PUBLIC: Record<string, string> = {
 const NO_UNLOCK: Record<string, string> = {
   // day-to-day work: the policy file says deploying, rolling back and running what is configured never need it
   "deployment-actions.ts:deployAction": "deploys a tag, digest or branch of what the project's file declares: day-to-day work (step-up-core.ts header); a production gate is the agent's approval",
+  "deployment-actions.ts:deployLatestAction": "deploys the head of the branch the project's file names, exactly what a deploy of that commit does: day-to-day work, the same as deployAction",
   "deployment-actions.ts:rollbackAction": "goes back to a version that already ran: day-to-day work",
   "deployment-actions.ts:promoteAction": "deploys the digest serving in one environment to another: a deployment, day-to-day work",
   "deployment-actions.ts:cancelAction": "stops a deployment that is running: only takes work away",
@@ -105,6 +106,7 @@ const NO_UNLOCK: Record<string, string> = {
   "connect-machine-actions.ts:connectMachineProgressAction": "reads what the host says about the installation of the agent on this machine, and whether a server connected since a time (connectThisMachineAction, unlock, begins it): no code, no secret, starts nothing",
   "relay-actions.ts:connectAddressAction": "reads whether the dashboard's own address is loopback, to warn before a code is made: no secret, nothing started",
   "commit-actions.ts:recentCommitsAction": "reads the latest commits of the branch a project deploys from, for the deploy dialog: it changes nothing and spends one request of the GitHub quota",
+  "dashboard-address-actions.ts:addressProgressAction": "reads the host's status of an address change to follow it (changeAddressAction, unlock, begins it): starts and changes nothing",
   "agent-update-actions.ts:agentUpdateProgressAction": "reads the updater's status and the version a server's agent runs, to follow an update (startAgentUpdateAction, unlock, begins it): starts and changes nothing",
   "proxy-actions.ts:serverHasNoProxyAction": "reads whether a server's agent has a proxy, for the route editor's pointer to the Proxy tab (enableProxyAction, unlock, starts it): starts and changes nothing",
   "server-install-actions.ts:hostFingerprintAction": "reads a public SSH host key; the install that trusts it (installOverSshAction) is guarded",

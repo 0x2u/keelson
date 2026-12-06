@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { githubArchive, githubRepoOf } from "@/lib/source-archive-core";
+import { githubArchive, githubPublicArchive, githubRepoOf } from "@/lib/source-archive-core";
 
 const SHA = "a".repeat(40);
 
@@ -13,6 +13,21 @@ describe("the archive of a commit", () => {
     expect(githubArchive("acme/shop/../x", SHA, "tok")).toBeUndefined();
     expect(githubArchive("acme/shop", "abc1234", "tok")).toBeUndefined();
     expect(githubArchive("acme/shop", SHA, "")).toBeUndefined();
+  });
+});
+
+describe("the archive of a commit of a public repository", () => {
+  it("is on the download host, carries no token, and says it is public", () => {
+    const source = githubPublicArchive("acme/shop", SHA);
+    expect(source).toEqual({ url: `https://codeload.github.com/acme/shop/tar.gz/${SHA}`, public: true });
+    expect(source).not.toHaveProperty("token");
+  });
+
+  it("is refused for a name that is not a repository or a short commit: nothing is guessed", () => {
+    expect(githubPublicArchive("acme", SHA)).toBeUndefined();
+    expect(githubPublicArchive("acme/shop/../x", SHA)).toBeUndefined();
+    expect(githubPublicArchive("acme/shop", "main")).toBeUndefined();
+    expect(githubPublicArchive("acme/shop", "abc1234")).toBeUndefined();
   });
 });
 

@@ -55,6 +55,18 @@ A build reads its source from one of two places:
 - **A checkout on the server.** `source.dir` in the project file is an absolute path to a checkout kept on the server. A deployment of a commit (`sha` in the [deploy request](./deployments.md)) is built from that directory.
 - **A downloaded archive.** When a deployment brings the URL and a short-lived token of an archive (`source` in the deploy request, `https` only, an archive of the project's own `source.repo` and of the commit it names, or the agent refuses it), the agent downloads it itself (the agent needs no `git`). Only `https`, and only from a host listed in `source_hosts`; a redirect is followed only to those hosts, never to `http`, and the `Authorization` header is dropped as soon as the host changes. The archive must be a gzip tar with GitHub's layout (everything under one top-level directory, which is stripped). The agent refuses an absolute path, a `..`, a link that points outside the context, an entry below a symlink, device files and pipes. The token is held in memory for the download and nowhere else: not logged, not stored, not in an event, an error or the audit log.
 
+### A public repository, with no GitHub connection
+
+A public GitHub repository is built without any credential. The dashboard marks such a source with `public: true` and no token (`source` in the deploy request), and its URL is the archive on `codeload.github.com` (`https://codeload.github.com/<owner>/<repo>/tar.gz/<sha>`), which does not count against GitHub's anonymous API quota. The agent decides on three rules, before anything is downloaded:
+
+- A source has **either** a token **or** `public: true`, never both and never neither. A source with no token that is not marked public is refused, and so is a public source that carries a token.
+- A public source is accepted for **`codeload.github.com` only**, and only when that host is also in `source_hosts`. Any other host, including `api.github.com` and a host of your own, needs a token.
+- A public source sends no `Authorization` header at all, and a redirect is followed only between public code hosts (`codeload.github.com`). The usual limits apply: `max_source`, the unpacked size, the build `timeout`, the checks of the archive's entries.
+
+A private repository (or a commit that does not exist) answers `404`; the deployment then fails saying that the repository may be private and that a private repository needs a GitHub connection. The token rules above are unchanged for every source that has one: it is held in memory for the one download and never logged, stored or recorded.
+
+In the dashboard, *New project > From a repository* accepts `owner/repo` or a github.com address (with a branch, tag or commit) and reads a public repository with no connection, spending as few of GitHub's 60 anonymous requests an hour as it can (the repository, the file list, and the manifests from `raw.githubusercontent.com`). The project file it proposes has `source: {repo, branch}` and **no `on:` trigger**: nothing tells the dashboard about a push, so the services are deployed on demand, from the service page (**Deploy latest of <branch>**, which reads the head of the branch and deploys that commit). Connecting GitHub in *Settings > Integrations* and giving a service a push trigger in its pipeline makes every push deploy, without recreating the project.
+
 The `source` block (`provider`, `repo`, `branch`, `dir`, `hosts`) describes the repository. The agent only checks its shape; the dashboard reads it to deploy a push or a pull request, and the [`on:` triggers](./deployments.md) of the service say what starts a deployment.
 
 ## What a build does

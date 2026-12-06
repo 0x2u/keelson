@@ -58,7 +58,7 @@ export function SourceStep({
         value={where}
         onChange={setWhere}
         options={[
-          { value: "github", icon: <GitBranchIcon />, title: "A GitHub repository", description: "Read now: Keelson tells what it is and proposes the services." },
+          { value: "github", icon: <GitBranchIcon />, title: "A GitHub repository", description: "Read now: Keelson tells what it is and proposes the services. A public repository needs no GitHub connection." },
           { value: "checkout", icon: <HardDriveIcon />, title: "A checkout on the server", description: "A directory the agent builds from. It cannot be read from here: you say what it is." },
         ]}
       />
@@ -73,7 +73,7 @@ export function SourceStep({
         <Card>
           {where === "github" ? (
             <>
-              <CardHeader title="The repository" titleAs="h3" description="Keelson reads its files once, now; nothing is written before you create the project." />
+              <CardHeader title="The repository" titleAs="h3" description="Keelson reads its files once, now; nothing is written before you create the project. A public repository is read without GitHub." />
               <CardBody className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <TextField
                   id="repo"
@@ -85,7 +85,7 @@ export function SourceStep({
                   autoComplete="off"
                   autoFocus
                   mono
-                  hint={repos.length > 0 ? "Pick one of the repositories the connection can read, or type any public one." : "Write owner/name or paste the repository's address."}
+                  hint={repos.length > 0 ? "Pick one of the repositories the connection can read, or type any public one: owner/name, or paste its address." : "Write owner/name or paste the repository's address, with a branch, tag or commit if you want one."}
                 />
                 <datalist id="known-repos">
                   {repos.map((r) => (
@@ -94,7 +94,7 @@ export function SourceStep({
                     </option>
                   ))}
                 </datalist>
-                <TextField id="repo-branch" label="Branch" optional value={branch} onChange={(e) => setBranch(e.target.value)} placeholder={picked?.defaultBranch || "the default branch"} autoComplete="off" mono />
+                <TextField id="repo-branch" label="Branch, tag or commit" optional value={branch} onChange={(e) => setBranch(e.target.value)} placeholder={picked?.defaultBranch || "the default branch"} autoComplete="off" mono />
                 {providers.length > 0 && <OptionList label="Source providers" options={providers} className="sm:col-span-2" />}
                 {error && (
                   <Callout tone="danger" title="Could not read the repository" className="sm:col-span-2">

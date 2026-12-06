@@ -2,13 +2,15 @@ import "server-only";
 import { fleetSnapshot } from "@/lib/fleet-cache";
 import { installationToken } from "@/lib/github-app";
 import { githubConnection } from "@/lib/integrations";
-import { githubArchive, githubRepoOf } from "@/lib/source-archive-core";
+import { githubArchive, githubPublicArchive, githubRepoOf } from "@/lib/source-archive-core";
 import type { OpsContext } from "@/lib/ops/context";
 
 /**
  * The `sourceFor` of the contexts that deploy a commit: the repository of the project (from the server's own view of its file),
  * a token for it (the GitHub App's short-lived one, else the stored personal token), and the archive of the commit. Nothing to
- * say, and the agent decides: undefined when the project names no GitHub repository or no GitHub credential is connected.
+ * say, and the agent decides: undefined when the project names no GitHub repository. With no GitHub credential that reaches the
+ * repository the source is the public one (no token, marked public): a public repository builds, and a private one is refused
+ * by GitHub with a message that says so.
  */
 export function sourceFor(serverId: string): NonNullable<OpsContext["sourceFor"]> {
   return async (ref, sha) => {
@@ -21,6 +23,6 @@ export function sourceFor(serverId: string): NonNullable<OpsContext["sourceFor"]
     } catch {
       token = githubConnection()?.token;
     }
-    return token ? githubArchive(repo, sha, token) : undefined;
+    return token ? githubArchive(repo, sha, token) : githubPublicArchive(repo, sha);
   };
 }

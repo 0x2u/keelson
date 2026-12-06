@@ -152,6 +152,11 @@ export function agentSelfUpdate(server: string, version: string): StepUp {
   return need(`Updating the agent of "${server}" to ${version} replaces the program that deploys to it and restarts it.`);
 }
 
+/** Moving the dashboard to another address: the name every browser, agent and webhook reaches it by changes, and the old one stops working. */
+export function changeAddress(domain: string): StepUp {
+  return need(`Moving the dashboard to ${domain} changes the address every browser, server and webhook reaches it by, and the old address stops working.`);
+}
+
 /** Enabling the proxy of a server: a container is started on it that takes ports 80 and 443, and its server file changes. */
 export function enableProxy(server: string): StepUp {
   return need(`Enabling the proxy of "${server}" starts a container on it that takes ports 80 and 443, and changes its server file.`);

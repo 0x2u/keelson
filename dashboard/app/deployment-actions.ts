@@ -5,6 +5,7 @@ import type { Handoff } from "@/lib/handoff-core";
 import { deploymentHref, projectHref } from "@/lib/nav-core";
 import { runOp } from "@/lib/ops/action";
 import { approve, cancel, deploy, promote, reject, retry, rollback } from "@/lib/ops/deployments";
+import { deployLatest } from "@/lib/ops/deploy-latest";
 import { cancelHandoff } from "@/lib/ops/handoffs";
 import type { ActionOutcome } from "@/lib/ops/outcome";
 import { deployBodyOf, type DeployMode } from "@/lib/service-view-core";
@@ -19,6 +20,12 @@ const after = (ref: Pick<Ref, "project">, id?: string) => ({ refresh: [{ kind: "
 export async function deployAction(serverId: string, ref: Ref, mode: DeployMode, value: string, branch?: string): Promise<ActionOutcome<Deployment | Handoff>> {
   await requireSession();
   return runOp(serverId, (ctx) => deploy(ctx, { ref, ...deployBodyOf(mode, value), ...(branch ? { branch } : {}) }), after(ref));
+}
+
+/** Deploys the newest commit of the branch the project follows: for a project that has no push webhook (no GitHub connection reaches its repository). */
+export async function deployLatestAction(serverId: string, ref: Ref): Promise<ActionOutcome<Deployment | Handoff>> {
+  await requireSession();
+  return runOp(serverId, (ctx) => deployLatest(ctx, { ref }), after(ref));
 }
 
 export async function rollbackAction(serverId: string, ref: Ref): Promise<ActionOutcome<Deployment>> {

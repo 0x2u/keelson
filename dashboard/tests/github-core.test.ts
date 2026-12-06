@@ -6,6 +6,7 @@ import {
   parseCommit,
   parseCommits,
   parseRepo,
+  parseRepoInput,
   parseBranchNames,
   parseRepoNames,
   pickBranch,
@@ -32,6 +33,37 @@ describe("repository names", () => {
     expect(isBranchName("release/1.2")).toBe(true);
     for (const bad of ["", "-x", "a..b", "a/", "a b", "a?b", "a.lock", "a%2Fb"]) {
       expect(isBranchName(bad), bad).toBe(false);
+    }
+  });
+});
+
+describe("what is typed in the repository field", () => {
+  const SHA40 = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+  it("reads owner/name, with a branch, tag or commit after an @", () => {
+    expect(parseRepoInput("acme/shop")).toEqual({ repo: "acme/shop" });
+    expect(parseRepoInput("  acme/shop@dev ")).toEqual({ repo: "acme/shop", ref: "dev" });
+    expect(parseRepoInput("acme/shop@release/1.2")).toEqual({ repo: "acme/shop", ref: "release/1.2" });
+    expect(parseRepoInput(`acme/shop@${SHA40}`)).toEqual({ repo: "acme/shop", ref: SHA40 });
+  });
+
+  it("reads a github.com address in any of its usual forms", () => {
+    for (const text of ["https://github.com/acme/shop", "http://github.com/acme/shop/", "github.com/acme/shop", "https://www.github.com/acme/shop.git", "git@github.com:acme/shop.git", "https://github.com/acme/shop?tab=readme#top", "https://github.com/acme/shop/issues/4"]) {
+      expect(parseRepoInput(text), text).toEqual({ repo: "acme/shop" });
+    }
+  });
+
+  it("reads the branch, the commit or the release an address names", () => {
+    expect(parseRepoInput("https://github.com/acme/shop/tree/dev")).toEqual({ repo: "acme/shop", ref: "dev" });
+    expect(parseRepoInput("https://github.com/acme/shop/tree/feature/login/")).toEqual({ repo: "acme/shop", ref: "feature/login" });
+    expect(parseRepoInput("https://github.com/acme/shop/tree/dev/src/app")).toEqual({ repo: "acme/shop", ref: "dev/src/app" });
+    expect(parseRepoInput(`https://github.com/acme/shop/commit/${SHA40}`)).toEqual({ repo: "acme/shop", ref: SHA40, refKind: "commit" });
+    expect(parseRepoInput("https://github.com/acme/shop/releases/tag/v1.0.0")).toEqual({ repo: "acme/shop", ref: "v1.0.0", refKind: "tag" });
+    expect(parseRepoInput("https://github.com/acme/shop/tree/v1%2E0")).toEqual({ repo: "acme/shop", ref: "v1.0" });
+  });
+
+  it("refuses what is not a GitHub repository or a ref git could not hold", () => {
+    for (const bad of ["", "shop", "acme/shop@", "acme/shop@a..b", "acme/shop@-x", "https://evil.example/acme/shop", "https://github.com/acme", "https://github.com/", "https://github.com/acme//shop", "https://github.com/acme/shop/tree/%zz", "https://github.com.evil.example/acme/shop", "a/b/c", "../x/y"]) {
+      expect(parseRepoInput(bad), bad).toBeNull();
     }
   });
 });

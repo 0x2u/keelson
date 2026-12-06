@@ -11,9 +11,9 @@ Which setup fits you?
 
 | You want | Do this |
 |---|---|
-| Try Keelson, or run a few apps on one machine | Install without `--domain`, reach the dashboard through an SSH tunnel, press **Use this machine**, then **Enable the proxy**. Steps 1 to 5. |
-| A dashboard on its own HTTPS address, apps on other servers | Install with `--domain keelson.example.com`, then connect each server with one command (step 3). |
-| GitHub push-to-deploy | The dashboard needs a public HTTPS address so GitHub can call it: install with `--domain` (step 6). |
+| Try Keelson, or run a few apps on one machine | Install with no option on a server with a public address, press **Use this machine**, then **Enable the proxy**. Steps 1 to 5. |
+| A dashboard on its own domain, apps on other servers | Install with `--domain keelson.example.com` (or change the address later in *Settings, Address*), then connect each server with one command (step 3). |
+| GitHub push-to-deploy | The dashboard needs a public HTTPS address so GitHub can call it: the default address or `--domain` (step 6). A public repository needs no GitHub connection, but is deployed by hand. |
 
 ## 1. Install the dashboard
 
@@ -23,9 +23,9 @@ On the machine, as root:
 curl -fsSL https://github.com/0x2u/keelson/releases/latest/download/install.sh | sudo sh
 ```
 
-For HTTPS on your own domain, add `--domain keelson.example.com`. Its DNS record must already point at this machine, and ports 80 and 443 must be open: a Caddy in front gets the certificate by itself.
+With no option, a machine that has a public address is served over HTTPS at `<a-b-c-d>.sslip.io` (for 203.0.113.5, `203-0-113-5.sslip.io`): a public DNS service that answers with the address in the name, so the certificate comes with no DNS to set up. Ports 80 and 443 must be open. For your own domain add `--domain keelson.example.com` (its DNS record must already point at this machine), or move there later in *Settings, Address*. `--private` keeps the dashboard on this machine only.
 
-The script installs the compose files in `/opt/keelson`, starts the dashboard, installs the helpers that let the dashboard update itself and use this machine as a server, and prints a link with a one-time setup token. Without `--domain` the dashboard listens on `127.0.0.1:3000` only: on a remote machine, open a tunnel first, then the link.
+The script installs the compose files in `/opt/keelson`, starts the dashboard, installs the helpers that let the dashboard update itself and use this machine as a server, and prints a link with a one-time setup token. With `--private` (or when the machine has no public address) the dashboard listens on `127.0.0.1:3000` only: on a remote machine, open a tunnel first, then the link.
 
 ```bash
 ssh -L 3000:127.0.0.1:3000 you@server
@@ -63,9 +63,9 @@ The server shows as online after a few seconds.
 
 Later, when a release is out, *Update available* appears on it and **Update to vX.Y.Z** replaces the agent in one click, while *Servers* has **Update N servers** for all of them. An agent installed before v0.7.0 is updated once with a command first, which sets this up ([Updating an agent](./reference/servers.md#updating-an-agent)).
 
-## 4. A first project from an image
+## 4. A first project
 
-*Projects, New project, From an image*:
+*Projects, New project* has four doors: **Start from a template** (a few well-known apps, each from one pinned image with its data in a volume: [Templates](./templates.md)), **From a repository** (a public one as `owner/repo`, no GitHub connection needed, deployed from its service page), **From an image**, and **Import a project file**. To follow along, use *From an image*:
 
 1. Image: `traefik/whoami:v1.10.3`.
 2. Port: `80`. Leave the health path and the domain empty for now.
@@ -93,9 +93,9 @@ services:
 
 Open the server's *Proxy* tab and press **Enable the proxy**. Keelson starts a Caddy container on that server (host network, ports 80 and 443) that gets and renews certificates by itself, and keeps it running. If something else already uses port 80 or 443, it says which one and how to free it.
 
-Then give the service a domain: on the project's *Routes* tab add a route with your host, for example `whoami.example.com`, pointing at `web`. Create a DNS `A` record for that host that points at the server's public address. Once it resolves, the service answers on HTTPS. The *Proxy* tab shows each route and whether Caddy serves exactly what the agent generates.
+Then give the service a domain: on the project's *Routes* tab add a route with your host, for example `whoami.example.com`, pointing at `web`. On a machine served at its generated address (`<a-b-c-d>.sslip.io`) the domain field offers `web-whoami.<a-b-c-d>.sslip.io`: one click, HTTPS, no DNS. For your own host, create a DNS `A` record that points at the server's public address. Once it resolves, the service answers on HTTPS. The *Proxy* tab shows each route and whether Caddy serves exactly what the agent generates.
 
-On a machine that also runs the dashboard with `--domain`, the dashboard's own Caddy already holds ports 80 and 443, so the proxy cannot start there. Either run the dashboard without `--domain` on that machine, or put your apps on another server. More in [Reverse proxy](./reference/proxy.md).
+On the machine that runs the dashboard over HTTPS, the dashboard's own Caddy already holds ports 80 and 443. *Enable the proxy* finds it answering, leaves it running and only tells the agent to drive it; the dashboard's address stays one of its routes. More in [Reverse proxy](./reference/proxy.md).
 
 ## 6. A project from a repository
 

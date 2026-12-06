@@ -1,8 +1,16 @@
-# Caddy in front of the dashboard (compose.tls.yaml). KEELSON_DOMAIN is the address Keelson is served at: Caddy obtains and renews its
-# certificate by itself and redirects http to https.
+# The Caddy of this machine (compose.tls.yaml), on the host network. It starts with the dashboard's address only; the Keelson agent
+# that drives it ("Use this machine") then replaces this configuration with its own, which holds the same route and those of every
+# project. KEELSON_DOMAIN is the address Keelson is served at: Caddy obtains and renews its certificate by itself and redirects http
+# to https. KEELSON_PORT is the loopback port the dashboard is published on.
+{
+	# Where the agent finds this Caddy. It listens on the loopback address of the host: nothing else reaches it.
+	admin 127.0.0.1:2019
+	# Empty, or `local_certs` to use Caddy's own certificate authority (tests without internet: see install.sh).
+	{$KEELSON_CADDY_OPTIONS}
+}
 {$KEELSON_DOMAIN} {
 	# Servers that connect out keep a streamed response open on /api/relay/connect: send it on as it arrives, never buffered.
-	reverse_proxy dashboard:3000 {
+	reverse_proxy 127.0.0.1:{$KEELSON_PORT} {
 		flush_interval -1
 	}
 }

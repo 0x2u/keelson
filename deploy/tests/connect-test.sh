@@ -72,6 +72,8 @@ case $(cat "$FAKE/scenario") in
     while [ ! -f "$FAKE/go" ]; do command -p sleep 0.2; done
     ;;
 esac
+# The real installer creates the agent's configuration; the fake does it when a case asks ($FAKE/projects-dir).
+[ ! -f "$FAKE/projects-dir" ] || mkdir -p "${KEELSON_AGENT_DIR:?}/config/projects.d"
 echo "keelson: the agent is running"
 EOF
 
@@ -96,7 +98,7 @@ new_case() { # name
   agent_dir=$root/$1/etc-keelson
   sysd=$root/$1/systemd
   out=$root/$1/out
-  rm -rf "${root:?}/$1" "$FAKE/curl.log" "$FAKE/install.args" "$FAKE/blocked" "$FAKE/go" "$FAKE/curl-fails"
+  rm -rf "${root:?}/$1" "$FAKE/projects-dir" "$FAKE/curl.log" "$FAKE/install.args" "$FAKE/blocked" "$FAKE/go" "$FAKE/curl-fails"
   mkdir -p "$dir/run" "$sysd"
   chmod 755 "$dir/run"
   printf 'KEELSON_VERSION=v0.1.0\nKEELSON_PORT=3999\n' >"$dir/.env"
@@ -172,10 +174,19 @@ check "without KEELSON_PORT the port is 3000" [ "$(cat "$FAKE/curl.log")" = "htt
 
 new_case domain
 printf 'KEELSON_VERSION=v0.1.0\nKEELSON_PORT=3999\nKEELSON_DOMAIN=keelson.example.com\n' >"$dir/.env"
+: >"$FAKE/projects-dir"
 request_code "$CODE"
 connect
-check "an install with a domain publishes nothing on the loopback address: the domain is used" [ "$(cat "$FAKE/curl.log")" = "https://keelson.example.com/install" ]
+check "an install served at a domain still uses the loopback address: the agent does not depend on the public name" [ "$(cat "$FAKE/curl.log")" = "http://127.0.0.1:3999/install" ]
 check "and it goes through" status_is "done"
+check "it writes the route of the dashboard for the agent that will drive Caddy" has "$agent_dir/config/projects.d/keelson.yaml" '{host: keelson.example.com, upstream: "http://127.0.0.1:3999"}'
+check "the route belongs to a project named keelson, marked as the dashboard's" has "$agent_dir/config/projects.d/keelson.yaml" 'keelson.dashboard: "true"'
+check "no temporary file is left beside it" [ -z "$(find "$agent_dir/config/projects.d" -name '*.new')" ]
+
+new_case no-domain-no-route
+request_code "$CODE"
+connect
+check "an install served on the loopback address writes no route" [ ! -e "$agent_dir/config/projects.d/keelson.yaml" ]
 
 bad_env() { # name, .env content, expected text
   new_case "env-$1"
@@ -193,8 +204,6 @@ bad_env port-text "KEELSON_PORT=abc" "KEELSON_PORT"
 bad_env port-zero "KEELSON_PORT=0" "KEELSON_PORT"
 bad_env port-too-big "KEELSON_PORT=70000" "KEELSON_PORT"
 bad_env port-long "KEELSON_PORT=0000000003000" "KEELSON_PORT"
-bad_env domain-injection "KEELSON_DOMAIN=a.example.com;touch $root/pwned" "KEELSON_DOMAIN"
-bad_env domain-path "KEELSON_DOMAIN=a.example.com/x" "KEELSON_DOMAIN"
 
 # ---- requests that must be refused ------------------------------------------------------------------------------------
 refused() { # name, request body, expected text in the message

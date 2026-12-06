@@ -3,12 +3,24 @@
 #
 #   curl -fsSL https://github.com/0x2u/keelson/releases/latest/download/install.sh | sudo sh
 #   curl -fsSL https://github.com/0x2u/keelson/releases/latest/download/install.sh | sudo sh -s -- --domain keelson.example.com
-#   sh deploy/install.sh [--dir /opt/keelson] [--domain keelson.example.com] [--version v0.1.0]
+#   sh deploy/install.sh [--dir /opt/keelson] [--domain keelson.example.com | --private] [--version v0.1.0]
 #
 #   --dir DIR        where the compose files live (default /opt/keelson)
 #   --domain NAME    serve https://NAME with a certificate Caddy gets and renews by itself. NAME must already point at this
-#                    machine and ports 80 and 443 must be open. Without it the dashboard listens on 127.0.0.1:3000 only.
+#                    machine and ports 80 and 443 must be open.
+#   --private        keep the dashboard on this machine: it listens on 127.0.0.1:3000 only (an SSH tunnel reaches it).
 #   --version TAG    the release to run (default latest). The compose files are taken from that same release.
+#
+# With neither --domain nor --private, a first install looks for this machine's public IPv4 address (a few probes with a short
+# timeout; a private, loopback, link-local or shared 100.64.0.0/10 address is not one) and serves the dashboard over HTTPS at
+# <a-b-c-d>.sslip.io: sslip.io is a public DNS service that answers with the address written in the name, so a real certificate
+# comes with no DNS to set up. Ports 80 and 443 must be reachable from the internet for the certificate; when they are not, the
+# script says so and what to open, and the dashboard stays reachable on 127.0.0.1:3000 meanwhile. With no public address, or with
+# ports 80, 443 or 2019 taken by something else, it falls back to --private and says why. A later run never changes how an
+# existing install is served: only --domain does (Settings, Address changes it from the dashboard).
+#
+# One Caddy per machine: the one of this compose project runs on the host network with its admin API on 127.0.0.1:2019, and the
+# Keelson agent of this machine ("Use this machine") drives that very Caddy, so ports 80 and 443 are never in contention.
 #
 # The compose files are not embedded: from a checkout the script uses the ones next to it, otherwise it downloads them from the
 # release it installs (https://github.com/0x2u/keelson/releases), so image and compose file always match.
@@ -27,25 +39,35 @@
 # asks (its button "Use this machine as a server"): connect.sh beside the compose files and the units keelson-connect.path and
 # keelson-connect.service, started by DIR/run/connect-request.json. updater.json then says "connect": true.
 #
+# Settings, Address: address.sh and the units keelson-address.path and keelson-address.service switch the dashboard to a domain of
+# yours when the dashboard writes DIR/run/address-request.json; updater.json then says "address": true.
+#
 # Testing hooks (not for normal use): KEELSON_IMAGE=<image without tag> runs a local image (nothing is pulled),
 # KEELSON_PORT=<port> publishes it on another port, KEELSON_RELEASE_URL=<base url> fetches the files from there (file:// works),
-# KEELSON_SYSTEMD_DIR=<dir> is where the units are written (default /etc/systemd/system).
+# KEELSON_SYSTEMD_DIR=<dir> is where the units are written (default /etc/systemd/system), KEELSON_PUBLIC_IP=<a.b.c.d> skips the
+# probes and takes that as this machine's public address (203.0.113.5 is in the documentation range: no certificate authority can
+# reach it), KEELSON_TLS_INTERNAL=1 makes Caddy (and the agent that drives it) use Caddy's own local certificate authority instead
+# of a public one, so the whole HTTPS path runs with no internet (browsers and curl must then accept that authority; the
+# readiness check below does), KEELSON_TLS_WAIT=<n> is how many 3-second turns the certificate is waited for (default 30).
 set -eu
 umask 077
 
 repo=0x2u/keelson
 dir=/opt/keelson
 domain=
+private=
+auto=
 version=
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'keelson install: %s\n' "$*" >&2; exit 1; }
-usage() { say "usage: install.sh [--dir /opt/keelson] [--domain keelson.example.com] [--version v0.1.0]"; }
+usage() { say "usage: install.sh [--dir /opt/keelson] [--domain keelson.example.com | --private] [--version v0.1.0]"; }
 
 while [ $# -gt 0 ]; do
   case $1 in
     --dir) [ $# -ge 2 ] || die "--dir needs a directory"; dir=$2; shift 2 ;;
     --domain) [ $# -ge 2 ] || die "--domain needs a name"; domain=$2; shift 2 ;;
+    --private) private=1; shift ;;
     --version) [ $# -ge 2 ] || die "--version needs a release such as v0.1.0, or latest"; version=$2; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     *) die "unknown option $1 (try --help)" ;;
@@ -53,6 +75,7 @@ while [ $# -gt 0 ]; do
 done
 
 domain=$(printf '%s' "$domain" | tr '[:upper:]' '[:lower:]')
+[ -z "$private" ] || [ -z "$domain" ] || die "--private keeps Keelson on this machine and --domain serves it at a name: choose one"
 # A bare 0.1.0 is the release v0.1.0: that is how the images are tagged.
 case $version in [0-9]*) version=v$version ;; esac
 case $version in *[!A-Za-z0-9_.-]*) die "'$version' is not a release tag such as v0.1.0" ;; esac
@@ -109,6 +132,88 @@ prev=$(env_get KEELSON_VERSION)
 
 # The domain in effect: the one asked for now, else the one a previous run saved.
 [ -n "$domain" ] || domain=$(env_get KEELSON_DOMAIN)
+[ -z "$domain" ] || [ -z "$private" ] || die "--private: this install is already served at https://$domain. To move it, change the address in Settings, Address, or remove KEELSON_DOMAIN and COMPOSE_FILE from $dir/.env and run this again."
+domain_before=$(env_get KEELSON_DOMAIN)
+
+# Who listens on a TCP port: prints the process if ss or lsof can tell, nothing otherwise. Returns 0 when the port is taken.
+port_holder() { # port
+  held=
+  if command -v ss >/dev/null 2>&1; then
+    held=$(ss -ltnpH "sport = :$1" 2>/dev/null | head -n 1 || true)
+    [ -z "$held" ] || { say "  port $1 is held by: ${held##* }"; return 0; }
+  elif command -v lsof >/dev/null 2>&1; then
+    held=$(lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | sed -n 2p || true)
+    [ -z "$held" ] || { say "  port $1 is held by: ${held%% *}"; return 0; }
+  fi
+  return 1
+}
+
+# Whether text is a public IPv4 address: four numbers, none with a leading zero, and not 0/8, private (10/8, 172.16/12,
+# 192.168/16), loopback, link-local, shared (100.64/10: Tailscale, carrier-grade NAT), multicast or reserved (224/3).
+public_ipv4() { # text
+  case $1 in "" | .* | *. | *..* | *[!0-9.]*) return 1 ;; esac
+  old_ifs=$IFS
+  IFS=.
+  # shellcheck disable=SC2086
+  set -- $1
+  IFS=$old_ifs
+  [ $# -eq 4 ] || return 1
+  for octet in "$@"; do
+    case $octet in "" | 0? | 0?? | ????*) return 1 ;; esac
+    [ "$octet" -le 255 ] || return 1
+  done
+  [ "$1" -ne 0 ] && [ "$1" -ne 10 ] && [ "$1" -ne 127 ] && [ "$1" -lt 224 ] || return 1
+  { [ "$1" -eq 100 ] && [ "$2" -ge 64 ] && [ "$2" -le 127 ]; } && return 1
+  { [ "$1" -eq 169 ] && [ "$2" -eq 254 ]; } && return 1
+  { [ "$1" -eq 172 ] && [ "$2" -ge 16 ] && [ "$2" -le 31 ]; } && return 1
+  { [ "$1" -eq 192 ] && [ "$2" -eq 168 ]; } && return 1
+  return 0
+}
+
+# This machine's public IPv4 address, as a few well-known "what is my address" services see it; the first public answer wins.
+detect_public_ip() {
+  for probe in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com https://checkip.amazonaws.com; do
+    if command -v curl >/dev/null 2>&1; then
+      answer=$(curl -fsS4 --max-time 4 "$probe" 2>/dev/null || true)
+    elif command -v wget >/dev/null 2>&1; then
+      answer=$(wget -qO- -T 4 "$probe" 2>/dev/null || true)
+    else
+      return 1
+    fi
+    answer=$(printf '%s' "$answer" | tr -d ' \r\n\t')
+    if public_ipv4 "$answer"; then printf '%s\n' "$answer"; return 0; fi
+  done
+  return 1
+}
+
+# A first install with no --domain and no --private: the sslip.io name of this machine's public address, when it has one.
+if [ -z "$domain" ] && [ -z "$private" ] && [ "$existing" != 1 ]; then
+  public_ip=${KEELSON_PUBLIC_IP:-}
+  if [ -n "$public_ip" ]; then
+    public_ipv4 "$public_ip" || die "KEELSON_PUBLIC_IP=$public_ip is not a public IPv4 address"
+  else
+    public_ip=$(detect_public_ip || true)
+  fi
+  if [ -z "$public_ip" ]; then
+    say "No public IPv4 address was found for this machine (it may be behind a router, or offline): Keelson stays on this machine only."
+    say "To serve it over HTTPS, run this again with --domain keelson.example.com, a name that points at this machine."
+    private=1
+  else
+    busy=
+    for p in 80 443 2019; do port_holder "$p" && busy="$busy $p"; done
+    if [ -n "$busy" ]; then
+      say "Port${busy} already in use (see above): Keelson needs 80 and 443 for HTTPS and 2019 for its Caddy's admin API, so it stays on this machine only."
+      say "Stop what uses them and run this again to serve it over HTTPS, or use --domain NAME once they are free."
+      private=1
+    else
+      domain=$(printf '%s' "$public_ip" | tr . -).sslip.io
+      auto=1
+      say "No domain given: Keelson will be served at https://$domain"
+      say "  $public_ip is this machine's public address; sslip.io is a public DNS service that answers with the address in the name,"
+      say "  so the certificate comes with no DNS to set up. Use --private to keep Keelson on this machine only, or --domain NAME for your own."
+    fi
+  fi
+fi
 if [ -z "$version" ]; then
   version=$(env_get KEELSON_VERSION)
   case $version in
@@ -173,6 +278,12 @@ if [ -n "$domain" ]; then
   place compose.tls.yaml
   place Caddyfile
 fi
+address=
+# address.sh comes with the releases that have Settings, Address, and only matters when the dashboard is served at a domain.
+if [ -n "$updater" ] && [ -n "$domain" ] && place address.sh soft; then
+  chmod 755 "$dir/address.sh"
+  address=1
+fi
 
 # .env: choices only. Created on the first run; later only a value passed again (or a testing hook) is changed.
 if [ ! -f "$dir/.env" ]; then
@@ -184,6 +295,10 @@ fi
 if [ -n "$domain" ]; then
   [ "$(env_get KEELSON_DOMAIN)" = "$domain" ] || env_set KEELSON_DOMAIN "$domain"
   [ "$(env_get COMPOSE_FILE)" = compose.yaml:compose.tls.yaml ] || env_set COMPOSE_FILE compose.yaml:compose.tls.yaml
+  if [ -n "${KEELSON_TLS_INTERNAL:-}" ]; then
+    [ "$(env_get KEELSON_PROXY_TLS)" = internal ] || env_set KEELSON_PROXY_TLS internal
+    [ "$(env_get KEELSON_CADDY_OPTIONS)" = local_certs ] || env_set KEELSON_CADDY_OPTIONS local_certs
+  fi
 fi
 [ -z "${KEELSON_IMAGE:-}" ] || [ "$(env_get KEELSON_IMAGE)" = "$KEELSON_IMAGE" ] || env_set KEELSON_IMAGE "$KEELSON_IMAGE"
 [ -z "${KEELSON_PORT:-}" ] || [ "$(env_get KEELSON_PORT)" = "$KEELSON_PORT" ] || env_set KEELSON_PORT "$KEELSON_PORT"
@@ -197,24 +312,12 @@ mkdir -p "$dir/run"
 chmod 755 "$dir/run"
 chown 1000:1000 "$dir/run" 2>/dev/null || true
 
-# Who listens on a TCP port: prints the process if ss or lsof can tell, nothing otherwise. Returns 0 when the port is taken.
-port_holder() { # port
-  held=
-  if command -v ss >/dev/null 2>&1; then
-    held=$(ss -ltnpH "sport = :$1" 2>/dev/null | head -n 1 || true)
-    [ -z "$held" ] || { say "  port $1 is held by: ${held##* }"; return 0; }
-  elif command -v lsof >/dev/null 2>&1; then
-    held=$(lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | sed -n 2p || true)
-    [ -z "$held" ] || { say "  port $1 is held by: ${held%% *}"; return 0; }
-  fi
-  return 1
-}
 # A port this compose project already publishes is fine: `up` keeps it.
 preflight() {
   busy=
   if [ -n "$domain" ]; then
     if [ -z "$(docker compose ps -q caddy 2>/dev/null || true)" ]; then
-      for p in 80 443; do port_holder "$p" && busy="$busy $p"; done
+      for p in 80 443 2019; do port_holder "$p" && busy="$busy $p"; done
     fi
   elif [ -z "$(docker compose ps -q dashboard 2>/dev/null || true)" ]; then
     p=$(env_get KEELSON_PORT)
@@ -224,7 +327,7 @@ preflight() {
   [ -z "$busy" ] || die "port${busy} already in use (see above). Stop what uses it, or free it, and run this again."
 }
 preflight
-[ -z "$domain" ] || say "The name $domain must point at this machine, or no certificate can be issued."
+[ -z "$domain" ] || [ -n "$auto" ] || say "The name $domain must point at this machine, or no certificate can be issued."
 
 # Safety copy of the database before an update: the new version migrates it forward and cannot migrate it back. Best effort.
 dbcopy=
@@ -278,6 +381,7 @@ fi
 # The updater: the units that start update.sh when the dashboard asks, then the file that tells the dashboard it is there.
 updater_on=
 connect_on=
+address_on=
 if [ -n "$updater" ]; then
   changed=
   unit() { # name: the unit text comes on stdin
@@ -339,6 +443,33 @@ WantedBy=multi-user.target
 EOF
     connect_units=1
   fi
+  address_units=
+  if [ -n "$address" ]; then
+    unit keelson-address.service <<EOF
+[Unit]
+Description=Move the Keelson dashboard to another address when it asks to
+Documentation=https://github.com/$repo/blob/main/docs/hosting.md
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$dir/address.sh --dir $dir
+TimeoutStartSec=15min
+EOF
+    unit keelson-address.path <<EOF
+[Unit]
+Description=Move the Keelson dashboard to another address when it asks to
+
+[Path]
+PathExists=$dir/run/address-request.json
+Unit=keelson-address.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    address_units=1
+  fi
   if { [ -z "$changed" ] || systemctl daemon-reload; } && systemctl enable --now keelson-update.path >/dev/null 2>&1; then
     if [ -n "$connect_units" ]; then
       if systemctl enable --now keelson-connect.path >/dev/null 2>&1; then
@@ -347,11 +478,17 @@ EOF
         say "warning: could not enable keelson-connect.path with systemctl: the button \"Use this machine\" is not set up (see: systemctl status keelson-connect.path)."
       fi
     fi
-    if [ -n "$connect_on" ]; then
-      printf '{"version":1,"installed":true,"connect":true}\n' >"$tmp/updater.json"
-    else
-      printf '{"version":1,"installed":true}\n' >"$tmp/updater.json"
+    if [ -n "$address_units" ]; then
+      if systemctl enable --now keelson-address.path >/dev/null 2>&1; then
+        address_on=1
+      else
+        say "warning: could not enable keelson-address.path with systemctl: Settings, Address cannot change the address from the dashboard (see: systemctl status keelson-address.path)."
+      fi
     fi
+    marker='{"version":1,"installed":true'
+    [ -z "$connect_on" ] || marker="$marker,\"connect\":true"
+    [ -z "$address_on" ] || marker="$marker,\"address\":true"
+    printf '%s}\n' "$marker" >"$tmp/updater.json"
     chmod 644 "$tmp/updater.json"
     rm -rf "$dir/run/updater.json"
     mv -f "$tmp/updater.json" "$dir/run/updater.json"
@@ -364,11 +501,42 @@ else
 fi
 
 # Where to open it.
+port=$(env_get KEELSON_PORT)
+port=${port:-3000}
+local_url=http://localhost:$port
 if [ -n "$domain" ]; then
   url=https://$domain
 else
-  port=$(env_get KEELSON_PORT)
-  url=http://localhost:${port:-3000}
+  url=$local_url
+fi
+
+# HTTPS: Caddy has a certificate once it answers on the name. It only gets one when a certificate authority reaches this machine on
+# port 80, so an answer here also proves the ports are open. --resolve keeps this check off the DNS (and off a firewall that
+# blocks this machine from its own public address): it asks Caddy on this machine under the name.
+https_state=
+https_wait=
+if [ -n "$domain" ]; then
+  if command -v curl >/dev/null 2>&1; then
+    insecure=
+    [ -z "$(env_get KEELSON_PROXY_TLS)" ] || insecure=-k
+    https_wait=${KEELSON_TLS_WAIT:-30}
+    # An install that already ran at this name is only asked once: it has its certificate, or it is something to look at, not to wait for.
+    [ "$existing" != 1 ] || [ "$domain_before" != "$domain" ] || https_wait=1
+    say "waiting for the certificate of $domain"
+    tries=0
+    while [ "$tries" -lt "$https_wait" ]; do
+      # shellcheck disable=SC2086
+      if curl -fsS $insecure --max-time 5 --resolve "$domain:443:127.0.0.1" -o /dev/null "https://$domain/api/health" >/dev/null 2>&1; then
+        https_state=ok
+        break
+      fi
+      tries=$((tries + 1))
+      sleep 3
+    done
+    [ -n "$https_state" ] || https_state=no
+  else
+    https_state=unknown
+  fi
 fi
 
 # The token the first visit asks for: the last one this start of the container logged (every start prints a new one).
@@ -400,6 +568,7 @@ if [ -n "$token_line" ]; then
   setup_token=${token_line#Keelson setup token: }
   say "  Open:   $url/setup#token=$setup_token"
   say "  Token:  $setup_token   (already in the link above; only needed if you open $url yourself)"
+  [ "$https_state" != no ] || say "  Until HTTPS answers, on this machine:  $local_url/setup#token=$setup_token"
   say ""
   say "Next:"
   say "  1. Open the link above and choose a password. Nothing to copy: the link carries the token."
@@ -408,8 +577,12 @@ if [ -n "$token_line" ]; then
   if [ -n "$connect_on" ]; then
     say "  3. Press \"Use this machine as a server\" on the page that follows. This machine becomes your first server: it installs"
     say "     the Keelson agent here as a service and opens nothing to the internet. Then create your first project."
-    say "     (Other machines: Servers, Add server. They must be able to open this dashboard's address: re-run this script with"
-    say "     --domain keelson.example.com first, or put the dashboard behind your own public https address.)"
+    if [ -n "$domain" ]; then
+      say "     (Other machines: Servers, Add server. They connect to this dashboard's address, $url.)"
+    else
+      say "     (Other machines: Servers, Add server. They must be able to open this dashboard's address: re-run this script with"
+      say "     --domain keelson.example.com first, or put the dashboard behind your own public https address.)"
+    fi
   else
     say "  3. Then add your first server (Servers, Add server). The command it shows carries this dashboard's address,"
     say "     so the server must be able to open that address:"
@@ -423,10 +596,26 @@ else
   say "No setup token in the log: Keelson is already set up, so sign in at the address above."
   say "(To see what it logged: cd $dir && docker compose logs dashboard)"
 fi
+case $https_state in
+  no)
+    say ""
+    say "HTTPS does not answer yet on $url: no certificate came within $((https_wait * 3)) seconds."
+    say "  A certificate authority issues it only after it reaches this machine on port 80, and visitors then use port 443. Open ports 80 and 443"
+    say "  (TCP) in this machine's firewall and in your cloud provider's firewall or security group, then give it a minute: Caddy keeps trying."
+    [ -n "$auto" ] || say "  $domain must also point at this machine's public address."
+    say "  What Caddy says:  cd $dir && docker compose logs caddy"
+    say "  Meanwhile the dashboard answers on this machine at $local_url (from your computer: ssh -L $port:127.0.0.1:$port <this server>)."
+    ;;
+  unknown)
+    say ""
+    say "Could not check HTTPS (curl is not installed). If $url does not open, ports 80 and 443 may be closed: open them in the firewall,"
+    say "and look at: cd $dir && docker compose logs caddy"
+    ;;
+esac
 if [ -z "$domain" ]; then
   say ""
-  say "It listens on this machine only. To look around from your own computer:  ssh -L ${port:-3000}:127.0.0.1:${port:-3000} <this server>  and open $url"
-  say "To connect servers on other machines, run this again with --domain keelson.example.com to serve it over HTTPS."
+  say "It listens on this machine only. To look around from your own computer:  ssh -L $port:127.0.0.1:$port <this server>  and open $url"
+  say "To serve it over HTTPS and connect servers on other machines, run this again with --domain keelson.example.com."
 fi
 say ""
 say "Update later (back up first: Settings, Backup; a downgrade is not supported, restore the backup instead):"

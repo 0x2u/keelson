@@ -65,7 +65,7 @@ for v in v0.1.0 v0.2.0 v0.3.0; do
 done
 
 step "install v0.1.0 with install.sh (as root with systemd it also installs the units: here update.sh and updater.json are placed by hand)"
-sh "$here/install.sh" --dir "$dir" --version v0.1.0 >"$work/install.out" 2>&1 || { cat "$work/install.out"; exit 1; }
+sh "$here/install.sh" --dir "$dir" --private --version v0.1.0 >"$work/install.out" 2>&1 || { cat "$work/install.out"; exit 1; }
 cp "$here/update.sh" "$dir/update.sh"
 printf '{"version":1,"installed":true}\n' >"$dir/run/updater.json"
 ok "the dashboard is healthy on v0.1.0" healthy

@@ -12,7 +12,15 @@ curl -fsSL https://github.com/0x2u/keelson/releases/latest/download/install.sh |
 
 It needs Docker with the compose plugin (2.24 or newer). It writes `compose.yaml` (and a `Caddyfile` when you give a domain) to `/opt/keelson` (`--dir` changes that), starts the image `ghcr.io/0x2u/keelson-dashboard` (`--version v0.1.0` pins it), and prints the address and the setup token.
 
-Without `--domain` the dashboard listens on `127.0.0.1:3000` and cookies are allowed over plain http. Reach it through an SSH tunnel to try it on one machine. A dashboard reached that way cannot connect another server, because the command it shows carries its own address, so for that use `--domain` or any public https address. (The machine that runs the dashboard is the exception: *Use this machine* adds it without any address, see [below](#use-this-machine-as-a-server).) With a domain, a Caddy in front gets the certificate and the dashboard is not published on the host.
+**The address.** With no option, the installer looks for this machine's public IPv4 address. When it has one, the dashboard is served over HTTPS at `<a-b-c-d>.sslip.io` (for 203.0.113.5, `203-0-113-5.sslip.io`): sslip.io is a public DNS service that answers with the address written in the name, so a real certificate is issued with no DNS to set up. Ports 80 and 443 must be open; if they are not, or no certificate comes in time, the installer says what to open, and the dashboard stays reachable on `127.0.0.1:3000` meanwhile. With no public address, or with 80, 443 or 2019 in use, it falls back to `--private`.
+
+- `--domain keelson.example.com` serves it at your own name instead (its DNS record must already point at this machine).
+- `--private` keeps the dashboard on this machine only: it listens on `127.0.0.1:3000` and cookies are allowed over plain http. Reach it through an SSH tunnel. A dashboard reached that way cannot connect another server, because the command it shows carries its address.
+- A later run never changes how an existing install is served: **Settings, Address** moves it to a domain of yours (it shows the DNS record to create, checks it, switches, and goes back to the old address by itself if the new one does not answer).
+
+The Caddy that serves the dashboard is the one Caddy of the machine: when this machine is made a server (*Use this machine*), the agent drives it and the dashboard's own address stays one of its routes (the project `keelson`, written for you, which Settings, Address keeps up to date). A service created with no domain on a generated address can have `<service>-<project>.<a-b-c-d>.sslip.io`: the domain field offers it.
+
+For tests without Internet: `KEELSON_PUBLIC_IP=203.0.113.5` skips the probes and `KEELSON_TLS_INTERNAL=1` makes Caddy use its own certificate authority.
 
 Running the script again updates the install and changes nothing else (`.env` is only written when absent, or for a value you pass again). Compose files come from the release being installed, so image and files match. Three variables help when testing: `KEELSON_IMAGE` (a local image, no pull), `KEELSON_PORT` and `KEELSON_RELEASE_URL`.
 
@@ -207,6 +215,8 @@ What such a machine can and cannot do (it builds, it never serves), its files an
 Two ways in, both optional: a **GitHub App**, which Keelson creates for you, and a **webhook** you add to a repository by hand. Both end at the same endpoint, `POST /api/webhooks/github`, and both are set up on the page at `/settings/integrations` (the GitHub and Cloudflare connections of the dashboard's scope are also listed in *Settings → Connections*). Nothing about which repository deploys what is configured on the dashboard: the project's file says it (`source.repo`, and the `on:` triggers of its services), and the delivery is matched to what the servers declare.
 
 ### Connect GitHub (the App)
+
+A **public** repository needs none of this: *New project > From a repository* reads it as it is, and the project is deployed from its service page ([Builds](./reference/builds.md#a-public-repository-with-no-github-connection)). Connect GitHub for private repositories and for deployments on every push.
 
 The App lets the dashboard read the repositories it is installed on, hear their pushes and pull requests, and the installation grants it commit statuses. The server's agent downloads the source with a short-lived token the dashboard hands it, and builds it with Docker ([Builds](./reference/builds.md)). The dashboard uses GitHub's [App manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest), so you create nothing by hand.
 

@@ -7,8 +7,12 @@ import type { ServiceDraft, Probe, Step } from "@/lib/stack-detect-core";
 /** Where the code comes from: a repository of the source provider, or a checkout kept on the server. */
 export type SourceSpec = { repo: string; branch?: string } | { dir: string };
 
-/** What starts a deployment of a service that is built from source. `auto` keeps each service's own: a push, or a tag for a release. */
-export type TriggerChoice = { kind: "auto" } | { kind: "push" } | { kind: "tag"; glob: string };
+/**
+ * What starts a deployment of a service that is built from source. `auto` keeps each service's own: a push, or a tag for a release.
+ * `manual` writes no `on:` at all: the service is deployed on demand only, which is what a repository read with no GitHub
+ * connection can honestly say (nothing tells the dashboard of a push).
+ */
+export type TriggerChoice = { kind: "auto" } | { kind: "push" } | { kind: "tag"; glob: string } | { kind: "manual" };
 
 export interface ProjectSpec {
   project: string;
@@ -71,7 +75,7 @@ function runLines(run: NonNullable<ServiceDraft["run"]>): string[] {
 const builtFromSource = (s: ServiceDraft): boolean => s.kind === "static" || s.kind === "files" || (s.kind === "container" && s.build !== undefined);
 
 function onOf(s: ServiceDraft, spec: ProjectSpec): string | null {
-  if (!builtFromSource(s)) return null;
+  if (!builtFromSource(s) || spec.trigger.kind === "manual") return null;
   const tag = spec.trigger.kind === "tag" ? spec.trigger.glob : spec.trigger.kind === "auto" ? s.onTag : undefined;
   return tag !== undefined ? flow({ tag }) : flow({ push: { branches: [spec.branch] } });
 }

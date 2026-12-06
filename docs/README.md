@@ -10,6 +10,7 @@ New here? Read the [project README](../README.md), then follow [Getting started]
 | [Concepts](./concepts.md) | Project, service and its kinds, environment, deployment, route, connection, secret, server, the capability registry |
 | [Hosting the dashboard](./hosting.md) | Install, environment variables, lost password, what to back up, reaching agents, the GitHub App, API tokens, a hardening checklist |
 | [The dashboard](./dashboard.md) | What each screen shows and does |
+| [Templates](./templates.md) | The apps *New project* starts from, and how to add one |
 | [GitHub Action](./github-action.md) | Deploy from CI with a signed request |
 | [MCP server](./mcp.md) | Let an AI assistant read your servers and, with a `deploy` token, deploy and roll back |
 

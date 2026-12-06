@@ -4,6 +4,8 @@ import { OptionList } from "@/components/new-project/OptionList";
 import { Card } from "@/components/ui/card";
 import { RowLink } from "@/components/ui/table";
 import { wizardHref, type Option } from "@/lib/new-project-wizard-core";
+import { templateHref } from "@/lib/templates-core";
+import { TEMPLATES } from "@/lib/templates-data";
 
 /** One way in, as a large card that is a link: an icon, what it is, what it needs, and where it leads. */
 function Door({ href, title, description, cta, children }: { href: string; title: string; description: string; cta: string; children?: ReactNode }) {
@@ -26,13 +28,20 @@ function Door({ href, title, description, cta, children }: { href: string; title
 }
 
 /**
- * The three ways to a project: a repository (Keelson reads it and proposes the file), a public image behind a domain, and a
- * project file that already exists. All end in the same place, the file, which is shown and edited before anything is written.
+ * The four ways to a project: a template (a well-known app that needs only a name and a domain), a repository (Keelson reads it
+ * and proposes the file), a public image behind a domain, and a project file that already exists. All end in the same place,
+ * the file, which is shown and edited before anything is written.
  */
 export function NewProjectDoors({ githubConnected, server, providers }: { githubConnected: boolean; server?: string; providers: Option[] }) {
   const query = server ? { server } : {};
   return (
-    <ul className="grid gap-4 lg:grid-cols-3" data-testid="doors">
+    <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-4" data-testid="doors">
+      <Door
+        href={templateHref(query)}
+        title="Start from a template"
+        description={`A well-known app in two clicks: ${TEMPLATES.map((t) => t.name).join(", ")}. Each runs from one pinned image with its data in a volume.`}
+        cta="Choose a template"
+      />
       <Door
         href={wizardHref({ door: "repository", ...query })}
         title="From a repository"
