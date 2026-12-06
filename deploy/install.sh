@@ -618,9 +618,11 @@ if [ -z "$domain" ]; then
   say "To serve it over HTTPS and connect servers on other machines, run this again with --domain keelson.example.com."
 fi
 say ""
-say "Update later (back up first: Settings, Backup; a downgrade is not supported, restore the backup instead):"
+if [ -n "$updater_on" ]; then
+  say "Update later: when a newer release is out, Settings offers \"Update to <version>\": one click, it copies the database first"
+  say "and goes back by itself if the new version does not start. Or, by command (a downgrade is not supported):"
+else
+  say "Update later (back up first: Settings, Backup; a downgrade is not supported, restore the backup instead):"
+fi
 say "  curl -fsSL https://github.com/$repo/releases/download/<new version>/install.sh | sudo sh -s -- --version <new version>"
 say "A copy of the database is taken before each update in $dir/backups (the last 3 are kept)."
-if [ -n "$updater_on" ]; then
-  say "Or let the dashboard do it: when a newer release is out, Settings offers \"Update to <version>\". It goes back by itself if the new version does not start."
-fi

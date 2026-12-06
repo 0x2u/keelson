@@ -1,7 +1,8 @@
 # The Keelson dashboard. Start it with `docker compose up -d`, then open http://localhost:3000 (the page asks for the setup token the
 # container logs on its first start). For your own domain with automatic HTTPS, add compose.tls.yaml (see install.sh).
 #   .env           KEELSON_VERSION (v0.1.0, default latest), KEELSON_DOMAIN: choices, never secrets. KEELSON_IMAGE and KEELSON_PORT are for testing.
-#   dashboard.env  optional: any other KEELSON_* variable for advanced hosting (docs/hosting.md); it wins over what the dashboard generates.
+#   dashboard.env  optional: any other KEELSON_* variable for advanced hosting (docs/hosting.md). A variable this file (or compose.tls.yaml) sets itself, such as
+#                  KEELSON_PUBLIC_URL or KEELSON_INSECURE_COOKIES, is not overridden by it: compose gives `environment` the last word.
 name: keelson # fixed, so the project and its data volume do not change with the directory (--dir)
 services:
   dashboard:

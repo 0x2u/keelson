@@ -200,6 +200,13 @@ if [ ! -s "$work/install" ] || ! sh -n "$work/install" 2>/dev/null; then
   fail "What was downloaded from $origin/install is not a script. Nothing was changed."
 fi
 
+# The script the dashboard serves has its own public address baked in (KEELSON_PUBLIC_URL, which is what a server on another machine
+# must use). This machine reaches the dashboard on the loopback address it was just downloaded from: the agent downloads itself and
+# connects there, so it depends on neither the public name, its certificate or its DNS record, nor on this machine being able to
+# reach its own public address, and keeps its connection when the address is changed. $origin is built above from a validated port.
+sed "s#^ORIGIN=.*#ORIGIN=$origin#" "$work/install" >"$work/install.local" && mv "$work/install.local" "$work/install"
+grep -q "^ORIGIN=$origin\$" "$work/install" || fail "What was downloaded from $origin/install does not name its dashboard: it is not the install script. Nothing was changed."
+
 # ---- the install -----------------------------------------------------------------------------------------------------
 say "installing the agent as $name, connecting to $origin"
 write_status running installing "Installing the agent as $name."

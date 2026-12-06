@@ -19,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Settings → About: when the dashboard updates in one click, the manual *back up first* step is gone (the updater already copies the database) and the last step points to Servers → Update.
 
 ### Fixed
+- *Use this machine* on a dashboard served at a public address made the agent of the same machine download itself and connect through that public address (the install script the dashboard serves has it baked in), which needs the machine to reach its own public IP and a valid certificate. The host helper now points the installer at the loopback address, as documented, so the agent depends on neither and keeps its connection when the address changes.
+- The end of `install.sh` no longer says to back up by hand before updating when the one-click update is set up.
 - `keelson-agent install` and `install --upgrade` on a directly reached server asked the agent for `/v1/health`, which answers 401: the install reported that the agent did not come up, and an upgrade went back to the previous version. It asks `/v2/health`.
 
 ## [0.6.0] - 2026-12-05
