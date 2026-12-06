@@ -2,7 +2,7 @@
   "checked_at": "2026-01-01T00:00:00Z",
   "checks": [
     {
-      "detail": "40% of 93.1 GiB used (37.3 GiB free).",
+      "detail": "60% of 93.1 GiB used (37.3 GiB free).",
       "id": "disk",
       "status": "ok",
       "title": "Disk space"
