@@ -19,6 +19,7 @@ export function HeaderActions({ ctx, deployments }: { ctx: ServiceContext; deplo
       service={view}
       actions={serviceActions(view, { canDeploy, otherEnvironments: targets.map((t) => t.env) })}
       recent={recentVersions(deployments)}
+      builds={view.plan?.build !== undefined}
       targets={targets}
       intent={intent}
     />

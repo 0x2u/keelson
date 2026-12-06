@@ -1,8 +1,9 @@
 "use client";
 
 import { EllipsisIcon, PlayIcon, RotateCwIcon, SquareIcon, type LucideIcon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
+import { recentCommitsAction } from "@/app/commit-actions";
 import { deployAction, rollbackAction } from "@/app/deployment-actions";
 import { serviceAction } from "@/app/service-actions";
 import { PromoteDialog, type PromoteTarget } from "@/components/environment/PromoteDialog";
@@ -18,6 +19,7 @@ import type { Ref, ServiceKind } from "@/contract/types";
 import type { ActionIntent } from "@/lib/action-intent-core";
 import { shortRef } from "@/lib/format";
 import { isHandoff } from "@/lib/handoff-core";
+import type { CommitsState } from "@/lib/recent-commits-core";
 import { deployInputError, type ServiceAction, type ServiceActionId } from "@/lib/service-view-core";
 import { deploymentToast, handoffToast } from "@/lib/toast-core";
 
@@ -28,9 +30,27 @@ type Movement = "start" | "stop" | "restart";
 const DONE: Record<Movement, string> = { start: "started", stop: "stopped", restart: "restarted" };
 
 /** The deploy dialog: what serves now, what to put in service, and what happens around it (a gate, a build elsewhere). */
-function DeployDialog({ serverId, service, recent, note, open, onOpenChange }: { serverId: string; service: ActionService; recent: string[]; note?: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+function DeployDialog({ serverId, service, recent, builds, note, open, onOpenChange }: { serverId: string; service: ActionService; recent: string[]; builds: boolean; note?: string; open: boolean; onOpenChange: (open: boolean) => void }) {
   const id = useId();
-  const [state, setState] = useState<DeployValue>(initialDeploy(service.kind));
+  const [state, setState] = useState<DeployValue>(initialDeploy(service.kind, builds));
+  const [commits, setCommits] = useState<CommitsState>({ status: "idle" });
+  const asked = useRef(false);
+  const preselected = useRef(false);
+  // The commits of the branch are read the first time a commit is what to deploy: at once for a service that builds from its repository.
+  useEffect(() => {
+    if (state.mode !== "sha" || asked.current) return;
+    asked.current = true;
+    setCommits({ status: "loading" });
+    recentCommitsAction(serverId, service.project)
+      .then(setCommits)
+      .catch(() => setCommits({ status: "unavailable", reason: "The commits could not be read just now: paste a commit." }));
+  }, [state.mode, serverId, service.project]);
+  // A service that builds from its repository deploys its latest commit unless another is chosen: one press of Deploy.
+  useEffect(() => {
+    if (!builds || preselected.current || commits.status !== "ready" || state.mode !== "sha" || state.value !== "" || !commits.items[0]) return;
+    preselected.current = true;
+    setState({ mode: "sha", value: commits.items[0].sha });
+  }, [builds, commits, state.mode, state.value]);
   const [tried, setTried] = useState(false);
   const op = useOpAction();
   const openOutcome = useOpenOutcome();
@@ -66,7 +86,7 @@ function DeployDialog({ serverId, service, recent, note, open, onOpenChange }: {
           }}
         >
           <DialogBody className="grid gap-4">
-            <DeployFields id={`${id}-what`} kind={service.kind} label="What to deploy" state={state} onChange={setState} recent={recent} showError={tried} autoFocus />
+            <DeployFields id={`${id}-what`} kind={service.kind} label="What to deploy" state={state} onChange={setState} recent={recent} commits={commits} showError={tried} autoFocus={!builds} />
             {state.mode === "sha" && service.build_on && (
               <Callout tone="info" icon={<ICONS.build />} title={`Built on ${service.build_on}`}>
                 The commit is built on {service.build_on}, then its image is handed to this server, which deploys it. Until the image is ready, what serves now keeps serving.
@@ -112,7 +132,7 @@ function MenuEntry({ action, icon: Icon, effect, tone, onSelect }: { action: Ser
  * stop. What cannot be done now is disabled with its reason. `?deploy=1`, `?rollback=1` and `?promote=1` (the palette's links)
  * open the dialog already, and only open it: the operator confirms.
  */
-export function ServiceActions({ serverId, service, actions, recent, targets, intent }: { serverId: string; service: ActionService; actions: ServiceAction[]; recent: string[]; targets: PromoteTarget[]; intent: ActionIntent }) {
+export function ServiceActions({ serverId, service, actions, recent, builds = false, targets, intent }: { serverId: string; service: ActionService; actions: ServiceAction[]; recent: string[]; /** The service is built from its repository: its dialog starts on the latest commit. */ builds?: boolean; targets: PromoteTarget[]; intent: ActionIntent }) {
   const [deployOpen, setDeployOpen] = useIntentDialog(intent.deploy, "deploy");
   const [rollbackOpen, setRollbackOpen] = useIntentDialog(intent.rollback, "rollback");
   const [promoteOpen, setPromoteOpen] = useIntentDialog(intent.promote, "promote");
@@ -175,7 +195,7 @@ export function ServiceActions({ serverId, service, actions, recent, targets, in
           </MenuContent>
         </Menu>
       </div>
-      {deployOpen && <DeployDialog serverId={serverId} service={service} recent={recent} note={deploy?.note} open={deployOpen} onOpenChange={setDeployOpen} />}
+      {deployOpen && <DeployDialog serverId={serverId} service={service} recent={recent} builds={builds} note={deploy?.note} open={deployOpen} onOpenChange={setDeployOpen} />}
       <ConfirmDialog
         open={rollbackOpen}
         onOpenChange={(next) => {

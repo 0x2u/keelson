@@ -104,6 +104,7 @@ const NO_UNLOCK: Record<string, string> = {
   "relay-actions.ts:relayUpdateProgressAction": "reads which version a server's agent runs and when it last connected, to tell whether an update happened: no code, no secret, starts nothing",
   "connect-machine-actions.ts:connectMachineProgressAction": "reads what the host says about the installation of the agent on this machine, and whether a server connected since a time (connectThisMachineAction, unlock, begins it): no code, no secret, starts nothing",
   "relay-actions.ts:connectAddressAction": "reads whether the dashboard's own address is loopback, to warn before a code is made: no secret, nothing started",
+  "commit-actions.ts:recentCommitsAction": "reads the latest commits of the branch a project deploys from, for the deploy dialog: it changes nothing and spends one request of the GitHub quota",
   "agent-update-actions.ts:agentUpdateProgressAction": "reads the updater's status and the version a server's agent runs, to follow an update (startAgentUpdateAction, unlock, begins it): starts and changes nothing",
   "proxy-actions.ts:serverHasNoProxyAction": "reads whether a server's agent has a proxy, for the route editor's pointer to the Proxy tab (enableProxyAction, unlock, starts it): starts and changes nothing",
   "server-install-actions.ts:hostFingerprintAction": "reads a public SSH host key; the install that trusts it (installOverSshAction) is guarded",
