@@ -5,6 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **Each server at a glance on Home.** A *Servers* section with a card per server: load, memory and disk with their last day, the uptime, the count of what the machine's own checks found, and what the proxy served in the last hour (requests, rate, share of errors, p95). A server whose proxy keeps no access log says so instead of showing zero.
 - **A health check of the machine itself.** The agent answers `GET /v2/system/health`: free disk and memory, operating system updates waiting (and which are security updates), automatic security updates, a restart waiting, SSH root and password login, the ufw switch. It only reads, and what an unprivileged agent cannot read is reported as unknown, never as fine. The *System* tab of a server lists the checks, and what is not fine shows under *Needs attention* on Home. Debian and Ubuntu; other systems report *Cannot tell* for the checks that need apt.
 
 ### Security

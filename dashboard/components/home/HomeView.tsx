@@ -5,6 +5,7 @@ import { NeedsAttention } from "@/components/home/NeedsAttention";
 import { overviewStats } from "@/components/home/overview-core";
 import { ProjectMatrix } from "@/components/home/ProjectMatrix";
 import { RecentActivity } from "@/components/home/RecentActivity";
+import { ServerPulse } from "@/components/home/ServerPulse";
 import { UseThisMachine } from "@/components/servers/UseThisMachine";
 import { LiveRefresh } from "@/components/kit/live";
 import { CantTell } from "@/components/kit/unanswered";
@@ -144,6 +145,8 @@ export function HomeView({
         <Section id="attention" title="Needs attention" description={verdict.count === 0 ? undefined : "Most urgent first."}>
           <NeedsAttention items={items} />
         </Section>
+
+        <ServerPulse snapshots={snapshots} />
 
         <Section id="projects" title="Projects" description="Each environment, what it serves and since when." actions={<TextLink href="/environments" className="text-[13px]">What runs where</TextLink>}>
           {matrix.rows.length === 0 ? (

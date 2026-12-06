@@ -18,6 +18,8 @@ The pages refresh themselves when a server reports a change. A server that does 
 
 A matrix: a row per project, a column per environment (production, then staging, then the others by name). Each cell has a status dot, the version that serves and since when. A cell that is not fine says why in one line under it (for example `Down: connection refused`, or that the last deployment failed while the previous version still serves). A failed deployment stops being flagged 24 hours after it ended, except a failed rollback, which stays until something else serves. A server that does not answer shows as *Not answering* in the cells of its projects, with when it last answered. Rows with a problem come first, and a project that has previews shows how many, linking to [Environments](#environments).
 
+Above it, *Servers* has a card per server that runs services: load, memory and disk with their last 24 hours, how long it has been up, a badge counting what the machine's own checks found (see *System* below), and what its proxy served in the last hour (requests, per minute, share of 5xx answers, slow tail). Without an access log the card says so, and links to *Traffic*, instead of showing a quiet zero.
+
 Under the matrix, *Recent activity* lists the last five deployments and failed job runs of the last 24 hours, with links to *Failures only* and *All activity*. Home has *New project* and *Add server* in its header. With no server yet it says so and points at *Add server*.
 
 ## Projects
