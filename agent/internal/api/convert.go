@@ -163,7 +163,7 @@ func requestOf(q apitypes.DeployRequest, actor string) deploy.Request {
 	req := deploy.Request{Version: q.Version, Tag: q.Tag, Digest: q.Digest, SHA: q.Sha, Branch: q.Branch, Trigger: trigger,
 		Actor: actor, ChangeID: q.ChangeID, CommittedAt: q.CommittedAt}
 	if q.Source != nil {
-		req.Source = build.Source{URL: q.Source.URL, Token: q.Source.Token}
+		req.Source = build.Source{URL: q.Source.URL, Token: q.Source.Token, Public: q.Source.Public}
 	}
 	return req
 }

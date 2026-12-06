@@ -103,3 +103,19 @@ func TestADeploymentCarriesTheSourceOfItsCommitAndNeverShowsItsToken(t *testing.
 		t.Error("the token must not be written in the audit log")
 	}
 }
+
+func TestADeploymentOfAPublicRepositoryCarriesTheMarkAndNoToken(t *testing.T) {
+	r := newRig(t)
+	sha := strings.Repeat("b", 40)
+	body := apitypes.DeployRequest{Sha: sha, Source: &apitypes.SourceRef{URL: "https://codeload.github.com/acme/shop/tar.gz/" + sha, Public: true}}
+	a := r.sign("POST", "/v2/services/shop%2Fweb@production/deployments", body)
+	if a.status != 202 {
+		t.Fatalf("%d %s", a.status, a.body)
+	}
+	r.eng.mu.Lock()
+	got := r.eng.lastDeploy
+	r.eng.mu.Unlock()
+	if !got.Source.Public || got.Source.Token != "" || got.Source.URL != body.Source.URL {
+		t.Errorf("the engine must receive the public mark and no token: %+v", got.Source)
+	}
+}

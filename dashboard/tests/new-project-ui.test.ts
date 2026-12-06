@@ -121,3 +121,38 @@ describe("the file step and the source step", () => {
     expect(markup).toContain("Read the repository");
   });
 });
+
+describe("a public repository read with no GitHub connection", () => {
+  const props = (anonymous: boolean, trigger: { kind: "manual" } | { kind: "push" }) => ({
+    state: { name: "shop", server: "a", excluded: [], hosts: {}, connections: {}, trigger, branch: "main" },
+    onState: () => undefined,
+    servers,
+    pickers: {},
+    services: [],
+    notes: [],
+    triggers: optionsOf(caps, "trigger", ["push"]),
+    kinds: optionsOf(caps, "kind", []),
+    onAddManual: () => undefined,
+    anonymous,
+  });
+
+  it("says nothing tells Keelson about a push, and offers the trigger that is honest", () => {
+    const markup = html(ShapeStep, props(true, { kind: "manual" }));
+    expect(markup).toContain("No push webhook");
+    expect(markup).toContain("Deploy latest of main");
+    expect(markup).toContain("On demand");
+    expect(markup).not.toContain('id="deploy-branch"');
+  });
+
+  it("warns that a push trigger only works once GitHub is connected, and says nothing for the connected path", () => {
+    expect(html(ShapeStep, props(true, { kind: "push" }))).toContain("only works once GitHub is connected");
+    expect(html(ShapeStep, props(false, { kind: "push" }))).not.toContain("No push webhook");
+  });
+
+  it("asks for a repository in any of its forms, and for a branch, tag or commit", () => {
+    const markup = html(SourceStep, { repos: [], providers: [], onFound: () => undefined, onCheckout: () => undefined });
+    expect(markup).toContain("A public repository needs no GitHub connection");
+    expect(markup).toContain("Branch, tag or commit");
+    expect(markup).toContain("owner/name");
+  });
+});

@@ -2009,10 +2009,15 @@ export type Severity =
   | 'warning'
   | 'critical';
 
-/** SourceRef is where the agent downloads the source archive of a commit from: an https URL on a host the build allows (source_hosts, GitHub's by default) and a short-lived bearer token for it. The token is held in memory for the download and is never logged, stored, recorded in an event, an error or the audit log. */
+/**
+ * SourceRef is where the agent downloads the source archive of a commit from: an https URL on a host the build allows (source_hosts, GitHub's by default) and a short-lived bearer token for it. The token is held in memory for the download and is never logged, stored, recorded in an event, an error or the audit log.
+ *
+ * A public repository needs no token: its source says Public instead, with no token, and its URL is on a public code host (codeload.github.com) that the build allows. A source has a token or is public, never both, never neither; the agent refuses the others before it downloads anything.
+ */
 export interface SourceRef {
   url: string;
   token?: string;
+  public?: boolean;
 }
 
 /** SourceView is where a project's code comes from. */

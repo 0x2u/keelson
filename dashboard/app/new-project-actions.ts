@@ -16,9 +16,15 @@ import { detectStack, type Detection } from "@/lib/stack-detect-core";
 // The new-project wizard: reading a repository to propose a file, and writing the file the operator settled on. The check of the
 // text while it is edited is the project editor's (validateProjectConfigAction): the same verdict a save gets.
 
-export type Inspection = { ok: true; repo: string; branch: string; defaultBranch: string; private: boolean; truncated: boolean; detection: Detection } | { ok: false; error: string };
+export type Inspection =
+  | { ok: true; repo: string; branch: string; defaultBranch: string; ref: RepoRead["ref"]; anonymous: boolean; private: boolean; truncated: boolean; detection: Detection }
+  | { ok: false; error: string };
 
-/** Reads a repository (its files and a few manifests, nothing is kept) and says what it looks like. */
+/**
+ * Reads a repository (its files and a few manifests, nothing is kept) and says what it looks like. `repo` is what was typed:
+ * owner/name, or an address, which may carry a branch, a tag or a commit. A public repository reads with no GitHub connection
+ * (`anonymous`): the project made from it has no push webhook.
+ */
 export async function inspectRepoAction(repo: string, branch?: string): Promise<Inspection> {
   await requireSession();
   let read: RepoRead;
@@ -28,7 +34,7 @@ export async function inspectRepoAction(repo: string, branch?: string): Promise<
     if (err instanceof RepoReadError) return { ok: false, error: err.message };
     throw err;
   }
-  return { ok: true, repo: read.repo, branch: read.branch, defaultBranch: read.defaultBranch, private: read.private, truncated: read.truncated, detection: detectStack(read.snapshot) };
+  return { ok: true, repo: read.repo, branch: read.branch, defaultBranch: read.defaultBranch, ref: read.ref, anonymous: read.anonymous, private: read.private, truncated: read.truncated, detection: detectStack(read.snapshot) };
 }
 
 /**

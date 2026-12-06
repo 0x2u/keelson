@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Capabilities } from "@/contract/types";
-import { blockers, connectionNeeds, doorOf, hostIssue, imageIssue, imageName, imageService, initialServer, nameIssue, optionsOf, pickerOfType, portIssue, slugName, unroutedServices, wizardHref, type WizardServer } from "@/lib/new-project-wizard-core";
+import { anonymousTriggerNote, blockers, connectionNeeds, doorOf, hostIssue, imageIssue, imageName, imageService, initialServer, initialTrigger, nameIssue, optionsOf, pickerOfType, pinnedRefNote, portIssue, slugName, unroutedServices, wizardHref, type WizardServer } from "@/lib/new-project-wizard-core";
 import { projectNameOf, renderProject } from "@/lib/project-file-core";
-import { manualDraft } from "@/lib/stack-detect-core";
+import { detectStack, manualDraft } from "@/lib/stack-detect-core";
 
 const servers: WizardServer[] = [
   { id: "a", name: "alpha", projects: ["shop"] },
@@ -98,5 +98,35 @@ describe("the registry's options", () => {
   it("marks what the wizard writes, what is set in the file, and what is planned", () => {
     expect(optionsOf(caps, "trigger", ["push"]).map((o) => [o.name, o.offered, o.planned])).toEqual([["push", true, false], ["workflow", false, false], ["webhook", false, true]]);
     expect(optionsOf(undefined, "trigger", [])).toEqual([]);
+  });
+});
+
+describe("a repository read with no GitHub connection", () => {
+  const next = detectStack({ files: ["package.json"], texts: { "package.json": JSON.stringify({ dependencies: { next: "15" }, scripts: { start: "next start" } }) } }).services;
+  const file = (trigger: Parameters<typeof renderProject>[0]["trigger"]) => renderProject({ project: "shop", source: { repo: "acme/shop" }, branch: "main", trigger, services: next, hosts: {}, connections: {} });
+
+  it("starts with no trigger, and the file says nothing a push could not do", () => {
+    expect(initialTrigger(true)).toEqual({ kind: "manual" });
+    expect(initialTrigger(false)).toEqual({ kind: "auto" });
+    expect(file(initialTrigger(true))).not.toContain("on:");
+    expect(file(initialTrigger(true))).toContain("source: {repo: acme/shop}");
+    // The connected path writes what it always wrote.
+    expect(file(initialTrigger(false))).toContain("on: {push: {branches: [main]}}");
+    // A push the operator asks for is written, with the warning that says it needs GitHub.
+    expect(file({ kind: "push" })).toContain("on: {push: {branches: [main]}}");
+  });
+
+  it("says in one place how it gets deployed, and only for a repository read without GitHub", () => {
+    expect(anonymousTriggerNote(true, { kind: "manual" }, "main")).toBe(
+      "Read as a public repository, with no GitHub connection: nothing tells Keelson about a push, so this project is deployed from its service page (Deploy latest of main). Connect GitHub in Settings > Integrations to make every push deploy it.",
+    );
+    expect(anonymousTriggerNote(true, { kind: "push" }, "main")).toContain("only works once GitHub is connected");
+    expect(anonymousTriggerNote(false, { kind: "manual" }, "main")).toBeNull();
+  });
+
+  it("says what a tag or a commit means for a project that follows a branch", () => {
+    expect(pinnedRefNote({ name: "main", kind: "branch" }, "main")).toBeNull();
+    expect(pinnedRefNote({ name: "v1.2.0", kind: "tag" }, "main")).toBe("Read at the tag v1.2.0. The project follows the branch main: to deploy exactly that tag's commit, name its hash in the deploy dialog.");
+    expect(pinnedRefNote({ name: "a".repeat(40), kind: "commit" }, "main")).toContain("the commit aaaaaaa");
   });
 });

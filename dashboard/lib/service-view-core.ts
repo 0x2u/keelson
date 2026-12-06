@@ -1,8 +1,9 @@
-import type { Capability, Deployment, DeploymentSummary, HealthKind, ServiceKind, ServiceView, StepName, TriggerSummary } from "@/contract/types";
+import type { Capability, Deployment, DeploymentSummary, HealthKind, ServiceKind, ServiceView, SourceView, StepName, TriggerSummary } from "@/contract/types";
 import { duration } from "@/lib/format";
 import { triggerLabel } from "@/lib/labels-core";
 import { deploymentHref } from "@/lib/nav-core";
 import { READ_ONLY_REASON } from "@/lib/gate-core";
+import { githubRepoOf } from "@/lib/source-archive-core";
 import { deploymentStatus, type StatusView } from "@/lib/status-core";
 
 // What a service's page says, decided from ServiceView, the deployments and the capabilities of the agent. Pure.
@@ -168,6 +169,33 @@ export function serviceActions(s: ServiceView, ctx: { canDeploy: boolean; otherE
     ...(s.version === undefined ? off("Nothing serves here to promote.") : ctx.otherEnvironments.length === 0 ? off("This service has no other environment to promote to.") : { enabled: true }),
   });
   return ctx.canDeploy ? list : list.map((a) => ({ ...a, enabled: false, note: READ_ONLY_REASON }));
+}
+
+// --- Deploy latest -----------------------------------------------------------------------------------------------------------
+
+/** The offer to deploy the newest commit of the project's branch: its button's label, and the branch the file names (none: the default branch). */
+export interface LatestDeploy {
+  label: string;
+  branch?: string;
+}
+
+/**
+ * Whether the service offers "Deploy latest". It is for a service built from the project's GitHub repository that no push
+ * deploys: with a push trigger the push is the way, and a service that runs a registry image has no commit to build.
+ */
+export function latestDeploy(s: ServiceView, source: SourceView | undefined, canDeploy: boolean): LatestDeploy | null {
+  if (!canDeploy || !s.enabled || githubRepoOf(source) === undefined || s.triggers.push) return null;
+  const built = s.kind === "static" || s.kind === "files" || (s.kind === "container" && s.plan?.build !== undefined);
+  if (!built) return null;
+  const branch = source?.branch || undefined;
+  return { label: branch ? `Deploy latest of ${branch}` : "Deploy latest", ...(branch ? { branch } : {}) };
+}
+
+/** The one sentence under "Deploy latest": why a push does not deploy, and what changes that. */
+export function latestNote(githubConnected: boolean): string {
+  return githubConnected
+    ? "A push does not deploy this service: give it a push trigger in its pipeline to deploy on every push."
+    : "A push does not deploy this service: connect GitHub in Settings > Integrations to make every push deploy.";
 }
 
 // --- The deploy form ---------------------------------------------------------------------------------------------------------

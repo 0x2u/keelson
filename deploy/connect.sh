@@ -10,8 +10,10 @@
 # input. Only the "code" string is read from it, and only when it has exactly the shape of the single-use codes the dashboard
 # makes (32 characters of A-Z a-z 0-9 - _); nothing else of the file is used, and nothing from it reaches a command line but
 # that code, validated. The file is deleted before anything is done, so a failing run cannot loop. The address the agent connects
-# to is built here, never taken from the request: http://127.0.0.1:KEELSON_PORT (default 3000) from DIR/.env, or https://KEELSON_DOMAIN
-# when the install has a domain (it then publishes nothing on the loopback address). The machine's name is its hostname.
+# to is built here, never taken from the request: http://127.0.0.1:KEELSON_PORT (default 3000) from DIR/.env. The dashboard
+# publishes that port on the loopback address whether it is served over HTTPS or not, so the agent of this machine does not depend
+# on the public address, its certificate or its DNS record (and keeps its connection when the address is changed). The machine's
+# name is its hostname.
 #
 # What it does, as the connect command the dashboard shows for any server does: downloads ADDRESS/install, runs it with
 # --code and --name (it downloads the agent from the dashboard, checks it and installs it as the systemd service keelson-agent;
@@ -169,23 +171,16 @@ if [ -e "$agent_dir" ] || [ -L "$agent_dir" ] || [ -e "$sysdir/keelson-agent.ser
 fi
 command -v docker >/dev/null 2>&1 || fail "Docker is not installed or not on the PATH of this service: install Docker Engine first (https://docs.docker.com/engine/install/), then try again."
 
-# The address of the dashboard, from .env: a name built here from two settings it validates, never from the request.
+# The address of the dashboard, from .env: the loopback address and the port it is published on, a name built here from a setting
+# it validates, never from the request.
 env_get() { sed -n "s/^$1=//p" "$dir/.env" 2>/dev/null | tail -1 || true; }
-domain=$(env_get KEELSON_DOMAIN)
-if [ -n "$domain" ]; then
-  case $domain in
-    *[!A-Za-z0-9.-]* | .* | *. | -* | *..*) fail "KEELSON_DOMAIN in $dir/.env is not a domain name." ;;
-  esac
-  origin=https://$domain
-else
-  port=$(env_get KEELSON_PORT)
-  port=${port:-3000}
-  case $port in
-    *[!0-9]* | "") fail "KEELSON_PORT in $dir/.env is not a port number." ;;
-  esac
-  { [ "${#port}" -le 5 ] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; } || fail "KEELSON_PORT in $dir/.env is not a port number."
-  origin=http://127.0.0.1:$port
-fi
+port=$(env_get KEELSON_PORT)
+port=${port:-3000}
+case $port in
+  *[!0-9]* | "") fail "KEELSON_PORT in $dir/.env is not a port number." ;;
+esac
+{ [ "${#port}" -le 5 ] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; } || fail "KEELSON_PORT in $dir/.env is not a port number."
+origin=http://127.0.0.1:$port
 
 # What the dashboard calls this machine: its hostname, reduced to what a server name holds.
 name=$({ hostname 2>/dev/null || uname -n 2>/dev/null || true; } | tr -d '\n\r' | tr -c 'A-Za-z0-9._-' '-' | sed -e 's/^[^A-Za-z0-9]*//' | cut -c1-60)
@@ -223,6 +218,37 @@ install_rc=$(cat "$work/rc" 2>/dev/null || true)
 if [ "$install_rc" != 0 ]; then
   last=$(sed -e 's/^keelson: //' "$work/last" 2>/dev/null || true)
   fail "The agent could not be installed: ${last:-the installer exited with status ${install_rc:-unknown}}. The log is $log."
+fi
+# The dashboard's own address, when it is served at a domain (the one Caddy of this machine serves it): the Keelson agent that was
+# just installed drives that Caddy once the proxy is enabled, and replaces its configuration with the routes of its projects. The
+# route of the dashboard must be one of them before that happens, or the dashboard would go dark when the agent takes over: it is
+# the project `keelson`, written here, with the name .env holds (validated again) and the loopback port the dashboard is
+# published on. Settings, Address (address.sh) moves its host when the address changes.
+domain=$(env_get KEELSON_DOMAIN)
+projects=$agent_dir/config/projects.d
+if [ -n "$domain" ]; then
+  case $domain in
+    *[!A-Za-z0-9.-]* | .* | *. | -* | *..*) say "warning: KEELSON_DOMAIN in $dir/.env is not a domain name: the route of the dashboard was not written." ;;
+    *)
+      if [ -d "$projects" ] && [ ! -e "$projects/keelson.yaml" ]; then
+        cat >"$projects/keelson.yaml.new" <<ROUTE
+# The route that keeps this dashboard reachable once the Keelson agent of this machine drives its Caddy. Managed by Keelson:
+# Settings, Address changes the host; removing the route makes the dashboard unreachable at its address.
+schema: 2
+kind: project
+project: keelson
+labels:
+  keelson.dashboard: "true"
+routes:
+  - {host: $domain, upstream: "http://127.0.0.1:$port"}
+ROUTE
+        chmod 644 "$projects/keelson.yaml.new"
+        chown keelson:keelson "$projects/keelson.yaml.new" 2>/dev/null || true
+        mv "$projects/keelson.yaml.new" "$projects/keelson.yaml"
+        say "wrote the route of the dashboard ($domain) in $projects/keelson.yaml"
+      fi
+      ;;
+  esac
 fi
 write_status "done" "done" "The agent is installed as $name and connects to the dashboard."
 say "installed the agent as $name"

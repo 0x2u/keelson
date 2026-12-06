@@ -37,10 +37,10 @@ curl -fsSL https://github.com/0x2u/keelson/releases/latest/download/install.sh |
 Open the link it prints, choose a password, then:
 
 1. Press **Use this machine**: the server is ready.
-2. **New project, From an image**: `traefik/whoami:v1.10.3`, port `80`. It deploys.
-3. **Proxy, Enable the proxy**, then add your domain to the service: it is live on HTTPS.
+2. **New project**: *Start from a template* (Uptime Kuma, Vaultwarden, Memos…), a public repository as `owner/repo`, or an image such as `traefik/whoami:v1.10.3`. It deploys.
+3. **Proxy, Enable the proxy**, then give the service a domain: one click on *Use <name>.sslip.io* or type your own. It is live on HTTPS.
 
-The dashboard listens on the machine only. On a remote server, reach it with `ssh -L 3000:127.0.0.1:3000 you@server`, or add `--domain keelson.example.com` to the command for HTTPS on your own domain. Updates are a button too. Details: [Getting started](docs/getting-started.md).
+On a server with a public address the link is already HTTPS (`https://203-0-113-5.sslip.io`, no DNS to set up). Add `--domain keelson.example.com` for your own domain, or `--private` to keep it on the machine (then use `ssh -L 3000:127.0.0.1:3000 you@server`). Updates are a button too. Details: [Getting started](docs/getting-started.md).
 
 <p align="center"><img src="docs/images/deployment-rolled-back.webp" alt="A deployment that failed its health check: the pipeline stopped at the failing step and the previous version keeps serving." width="860"></p>
 

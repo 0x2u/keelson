@@ -1,10 +1,10 @@
 "use client";
 
-import { EllipsisIcon, PlayIcon, RotateCwIcon, SquareIcon, type LucideIcon } from "lucide-react";
+import { EllipsisIcon, GitBranchIcon, PlayIcon, RotateCwIcon, SquareIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { recentCommitsAction } from "@/app/commit-actions";
-import { deployAction, rollbackAction } from "@/app/deployment-actions";
+import { deployAction, deployLatestAction, rollbackAction } from "@/app/deployment-actions";
 import { serviceAction } from "@/app/service-actions";
 import { PromoteDialog, type PromoteTarget } from "@/components/environment/PromoteDialog";
 import { ActionError, ConfirmDialog, DisabledWithReason, toastActionError, useOpAction, useOpenOutcome } from "@/components/kit/actions";
@@ -20,7 +20,7 @@ import type { ActionIntent } from "@/lib/action-intent-core";
 import { shortRef } from "@/lib/format";
 import { isHandoff } from "@/lib/handoff-core";
 import type { CommitsState } from "@/lib/recent-commits-core";
-import { deployInputError, type ServiceAction, type ServiceActionId } from "@/lib/service-view-core";
+import { deployInputError, type LatestDeploy, type ServiceAction, type ServiceActionId } from "@/lib/service-view-core";
 import { deploymentToast, handoffToast } from "@/lib/toast-core";
 
 export type ActionService = Ref & { kind: ServiceKind; version?: string; previous_version?: string; build_on?: string; gate?: string };
@@ -132,11 +132,31 @@ function MenuEntry({ action, icon: Icon, effect, tone, onSelect }: { action: Ser
  * stop. What cannot be done now is disabled with its reason. `?deploy=1`, `?rollback=1` and `?promote=1` (the palette's links)
  * open the dialog already, and only open it: the operator confirms.
  */
-export function ServiceActions({ serverId, service, actions, recent, builds = false, targets, intent }: { serverId: string; service: ActionService; actions: ServiceAction[]; recent: string[]; /** The service is built from its repository: its dialog starts on the latest commit. */ builds?: boolean; targets: PromoteTarget[]; intent: ActionIntent }) {
+export function ServiceActions({
+  serverId,
+  service,
+  actions,
+  recent,
+  builds = false,
+  targets,
+  intent,
+  latest,
+}: {
+  serverId: string;
+  service: ActionService;
+  actions: ServiceAction[];
+  recent: string[];
+  /** The service is built from its repository: its dialog starts on the latest commit. */
+  builds?: boolean;
+  targets: PromoteTarget[];
+  intent: ActionIntent;
+  /** The offer to deploy the newest commit of the project's branch, with the sentence that says why a push does not; absent when it does not apply. */
+  latest?: (LatestDeploy & { note: string }) | null;
+}) {
   const [deployOpen, setDeployOpen] = useIntentDialog(intent.deploy, "deploy");
   const [rollbackOpen, setRollbackOpen] = useIntentDialog(intent.rollback, "rollback");
   const [promoteOpen, setPromoteOpen] = useIntentDialog(intent.promote, "promote");
-  const [confirming, setConfirming] = useState<"stop" | "restart" | null>(null);
+  const [confirming, setConfirming] = useState<"stop" | "restart" | "latest" | null>(null);
   const op = useOpAction();
   const start = useOpAction();
   const openOutcome = useOpenOutcome();
@@ -172,6 +192,12 @@ export function ServiceActions({ serverId, service, actions, recent, builds = fa
   return (
     <>
       <div className="flex items-center gap-2" role="group" aria-label={`Actions of ${service.service}`}>
+        {latest && deploy?.enabled && (
+          <Button variant="secondary" onClick={() => setConfirming("latest")} data-action="deploy-latest">
+            <GitBranchIcon />
+            {latest.label}
+          </Button>
+        )}
         {deploy && (deploy.enabled ? deployButton : <DisabledWithReason reason={deploy.note ?? "Not available"}>{deployButton}</DisabledWithReason>)}
         <Menu>
           <MenuTrigger asChild>
@@ -223,6 +249,38 @@ export function ServiceActions({ serverId, service, actions, recent, builds = fa
           </Callout>
         )}
       </ConfirmDialog>
+      {latest && (
+        <ConfirmDialog
+          open={confirming === "latest"}
+          onOpenChange={(next) => {
+            if (!next) {
+              setConfirming(null);
+              op.clear();
+            }
+          }}
+          title={`${latest.label}?`}
+          description={`${service.service} is built from the newest commit of ${latest.branch ?? "the default branch"} on GitHub and put in service in ${service.env}: it is checked healthy before traffic moves, and rolled back if it is not.`}
+          confirmLabel="Deploy"
+          pending={op.pending}
+          error={op.error}
+          onConfirm={() =>
+            op.run(
+              () => deployLatestAction(serverId, service),
+              (d) => {
+                setConfirming(null);
+                openOutcome(isHandoff(d) ? handoffToast(d) : deploymentToast("deploy", { deploymentId: d.id, service: service.service, from, to: shortRef(d.version) }));
+              },
+            )
+          }
+        >
+          {deploy?.note && (
+            <Callout tone="warning" title="Manual gate">
+              {deploy.note}
+            </Callout>
+          )}
+          <p className="text-[13px] leading-5 text-muted">{latest.note}</p>
+        </ConfirmDialog>
+      )}
       <ConfirmDialog
         open={confirming === "stop"}
         onOpenChange={(next) => {

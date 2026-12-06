@@ -338,6 +338,7 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   relay_enrol: event("Build machine connected", "info", "change", (d) => (d === "" ? "A machine connected to this dashboard" : `Machine ${d} connected to this dashboard`)),
   relay_enrol_server: event("Server connected", "info", "change", (d) => (d === "" ? "A server connected to this dashboard" : `Server ${d} connected to this dashboard`)),
   relay_code_created: event("Machine code created", "info", "change", "Made a code for a machine that connects to this dashboard"),
+  address_change_requested: event("Dashboard address change asked", "warning", "change", "Asked the host to serve this dashboard at another address"),
   connect_this_machine_requested: event("This machine added as a server", "warning", "change", "Asked the host to install the Keelson agent on the machine that runs this dashboard and connect it as a server"),
   agent_uninstalled: event("Agent uninstalled", "warning", "change", (d) => (d === "" ? "Uninstalled an agent" : `Uninstalled the agent of ${d}`)),
   github_connected: event("GitHub connected", "info", "change", (d) => (d === "" ? "Connected GitHub" : `Connected GitHub as ${d}`)),

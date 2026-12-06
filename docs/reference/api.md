@@ -215,7 +215,7 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 | `GET /v2/deployments` | read | Deployments, newest first. Filters: `project`, `service`, `env`, `status`, `kind`, `trigger`, `change_id`, `waiting_for`, `since`. |
 | `GET /v2/deployments/{id}` | read | One deployment with its steps and approval. |
 | `GET /v2/deployments/{id}/events?after=` | read | The log of a deployment (SSE). |
-| `POST /v2/services/{ref}/deployments` | signed | Deploy a version. Body: at most one of `version`, `tag`, `digest`, `sha` (none means what the file names), plus `branch`, `trigger`, `change_id`, `committed_at`, and with `sha` a `source` (`{url, token}`: the archive of the commit, see [Builds](./builds.md#where-the-source-comes-from)). Answers `202`. |
+| `POST /v2/services/{ref}/deployments` | signed | Deploy a version. Body: at most one of `version`, `tag`, `digest`, `sha` (none means what the file names), plus `branch`, `trigger`, `change_id`, `committed_at`, and with `sha` a `source` (`{url, token}`, or `{url, public: true}` with no token for a public repository: the archive of the commit, see [Builds](./builds.md#where-the-source-comes-from)). Answers `202`. |
 | `POST /v2/deployments/{id}/cancel` | signed | Cancel a pending or running deployment. |
 | `POST /v2/deployments/{id}/approve` | signed | Approve a deployment behind a manual gate (`{"comment"}`). |
 | `POST /v2/deployments/{id}/reject` | signed | Reject one. |

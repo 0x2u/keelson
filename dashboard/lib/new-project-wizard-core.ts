@@ -2,7 +2,7 @@ import type { Capabilities, Capability, CapabilityFamily } from "@/contract/type
 import { isHostname } from "@/lib/address-core";
 import { splitRef } from "@/lib/image-ref-core";
 import type { PickerData } from "@/lib/connections-core";
-import { projectNameOf, routesOf } from "@/lib/project-file-core";
+import { projectNameOf, routesOf, type TriggerChoice } from "@/lib/project-file-core";
 import type { ServiceDraft } from "@/lib/stack-detect-core";
 
 // The new-project wizard's own rules, apart from the stack detection and the writing of the file: the three doors, the names
@@ -198,3 +198,22 @@ export function optionsOf(caps: Capabilities | undefined, family: CapabilityFami
 export const WRITTEN_TRIGGERS = ["push", "tag"] as const;
 /** The source providers the wizard can read a repository from. */
 export const WRITTEN_PROVIDERS = ["github"] as const;
+
+/** The trigger a repository starts with: a repository read with no GitHub credential cannot be told of a push, so it is deployed on demand; one read through the connection keeps the services' own. */
+export const initialTrigger = (anonymous: boolean): TriggerChoice => (anonymous ? { kind: "manual" } : { kind: "auto" });
+
+/** What to say about how a repository that was read without GitHub gets deployed, or null when a connection read it. `branch` is the one the project follows. */
+export function anonymousTriggerNote(anonymous: boolean, trigger: TriggerChoice, branch: string): string | null {
+  if (!anonymous) return null;
+  const where = branch === "" ? "the default branch" : branch;
+  return trigger.kind === "manual"
+    ? `Read as a public repository, with no GitHub connection: nothing tells Keelson about a push, so this project is deployed from its service page (Deploy latest of ${where}). Connect GitHub in Settings > Integrations to make every push deploy it.`
+    : "Read as a public repository, with no GitHub connection: this trigger only works once GitHub is connected in Settings > Integrations. Until then, deploy from the service page.";
+}
+
+/** What to tell when the repository was read at a tag or a commit: the file is proposed from it, the project follows a branch. */
+export function pinnedRefNote(ref: { name: string; kind: "branch" | "tag" | "commit" }, branch: string): string | null {
+  if (ref.kind === "branch") return null;
+  const what = ref.kind === "tag" ? `the tag ${ref.name}` : `the commit ${ref.name.slice(0, 7)}`;
+  return `Read at ${what}. The project follows ${branch === "" ? "the default branch" : `the branch ${branch}`}: to deploy exactly ${ref.kind === "tag" ? "that tag's commit" : "that commit"}, name its hash in the deploy dialog.`;
+}

@@ -19,6 +19,66 @@ export function isBranchName(name: string): boolean {
   return BRANCH.test(name) && !name.includes("..") && !name.endsWith("/") && !name.endsWith(".lock");
 }
 
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
+/** A full 40-hex commit hash: the only form that is certainly a commit, not a branch or a tag that looks like one. */
+export const isFullSha = (text: string): boolean => FULL_SHA.test(text);
+
+/** What an operator typed to name a repository: the repository, and the branch, tag or commit when the text carries one. */
+export interface RepoInput {
+  /** "owner/name". */
+  repo: string;
+  /** The branch, tag or commit named after the repository, when there is one. */
+  ref?: string;
+  /** What the text says the ref is, when it says: a `releases/tag/` address names a tag, a `commit/` address a commit. */
+  refKind?: "tag" | "commit";
+}
+
+/**
+ * Reads what is typed in the repository field: `owner/name`, `owner/name@ref`, a github.com address (with or without the scheme,
+ * `www.`, `.git`), an address of a branch (`/tree/<branch>`), of a commit (`/commit/<sha>`) or of a release (`/releases/tag/<tag>`),
+ * or an ssh address (`git@github.com:owner/name.git`). Null for anything else, and for a ref that git or a URL would misread.
+ */
+export function parseRepoInput(input: string): RepoInput | null {
+  const text = input.trim();
+  let repoPart = text;
+  let ref: string | undefined;
+  let refKind: RepoInput["refKind"];
+
+  const ssh = /^git@github\.com:(.+)$/.exec(text);
+  const web = /^(?:https?:\/\/)?(?:www\.)?github\.com\/(.+)$/i.exec(text);
+  if (ssh || web) {
+    const path = (ssh?.[1] ?? web?.[1] ?? "").replace(/[?#].*$/, "");
+    const parts = path.split("/").filter((p, i, all) => p !== "" || i < all.length - 1);
+    if (parts.length < 2) return null;
+    repoPart = `${parts[0]}/${parts[1]}`;
+    const rest = parts.slice(2).filter((p) => p !== "");
+    if (rest[0] === "tree" && rest.length > 1) ref = rest.slice(1).join("/");
+    else if (rest[0] === "commit" && rest.length === 2) [ref, refKind] = [rest[1], "commit"];
+    else if (rest[0] === "releases" && rest[1] === "tag" && rest.length > 2) [ref, refKind] = [rest.slice(2).join("/"), "tag"];
+  } else {
+    const at = text.indexOf("@");
+    if (at !== -1) {
+      repoPart = text.slice(0, at);
+      ref = text.slice(at + 1);
+      if (ref === "") return null;
+    }
+  }
+  repoPart = repoPart.replace(/\.git$/, "");
+  const repo = parseRepo(repoPart);
+  if (!repo) return null;
+  if (ref === undefined) return { repo };
+  if (ref.includes("%")) {
+    try {
+      ref = decodeURIComponent(ref);
+    } catch {
+      return null;
+    }
+  }
+  if (!isBranchName(ref)) return null;
+  return { repo, ref, ...(refKind ? { refKind } : {}) };
+}
+
 export interface Commit {
   sha: string;
   /** The first line of the message. */

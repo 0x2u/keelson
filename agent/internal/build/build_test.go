@@ -562,11 +562,11 @@ func TestValidateRefusesBadRequests(t *testing.T) {
 			t.Errorf("%q: %v", tok, err)
 		}
 	}
-	// A public source may need no token.
+	// No token is not a public source: the dashboard says so with Public, and nothing else is read as that.
 	r = req
 	r.Source.Token = ""
-	if err := b.Validate(r); err != nil {
-		t.Errorf("%v", err)
+	if err := b.Validate(r); !errors.Is(err, ErrSourceToken) {
+		t.Errorf("a source with no token that is not marked public must be refused: %v", err)
 	}
 }
 
@@ -696,3 +696,170 @@ func fl(f float64) *float64 { return &f }
 func dur(d time.Duration) *model.Duration { v := model.Duration(d); return &v }
 
 func size(n int64) *model.Size { v := model.Size(n); return &v }
+
+// publicRequest is the request of a public repository: no token, the mark, and the download host.
+func publicRequest(cfg *model.Build) Request {
+	r := request(cfg)
+	r.Source = Source{URL: "https://codeload.github.com/o/r/tar.gz/" + testSHA, Public: true}
+	return r
+}
+
+func TestAPublicSourceIsDownloadedWithNoCredential(t *testing.T) {
+	s := newSite(t, serveArchive(standardArchive(t)))
+	eng := &fakeEngine{}
+	var rec recorder
+	if _, err := newBuilder(eng, s).Build(context.Background(), publicRequest(testConfig()), rec.emit); err != nil {
+		t.Fatal(err)
+	}
+	reqs := s.requests()
+	if len(reqs) != 1 || reqs[0].host != "codeload.github.com" || reqs[0].auth != "" || reqs[0].path != "/o/r/tar.gz/"+testSHA {
+		t.Fatalf("%+v", reqs)
+	}
+	if !strings.Contains(rec.all(), "downloading source from codeload.github.com") {
+		t.Errorf("%s", rec.all())
+	}
+}
+
+func TestAPublicSourceIsOnlyForAPublicCodeHostTheBuildAllows(t *testing.T) {
+	b := NewBuilder(&fakeEngine{}, 1, 0)
+	custom := func(host string) *model.Build {
+		cfg := testConfig()
+		cfg.SourceHosts = []string{host, "codeload.github.com"}
+		return cfg
+	}
+	cases := []struct {
+		name string
+		cfg  *model.Build
+		url  string
+		tok  string
+		want error
+	}{
+		{"the download host", testConfig(), "https://codeload.github.com/o/r/tar.gz/" + testSHA, "", nil},
+		{"the download host in capitals", testConfig(), "https://CODELOAD.github.com/o/r/tar.gz/" + testSHA, "", nil},
+		{"the API host: its quota is the anonymous one", testConfig(), "https://api.github.com/repos/o/r/tarball/" + testSHA, "", ErrSourcePublic},
+		{"an allowed host that is not a public code host", custom("ghe.example.com"), "https://ghe.example.com/o/r/archive/" + testSHA + ".tar.gz", "", ErrSourcePublic},
+		{"a host the build does not allow", &model.Build{SourceHosts: []string{"api.github.com"}}, "https://codeload.github.com/o/r/tar.gz/" + testSHA, "", ErrSourceHost},
+		{"a look-alike host", testConfig(), "https://codeload.github.com.evil.example/o/r/tar.gz/" + testSHA, "", ErrSourceHost},
+		{"plain http", testConfig(), "http://codeload.github.com/o/r/tar.gz/" + testSHA, "", ErrSourceHost},
+		{"credentials in the URL", testConfig(), "https://u:p@codeload.github.com/o/r/tar.gz/" + testSHA, "", ErrSourceHost},
+		{"a token on a public source", testConfig(), "https://codeload.github.com/o/r/tar.gz/" + testSHA, testToken, ErrSourcePublic},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := publicRequest(c.cfg)
+			r.Source.URL, r.Source.Token = c.url, c.tok
+			if err := b.Validate(r); !errors.Is(err, c.want) {
+				t.Errorf("got %v, want %v", err, c.want)
+			}
+		})
+	}
+}
+
+func TestNoTokenIsRefusedOnAnyHostThatIsNotMarkedPublic(t *testing.T) {
+	for _, u := range []string{
+		"https://codeload.github.com/o/r/tar.gz/" + testSHA,
+		"https://api.github.com/repos/o/r/tarball/" + testSHA,
+		"https://ghe.example.com/o/r/archive/x.tar.gz",
+	} {
+		cfg := testConfig()
+		cfg.SourceHosts = append(cfg.SourceHosts, "ghe.example.com")
+		r := request(cfg)
+		r.Source = Source{URL: u}
+		s := newSite(t, serveArchive(standardArchive(t)))
+		if _, err := newBuilder(&fakeEngine{}, s).Build(context.Background(), r, (&recorder{}).emit); !errors.Is(err, ErrSourceToken) {
+			t.Errorf("%s: %v", u, err)
+		}
+		if len(s.requests()) != 0 {
+			t.Errorf("%s: nothing may be requested: %+v", u, s.requests())
+		}
+	}
+}
+
+func TestAPublicSourceFollowsRedirectsOnlyBetweenPublicCodeHosts(t *testing.T) {
+	// A rename on the download host stays on it.
+	s := newSite(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/o/r/tar.gz/"+testSHA {
+			http.Redirect(w, r, "https://codeload.github.com/o/renamed/tar.gz/"+testSHA, http.StatusMovedPermanently)
+			return
+		}
+		serveArchive(standardArchive(t))(w, r)
+	})
+	if _, err := newBuilder(&fakeEngine{}, s).Build(context.Background(), publicRequest(testConfig()), (&recorder{}).emit); err != nil {
+		t.Fatal(err)
+	}
+	if reqs := s.requests(); len(reqs) != 2 || reqs[1].auth != "" {
+		t.Errorf("%+v", reqs)
+	}
+
+	// Anywhere else, even a host the build allows, is refused and never requested.
+	for name, target := range map[string]string{
+		"the API host":   "https://api.github.com/repos/o/r/tarball/" + testSHA,
+		"another host":   "https://evil.example.org/x",
+		"plain http":     "http://codeload.github.com/x",
+		"the metadata":   "https://169.254.169.254/latest/meta-data",
+		"a look-alike":   "https://codeload.github.com.evil.example/x",
+		"with a login":   "https://u:p@codeload.github.com/x",
+		"a custom port":  "https://codeload.github.com:8443/x",
+		"a subdomain of": "https://x.codeload.github.com/x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSite(t, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target, http.StatusFound) })
+			_, err := newBuilder(&fakeEngine{}, s).Build(context.Background(), publicRequest(testConfig()), (&recorder{}).emit)
+			if err == nil || !strings.Contains(err.Error(), "not allowed") {
+				t.Fatalf("got %v", err)
+			}
+			if reqs := s.requests(); len(reqs) != 1 {
+				t.Errorf("the redirect target must not be requested: %+v", reqs)
+			}
+		})
+	}
+}
+
+func TestAPublicSourceKeepsTheSizeBoundsAndSaysWhyNotFound(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxSource = size(64)
+	s := newSite(t, serveArchive(standardArchive(t)))
+	if _, err := newBuilder(&fakeEngine{}, s).Build(context.Background(), publicRequest(cfg), (&recorder{}).emit); !errors.Is(err, ErrSourceTooLarge) {
+		t.Errorf("a declared length over the limit: %v", err)
+	}
+	// An answer that does not say how long it is, and runs past the limit.
+	s = newSite(t, func(w http.ResponseWriter, r *http.Request) {
+		w.(http.Flusher).Flush()
+		w.Write(standardArchive(t))
+	})
+	if _, err := newBuilder(&fakeEngine{}, s).Build(context.Background(), publicRequest(cfg), (&recorder{}).emit); !errors.Is(err, ErrSourceTooLarge) {
+		t.Errorf("a stream over the limit: %v", err)
+	}
+	s = newSite(t, func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+	_, err := newBuilder(&fakeEngine{}, s).Build(context.Background(), publicRequest(testConfig()), (&recorder{}).emit)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 404") || !strings.Contains(err.Error(), "private") {
+		t.Errorf("a public source that is not found says the repository may be private: %v", err)
+	}
+}
+
+func TestAPublicSourceKeepsTheBuildTimeout(t *testing.T) {
+	cfg := testConfig()
+	cfg.Timeout = dur(100 * time.Millisecond)
+	s := newSite(t, func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+	_, err := newBuilder(&fakeEngine{}, s).Build(context.Background(), publicRequest(cfg), (&recorder{}).emit)
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestAPublicSourceHasNothingToRedactAndPrintsItsMark(t *testing.T) {
+	src := Source{URL: "https://codeload.github.com/o/r/tar.gz/x", Public: true}
+	b, err := json.Marshal(src)
+	if err != nil || !strings.Contains(string(b), `"public":true`) || strings.Contains(string(b), "Bearer") {
+		t.Errorf("%s %v", b, err)
+	}
+	var in Source
+	if err := json.Unmarshal([]byte(`{"url":"https://h/x","public":true}`), &in); err != nil || !in.Public || in.Token != "" {
+		t.Errorf("%+v %v", in, err)
+	}
+	// The token of a source that is not public still comes out redacted, whatever the mark.
+	b, _ = json.Marshal(Source{URL: "https://api.github.com/x", Token: testToken})
+	if strings.Contains(string(b), testToken) {
+		t.Errorf("%s", b)
+	}
+}

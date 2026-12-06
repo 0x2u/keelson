@@ -91,13 +91,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: ShellCheck
-        run: shellcheck deploy/install.sh deploy/update.sh deploy/connect.sh deploy/tests/*.sh
+        run: shellcheck deploy/install.sh deploy/update.sh deploy/connect.sh deploy/address.sh deploy/tests/*.sh
       # The updater runs as root on a file the dashboard container wrote: its tests stand in for docker, curl and systemctl.
       - name: The updater and the installer's part of it
         run: |
           sh deploy/tests/update-test.sh
           sh deploy/tests/install-updater-test.sh
           sh deploy/tests/connect-test.sh
+          sh deploy/tests/address-test.sh
+          sh deploy/tests/install-address-test.sh
       - name: Compose files
         env:
           KEELSON_DOMAIN: keelson.example.com
@@ -251,14 +253,14 @@ jobs:
             REVISION=${{ github.sha }}
           cache-from: type=gha,scope=ci-dashboard
       - name: Install
-        run: sh deploy/install.sh --dir "$RUNNER_TEMP/keelson" --version ci
+        run: sh deploy/install.sh --dir "$RUNNER_TEMP/keelson" --private --version ci
       - name: The dashboard answers on the loopback port
         run: curl -fsS --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:3999/api/health
       - name: Put something in the data volume
         working-directory: ${{ runner.temp }}/keelson
         run: docker compose exec -T dashboard sh -c 'echo kept > /data/ci-marker'
       - name: Install again, same version
-        run: sh deploy/install.sh --dir "$RUNNER_TEMP/keelson" --version ci
+        run: sh deploy/install.sh --dir "$RUNNER_TEMP/keelson" --private --version ci
       - name: The second run kept the data and the settings
         working-directory: ${{ runner.temp }}/keelson
         run: |

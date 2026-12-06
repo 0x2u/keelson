@@ -18,9 +18,15 @@ import (
 // short-lived GitHub installation token the dashboard hands over for this one build: it lives in memory only, is
 // sent to the allowed source host only, and is never logged, stored, recorded in events or audit, put in an error,
 // a command line or the environment of a container. Every way of printing a Source leaves it out.
+//
+// A source of a public repository has no token and says so with Public: the dashboard marks it, and the agent accepts
+// the mark only for a public code host (publicCodeHosts) that the build also allows. A source without a token that is
+// not marked public is refused, and so is a public one that carries a token: a request either holds a credential for
+// its host or declares that none is needed, never both, never neither.
 type Source struct {
-	URL   string `json:"url"`
-	Token string `json:"token"`
+	URL    string `json:"url"`
+	Token  string `json:"token"`
+	Public bool   `json:"public,omitempty"`
 }
 
 const redacted = "[redacted]"
@@ -34,9 +40,10 @@ func (s Source) LogValue() slog.Value { return slog.StringValue(s.String()) }
 // MarshalJSON keeps the token out of any JSON the agent writes (the request is decoded, never re-encoded).
 func (s Source) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		URL   string `json:"url"`
-		Token string `json:"token"`
-	}{s.URL, redacted})
+		URL    string `json:"url"`
+		Token  string `json:"token"`
+		Public bool   `json:"public,omitempty"`
+	}{s.URL, redacted, s.Public})
 }
 
 // Host is the host name of the source URL, for messages ("" when the URL does not parse).
@@ -52,22 +59,33 @@ func (s Source) Host() string {
 var (
 	ErrSourceHost     = errors.New("the source URL is not allowed: it must be https on a host listed in the build's source_hosts")
 	ErrSourceToken    = errors.New("the source token is missing or malformed")
+	ErrSourcePublic   = errors.New("a public source must have no token and be on a public code host (codeload.github.com) that the build allows")
 	ErrSourceTooLarge = errors.New("the source archive is larger than the build's max_source")
 )
 
 // codeloadHost is where GitHub redirects its tarball API to.
 const codeloadHost = "codeload.github.com"
 
+// publicCodeHosts are the hosts whose archives of public repositories are downloaded with no credential: the only ones a
+// source marked public may name, and the only ones it may be redirected to. The API host is not one of them: it answers
+// anonymous archive requests from the small anonymous quota, the download host does not count against it.
+var publicCodeHosts = []string{codeloadHost}
+
 const maxRedirects = 5
 
 // validateSource checks a request's source before anything is downloaded: https, no credentials in the URL, a host
-// on the allow-list, a plausible token.
+// on the allow-list, and either a plausible token or the public mark on a public code host (never both, never neither).
 func (b *Builder) validateSource(src Source, hosts []string) (*url.URL, error) {
 	u, err := url.Parse(src.URL)
 	if err != nil || !b.hostAllowed(u, hosts) {
 		return nil, ErrSourceHost
 	}
-	if src.Token != "" && !validToken(src.Token) {
+	switch {
+	case src.Public:
+		if src.Token != "" || !slices.Contains(publicCodeHosts, strings.ToLower(u.Hostname())) {
+			return nil, ErrSourcePublic
+		}
+	case !validToken(src.Token):
 		return nil, ErrSourceToken
 	}
 	return u, nil
@@ -100,13 +118,17 @@ func validToken(t string) bool {
 
 // fetch opens the source archive. Redirects are followed only to https hosts of the allow-list (and GitHub's codeload
 // host), and the Authorization header is dropped as soon as the host changes: the redirect target is a pre-signed
-// address, and the token belongs to the host that issued it.
+// address, and the token belongs to the host that issued it. A public source sends no Authorization header at all and
+// is redirected only between public code hosts.
 func (b *Builder) fetch(ctx context.Context, src Source, hosts []string, maxBytes int64) (io.ReadCloser, error) {
 	u, err := b.validateSource(src, hosts)
 	if err != nil {
 		return nil, err
 	}
 	allowed := append(slices.Clone(hosts), codeloadHost)
+	if src.Public {
+		allowed = publicCodeHosts
+	}
 	client := *b.http
 	client.Timeout = 0 // the build's context bounds the download
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -126,7 +148,7 @@ func (b *Builder) fetch(ctx context.Context, src Source, hosts []string, maxByte
 		return nil, ErrSourceHost
 	}
 	req.Header.Set("User-Agent", "keelson-agent")
-	if src.Token != "" {
+	if !src.Public {
 		req.Header.Set("Authorization", "Bearer "+src.Token)
 	}
 	resp, err := client.Do(req)
@@ -141,6 +163,9 @@ func (b *Builder) fetch(ctx context.Context, src Source, hosts []string, maxByte
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
+		if src.Public && resp.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("download source from %s: HTTP 404: the commit does not exist, or the repository is private (a private repository needs a GitHub connection)", u.Hostname())
+		}
 		return nil, fmt.Errorf("download source from %s: HTTP %d", u.Hostname(), resp.StatusCode)
 	}
 	if resp.ContentLength > maxBytes {
@@ -204,7 +229,7 @@ func FetchTree(ctx context.Context, src Source, hosts []string, maxSource, maxUn
 }
 
 // ValidateSource checks a source before anything is downloaded: https, no credentials in the URL, a host of the list, a
-// plausible token. A workspace is refused at once for a source that could never be fetched.
+// plausible token or the public mark. A workspace is refused at once for a source that could never be fetched.
 func ValidateSource(src Source, hosts []string) error {
 	_, err := (&Builder{}).validateSource(src, hosts)
 	return err
