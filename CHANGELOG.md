@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-06
+
 ### Added
 - **A new Home.** The day in five figures (requests, server errors, p95, deployments, services live, each hour by hour), *Needs attention*, every application with its domain, version and day of traffic, a card per server with its load, memory and disk over the day and its security in two lines, and the recent activity.
 - **A health check of the machine, security first.** The agent answers `GET /v2/system/health` (read only; what an unprivileged agent cannot read is unknown, never fine), shown on the *System* tab of a server and in *Needs attention*. It looks first at what the internet can reach: ports Docker publishes past ufw (a database there is critical), databases and control ports on a public address, UDP services that can amplify an attack, other open ports, and containers that hold the Docker socket, run privileged or share the machine's processes. SSH only counts root signing in with a password; the firewall is weighed by what it would protect; matters of taste are notes, not problems.
@@ -191,7 +193,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/0x2u/keelson/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/0x2u/keelson/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/0x2u/keelson/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/0x2u/keelson/compare/v0.5.0...v0.6.0
