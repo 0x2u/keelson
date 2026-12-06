@@ -1,17 +1,4 @@
-import type {
-  ConnectionView,
-  DeploymentSummary,
-  Environment,
-  Observed,
-  ProjectView,
-  ProxyView,
-  Ref,
-  ServerEvent,
-  ServerInfo,
-  ServiceView,
-  System,
-  TypedServerEvent,
-} from "@/contract/types";
+import type { ConnectionView, DeploymentSummary, Environment, HostHealth, Observed, ProjectView, ProxyView, Ref, ServerEvent, ServerInfo, ServiceView, System, TypedServerEvent } from "@/contract/types";
 import type { Reach } from "@/lib/status-core";
 
 // What the dashboard knows about each server, and how one event of the server's stream changes it. Pure: lib/fleet-cache.ts
@@ -39,6 +26,8 @@ export interface ServerSnapshot {
   error?: string;
   info?: ServerInfo;
   system?: System;
+  /** What the agent can see of the machine's own condition (updates, restart, SSH, firewall); absent on an agent that does not say. */
+  health?: HostHealth;
   /** The projects with their services, environments and routes: the services of the server are the union of theirs. */
   projects: ProjectView[];
   /** The latest deployments of the server, newest first. */
@@ -229,6 +218,7 @@ export function applyEvent(snapshot: ServerSnapshot, event: ServerEvent): Applie
 export interface Loaded {
   info: ServerInfo;
   system: System | undefined;
+  health: HostHealth | undefined;
   projects: ProjectView[];
   deployments: DeploymentSummary[];
   proxy: ProxyView | undefined;
@@ -244,6 +234,7 @@ export function loaded(snapshot: ServerSnapshot, data: Loaded, now: number): Ser
     error: undefined,
     info: data.info,
     system: data.system,
+    health: data.health,
     projects: data.projects,
     deployments: data.deployments.slice(0, DEPLOYMENTS_KEPT),
     proxy: data.proxy,

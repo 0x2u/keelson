@@ -112,6 +112,7 @@ var Endpoints = []Endpoint{
 	get("/info", "The agent: name, version, schema, labels, the hash of the server file.", of[ServerInfo]()),
 	get("/system", "The machine, the engine, the build capacity and queue, what the agent keeps.", of[System]()),
 	get("/system/disk", "The engine's accounting of the disk it uses: images, containers, volumes, build cache.", of[DiskUsage]()),
+	get("/system/health", "What the agent can see of the machine's own condition: disk, memory, pending operating system updates, reboot, SSH and firewall settings. Read only.", of[HostHealth]()),
 	get("/system/history", "The host's load, memory and disk over time.", of[HostHistory]()).query(of[HostHistoryQuery]()),
 	get("/capabilities", "The registry of capabilities (implemented and reserved) and the connection types.", of[Capabilities]()),
 	get("/server/update", "Whether this server can update its own agent, and how the last update went.", of[AgentUpdate]()),

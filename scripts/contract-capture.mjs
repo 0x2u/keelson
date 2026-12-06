@@ -76,6 +76,12 @@ const fixHost = (doc) => {
   return doc;
 };
 
+// The condition of the machine: its disk is its own (the memory comes from the fixed /proc, the rest from the empty folder the agent reads).
+const fixHealth = (doc) => {
+  for (const c of doc.checks) if (c.id === "disk") Object.assign(c, { status: "ok", detail: "60% of 93.1 GiB used (37.3 GiB free).", fix: undefined });
+  return doc;
+};
+
 // The agent records the files it found at startup in no fixed order, so that a version's number is not the same from one run to
 // the next: they are numbered by their place in the list, which is the same.
 const renumber = (doc) => {
@@ -169,6 +175,7 @@ const reads = [
   ["server-proxy", "/v2/server/proxy"],
   ["server-proxy-status", "/v2/server/proxy/status"],
   ["server-update", "/v2/server/update"],
+  ["system-health", "/v2/system/health", fixHealth],
   ["traffic", "/v2/traffic?range=1h"],
   ["server-observed", "/v2/server/observed"],
   ["proofs", "/v2/proofs"],

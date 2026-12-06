@@ -1,5 +1,5 @@
 import "server-only";
-import type { ConnectionView, DeploymentSummary, Observed, ProjectView, ProxyView, ServerEvent, ServerInfo, System } from "@/contract/types";
+import type { ConnectionView, DeploymentSummary, HostHealth, Observed, ProjectView, ProxyView, ServerEvent, ServerInfo, System } from "@/contract/types";
 import { all, agentFor, type AgentClient } from "@/lib/agent";
 import { isNotFound } from "@/lib/agent-core";
 import { follow } from "@/lib/agent-follow";
@@ -207,7 +207,10 @@ export class ServerFeed {
       }
       case "system": {
         const system = await client.get("GET /v2/system", {});
-        this.set({ ...this.current, system }, ["system"]);
+        // The agent keeps its answer a few minutes: asking at the pace of the system costs it nothing. An agent from before
+        // the endpoint has no answer, and the page says so.
+        const health = await client.get("GET /v2/system/health", {}).catch(() => this.current.health);
+        this.set({ ...this.current, system, health }, ["system"]);
         return;
       }
       case "proxy": {
@@ -278,15 +281,16 @@ export async function readProjects(client: AgentClient): Promise<ProjectView[]> 
 async function loadAll(client: AgentClient, serves: boolean, previous: ServerSnapshot): Promise<Loaded> {
   const info: ServerInfo = await client.get("GET /v2/info", {});
   const keep = <T>(read: Promise<T>, fallback: T): Promise<T> => read.catch(() => fallback);
-  const [system, projects, deployments, proxy, observed, connections] = await Promise.all([
+  const [system, health, projects, deployments, proxy, observed, connections] = await Promise.all([
     keep<System | undefined>(client.get("GET /v2/system", {}), previous.system),
+    keep<HostHealth | undefined>(client.get("GET /v2/system/health", {}), previous.health),
     serves ? readProjects(client) : Promise.resolve<ProjectView[]>([]),
     serves ? client.get("GET /v2/deployments", { query: { limit: DEPLOYMENTS_KEPT } }).then((p): DeploymentSummary[] => p.items) : Promise.resolve<DeploymentSummary[]>([]),
     serves ? keep<ProxyView | undefined>(client.get("GET /v2/server/proxy", {}), previous.proxy) : Promise.resolve(undefined),
     serves ? keep<Observed[]>(all(client, "GET /v2/server/observed", {}), previous.observed) : Promise.resolve<Observed[]>([]),
     serves ? keep<ConnectionView[]>(all(client, "GET /v2/connections", {}), previous.connections) : Promise.resolve<ConnectionView[]>([]),
   ]);
-  return { info, system, projects, deployments, proxy, observed, connections };
+  return { info, system, health, projects, deployments, proxy, observed, connections };
 }
 
 // --- The fleet: one feed per registered server -------------------------------------------------------------------------

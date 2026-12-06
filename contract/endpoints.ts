@@ -73,6 +73,13 @@ export const endpoints = {
     stream: false,
     summary: 'The engine\'s accounting of the disk it uses: images, containers, volumes, build cache.',
   },
+  'GET /v2/system/health': {
+    method: 'GET',
+    path: '/v2/system/health',
+    auth: 'read',
+    stream: false,
+    summary: 'What the agent can see of the machine\'s own condition: disk, memory, pending operating system updates, reboot, SSH and firewall settings. Read only.',
+  },
   'GET /v2/system/history': {
     method: 'GET',
     path: '/v2/system/history',
@@ -645,6 +652,7 @@ export interface EndpointTypes {
   'GET /v2/info': { query: undefined; request: undefined; response: T.ServerInfo };
   'GET /v2/system': { query: undefined; request: undefined; response: T.System };
   'GET /v2/system/disk': { query: undefined; request: undefined; response: T.DiskUsage };
+  'GET /v2/system/health': { query: undefined; request: undefined; response: T.HostHealth };
   'GET /v2/system/history': { query: T.HostHistoryQuery; request: undefined; response: T.HostHistory };
   'GET /v2/capabilities': { query: undefined; request: undefined; response: T.Capabilities };
   'GET /v2/server/update': { query: undefined; request: undefined; response: T.AgentUpdate };

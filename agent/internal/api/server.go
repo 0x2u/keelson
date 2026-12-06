@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
+	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
 )
 
@@ -32,8 +33,10 @@ type Server struct {
 	started time.Time
 	streams chan struct{}
 	host    func(diskPaths ...string) sysinfo.Host
-	handler http.Handler
-	idem    keyedLock
+	// hostCheck looks at the machine itself (GET /v2/system/health).
+	hostCheck *hostcheck.Checker
+	handler   http.Handler
+	idem      keyedLock
 	// updating is held while a binary is received for the host's updater: one update at a time.
 	updating sync.Mutex
 
@@ -71,7 +74,7 @@ func New(d Deps) (*Server, error) {
 	if d.Store == nil || d.Config == nil || d.Secrets == nil {
 		return nil, errors.New("the API needs a store, a configuration manager and a secrets store")
 	}
-	s := &Server{d: d, log: d.Logger, now: d.Now, started: d.StartedAt, host: d.Host}
+	s := &Server{d: d, log: d.Logger, now: d.Now, started: d.StartedAt, host: d.Host, hostCheck: d.HostCheck}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -83,6 +86,9 @@ func New(d Deps) (*Server, error) {
 	}
 	if s.host == nil {
 		s.host = func(diskPaths ...string) sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), diskPaths...) }
+	}
+	if s.hostCheck == nil {
+		s.hostCheck = hostcheck.New()
 	}
 	max := d.MaxStreams
 	if max <= 0 {
