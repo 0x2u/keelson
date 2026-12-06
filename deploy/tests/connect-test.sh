@@ -59,7 +59,9 @@ chmod +x "$root/bin/hostname" "$root/bin/docker" "$root/bin/curl" "$root/bin-nod
 # What the /install script of the dashboard does, per scenario ($FAKE/scenario): records its arguments, then succeeds or fails the way
 # the real one does (it prints "keelson: ..." lines), or waits for $FAKE/go.
 cat >"$FAKE/install-script.src" <<'EOF'
+ORIGIN=https://public.example.com
 printf '%s\n' "$*" >>"$FAKE/install.args"
+printf '%s\n' "$ORIGIN" >"$FAKE/install.origin"
 printf '%s\n' "${TMPDIR:-}" >"$FAKE/install.tmpdir"
 echo "keelson: downloading the agent for linux/amd64"
 case $(cat "$FAKE/scenario") in
@@ -140,6 +142,7 @@ check "status is valid JSON" json_valid
 check "the status file is readable by the dashboard (0644)" [ "$(ls -l "$status_file" | cut -c1-10)" = "-rw-r--r--" ]
 check "the request file is gone" [ ! -e "$dir/run/connect-request.json" ]
 check "the installer is downloaded from the loopback address of .env" [ "$(cat "$FAKE/curl.log")" = "http://127.0.0.1:3999/install" ]
+check "the installer is pointed at the loopback address, not the public name baked in the script" [ "$(cat "$FAKE/install.origin")" = "http://127.0.0.1:3999" ]
 check "the installer gets the code and the hostname, nothing else" [ "$(cat "$FAKE/install.args")" = "--code $CODE --name server-a" ]
 check "the installer works in a directory of the install, not in /tmp (which may be mounted noexec)" [ "$(sed 's#/\.connect\.[A-Za-z0-9]*$##' "$FAKE/install.tmpdir")" = "$dir" ]
 check "the log is there" [ -f "$dir/connect.log" ]
