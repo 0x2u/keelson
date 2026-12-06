@@ -1,5 +1,6 @@
 import { ChevronRightIcon, CircleAlertIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
 import Link from "next/link";
+import { WithCode } from "@/components/kit/inline-code";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { RelativeTime } from "@/components/ui/time";
@@ -82,8 +83,8 @@ function Row({ item }: { item: AttentionItem }) {
       <div className="min-w-0 flex-1 basis-60">
         <p className="text-sm font-medium text-fg [overflow-wrap:anywhere]">{what}</p>
         {why && (
-          <p className="mt-0.5 truncate text-[13px] text-muted" title={why}>
-            {why}
+          <p className="mt-0.5 line-clamp-2 text-[13px] text-muted" title={why}>
+            <WithCode text={why} />
           </p>
         )}
         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-faint">

@@ -14,7 +14,7 @@
   <a href="https://0x2u.github.io/keelson/"><img src="https://img.shields.io/badge/docs-online-informational" alt="Documentation"></a>
 </p>
 
-<p align="center"><img src="docs/images/project.webp" alt="The Keelson dashboard on a project: its services, their versions and the latest deployments." width="860"></p>
+<p align="center"><img src="docs/images/home.webp" alt="The Keelson home: the day in five figures, what needs attention, every application with its traffic, and each server with its load and security." width="860"></p>
 
 Keelson runs your Docker apps on your own Linux servers. You press **Deploy** or push to GitHub, and the new version only takes traffic once it passes its health check. A small agent on each server does the work, so your sites keep running even when the dashboard is down.
 

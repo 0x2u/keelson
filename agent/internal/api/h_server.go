@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
+	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/model"
 )
 
@@ -323,4 +325,33 @@ func (s *Server) systemHealth(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, r, http.StatusOK, s.hostCheck.Report(c, s.host(root, "/")))
+}
+
+// containerFacts is what the host checks need of each running container: what it publishes, and what lets it reach past itself.
+func (s *Server) containerFacts(ctx context.Context) ([]hostcheck.Container, error) {
+	list, err := s.d.Docker.ListContainers(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]hostcheck.Container, 0, len(list))
+	for _, c := range list {
+		ct := hostcheck.Container{Name: c.Name}
+		for _, p := range c.Ports {
+			if p.PublicPort != 0 {
+				ct.Published = append(ct.Published, hostcheck.Published{IP: p.IP, Port: p.PublicPort, Proto: p.Type})
+			}
+		}
+		d, err := s.d.Docker.Inspect(ctx, c.ID)
+		if err != nil {
+			continue // gone between the list and the look: nothing to say about it
+		}
+		ct.Privileged, ct.HostPID, ct.Caps = d.Privileged, d.PidMode == "host", d.CapAdd
+		for _, m := range d.Mounts {
+			if m.Type == "bind" && (m.Source == "/var/run/docker.sock" || m.Source == "/run/docker.sock") {
+				ct.DockerSocket = true
+			}
+		}
+		out = append(out, ct)
+	}
+	return out, nil
 }

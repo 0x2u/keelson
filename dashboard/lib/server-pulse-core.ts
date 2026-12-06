@@ -1,8 +1,7 @@
-import type { HostHealth, HostHistory, System, Traffic } from "@/contract/types";
+import type { HostHistory, System } from "@/contract/types";
 import { formatBytes } from "@/lib/format";
 import { formatUptime, loadTone, usageTone } from "@/lib/health-core";
 import type { Tone } from "@/lib/status-core";
-import { compactCount, errorTone, formatMs, formatPercent, perMinute, trafficGap } from "@/lib/traffic-core";
 
 /** One gauge of a server on the Overview: what it reads, how full it is, and the colour that says whether to look. */
 export interface Gauge {
@@ -64,35 +63,4 @@ export function gauges(system: System | undefined, history?: HostHistory): Gauge
 export function uptimeText(system: System | undefined): string | undefined {
   const s = system?.host.uptime_seconds;
   return s === undefined ? undefined : `up ${formatUptime(s)}`;
-}
-
-/** The machine's own checks in one badge: the worst level, counted; unknown ones are not a problem. */
-export function healthBadge(health: HostHealth | undefined): { tone: Tone; text: string } | undefined {
-  if (health === undefined) return undefined;
-  const n = (s: "critical" | "warn") => health.checks.filter((c) => c.status === s).length;
-  const critical = n("critical");
-  const warn = n("warn");
-  if (critical > 0) return { tone: "danger", text: `${critical + warn} to do, ${critical} now` };
-  if (warn > 0) return { tone: "warning", text: `${warn} to do soon` };
-  return { tone: "success", text: "Machine checks fine" };
-}
-
-/** What the proxy served over the range, said once for a server: the rate, the share of errors and the slow tail, or why there is nothing. */
-export type TrafficLine =
-  | { kind: "gap"; title: string; text: string }
-  | { kind: "traffic"; requests: string; rate: string; errors: string; latency: string; tone: Tone; series: number[] };
-
-export function trafficLine(t: Traffic): TrafficLine {
-  const gap = trafficGap(t);
-  if (gap !== undefined) return { kind: "gap", ...gap };
-  const rate = perMinute(t.totals.requests, t.step_seconds * Math.max(1, t.points.length));
-  return {
-    kind: "traffic",
-    requests: `${compactCount(t.totals.requests)} requests`,
-    rate: `${rate < 10 ? rate.toFixed(1) : Math.round(rate)} / min`,
-    errors: `${formatPercent(t.totals.error_percent)} errors`,
-    latency: `p95 ${formatMs(t.totals.p95_ms, t.totals.requests)}`,
-    tone: errorTone(t.totals, t.alert_percent),
-    series: t.points.map((p) => perMinute(p.requests, t.step_seconds)),
-  };
 }
