@@ -107,7 +107,7 @@ You can also write a project file by hand on the server, or paste one in *New pr
 
 ## 7. Deploy another version and roll back
 
-On the service page press *Deploy* and enter another tag, for example `v1.10.2`. The new container has to pass its health gate before it takes over. If it does not, or if the tag does not exist, the previous version keeps serving and the deployment shows the step where it stopped.
+On the service page press *Deploy* and enter another tag, for example `v1.10.2`. For a service built from a GitHub repository the dialog lists the latest commits of the branch and starts on the newest: press *Deploy*, or pick another commit. The new container has to pass its health gate before it takes over. If it does not, or if the tag does not exist, the previous version keeps serving and the deployment shows the step where it stopped.
 
 *Roll back* redeploys the most recent successful version that is not the one serving.
 

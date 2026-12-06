@@ -1,10 +1,11 @@
 "use client";
 
-import { HistoryIcon } from "lucide-react";
+import { GitCommitHorizontalIcon, HistoryIcon } from "lucide-react";
 import { describeField, Input, Label, Segmented } from "@/components/ui/form";
 import type { ServiceKind } from "@/contract/types";
 import { deployInput, versionOf } from "@/lib/image-ref-core";
 import { deployInputError, deployModes, type DeployMode } from "@/lib/service-view-core";
+import type { CommitChoice, CommitsState } from "@/lib/recent-commits-core";
 import { cn } from "@/lib/utils";
 
 export interface DeployValue {
@@ -15,14 +16,14 @@ export interface DeployValue {
 const MODE_LABEL: Record<DeployMode, string> = { tag: "Tag", digest: "Digest", version: "Version", sha: "Commit" };
 const PLACEHOLDER: Record<DeployMode, string> = { tag: "v1.4.2", digest: "sha256:…", version: "2026.11.3", sha: "a1b2c3d" };
 const HINT: Record<DeployMode, string> = {
-  tag: "A tag of the service's image, pulled from its registry.",
-  digest: "An exact image, by its sha256 digest: nothing can move under it.",
+  tag: "The name of an image version in its registry, such as v1.4.2. A tag can be moved to another image later.",
+  digest: "The exact fingerprint of one image (sha256:…). It never changes, so nothing can move under it.",
   version: "A version identifier of the service, as its source names it.",
-  sha: "A commit of the repository: it is built, then deployed.",
+  sha: "A commit of the repository: it is built on your server, then deployed.",
 };
 
-/** The first way to say what to deploy that fits the kind. */
-export const initialDeploy = (kind: ServiceKind): DeployValue => ({ mode: deployModes(kind)[0], value: "" });
+/** The first way to say what to deploy that fits the kind; a service that builds from a repository starts on its commits. */
+export const initialDeploy = (kind: ServiceKind, builds = false): DeployValue => ({ mode: builds ? "sha" : deployModes(kind)[0], value: "" });
 
 /** What a version that ran before fills in: for an image, its tag (or its digest); for the other kinds, the version itself. */
 function recentChoice(image: boolean, version: string): DeployValue | undefined {
@@ -45,6 +46,7 @@ export function DeployFields({
   recent = [],
   showError = false,
   autoFocus = false,
+  commits = { status: "idle" },
 }: {
   id: string;
   kind: ServiceKind;
@@ -54,6 +56,8 @@ export function DeployFields({
   recent?: string[];
   showError?: boolean;
   autoFocus?: boolean;
+  /** The commits of the service's branch, offered above the input when what to deploy is a commit. */
+  commits?: CommitsState;
 }) {
   const modes = deployModes(kind);
   const image = kind === "container" || kind === "database";
@@ -73,10 +77,11 @@ export function DeployFields({
           />
         )}
       </div>
+      {state.mode === "sha" && <CommitList commits={commits} value={state.value} onPick={(sha) => onChange({ mode: "sha", value: sha })} />}
       <Input
         value={state.value}
         autoFocus={autoFocus}
-        placeholder={PLACEHOLDER[state.mode]}
+        placeholder={state.mode === "sha" && commits.status === "ready" ? "or paste another commit" : PLACEHOLDER[state.mode]}
         spellCheck={false}
         autoComplete="off"
         autoCapitalize="off"
@@ -122,5 +127,48 @@ export function DeployFields({
         </div>
       )}
     </div>
+  );
+}
+
+/** The recent commits of the branch as a list to pick from: the newest first and marked, what each says and who made it, how long ago. */
+function CommitList({ commits, value, onPick }: { commits: CommitsState; value: string; onPick: (sha: string) => void }) {
+  if (commits.status === "idle") return null;
+  if (commits.status === "loading") return <p className="text-xs text-muted">Reading the latest commits…</p>;
+  if (commits.status === "unavailable") return <p className="text-xs leading-5 text-muted">{commits.reason}</p>;
+  if (commits.items.length === 0) return <p className="text-xs leading-5 text-muted">{commits.branch} has no commit yet: paste one.</p>;
+  return (
+    <div className="grid gap-1.5">
+      <span className="flex items-center gap-1.5 text-xs text-faint">
+        <GitCommitHorizontalIcon className="size-3.5" aria-hidden />
+        Latest commits on {commits.branch}
+      </span>
+      <ul className="grid gap-1" aria-label={`Latest commits on ${commits.branch}`}>
+        {commits.items.map((c, i) => (
+          <CommitRow key={c.sha} commit={c} latest={i === 0} on={value.trim() !== "" && c.sha.startsWith(value.trim().toLowerCase())} onPick={onPick} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function CommitRow({ commit, latest, on, onPick }: { commit: CommitChoice; latest: boolean; on: boolean; onPick: (sha: string) => void }) {
+  return (
+    <li>
+      <button
+        type="button"
+        aria-pressed={on}
+        title={commit.sha}
+        onClick={() => onPick(commit.sha)}
+        className={cn(
+          "flex w-full min-w-0 items-baseline gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent",
+          on ? "bg-accent-soft text-accent-text shadow-[inset_0_0_0_1px_var(--accent)]" : "bg-raised text-fg shadow-[inset_0_0_0_1px_var(--line)] hover:bg-sunken",
+        )}
+      >
+        <span className="shrink-0 font-mono text-[12px]">{commit.short}</span>
+        <span className="min-w-0 flex-1 truncate">{commit.message || "(no message)"}</span>
+        {latest && <span className="shrink-0 rounded bg-sunken px-1.5 text-[10.5px] font-medium uppercase tracking-wide text-muted">Latest</span>}
+        <span className="hidden shrink-0 text-xs text-muted sm:inline">{[commit.author, commit.age].filter((s) => s !== "").join(" · ")}</span>
+      </button>
+    </li>
   );
 }
