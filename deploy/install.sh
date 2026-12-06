@@ -52,6 +52,11 @@
 set -eu
 umask 077
 
+# Everything below is one group, so the shell has read the whole script before it runs any of it. Run as "curl ... | sh" it reads
+# the script from its standard input as it goes, and a command that also reads the input (docker compose can) would take the rest of
+# the script with it: the install would stop half way, after the containers started, with a syntax error.
+{
+
 repo=0x2u/keelson
 dir=/opt/keelson
 domain=
@@ -626,3 +631,5 @@ else
 fi
 say "  curl -fsSL https://github.com/$repo/releases/download/<new version>/install.sh | sudo sh -s -- --version <new version>"
 say "A copy of the database is taken before each update in $dir/backups (the last 3 are kept)."
+}
+exit

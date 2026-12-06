@@ -25,7 +25,11 @@ case $1 in
     shift
     case $1 in
       version) echo 2.30.0 ;;
-      up) [ ! -f "$FAKE/up-fails" ] || exit 1 ;;
+      up | pull)
+        # Like the real one in some versions: whatever is left on the standard input is read.
+        [ ! -f "$FAKE/eats-stdin" ] || cat >/dev/null
+        [ ! -f "$FAKE/up-fails" ] || [ "$1" != up ] || exit 1
+        ;;
     esac
     ;;
 esac
@@ -189,6 +193,17 @@ check "update.sh comes from the release, not from the checkout" has "$dir/update
 check "it is executable" [ -x "$dir/update.sh" ]
 check "a release without connect.sh has no connect units" [ ! -e "$sysd/keelson-connect.path" ] && [ ! -e "$dir/connect.sh" ]
 check "and the updater says no connect" [ "$(cat "$dir/run/updater.json")" = '{"version":1,"installed":true}' ]
+
+# The documented way to install is a pipe: curl ... | sudo sh. The shell reads the script from its standard input while it runs, so a
+# command that reads the input takes the rest of the script with it: the install stopped half way, after the containers started.
+new_case piped
+: >"$FAKE/eats-stdin"
+cat "$deploy/install.sh" | PATH=$root/bin:$PATH KEELSON_IMAGE=keelson-test KEELSON_PORT=39999 KEELSON_SYSTEMD_DIR=$sysd \
+  sh -s -- --dir "$dir" --private --version v0.2.0 >"$out" 2>&1
+rc=$?
+check "a run from a pipe, where docker reads the input, finishes" [ "$rc" -eq 0 ]
+check "and prints the last line of the install" has "$out" "A copy of the database is taken before each update"
+check "and the updater is set up" [ -f "$dir/run/updater.json" ]
 
 # The docker side is untouched by the updater: the stack is started the same way.
 check "the stack was started" has "$FAKE/docker.log" "compose up -d --wait"
