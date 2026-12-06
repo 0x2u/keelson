@@ -1,17 +1,19 @@
 import { PlusIcon } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
+import { Applications, ApplicationsLoading } from "@/components/home/Applications";
+import { FleetPulse, FleetPulseView } from "@/components/home/FleetPulse";
 import { GetStarted } from "@/components/home/GetStarted";
 import { NeedsAttention } from "@/components/home/NeedsAttention";
 import { overviewStats } from "@/components/home/overview-core";
-import { ProjectMatrix } from "@/components/home/ProjectMatrix";
 import { RecentActivity } from "@/components/home/RecentActivity";
-import { ServerPulse } from "@/components/home/ServerPulse";
+import { ServersPanel } from "@/components/home/ServersPanel";
 import { UseThisMachine } from "@/components/servers/UseThisMachine";
 import { LiveRefresh } from "@/components/kit/live";
 import { CantTell } from "@/components/kit/unanswered";
+import { StatusDot } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Bars, Meter, Stat, STAT_GROUP } from "@/components/ui/data";
 import { EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
 import { MetaItem, PageBody, PageHeader, Section, TextLink } from "@/components/ui/page";
@@ -21,6 +23,9 @@ import type { ConnectRun } from "@/lib/connect-machine-core";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { getStarted, type StartedInput } from "@/lib/get-started-core";
 import { homeMatrix, recentEvents } from "@/lib/home-core";
+import type { ServerTraffic } from "@/lib/home-overview-core";
+import { canRunServices } from "@/lib/machine-core";
+import { serverTraffic } from "@/lib/server-data";
 
 /** The activity feed over the last day: what the "Recent activity" section summarises. */
 const DAY = parseFilter({ window: "24h" });
@@ -44,7 +49,7 @@ export function HomeView({
   thisMachine?: { resume: ConnectRun | null };
 }) {
   const matrix = homeMatrix(snapshots, now);
-  const events = recentEvents(snapshots, now, 5);
+  const events = recentEvents(snapshots, now, 6);
   const items = attentionItems(snapshots, now);
   const verdict = summarize(items);
   const stats = overviewStats(snapshots, now);
@@ -71,18 +76,35 @@ export function HomeView({
 
   const headline = verdict.count === 0 ? "Everything is fine" : `${plural(verdict.count, "thing")} need${verdict.count === 1 ? "s" : ""} you`;
   const failuresHref = filterHref(DAY, { failed: true });
+  // The traffic of the day, one read per server, shared by the figures at the top and the table of applications; it streams
+  // in behind both, so a slow proxy never holds the page.
+  const traffic: Promise<ServerTraffic[]> = Promise.all(
+    snapshots
+      .filter((s) => s.reach === "up" && canRunServices(s.server))
+      .map(async (s) => ({ server: { id: s.server.id, name: s.server.name }, traffic: (await serverTraffic(s.server.id, "24h")).data })),
+  );
 
   return (
     <>
       <LiveRefresh />
       <PageHeader
-        title={<span data-testid="headline">{headline}</span>}
+        title={
+          <span className="flex items-center gap-3" data-testid="headline">
+            <StatusDot tone={verdict.tone} className="size-2.5" />
+            {headline}
+          </span>
+        }
         meta={
           <>
             <MetaItem>{plural(matrix.rows.length, "project")}</MetaItem>
             <MetaItem>
               {stats.servers.answering === stats.servers.total ? `${plural(stats.servers.total, "server")}, all answering` : `${stats.servers.answering} of ${plural(stats.servers.total, "server")} answering`}
             </MetaItem>
+            {stats.failures.total > 0 && (
+              <MetaItem>
+                <TextLink href={failuresHref}>{plural(stats.failures.total, "failure")} today</TextLink>
+              </MetaItem>
+            )}
           </>
         }
         actions={
@@ -101,95 +123,65 @@ export function HomeView({
         }
       />
       <PageBody>
-        <div className={STAT_GROUP} data-testid="stats">
-          <Stat label="Projects" value={matrix.rows.length} hint={`${plural(matrix.rows.filter((r) => r.problem).length, "needs", "need")} a look`} />
-          <Stat
-            label="Services live"
-            value={stats.services.live}
-            unit={`/ ${stats.services.total}`}
-            chart={
-              <div className="px-4 pb-4">
-                <Meter value={stats.services.live} max={Math.max(1, stats.services.total)} tone={stats.services.down > 0 ? "danger" : stats.services.trouble > 0 ? "warning" : "success"} label={`${stats.services.live} of ${stats.services.total} services live`} />
-              </div>
-            }
-            tone={stats.services.down > 0 ? "danger" : stats.services.trouble > 0 ? "warning" : "success"}
-            hint={stats.services.down + stats.services.trouble === 0 ? "All serving" : [stats.services.down > 0 ? `${stats.services.down} down` : null, stats.services.trouble > 0 ? `${stats.services.trouble} need a look` : null].filter(Boolean).join(", ")}
-          />
-          <Stat
-            label="Deployments, 24 h"
-            value={stats.deployments.total}
-            hint={stats.deployments.failed > 0 ? `${stats.deployments.failed} did not go out` : "By hour"}
-            chart={
-              <div className="px-4 pb-4">
-                <Bars
-                  height={32}
-                  values={stats.deployments.hours.map((h) => h.count)}
-                  tones={stats.deployments.hours.map((h) => (h.failed > 0 ? "danger" : "success"))}
-                  titles={stats.deployments.hours.map((h, i) => `${plural(h.count, "deployment")}${h.failed > 0 ? `, ${h.failed} failed` : ""}, ${23 - i === 0 ? "this hour" : `${23 - i} h ago`}`)}
-                  label={`${plural(stats.deployments.total, "deployment")} over the last 24 hours, by hour`}
-                />
-              </div>
-            }
-          />
-          <Link href={failuresHref} className="group rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-accent" aria-label={`Failures over the last 24 hours: ${stats.failures.total}. Open them in Activity`}>
-            <Stat
-              className="h-full transition-colors group-hover:bg-raised/60"
-              label="Failures, 24 h"
-              value={stats.failures.total}
-              tone={stats.failures.total > 0 ? "danger" : "success"}
-              hint={stats.failures.total === 0 ? "None" : `${plural(stats.failures.deployments, "deployment")}, ${plural(stats.failures.jobs, "job run")}`}
-            />
-          </Link>
+        <Suspense fallback={<FleetPulseView stats={stats} fleet={undefined} />}>
+          <FleetPulse stats={stats} traffic={traffic} now={now} />
+        </Suspense>
+
+        <div className="grid items-start gap-10 xl:grid-cols-[minmax(0,1fr)_22rem] xl:gap-8">
+          <div className="min-w-0 space-y-10">
+            <Section id="attention" title="Needs attention" description={verdict.count === 0 ? undefined : "Most urgent first."}>
+              <NeedsAttention items={items} />
+            </Section>
+
+            <Section
+              id="applications"
+              title="Applications"
+              description="What each one serves, and what its visitors got over the last day."
+              actions={
+                <TextLink href="/environments" className="text-[13px]">
+                  What runs where
+                </TextLink>
+              }
+            >
+              {matrix.rows.length === 0 ? (
+                <Card>
+                  {silent.length > 0 ? (
+                    <CantTell servers={silent} what="Projects" />
+                  ) : (
+                    <EmptyState
+                      icon={<ICONS.project />}
+                      title="No projects yet"
+                      description="A project is a repository, an image or a file you already have, deployed to one of your servers."
+                      actions={
+                        <Button asChild variant="primary">
+                          <Link href="/projects/new">
+                            <PlusIcon aria-hidden /> New project
+                          </Link>
+                        </Button>
+                      }
+                    />
+                  )}
+                </Card>
+              ) : (
+                <Suspense fallback={<ApplicationsLoading snapshots={snapshots} now={now} />}>
+                  <Applications snapshots={snapshots} traffic={traffic} now={now} />
+                </Suspense>
+              )}
+            </Section>
+          </div>
+
+          <div className="min-w-0 space-y-10">
+            <Section id="servers" title="Servers" actions={<TextLink href="/servers" className="text-[13px]">All servers</TextLink>}>
+              <ServersPanel snapshots={snapshots} />
+            </Section>
+
+            {events.length > 0 && (
+              <Section id="recent" title="Recent activity" actions={<TextLink href={filterHref(DAY)} className="text-[13px]">All activity</TextLink>}>
+                <RecentActivity events={events} />
+              </Section>
+            )}
+          </div>
         </div>
-
-        <Section id="attention" title="Needs attention" description={verdict.count === 0 ? undefined : "Most urgent first."}>
-          <NeedsAttention items={items} />
-        </Section>
-
-        <ServerPulse snapshots={snapshots} />
-
-        <Section id="projects" title="Projects" description="Each environment, what it serves and since when." actions={<TextLink href="/environments" className="text-[13px]">What runs where</TextLink>}>
-          {matrix.rows.length === 0 ? (
-            silent.length > 0 ? (
-              <Card>
-                <CantTell servers={silent} what="Projects" />
-              </Card>
-            ) : (
-              <Card>
-                <EmptyState
-                  icon={<ICONS.project />}
-                  title="No projects yet"
-                  description="A project is a repository, an image or a file you already have, deployed to one of your servers."
-                  actions={
-                    <Button asChild variant="primary">
-                      <Link href="/projects/new">
-                        <PlusIcon aria-hidden /> New project
-                      </Link>
-                    </Button>
-                  }
-                />
-              </Card>
-            )
-          ) : (
-            <ProjectMatrix matrix={matrix} />
-          )}
-        </Section>
-
-        {events.length > 0 && (
-          <Section
-            id="recent"
-            title="Recent activity"
-            description="The last deployments and failed job runs of the day."
-            actions={
-              <span className="flex items-center gap-4 text-[13px]">
-                <TextLink href={failuresHref}>Failures only</TextLink>
-                <TextLink href={filterHref(DAY)}>All activity</TextLink>
-              </span>
-            }
-          >
-            <RecentActivity events={events} />
-          </Section>
-        )}
       </PageBody>
     </>
   );

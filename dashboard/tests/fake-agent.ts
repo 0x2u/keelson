@@ -130,7 +130,7 @@ export class FakeAgent {
     info: info({ name: "fake-1" }),
     system: system(),
     /** What the machine reports about itself: everything fine until a test says otherwise. */
-    health: { checked_at: ago(MIN), checks: [{ id: "reboot", title: "Restart needed", status: "ok", detail: "No update is waiting for a restart." }] } as HostHealth,
+    health: { checked_at: ago(MIN), checks: [{ id: "reboot", category: "system", title: "Restart needed", status: "ok", detail: "No update is waiting for a restart." }] } as HostHealth,
     projects: [
       project({
         environments: [environment({ name: "production", services: ["web", "worker", "db"] }), environment({ name: "staging", services: ["web"], gate: "manual" })],

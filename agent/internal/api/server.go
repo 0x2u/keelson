@@ -89,6 +89,9 @@ func New(d Deps) (*Server, error) {
 	}
 	if s.hostCheck == nil {
 		s.hostCheck = hostcheck.New()
+		if d.Docker != nil {
+			s.hostCheck.Containers = s.containerFacts
+		}
 	}
 	max := d.MaxStreams
 	if max <= 0 {

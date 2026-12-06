@@ -1,25 +1,40 @@
 import { describe, expect, it } from "vitest";
-import type { HostHealth } from "@/contract/types";
-import { checkView, healthSummary, sortedChecks } from "@/lib/host-health-core";
+import type { HostCheck, HostHealth } from "@/contract/types";
+import { checkView, groupedChecks, healthSummary, securityLines, sortedChecks } from "@/lib/host-health-core";
 
-const health = (...statuses: HostHealth["checks"][number]["status"][]): HostHealth => ({
-  checked_at: "2026-01-01T00:00:00Z",
-  checks: statuses.map((status, i) => ({ id: `c${i}`, title: `Check ${i}`, status, detail: "" })),
-});
+const check = (id: string, status: HostCheck["status"], category: HostCheck["category"] = "system"): HostCheck => ({ id, category, title: `Title ${id}`, status, detail: "" });
+const health = (...checks: HostCheck[]): HostHealth => ({ checked_at: "2026-01-01T00:00:00Z", checks });
 
 describe("host health", () => {
-  it("shows a check that cannot be made as such, never as fine", () => {
+  it("shows a check that cannot be made as such, never as fine, and a note as a note", () => {
     expect(checkView("unknown")).toEqual({ tone: "muted", label: "Cannot tell" });
-    expect(checkView("ok").tone).toBe("success");
+    expect(checkView("info")).toEqual({ tone: "info", label: "Note" });
     expect(checkView("critical").tone).toBe("danger");
   });
 
-  it("puts the worst first and keeps the agent's order inside a level", () => {
-    expect(sortedChecks(health("ok", "warn", "unknown", "critical", "warn")).map((c) => c.id)).toEqual(["c3", "c1", "c4", "c2", "c0"]);
+  it("puts the worst first, notes after what cannot be told, and keeps the agent's order inside a level", () => {
+    const got = sortedChecks([check("a", "ok"), check("b", "warn"), check("c", "info"), check("d", "critical"), check("e", "unknown"), check("f", "warn")]);
+    expect(got.map((c) => c.id)).toEqual(["d", "b", "f", "e", "c", "a"]);
   });
 
-  it("counts what is not fine in one line", () => {
-    expect(healthSummary(health("ok", "ok"))).toBe("Everything the agent can see is fine.");
-    expect(healthSummary(health("critical", "warn", "warn", "unknown"))).toBe("1 to do now, 2 to do soon, 1 the agent cannot check.");
+  it("groups by what the checks protect, exposure first, and leaves out an empty group", () => {
+    const got = groupedChecks(health(check("disk", "ok", "resources"), check("docker-ports", "critical", "exposure"), check("ssh", "info")));
+    expect(got.map((g) => [g.id, g.checks.map((c) => c.id)])).toEqual([["exposure", ["docker-ports"]], ["system", ["ssh"]], ["resources", ["disk"]]]);
+  });
+
+  it("counts what is not fine in one line, notes not included", () => {
+    expect(healthSummary(health(check("a", "ok"), check("b", "info")))).toBe("Everything the agent can see is fine.");
+    expect(healthSummary(health(check("a", "critical"), check("b", "warn"), check("c", "warn"), check("d", "unknown")))).toBe("1 to do now, 2 to do soon, 1 the agent cannot check.");
+  });
+
+  it("says the machine's security in two lines: the worst exposure, the worst of the system", () => {
+    const lines = securityLines(
+      health(check("open-services", "warn", "exposure"), check("container-escape", "critical", "containers"), check("amplification", "info", "exposure"), check("ssh", "info"), check("firewall", "ok")),
+    );
+    expect(lines).toEqual([
+      { key: "exposure", label: "Exposure", tone: "danger", text: "Title container-escape", count: 2 },
+      { key: "system", label: "System", tone: "success", text: "Up to date", count: 0 },
+    ]);
+    expect(securityLines(health(check("docker-ports", "unknown", "exposure")))[0]).toMatchObject({ tone: "muted", text: "Cannot tell" });
   });
 });

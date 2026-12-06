@@ -150,6 +150,11 @@ type Detail struct {
 	Mounts        []Mount  `json:"-"`
 	RestartPolicy string   `json:"-"`
 	Cmd           []string `json:"-"`
+	// Privileged, PidMode ("host" shares the machine's processes) and CapAdd are how much of the machine the container
+	// may reach: the host checks read them.
+	Privileged bool     `json:"-"`
+	PidMode    string   `json:"-"`
+	CapAdd     []string `json:"-"`
 }
 
 // Mount is one mount of a container.
@@ -194,6 +199,9 @@ type rawInspect struct {
 	} `json:"NetworkSettings"`
 	HostConfig struct {
 		Memory        int64                   `json:"Memory"`
+		Privileged    bool                    `json:"Privileged"`
+		PidMode       string                  `json:"PidMode"`
+		CapAdd        []string                `json:"CapAdd"`
 		PortBindings  map[string][]rawBinding `json:"PortBindings"`
 		RestartPolicy struct {
 			Name string `json:"Name"`
@@ -294,5 +302,6 @@ func (c *Client) Inspect(ctx context.Context, id string) (*Detail, error) {
 	}
 	d.RestartPolicy = r.HostConfig.RestartPolicy.Name
 	d.Cmd = r.Config.Cmd
+	d.Privileged, d.PidMode, d.CapAdd = r.HostConfig.Privileged, r.HostConfig.PidMode, r.HostConfig.CapAdd
 	return d, nil
 }

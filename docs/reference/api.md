@@ -167,7 +167,7 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 | `GET /v2/health` | public | Liveness probe: `{"ok": true}`. |
 | `GET /v2/info` | read | Name, version, API (`v2`), schema, `read_only`, labels, the hash of the server file, `last_event_seq`. |
 | `GET /v2/system` | read | The machine, the engine, the build capacity and queue, what the agent keeps. |
-| `GET /v2/system/health` | read | The machine's own condition, read only: disk, memory, restart and operating system updates waiting, automatic security updates, SSH root and password login, the ufw switch. What the agent may not read answers `unknown`. Kept a few minutes. |
+| `GET /v2/system/health` | read | The machine's own condition, read only, each check with a category (`exposure`, `containers`, `system`, `resources`) and a status (`ok`, `info`, `warn`, `critical`, `unknown`): ports Docker publishes past the firewall, databases and control ports on a public address, UDP amplifiers, other open ports, containers that can take over the machine, updates and a restart waiting, SSH, the firewall, disk, memory. What the agent may not read answers `unknown`. Kept a few minutes. |
 | `GET /v2/system/disk` | read | The engine's accounting of its disk: images, containers, volumes, build cache. |
 | `GET /v2/system/history?range=` | read | The host's load, memory and disk over time (`range` 24h, 7d or 30d). |
 | `GET /v2/capabilities` | read | The capabilities (implemented and reserved) and the connection types. |

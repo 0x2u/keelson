@@ -16,7 +16,7 @@ describe("a healthy fleet", () => {
 describe("the machine itself", () => {
   const health = (checks: { id: string; status: "ok" | "warn" | "critical" | "unknown" }[]) => ({
     checked_at: ago(MIN),
-    checks: checks.map((c) => ({ ...c, title: `Check ${c.id}`, detail: `found ${c.status}` })),
+    checks: checks.map((c) => ({ ...c, category: "system" as const, title: `Check ${c.id}`, detail: `found ${c.status}` })),
   });
 
   it("raises what the agent found on the host, worst first, and says nothing of what is fine or cannot be told", () => {

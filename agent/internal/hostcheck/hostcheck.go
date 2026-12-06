@@ -4,11 +4,13 @@ package hostcheck
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +30,8 @@ type Checker struct {
 	Run  Run
 	Now  func() time.Time
 	TTL  time.Duration
+	// Containers lists the running containers with what the checks need; nil when there is no engine to ask.
+	Containers func(ctx context.Context) ([]Container, error)
 
 	mu   sync.Mutex
 	at   time.Time
@@ -59,14 +63,27 @@ func (c *Checker) Report(ctx context.Context, host sysinfo.Host) apitypes.HostHe
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	checks := []apitypes.HostCheck{diskCheck(host.Disk), memoryCheck(host.Memory), c.reboot()}
+	ssh, sshErr := c.sshSettings()
+	listeners, listenErr := c.listeners()
+	ufw := c.ufwState()
+	var containers []Container
+	var containerErr error
+	if c.Containers == nil {
+		containerErr = errNoEngine
+	} else {
+		containers, containerErr = c.Containers(ctx)
+	}
+	e := exposure{listeners: listeners, listenErr: listenErr, containers: containers, containerErr: containerErr, ufw: ufw, sshPorts: ssh.ports}
+	checks := []apitypes.HostCheck{e.dockerPorts(), e.openServices(), e.amplification(), e.openPorts(), containerEscape(containers, containerErr)}
 	checks = append(checks, c.updates(ctx)...)
-	checks = append(checks, c.ssh()...)
-	checks = append(checks, c.firewall())
+	checks = append(checks, c.reboot(), sshCheck(ssh, sshErr), firewallCheck(ufw, e.publicBeyondWeb()))
+	checks = append(checks, diskCheck(host.Disk), memoryCheck(host.Memory))
 	c.at = c.Now()
 	c.last = apitypes.HostHealth{CheckedAt: c.at.UTC(), Checks: checks}
 	return c.last
 }
+
+var errNoEngine = errors.New("no container engine to ask")
 
 func (c *Checker) path(p string) string { return filepath.Join(c.Root, p) }
 
@@ -81,8 +98,19 @@ func (c *Checker) read(p string) (string, bool, error) {
 	return string(b), true, nil
 }
 
+var categories = map[string]apitypes.HostCheckCategory{
+	"docker-ports": apitypes.HostCategoryExposure, "open-services": apitypes.HostCategoryExposure,
+	"amplification": apitypes.HostCategoryExposure, "open-ports": apitypes.HostCategoryExposure,
+	"container-escape": apitypes.HostCategoryContainers,
+	"disk":             apitypes.HostCategoryResources, "memory": apitypes.HostCategoryResources,
+}
+
 func check(id, title string, st apitypes.HostCheckStatus, detail, fix string) apitypes.HostCheck {
-	return apitypes.HostCheck{ID: id, Title: title, Status: st, Detail: detail, Fix: fix}
+	cat, ok := categories[id]
+	if !ok {
+		cat = apitypes.HostCategorySystem
+	}
+	return apitypes.HostCheck{ID: id, Category: cat, Title: title, Status: st, Detail: detail, Fix: fix}
 }
 
 func gib(n uint64) string { return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30)) }
@@ -129,6 +157,11 @@ func (c *Checker) reboot() apitypes.HostCheck {
 		}
 	}
 	detail := "An update is waiting for a restart of the machine."
+	if fi, err := os.Stat(c.path("var/run/reboot-required")); err == nil {
+		if days := int(c.Now().Sub(fi.ModTime()).Hours() / 24); days >= 1 {
+			detail = fmt.Sprintf("An update has been waiting %d day%s for a restart: until then the old kernel or libraries run, with what the update fixes.", days, plural(days))
+		}
+	}
 	if pkgs, ok, _ := c.read("var/run/reboot-required.pkgs"); ok {
 		if names := strings.Fields(pkgs); len(names) > 0 {
 			sort.Strings(names)
@@ -179,16 +212,22 @@ func (c *Checker) updates(ctx context.Context) []apitypes.HostCheck {
 	case ok && regexp.MustCompile(`(?m)^\s*APT::Periodic::Unattended-Upgrade\s+"1"`).MatchString(conf):
 		res = append(res, check("auto-updates", auto, apitypes.HostCheckOK, "unattended-upgrades is switched on.", ""))
 	default:
-		res = append(res, check("auto-updates", auto, apitypes.HostCheckWarn, "Security updates are not installed by themselves.",
+		res = append(res, check("auto-updates", auto, apitypes.HostCheckInfo, "Security updates are not installed by themselves: the check above says when some wait.",
 			"Install `unattended-upgrades` and run `dpkg-reconfigure -plow unattended-upgrades`."))
 	}
 	return res
 }
 
-// sshSettings reads the keywords the checks need from sshd_config and what it includes: sshd keeps the first value it
-// meets, and stops reading the global part of a file at its first Match block.
-func (c *Checker) sshSettings() (map[string]string, error) {
-	got := map[string]string{}
+// sshConfig is what the checks read of sshd's settings: the first value of each keyword, as sshd keeps it, and its ports.
+type sshConfig struct {
+	values map[string]string
+	ports  []uint16
+}
+
+// sshSettings reads sshd_config and what it includes: sshd keeps the first value it meets of a keyword (every Port line
+// counts), and stops reading the global part of a file at its first Match block.
+func (c *Checker) sshSettings() (sshConfig, error) {
+	got := sshConfig{values: map[string]string{}}
 	var walk func(rel string, depth int) error
 	walk = func(rel string, depth int) error {
 		text, ok, err := c.read(rel)
@@ -227,56 +266,90 @@ func (c *Checker) sshSettings() (map[string]string, error) {
 						}
 					}
 				}
+			case "port":
+				if p, err := strconv.ParseUint(f[1], 10, 16); err == nil {
+					got.ports = append(got.ports, uint16(p))
+				}
 			case "permitrootlogin", "passwordauthentication":
-				if _, seen := got[key]; !seen {
-					got[key] = strings.ToLower(f[1])
+				if _, seen := got.values[key]; !seen {
+					got.values[key] = strings.ToLower(f[1])
 				}
 			}
 		}
 		return nil
 	}
 	err := walk("etc/ssh/sshd_config", 0)
+	if len(got.ports) == 0 {
+		got.ports = []uint16{22}
+	}
 	return got, err
 }
 
-func (c *Checker) ssh() []apitypes.HostCheck {
-	const root, pass = "Root login over SSH", "Password login over SSH"
-	set, err := c.sshSettings()
+// sshCheck is about what matters: root reachable with a password. Passwords for other accounts are said, not counted.
+func sshCheck(cfg sshConfig, err error) apitypes.HostCheck {
+	const title = "SSH sign-in"
 	if err != nil {
 		why := "The agent cannot read the sshd settings."
 		if os.IsNotExist(err) {
 			why = "No sshd configuration found: no SSH server here, or one this check does not know."
 		}
-		return []apitypes.HostCheck{check("ssh-root", root, apitypes.HostCheckUnknown, why, ""), check("ssh-password", pass, apitypes.HostCheckUnknown, why, "")}
+		return check("ssh", title, apitypes.HostCheckUnknown, why, "")
 	}
-	res := []apitypes.HostCheck{}
-	switch v := set["permitrootlogin"]; v {
-	case "yes":
-		res = append(res, check("ssh-root", root, apitypes.HostCheckWarn, "root can log in with a password.", "Set `PermitRootLogin prohibit-password` (or `no`) in sshd_config."))
-	default:
-		if v == "" {
-			v = "prohibit-password"
-		}
-		res = append(res, check("ssh-root", root, apitypes.HostCheckOK, "PermitRootLogin is "+v+".", ""))
+	root := cfg.values["permitrootlogin"]
+	if root == "" {
+		root = "prohibit-password"
 	}
-	if set["passwordauthentication"] == "no" {
-		res = append(res, check("ssh-password", pass, apitypes.HostCheckOK, "Only keys are accepted.", ""))
-	} else {
-		res = append(res, check("ssh-password", pass, apitypes.HostCheckWarn, "A password is accepted for SSH, so it can be guessed.", "Set `PasswordAuthentication no` once your key works."))
+	password := cfg.values["passwordauthentication"] != "no"
+	switch {
+	case root == "yes" && password:
+		return check("ssh", title, apitypes.HostCheckWarn, "root can sign in with a password: one guessed or leaked password is the whole machine.",
+			"Set `PermitRootLogin prohibit-password` in sshd_config, and `PasswordAuthentication no` once your key works.")
+	case password:
+		return check("ssh", title, apitypes.HostCheckInfo, "Passwords are accepted for accounts other than root (PermitRootLogin "+root+").",
+			"`PasswordAuthentication no` once every account signs in with a key.")
 	}
-	return res
+	return check("ssh", title, apitypes.HostCheckOK, "Keys only (PermitRootLogin "+root+").", "")
 }
 
-func (c *Checker) firewall() apitypes.HostCheck {
-	const title = "Firewall"
+// ufwStatus is what the agent can read of ufw: on, off, or nothing to read (another firewall, or none).
+type ufwStatus int
+
+const (
+	ufwUnknown ufwStatus = iota
+	ufwOff
+	ufwOn
+)
+
+func (c *Checker) ufwState() ufwStatus {
 	conf, ok, err := c.read("etc/ufw/ufw.conf")
 	switch {
-	case err != nil:
-		return check("firewall", title, apitypes.HostCheckUnknown, "The agent may not read the ufw settings.", "")
-	case !ok:
-		return check("firewall", title, apitypes.HostCheckUnknown, "No ufw here. Keelson cannot see nftables, iptables or the firewall of your provider.", "")
+	case err != nil || !ok:
+		return ufwUnknown
 	case regexp.MustCompile(`(?mi)^\s*ENABLED\s*=\s*yes`).MatchString(conf):
-		return check("firewall", title, apitypes.HostCheckOK, "ufw is switched on (its rules are only readable by root).", "")
+		return ufwOn
 	}
-	return check("firewall", title, apitypes.HostCheckWarn, "ufw is installed but switched off.", "Allow SSH, 80 and 443, then `ufw enable`.")
+	return ufwOff
+}
+
+// firewallCheck weighs the firewall by what it would protect: off with nothing listening but SSH and the web is harmless.
+func firewallCheck(ufw ufwStatus, exposed []string) apitypes.HostCheck {
+	const title = "Firewall"
+	switch ufw {
+	case ufwOn:
+		return check("firewall", title, apitypes.HostCheckOK, "ufw is on (its rules are only readable by root). Ports published by Docker are not behind it: see above.", "")
+	case ufwOff:
+		if len(exposed) > 0 {
+			return check("firewall", title, apitypes.HostCheckWarn, "ufw is installed but off, and more than SSH and the web listen on public addresses: "+strings.Join(exposed, ", ")+".",
+				"Allow SSH, 80 and 443, then `ufw enable`; or block the rest at your provider's firewall.")
+		}
+		return check("firewall", title, apitypes.HostCheckInfo, "ufw is off, but nothing listens on a public address apart from SSH and the web.", "")
+	}
+	return check("firewall", title, apitypes.HostCheckUnknown, "No ufw here. Keelson cannot see nftables, iptables or your provider's firewall: the checks above say what listens.", "")
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }
