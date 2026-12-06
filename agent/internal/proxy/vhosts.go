@@ -73,11 +73,20 @@ func subroute(routes ...any) map[string]any {
 // the later handler (a reverse proxy copying the upstream's headers, a file server), so a route's value replaces the app's
 // instead of going out next to it.
 func responseHeaders(h map[string]string) map[string]any {
+	return headerSet(h, true)
+}
+
+// headerSet is the headers handler: deferred (set when the response is written) or at once.
+func headerSet(h map[string]string, deferred bool) map[string]any {
 	set := make(map[string]any, len(h))
 	for k, v := range h {
 		set[k] = []any{v}
 	}
-	return map[string]any{"handler": "headers", "response": map[string]any{"set": set, "deferred": true}}
+	response := map[string]any{"set": set}
+	if deferred {
+		response["deferred"] = true
+	}
+	return map[string]any{"handler": "headers", "response": response}
 }
 
 // allowOnly answers 403 to a client outside the ranges and lets the others through. The client is the one Caddy worked
@@ -296,11 +305,20 @@ func canaryPool(stable, canary string, percent int) (upstreams, weights []any) {
 	return upstreams, weights
 }
 
-// errorRoutes serve the not found page of the file rules that have one, in the order of the vhosts and of their
-// rules. Caddy keeps the status of the error (404) when the error route answers with a file.
+// errorRoutes are what answers an error (a file that is not there, an upstream that does not answer) before Caddy's own plain
+// answer: first the headers of the vhost, since a handler that fails returns its error instead of writing a response, and
+// the deferred headers of the route never run; then the not found page of the file rules that have one, in the order of the
+// vhosts and of their rules. Caddy keeps the status of the error (404) when the error route answers with a file.
 func errorRoutes(vhosts []Vhost) []any {
 	out := []any{}
 	for _, v := range vhosts {
+		if len(v.Headers) > 0 {
+			// Not terminal: the not found page of the same vhost, if there is one, follows.
+			out = append(out, map[string]any{
+				"match":  []any{map[string]any{"host": v.Hosts}},
+				"handle": []any{headerSet(v.Headers, false)},
+			})
+		}
 		for _, r := range v.Rules {
 			if f, ok := r.Handler.(Files); ok {
 				if last := f.Sources[len(f.Sources)-1]; last.NotFound != "" {

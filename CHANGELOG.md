@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- **`curl ... | sudo sh` no longer stops half way.** From v0.7.0 on, `install.sh` run from a pipe could end with `Syntax error: end of file unexpected` after the containers had started: the script had grown past what the shell reads at once, and `docker compose` read the rest from the same input. The script is now read whole before it runs. Running it from a file was not affected. If you installed or updated with v0.7.0 from a pipe, run it again from a file, or with v0.7.1.
+- **Routes' `headers` now reach a 404 of a static site.** Since v0.6.0 the headers of a route are applied when the response is written, which a file server that answers 404 never does, so a missing page went out without the `nosniff` and cache headers of its site. The error answers of a vhost with headers now carry them too (the same for an upstream that fails).
+
 ## [0.7.0] - 2026-12-06
 
 ### Added

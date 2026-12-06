@@ -315,10 +315,10 @@ func TestEachFilesRuleHasItsOwnNotFoundPage(t *testing.T) {
 		{Handler: Files{Sources: []FileSource{{Root: "/srv/web", NotFound: "404.html"}}}},
 	}}
 	errs := server(t, Desired{Vhosts: []Vhost{v}})["errors"].(map[string]any)["routes"].([]any)
-	if len(errs) != 2 {
-		t.Fatalf("one error route per rule that has a page: %s", compact(errs))
+	if len(errs) != 3 {
+		t.Fatalf("the headers of the vhost, then one error route per rule that has a page: %s", compact(errs))
 	}
-	first, second := compact(errs[0]), compact(errs[1])
+	first, second := compact(errs[1]), compact(errs[2])
 	if !strings.Contains(first, `"path":["/docs","/docs/*"]`) || !strings.Contains(first, `"uri":"/docs-404.html"`) || !strings.Contains(first, `"root":"/srv/docs"`) || !strings.Contains(first, `"X-A":["1"]`) {
 		t.Errorf("the docs page is for /docs only: %s", first)
 	}
@@ -443,5 +443,18 @@ func TestApplyPostsEveryVhost(t *testing.T) {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("the applied configuration must contain %s: %s", want, body)
 		}
+	}
+}
+
+// A file server (or a reverse proxy) that fails returns its error instead of writing a response, so the deferred headers of the
+// route never run: a 404 went out without the nosniff and cache headers of its site. The error routes set them at once.
+func TestErrorRoutesCarryTheHeadersOfTheVhost(t *testing.T) {
+	withHeaders := Vhost{Hosts: []string{"site.example.com"}, Headers: map[string]string{"X-Content-Type-Options": "nosniff"},
+		Rules: []Rule{{Handler: Files{Sources: []FileSource{{Root: "/srv/site"}}}}}}
+	bare := Vhost{Hosts: []string{"plain.example.com"}, Rules: []Rule{{Handler: Files{Sources: []FileSource{{Root: "/srv/plain"}}}}}}
+	got := compact(errorRoutes([]Vhost{withHeaders, bare}))
+	want := `[{"handle":[{"handler":"headers","response":{"set":{"X-Content-Type-Options":["nosniff"]}}}],"match":[{"host":["site.example.com"]}]}]`
+	if got != want {
+		t.Errorf("one route for the vhost that has headers, not terminal, not deferred, none for the other:\n got %s\nwant %s", got, want)
 	}
 }
