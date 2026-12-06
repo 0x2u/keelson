@@ -1,3 +1,8 @@
 # pnpm blocks install scripts by default. esbuild ships its binary as a prebuilt optional package, so its script is not needed.
 allowBuilds:
   esbuild: false
+
+# VitePress 1.6 asks for Vite 5, a line that has no fix for the advisories on the dev server (path and file access, launch-editor).
+# Vite 6.4 is patched and works with it; esbuild then comes in at 0.25 or later, where the dev server rejects other origins.
+overrides:
+  vite: ">=6.4.4 <7"

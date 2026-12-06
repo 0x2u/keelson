@@ -4,6 +4,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Security
+- The documentation toolchain (VitePress, `docs/`) is moved to Vite 6.4 and esbuild 0.25 through an override: VitePress 1.6 asks for Vite 5, a line without fixes for the nine open advisories (dev server file access and path traversal, cross-origin requests, launch-editor). They concerned `vitepress dev` only, not the published site, and no package of the dashboard, the MCP server or the agent was affected (`pnpm audit` and `govulncheck` report nothing).
+- The dashboard image upgrades the operating system packages published since its base image (libpam, zlib, libzstd) and no longer carries npm, whose own copy of `tar` scanners flag. A scan of the image finds no fixable high or critical vulnerability.
+- Dependabot now also watches `docs/`.
+
 ## [0.7.1] - 2026-12-06
 
 ### Fixed
