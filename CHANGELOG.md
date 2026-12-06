@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
 ### Added
 - **Update an agent in one click.** *Servers → Update* offers **Update to vX.Y.Z** for a server whose agent can update itself, directly reached or connected out, and the Servers page offers **Update N servers**, which goes one server at a time and stops at the first failure. The dashboard sends the agent it carries, the agent checks its SHA-256, platform and version (only forward), and a root systemd unit (`keelson-agent-update.path`, installed by `keelson-agent install`) installs it the way `install --upgrade` does, with the same automatic return to the previous version when the new one does not answer. `GET /v2/server/update` and `PUT /v2/server/update` are the API, `keelson-agent apply-update` is the root side. An agent installed before this release needs one last update the usual way (the command, or the SSH wizard), which installs the updater; after that it is one click. A busy server (a build, a backup) is not updated unless you say so.
 - **Use this machine, in one click.** On a fresh install the home page offers **Use this machine as a server**: the host's updater (installed by `install.sh`, as root with systemd) installs the agent on the machine that runs the dashboard and connects it, with no command to type. The request is validated on the host (a single-use code, nothing else is read), refused when an agent is already there, and its progress and log are shown. *Add server* still offers the one-command way for other machines.
@@ -171,7 +173,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/0x2u/keelson/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/0x2u/keelson/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/0x2u/keelson/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/0x2u/keelson/compare/v0.3.2...v0.4.0
