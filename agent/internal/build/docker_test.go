@@ -139,7 +139,7 @@ func TestRealDockerRefusedArchiveNeverStartsABuild(t *testing.T) {
 	eng := realEngine(t)
 	repo := uniqueRepo(t, eng)
 	s := newSite(t, serveArchive(archive(t, file("o-r-abc/Dockerfile", "FROM scratch\n"), sym("o-r-abc/escape", "/etc"))))
-	req := Request{Image: repo, SHA: testSHA, Config: testConfig(), Source: Source{URL: "https://api.github.com/x"}}
+	req := Request{Image: repo, SHA: testSHA, Config: testConfig(), Source: Source{URL: "https://api.github.com/x", Token: testToken}}
 	req.Config.Target = ""
 	_, err := newBuilder(eng, s).Build(context.Background(), req, (&recorder{}).emit)
 	if !errors.Is(err, ErrArchive) {
@@ -180,7 +180,7 @@ func TestRealDockerTimeoutKillsTheBuildAndLeavesNoContainer(t *testing.T) {
 	cfg.Target = ""
 	cfg.Timeout = dur(3 * time.Second)
 	start := time.Now()
-	_, err := newBuilder(eng, s).Build(ctx, Request{Image: repo, SHA: testSHA, Config: cfg, Source: Source{URL: "https://api.github.com/x"}}, (&recorder{}).emit)
+	_, err := newBuilder(eng, s).Build(ctx, Request{Image: repo, SHA: testSHA, Config: cfg, Source: Source{URL: "https://api.github.com/x", Token: testToken}}, (&recorder{}).emit)
 	if err == nil || !strings.Contains(err.Error(), "timed out after 3s") {
 		t.Fatalf("got %v", err)
 	}
