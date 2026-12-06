@@ -122,6 +122,40 @@ func TestAutomaticSecurityUpdatesAreSaidNotCounted(t *testing.T) {
 	}
 }
 
+func TestAnUnreadableSSHDropInIsSaidNotGuessed(t *testing.T) {
+	report := func(conf map[string]string, locked ...string) apitypes.HostCheck {
+		root := t.TempDir()
+		for rel, text := range conf {
+			write(t, root, rel, text)
+		}
+		for _, rel := range locked {
+			write(t, root, rel, "PermitRootLogin yes\n")
+			if err := os.Chmod(filepath.Join(root, rel), 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, rel := range locked {
+			if _, err := os.ReadFile(filepath.Join(root, rel)); err == nil {
+				t.Skip("running as a user that reads everything")
+			}
+		}
+		return byID(t, checker(root, "", nil).Report(context.Background(), sysinfo.Host{}), "ssh")
+	}
+	main := "Include /etc/ssh/sshd_config.d/*.conf\n"
+	// The hardening file is read before the locked one: its values stand.
+	if got := report(map[string]string{"etc/ssh/sshd_config": main, "etc/ssh/sshd_config.d/00-hardening.conf": "PermitRootLogin no\nPasswordAuthentication no\n"}, "etc/ssh/sshd_config.d/50-cloud.conf"); got.Status != apitypes.HostCheckOK {
+		t.Errorf("both found before the locked file: %+v", got)
+	}
+	// Root is known to be refused; the other accounts' setting is not known: still fine for what matters.
+	if got := report(map[string]string{"etc/ssh/sshd_config": main, "etc/ssh/sshd_config.d/00-hardening.conf": "PermitRootLogin no\n"}, "etc/ssh/sshd_config.d/50-cloud.conf"); got.Status != apitypes.HostCheckOK || !strings.Contains(got.Detail, "not known") {
+		t.Errorf("root known: %+v", got)
+	}
+	// Nothing found before the locked file: it may be the one that decides.
+	if got := report(map[string]string{"etc/ssh/sshd_config": main}, "etc/ssh/sshd_config.d/10-first.conf"); got.Status != apitypes.HostCheckUnknown {
+		t.Errorf("nothing known: %+v", got)
+	}
+}
+
 func TestSSHOnlyCountsRootWithAPassword(t *testing.T) {
 	report := func(conf map[string]string) apitypes.HostCheck {
 		root := t.TempDir()

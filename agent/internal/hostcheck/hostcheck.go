@@ -222,6 +222,9 @@ func (c *Checker) updates(ctx context.Context) []apitypes.HostCheck {
 type sshConfig struct {
 	values map[string]string
 	ports  []uint16
+	// unreadable: an included file could not be opened (a drop-in kept 0600 by its owner, which the unprivileged agent may not
+	// read), so a keyword it sets before the rest is not known, and the answer says so instead of guessing.
+	unreadable bool
 }
 
 // sshSettings reads sshd_config and what it includes: sshd keeps the first value it meets of a keyword (every Port line
@@ -232,6 +235,10 @@ func (c *Checker) sshSettings() (sshConfig, error) {
 	walk = func(rel string, depth int) error {
 		text, ok, err := c.read(rel)
 		if err != nil {
+			if depth > 0 {
+				got.unreadable = true
+				return nil
+			}
 			return err
 		}
 		if !ok {
@@ -295,11 +302,24 @@ func sshCheck(cfg sshConfig, err error) apitypes.HostCheck {
 		}
 		return check("ssh", title, apitypes.HostCheckUnknown, why, "")
 	}
-	root := cfg.values["permitrootlogin"]
-	if root == "" {
+	root, rootSet := cfg.values["permitrootlogin"]
+	if !rootSet {
 		root = "prohibit-password"
 	}
-	password := cfg.values["passwordauthentication"] != "no"
+	pw, pwSet := cfg.values["passwordauthentication"]
+	password := pw != "no"
+	// A file the agent may not read can hold the value that wins (sshd keeps the first one it meets): what was not found
+	// before it is not known. A value found in a file read earlier stands, whatever comes after.
+	if cfg.unreadable && (!rootSet || !pwSet) {
+		switch {
+		case rootSet && root != "yes":
+			return check("ssh", title, apitypes.HostCheckOK, "root cannot sign in with a password (PermitRootLogin "+root+"). Another sshd file is not readable by the agent, so the setting for other accounts is not known.", "")
+		case rootSet && pwSet && password:
+			// root with a password is the one that counts, and both are known
+		default:
+			return check("ssh", title, apitypes.HostCheckUnknown, "A file of the sshd configuration is not readable by the agent (it runs without root), and it can set how root signs in.", "")
+		}
+	}
 	switch {
 	case root == "yes" && password:
 		return check("ssh", title, apitypes.HostCheckWarn, "root can sign in with a password: one guessed or leaked password is the whole machine.",
