@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Fixed
+- **The log of a deployment follows its newest line.** It stayed where it was and every new line had to be scrolled to. It now stays at the bottom while the deployment runs, stops following when you scroll up, and follows again when you go back down or press *Jump to latest*. Steps no longer fold while you read them and the log keeps its place when the deployment ends. Colour codes written by build tools are no longer shown as `[32m`, and a long log opens faster.
+- The live logs of a container no longer stop following once they hold 5,000 lines.
 - The SSH check of the machine's health no longer answers *Cannot tell* because one file of `sshd_config.d` is readable by root only (cloud images and hardening files often are). A value found in a file the agent can read stands; what only an unreadable file could decide is said as not known.
 
 ### Security
