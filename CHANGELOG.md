@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 - **A GitHub App that calls an old address is noticed and repaired.** The App keeps the webhook address the dashboard had when it was created: after a move to another domain, pushes stopped deploying with no sign of it. *Settings, Integrations* now says *Pushes do not reach this dashboard* and *Send them here* changes the address on GitHub, with the same webhook secret.
+- **Requests, errors and latency of every site in Prometheus.** `GET /v2/metrics` now has `keelson_http_requests_total`, `keelson_http_request_duration_seconds` (a histogram) and `keelson_http_response_bytes_total` per host, counted from the proxy's access log with nothing to add to the application, and `keelson_service_cpu_cores` and `keelson_service_memory_bytes` per service. The example alert rules gain three: too many errors, slow answers, access log not read.
 
 ### Fixed
 - **The log of a deployment follows its newest line.** It stayed where it was and every new line had to be scrolled to. It now stays at the bottom while the deployment runs, stops following when you scroll up, and follows again when you go back down or press *Jump to latest*. Steps no longer fold while you read them and the log keeps its place when the deployment ends. Colour codes written by build tools are no longer shown as `[32m`, and a long log opens faster.

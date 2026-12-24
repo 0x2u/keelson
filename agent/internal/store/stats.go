@@ -107,3 +107,34 @@ func (s *Store) statsHistory(ctx context.Context, where string, whereArgs []any,
 	}
 	return out, rows.Err()
 }
+
+// ServiceUsage is what the containers of one service used at the latest sampling cycle, added up.
+type ServiceUsage struct {
+	model.Ref
+	CPUPercent float64
+	MemUsage   uint64
+	// MemLimit is the highest limit of its containers; the engine gives the memory of the host for one without a limit.
+	MemLimit uint64
+}
+
+// LatestUsage returns what each service used at the latest sampling cycle, when that cycle is not older than since;
+// nothing otherwise, so that a sampling that stopped does not read as a constant usage.
+func (s *Store) LatestUsage(ctx context.Context, since time.Time) ([]ServiceUsage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT project, service, env, SUM(cpu), SUM(mem), MAX(mem_limit) FROM stats
+		WHERE ts = (SELECT MAX(ts) FROM stats) AND ts >= ? AND project <> '' GROUP BY project, service, env ORDER BY project, service, env`, ms(since))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ServiceUsage
+	for rows.Next() {
+		var u ServiceUsage
+		var mem, lim int64
+		if err := rows.Scan(&u.Project, &u.Service, &u.Env, &u.CPUPercent, &mem, &lim); err != nil {
+			return nil, err
+		}
+		u.MemUsage, u.MemLimit = uint64(mem), uint64(lim)
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}

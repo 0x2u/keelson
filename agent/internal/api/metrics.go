@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ import (
 const metricsContentType = "text/plain; version=0.0.4; charset=utf-8"
 
 type sample struct {
+	suffix string // _bucket, _sum or _count for a series of a histogram, else empty
 	labels string // already formatted: {a="b",c="d"}, or empty
 	value  float64
 }
@@ -47,13 +49,34 @@ func newExposition() *exposition { return &exposition{byKey: map[string]*family{
 
 // add records one series. labels are name, value pairs.
 func (e *exposition) add(name, typ, help string, value float64, labels ...string) {
+	e.addSuffixed(name, "", typ, help, value, labels...)
+}
+
+func (e *exposition) addSuffixed(name, suffix, typ, help string, value float64, labels ...string) {
 	f := e.byKey[name]
 	if f == nil {
 		f = &family{name: name, help: help, typ: typ}
 		e.byKey[name] = f
 		e.order = append(e.order, f)
 	}
-	f.samples = append(f.samples, sample{formatLabels(labels), value})
+	f.samples = append(f.samples, sample{suffix: suffix, labels: formatLabels(labels), value: value})
+}
+
+// histogram records one histogram: counts[i] are the observations at most bounds[i] and above the bound before, the last
+// count those above every bound.
+func (e *exposition) histogram(name, help string, bounds []float64, counts []int64, sum float64, labels ...string) {
+	const typ = "histogram"
+	var seen int64
+	for i, n := range counts {
+		seen += n
+		le := "+Inf"
+		if i < len(bounds) {
+			le = strconv.FormatFloat(bounds[i], 'f', -1, 64)
+		}
+		e.addSuffixed(name, "_bucket", typ, help, float64(seen), append(slices.Clip(labels), "le", le)...)
+	}
+	e.addSuffixed(name, "_sum", typ, help, sum, labels...)
+	e.addSuffixed(name, "_count", typ, help, float64(seen), labels...)
 }
 
 func (e *exposition) gauge(name, help string, value float64, labels ...string) {
@@ -71,10 +94,12 @@ func (e *exposition) flag(name, help string, on bool, labels ...string) {
 func (e *exposition) write(w io.Writer) {
 	for _, f := range e.order {
 		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n", f.name, strings.NewReplacer(`\`, `\\`, "\n", `\n`).Replace(f.help), f.name, f.typ)
-		sort.SliceStable(f.samples, func(i, j int) bool { return f.samples[i].labels < f.samples[j].labels })
+		if f.typ != "histogram" { // whose buckets go in the order of their bounds, not of their text
+			sort.SliceStable(f.samples, func(i, j int) bool { return f.samples[i].labels < f.samples[j].labels })
+		}
 		for _, s := range f.samples {
 			// Plain decimals: a Unix time reads as 1794315600, not 1.7943156e+09.
-			fmt.Fprintf(w, "%s%s %s\n", f.name, s.labels, strconv.FormatFloat(s.value, 'f', -1, 64))
+			fmt.Fprintf(w, "%s%s%s %s\n", f.name, s.suffix, s.labels, strconv.FormatFloat(s.value, 'f', -1, 64))
 		}
 	}
 }
@@ -136,6 +161,10 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.d.Engine != nil {
 		collect("services", func() error { return s.serviceMetrics(ctx, e) })
+	}
+	collect("usage", func() error { return s.usageMetrics(ctx, e) })
+	if s.d.Traffic != nil {
+		s.trafficMetrics(e)
 	}
 	if s.d.Jobs != nil {
 		collect("jobs", func() error { return s.jobMetrics(ctx, e) })
@@ -210,6 +239,59 @@ func (s *Server) serviceMetrics(ctx context.Context, e *exposition) error {
 		}
 	}
 	return nil
+}
+
+// usageFresh is how old the latest sample of the containers may be (they are sampled every 30 seconds).
+const usageFresh = 2 * time.Minute
+
+// usageMetrics is what the containers of each service use, from the samples the agent takes for its charts.
+func (s *Server) usageMetrics(ctx context.Context, e *exposition) error {
+	list, err := s.d.Store.LatestUsage(ctx, s.now().Add(-usageFresh))
+	if err != nil {
+		return err
+	}
+	for _, u := range list {
+		l := []string{"service", u.Service, "project", u.Project, "environment", u.Env}
+		e.gauge("keelson_service_cpu_cores", "CPU the containers of the service use, in cores, at the latest sample (one every 30 seconds).", u.CPUPercent/100, l...)
+		e.gauge("keelson_service_memory_bytes", "Memory of the containers of the service: what they use, at the latest sample, and their limit (the memory of the machine without one).", float64(u.MemUsage), append(l, "kind", "used")...)
+		e.gauge("keelson_service_memory_bytes", "Memory of the containers of the service: what they use, at the latest sample, and their limit (the memory of the machine without one).", float64(u.MemLimit), append(l, "kind", "limit")...)
+	}
+	return nil
+}
+
+// latencyBounds are store.LatencyBoundsMs in seconds, the unit of Prometheus.
+var latencyBounds = func() []float64 {
+	out := make([]float64, len(store.LatencyBoundsMs))
+	for i, b := range store.LatencyBoundsMs {
+		out[i] = b / 1000
+	}
+	return out
+}()
+
+// trafficMetrics is the rate, the errors and the duration of the requests of each host, counted from the proxy's access
+// log since the agent started: a restart sets them back to zero, which rate() expects of a counter. There is nothing to
+// say on a server whose proxy writes no access log.
+func (s *Server) trafficMetrics(e *exposition) {
+	st := s.d.Traffic.Status()
+	if st.Path == "" {
+		return
+	}
+	e.flag("keelson_proxy_access_log_up", "1 while the agent reads the proxy's access log, which the keelson_http series are counted from. Absent when the server file names none.", st.Reading && st.Error == "")
+	for _, t := range s.d.Traffic.Totals() {
+		l := []string{"host", t.Host, "service", t.Service, "project", t.Project, "environment", t.Env}
+		// Every class from the first request on, at zero: a rate needs the series to exist before it grows.
+		for _, c := range []struct {
+			code string
+			n    int64
+		}{
+			{"2xx", t.S2xx}, {"3xx", t.S3xx}, {"4xx", t.S4xx}, {"5xx", t.S5xx},
+			{"other", t.Requests - t.S2xx - t.S3xx - t.S4xx - t.S5xx},
+		} {
+			e.add("keelson_http_requests_total", "counter", "Requests the proxy answered since the agent started, by host and class of status. Without a host: names no route answers for.", float64(c.n), append(l, "code", c.code)...)
+		}
+		e.add("keelson_http_response_bytes_total", "counter", "Bytes of the bodies the proxy sent since the agent started, by host.", float64(t.Bytes), l...)
+		e.histogram("keelson_http_request_duration_seconds", "How long the proxy took to answer, by host.", latencyBounds, t.Latency[:], t.DurationMs/1000, l...)
+	}
 }
 
 func (s *Server) jobMetrics(ctx context.Context, e *exposition) error {
