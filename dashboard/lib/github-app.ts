@@ -72,6 +72,42 @@ export async function githubAppSlug(appId: string, privateKey: string, deps: App
   return parsed.data.slug;
 }
 
+/** The configured App's JWT; throws GithubAppError when there is no App or its key cannot be used. */
+function configuredAppJwt(deps: AppDeps): string {
+  const credentials = deps.credentials();
+  if (!credentials) throw new GithubAppError("The GitHub App is not configured in this dashboard.", 0);
+  try {
+    return signAppJwt(credentials.appId, credentials.privateKey, Math.floor(deps.now() / 1000));
+  } catch (err) {
+    throw new GithubAppError(err instanceof Error ? err.message : "The App's private key cannot be used.", 0);
+  }
+}
+
+const HookConfig = z.object({ url: z.string().nullish() });
+
+/** Where GitHub sends the deliveries of the configured App, or null when its webhook has no address. Throws GithubAppError. */
+export async function appHookUrl(deps: AppDeps = defaultDeps): Promise<string | null> {
+  let raw: unknown;
+  try {
+    raw = await call(deps, `${API}/app/hook/config`, { headers: headers(configuredAppJwt(deps)) }, (status) =>
+      status === 401 ? BAD_CREDENTIALS : `GitHub answered with status ${status} while reading the App's webhook.`,
+    );
+  } catch (err) {
+    if (err instanceof GithubAppError && err.status === 404) return null;
+    throw err;
+  }
+  const parsed = HookConfig.safeParse(raw);
+  if (!parsed.success) throw new GithubAppError("GitHub's answer was not what was expected.", 0);
+  return parsed.data.url || null;
+}
+
+/** Changes where GitHub sends the App's deliveries. Its webhook secret is left as it is. Throws GithubAppError. */
+export async function setAppHookUrl(url: string, deps: AppDeps = defaultDeps): Promise<void> {
+  await call(deps, `${API}/app/hook/config`, { method: "PATCH", headers: headers(configuredAppJwt(deps), true), body: JSON.stringify({ url, content_type: "json" }) }, (status) =>
+    status === 401 ? BAD_CREDENTIALS : `GitHub answered with status ${status} while changing the App's webhook.`,
+  );
+}
+
 /**
  * Installation tokens for repositories, minted on demand and kept in memory only: never stored, never logged. One
  * token per repository (the App's installation may cover more), limited to the permissions the builds need.
@@ -238,15 +274,7 @@ async function pages<T>(fetchPage: (page: number) => Promise<T[]>, limit: number
 
 /** Reads the App's installations and their repositories from GitHub, with tokens that live only inside this call. */
 async function readInstallations(deps: AppDeps): Promise<InstallationOverview> {
-  const credentials = deps.credentials();
-  if (!credentials) throw new GithubAppError("The GitHub App is not configured in this dashboard.", 0);
-  let jwt: string;
-  try {
-    jwt = signAppJwt(credentials.appId, credentials.privateKey, Math.floor(deps.now() / 1000));
-  } catch (err) {
-    throw new GithubAppError(err instanceof Error ? err.message : "The App's private key cannot be used.", 0);
-  }
-
+  const jwt = configuredAppJwt(deps);
   const unexpected = () => new GithubAppError("GitHub's answer was not what was expected.", 0);
   const listed = await pages(async (page) => {
     const raw = await call(deps, `${API}/app/installations?per_page=${PAGE}&page=${page}`, { headers: headers(jwt) }, (status) =>

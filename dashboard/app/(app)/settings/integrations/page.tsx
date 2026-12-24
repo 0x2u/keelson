@@ -14,9 +14,9 @@ import { MetaItem, PageBody, PageHeader, Section } from "@/components/ui/page";
 import { listZones } from "@/lib/cloudflare";
 import { CloudflareError } from "@/lib/cloudflare-core";
 import { publicUrl, secureCookies, trustProxy } from "@/lib/env";
-import { GithubAppError, installationOverview, invalidateInstalledRepos } from "@/lib/github-app";
+import { GithubAppError, appHookUrl, installationOverview, invalidateInstalledRepos } from "@/lib/github-app";
 import { connectBase } from "@/lib/github-connect";
-import { FAILURES, isFailureCode } from "@/lib/github-connect-core";
+import { FAILURES, isFailureCode, staleHook, type StaleHook } from "@/lib/github-connect-core";
 import { webhookUrl } from "@/lib/github-webhook-core";
 import { cloudflareSummary, cloudflareToken, githubAppSummary, githubConnection, webhookSecretSince } from "@/lib/integrations";
 
@@ -44,13 +44,18 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const app = githubAppSummary();
   let installations: InstallationsView | null = null;
   let error: string | null = null;
+  let hook: StaleHook | null = null;
+  const base = connectBase();
   if (app) {
+    // A webhook that cannot be read is not reported on its own: the installations are read with the same credentials.
+    const held = base.ok ? appHookUrl().catch(() => null) : null;
     try {
       const overview = await installationOverview();
       installations = { installations: overview.installations, accounts: overview.accounts, repos: overview.repos.map((r) => ({ fullName: r.fullName, private: r.private })), truncated: overview.truncated, warnings: overview.warnings };
     } catch (err) {
       error = err instanceof GithubAppError ? err.message : "Could not ask GitHub about the installations.";
     }
+    if (base.ok) hook = staleHook(await held, base.origin);
   }
   const cloudflare = cloudflareSummary();
   let zones: CloudflareZones | null = null;
@@ -64,7 +69,6 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       zonesError = err instanceof CloudflareError ? err.message : "Could not ask Cloudflare for the zones.";
     }
   }
-  const base = connectBase();
   const secretSince = webhookSecretSince();
   const token = githubConnection();
   const githubReady = app !== null && installations !== null && installations.installations > 0;
@@ -116,6 +120,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
             app={app ? { appId: app.appId, slug: app.slug, name: app.name, owner: app.owner } : null}
             installations={installations}
             error={error}
+            staleHook={hook}
             publicUrlProblem={base.ok ? null : base.error}
             replacing={app !== null}
           />

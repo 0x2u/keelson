@@ -12,6 +12,7 @@ import {
   isOrgLogin,
   manifestFormAction,
   publicBase,
+  staleHook,
   validAppName,
 } from "@/lib/github-connect-core";
 
@@ -83,6 +84,21 @@ describe("addresses on GitHub", () => {
     expect(installationSettingsUrl({ id: 7, login: "../x", type: "Organization" })).toBeNull();
     expect(installationSettingsUrl({ id: 0, login: "me", type: "User" })).toBeNull();
     expect(appSettingsUrl("../x", null)).toBeNull();
+  });
+});
+
+describe("the webhook address GitHub holds", () => {
+  const origin = "https://keelson.example.com";
+  it("is stale when it is another one than this dashboard's", () => {
+    const expected = `${origin}/api/webhooks/github`;
+    expect(staleHook("https://old.example.com/api/webhooks/github", origin)).toEqual({ held: "https://old.example.com/api/webhooks/github", expected });
+    expect(staleHook("not a url", origin)).toEqual({ held: "not a url", expected });
+    expect(staleHook(expected, origin)).toBeNull();
+    expect(staleHook("https://KEELSON.example.com:443/api/webhooks/github", origin)).toBeNull();
+  });
+  it("is not judged without an address, nor from a development machine GitHub cannot call", () => {
+    expect(staleHook(null, origin)).toBeNull();
+    expect(staleHook("https://old.example.com/api/webhooks/github", "http://localhost:3000")).toBeNull();
   });
 });
 

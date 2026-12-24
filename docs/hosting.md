@@ -234,6 +234,8 @@ The manifest asks for a **private** App (installable only by its owner) with the
 
 Connecting again while an App exists replaces it, and the old App's webhooks stop working at once (it stays on GitHub, so delete it there). *Disconnect* deletes the stored key. This dashboard uses github.com: GitHub Enterprise Server is not supported.
 
+**When the dashboard moves to another address.** The App keeps the webhook address of the day it was created, so after a change of `KEELSON_PUBLIC_URL` (or *Settings, Address*) GitHub still calls the old one and pushes deploy nothing. The page compares the two, warns *Pushes do not reach this dashboard* and *Send them here* changes the address on GitHub; the webhook secret stays the same. Pushes made in the meantime are not replayed. An App calls one address only, so two dashboards cannot share one. The setup URL (where GitHub returns after an installation) cannot be changed by the dashboard: edit it in the App's settings on GitHub.
+
 **The callback and the session cookie.** The session cookie is `SameSite=Strict`, so the redirect back from github.com carries none. The dashboard bounces through a small page of its own to get the cookie back before it requires the session. That is why `/api/github/app/callback` is let through the proxy's session redirect and checks the session itself.
 
 **Without the App.** The same page, folded under *Advanced / manual setup*, takes a **personal access token** (fine-grained, read-only on Contents, Actions and Metadata) so the dashboard can read repositories when no App is set up, and lets you enter an App you created yourself (App ID and private key). The token is checked against GitHub before it is saved and only used from the dashboard's server.

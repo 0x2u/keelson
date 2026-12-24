@@ -3,8 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/auth/store";
 import { GithubError, githubAccount, githubBranches } from "@/lib/github";
-import { GithubAppError, githubAppSlug, installationToken, installationTokens, invalidateInstalledRepos } from "@/lib/github-app";
+import { GithubAppError, appHookUrl, githubAppSlug, installationToken, installationTokens, invalidateInstalledRepos, setAppHookUrl } from "@/lib/github-app";
 import { isAppId, isAppSlug, parsePrivateKey } from "@/lib/github-app-core";
+import { connectBase } from "@/lib/github-connect";
+import { staleHook } from "@/lib/github-connect-core";
 import { parseRepo } from "@/lib/github-core";
 import {
   githubAppSummary,
@@ -128,6 +130,24 @@ export async function removeGithubAppAction(): Promise<void> {
   invalidateInstalledRepos();
   if (had) await record("github_app_removed", `App ${had.appId}`);
   revalidatePath("/", "layout");
+}
+
+/** Makes GitHub send the App's deliveries to the address this dashboard is served at now (KEELSON_PUBLIC_URL, never one from the request). */
+export async function moveGithubHookAction(): Promise<GithubState> {
+  await requireSession();
+  const base = connectBase();
+  if (!base.ok) return { error: base.error };
+  try {
+    const stale = staleHook(await appHookUrl(), base.origin);
+    if (stale) {
+      await setAppHookUrl(stale.expected);
+      await record("github_app_hook_moved", `from ${stale.held} to ${stale.expected}`);
+    }
+  } catch (err) {
+    return { error: describe(err) };
+  }
+  revalidatePath("/settings/integrations");
+  return { ok: true };
 }
 
 export interface WebhookSecretState {

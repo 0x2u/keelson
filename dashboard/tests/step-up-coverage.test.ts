@@ -123,6 +123,7 @@ const NO_UNLOCK: Record<string, string> = {
   "inbox-actions.ts:markAllReadAction": "moves this operator's read cursor in the dashboard's database: nothing on a server or in its configuration changes",
   "inbox-actions.ts:markReadAction": "marks one notification read: the dashboard's own bookkeeping",
   "inbox-actions.ts:dismissAction": "puts a setup suggestion away: the dashboard's own bookkeeping",
+  "github-actions.ts:moveGithubHookAction": "points the App's webhook at this dashboard's own configured address (KEELSON_PUBLIC_URL), never one from the request; deliveries are still believed by their signature only",
   "github-actions.ts:connectGithubAction": "the personal token only reads repositories, commits and CI runs; deliveries are believed by the webhook secret and the App",
   "connections-actions.ts:testConnectionAction": "a Telegram getMe or a signed test event to the address the connection already holds: nothing is written",
   "notifications-actions.ts:setThresholdsAction": "the events and thresholds that raise an alert, not where alerts go: the step-up policy says the events that alert never need it (the channels are guarded in setChannelsAction)",

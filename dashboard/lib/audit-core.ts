@@ -345,6 +345,7 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   github_disconnected: event("GitHub disconnected", "warning", "change", "Disconnected GitHub"),
   github_app_saved: event("GitHub App saved", "info", "change", (d) => (d === "" ? "Saved a GitHub App" : `Saved ${d}`)),
   github_app_removed: event("GitHub App removed", "warning", "change", (d) => (d === "" ? "Removed the GitHub App" : `Removed ${d}`)),
+  github_app_hook_moved: event("GitHub webhook moved", "warning", "change", (d) => (d === "" ? "Moved the webhook of the GitHub App" : `Moved the webhook of the GitHub App ${d}`)),
   github_app_connect_started: event("GitHub App setup started", "info", "change", (d) => (d === "" ? "Started creating a GitHub App" : `Started creating a GitHub App (${d})`)),
   github_app_created: event("GitHub App created", "info", "change", (d) => (d === "" ? "Created a GitHub App" : `Created ${d}`)),
   github_app_connect_failed: event("GitHub App setup failed", "danger", "change", (d) => (d === "" ? "Creating the GitHub App failed" : `Creating the GitHub App failed: ${d}`)),

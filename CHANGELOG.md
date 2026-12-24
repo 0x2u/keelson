@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **A GitHub App that calls an old address is noticed and repaired.** The App keeps the webhook address the dashboard had when it was created: after a move to another domain, pushes stopped deploying with no sign of it. *Settings, Integrations* now says *Pushes do not reach this dashboard* and *Send them here* changes the address on GitHub, with the same webhook secret.
+
 ### Fixed
 - **The log of a deployment follows its newest line.** It stayed where it was and every new line had to be scrolled to. It now stays at the bottom while the deployment runs, stops following when you scroll up, and follows again when you go back down or press *Jump to latest*. Steps no longer fold while you read them and the log keeps its place when the deployment ends. Colour codes written by build tools are no longer shown as `[32m`, and a long log opens faster.
 - The live logs of a container no longer stop following once they hold 5,000 lines.
