@@ -27,6 +27,7 @@ const endpointOf = (request: string): string => {
 const notCaptured: Record<string, string> = {
   "GET /v2/services/{ref}/live": "reads the live database, which the capture does not run",
   "GET /v2/services/{ref}/explore": "reads the live database, which the capture does not run",
+  "GET /v2/services/{ref}/logs/past/{id}": "needs a container that a deployment replaced, and the capture deploys one version that serves (the agent's own test checks its type)",
   "GET /v2/connections/{type}/{name}/fingerprint": "needs the stored secrets of a connection",
 };
 

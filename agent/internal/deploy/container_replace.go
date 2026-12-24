@@ -44,7 +44,7 @@ func (c *containerActivator) activateReplace(ctx context.Context, r *Run) (Undo,
 
 	if _, err := e.eng.Inspect(hctx, prev); err == nil {
 		r.Log.Warn("removing stale container %s", prev)
-		if err := e.eng.Remove(hctx, prev); err != nil && !docker.IsNotFound(err) {
+		if err := e.discard(hctx, r.Ref, prev); err != nil && !docker.IsNotFound(err) {
 			return nil, fmt.Errorf("remove stale %s: %w", prev, err)
 		}
 	} else if !docker.IsNotFound(err) {
@@ -140,7 +140,7 @@ func (u *replaceUndo) revert(ctx context.Context, cause error, beforeServing boo
 	e.recordOutput(r.ID, u.name) // before the container goes: its output is the cause
 	if !u.hadOld {
 		if beforeServing {
-			if u.c.removeContainer(cctx, r.Log, u.name, int(r.Container().Run.Stop().Seconds())) {
+			if u.c.removeContainer(cctx, r.Ref, r.Log, u.name, int(r.Container().Run.Stop().Seconds())) {
 				r.rolloutMoved(apitypes.RolloutNewRemoved, 0, "")
 			}
 			return store.StatusFailed, cause
@@ -148,7 +148,7 @@ func (u *replaceUndo) revert(ctx context.Context, cause error, beforeServing boo
 		r.Log.Warn("nothing was serving before this version, so there is no previous version to go back to: %s stays", u.name)
 		return store.StatusFailed, fmt.Errorf("the new version failed and nothing was serving before it: %w", cause)
 	}
-	if err := e.eng.Remove(cctx, u.name); err != nil && !docker.IsNotFound(err) {
+	if err := e.discard(cctx, r.Ref, u.name); err != nil && !docker.IsNotFound(err) {
 		r.Log.Warn("could not remove failed container %s: %v", u.name, err)
 	} else {
 		r.rolloutMoved(apitypes.RolloutNewRemoved, 0, "")
@@ -175,7 +175,7 @@ func (u *replaceUndo) Commit(ctx context.Context) error {
 	}
 	var err error
 	if u.hadOld {
-		if rerr := e.eng.Remove(ctx, u.prev); rerr != nil && !docker.IsNotFound(rerr) {
+		if rerr := e.discard(ctx, r.Ref, u.prev); rerr != nil && !docker.IsNotFound(rerr) {
 			err = fmt.Errorf("remove %s: %w", u.prev, rerr)
 		}
 	}

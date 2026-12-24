@@ -1,30 +1,22 @@
 "use client";
 
-import { ArrowDownIcon, ClockIcon, CopyIcon, DownloadIcon, PauseIcon, PlayIcon, RotateCwIcon, SearchIcon, Trash2Icon, WrapTextIcon } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { toast } from "sonner";
+import { ArrowDownIcon, ClockIcon, PauseIcon, PlayIcon, RotateCwIcon, SearchIcon, Trash2Icon, WrapTextIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFollow } from "@/components/kit/follow";
 import { StreamState, streamView, useEventStream, usePageVisible } from "@/components/kit/live";
+import { LogActions, LogRowLine, highlight, type LogRow } from "@/components/service/log-lines";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/form";
 import { Tooltip } from "@/components/ui/overlay";
 import type { LogLine } from "@/contract/types";
 import { stripAnsi } from "@/lib/ansi-core";
-import { cn } from "@/lib/utils";
 
 /** Lines kept in memory: the oldest are dropped beyond this, and the viewer says so. */
 const MAX_LINES = 5000;
 const FLUSH_MS = 100;
 const EVENTS = ["log", "end", "error"] as const;
 const TERMINAL = ["end"] as const;
-
-interface LogRow {
-  id: number;
-  time: string;
-  stderr: boolean;
-  text: string;
-}
 
 interface Buffer {
   rows: LogRow[];
@@ -41,33 +33,6 @@ function isLogLine(data: unknown): data is LogLine {
 function errorMessage(data: unknown): string | undefined {
   return typeof data === "object" && data !== null && "error" in data && typeof data.error === "string" ? data.error : undefined;
 }
-
-const plainText = (row: LogRow): string => `${row.time ? `${row.time} ` : ""}${row.stderr ? "[stderr] " : ""}${row.text}`;
-
-const Row = memo(function Row({ row, pattern, wrap, timestamps }: { row: LogRow; pattern: RegExp | null; wrap: boolean; timestamps: boolean }) {
-  const parts = pattern ? row.text.split(pattern) : [row.text];
-  return (
-    <div className={cn("flex gap-3 rounded-sm px-1 hover:bg-white/[0.04]", !wrap && "w-max min-w-full", row.stderr && "bg-[#f5b74f]/[0.06]")}>
-      {timestamps && (
-        <span className="shrink-0 text-[#6b7280] select-none" title={row.time}>
-          {row.time ? row.time.slice(11, 23) : "\u00a0".repeat(12)}
-        </span>
-      )}
-      <span className={cn(wrap ? "break-all whitespace-pre-wrap" : "whitespace-pre", row.stderr ? "text-[#f5c46b]" : "text-[#d4d7de]")}>
-        {row.stderr && <span className="sr-only">stderr: </span>}
-        {parts.map((part, i) =>
-          i % 2 === 1 ? (
-            <mark key={i} className="rounded-[3px] bg-[#7c6cf2]/45 px-px text-white">
-              {part}
-            </mark>
-          ) : (
-            part
-          ),
-        )}
-      </span>
-    </div>
-  );
-});
 
 /** A toolbar toggle: pressed or not, the label hidden on narrow screens and kept for screen readers. */
 function Toggle({ on, onClick, icon, label }: { on: boolean; onClick: () => void; icon: ReactNode; label: string }) {
@@ -169,7 +134,7 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
     const lowered = needle.toLowerCase();
     return lowered ? buffer.rows.filter((r) => r.text.toLowerCase().includes(lowered)) : buffer.rows;
   }, [buffer.rows, needle]);
-  const pattern = useMemo(() => (needle ? new RegExp(`(${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "i") : null), [needle]);
+  const pattern = useMemo(() => highlight(needle), [needle]);
 
   function clear() {
     pending.current = [];
@@ -186,26 +151,6 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
     setStreamError(undefined);
     setFollow(true);
     reconnect();
-  }
-
-  async function copyAll() {
-    try {
-      await navigator.clipboard.writeText(shown.map(plainText).join("\n"));
-      toast.success(`Copied ${shown.length} ${shown.length === 1 ? "line" : "lines"}`);
-    } catch {
-      toast.error("Could not copy: the browser refused clipboard access");
-    }
-  }
-
-  function download() {
-    const blob = new Blob([shown.map(plainText).join("\n"), "\n"], { type: "text/plain" });
-    const href = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = href;
-    link.download = `${name.replace(/[^\w.@-]+/g, "-")}-logs.txt`;
-    link.click();
-    URL.revokeObjectURL(href);
-    toast.success(`Downloaded ${shown.length} ${shown.length === 1 ? "line" : "lines"} as ${link.download}`);
   }
 
   const view = streamView(status, reconnecting, visible);
@@ -244,16 +189,7 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
               <Trash2Icon />
             </Button>
           </Tooltip>
-          <Tooltip content="Copy the shown lines">
-            <Button type="button" size="icon-xs" variant="ghost" onClick={copyAll} disabled={shown.length === 0} aria-label="Copy the shown lines">
-              <CopyIcon />
-            </Button>
-          </Tooltip>
-          <Tooltip content="Download the shown lines">
-            <Button type="button" size="icon-xs" variant="ghost" onClick={download} disabled={shown.length === 0} aria-label="Download the shown lines as a text file">
-              <DownloadIcon />
-            </Button>
-          </Tooltip>
+          <LogActions rows={shown} name={name} />
         </div>
       </div>
       {lost && streamError && (
@@ -279,7 +215,7 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
           {shown.length === 0 ? (
             <p className="px-1 text-[#8b90a0]">{!empty ? "No line matches the filter." : status === "connecting" || reconnecting ? "Waiting for logs…" : "This container has written no logs."}</p>
           ) : (
-            shown.map((row) => <Row key={row.id} row={row} pattern={pattern} wrap={wrap} timestamps={timestamps} />)
+            shown.map((row) => <LogRowLine key={row.id} row={row} pattern={pattern} wrap={wrap} timestamps={timestamps} />)
           )}
         </div>
         {!follow && (

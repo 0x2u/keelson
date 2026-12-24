@@ -204,6 +204,8 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 | `GET /v2/projects/{project}/services?env=&kind=` | read | The services of a project, one per environment. |
 | `GET /v2/services/{ref}` | read | One service of an environment: computed state, what serves, what is stale, its last deployment. |
 | `GET /v2/services/{ref}/logs` | read | The container's log (SSE). |
+| `GET /v2/services/{ref}/logs/past` | read | The logs of the containers that are gone, newest first: `{id, container, version, deployment_id, ended_at, from, to, lines, bytes, truncated}`. |
+| `GET /v2/services/{ref}/logs/past/{id}?q=&stream=&limit=` | read | The newest lines of one past log that contain `q` (whatever the case), oldest first, with `matched`, how many do in all. `limit` is 1000 by default, 5000 at most. |
 | `GET /v2/services/{ref}/stats?range=` | read | The recorded resource history. |
 | `GET /v2/services/{ref}/stats/stream` | read | Live resource readings (SSE). |
 | `GET /v2/services/{ref}/availability?range=` | read | How much of the window the service was up, and its incidents. |

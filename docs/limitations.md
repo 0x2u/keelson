@@ -82,7 +82,8 @@ Not tested on real servers:
 - Metric gates (`run.analysis`) ask the instant query API of a Prometheus-compatible server, once per interval, with no credentials (put a local proxy in front for one that needs them). They judge numbers, not traffic, so the metric is only as good as your labels at telling the new container from the old one. The gate against a real Prometheus is tested; Mimir, VictoriaMetrics and Thanos are assumed to answer the same API and have not been tried.
 - A canary (`run.canary`, see [Deployments](reference/deployments.md)) uses fixed steps: there is no way to pause, promote early or abort one, and no automatic choice of the percentage from a metric. The share is of visitors that accept cookies; a client without one is drawn at every request. A visitor is drawn again at each step, and a page loaded at the end of one step can ask for its assets at the next: as with any switch, a hashed asset of the previous version is not served by the new one.
 - A stopped service (`enabled: false`) is not special to what calls it: its scheduled jobs that call it fail like any job whose target is down, and its domains answer `503`. There is no timed stop and no automatic start, and a stopped service is not counted in the availability record as an outage.
-- Tabs that stay open across a switch do not get the previous version's static assets. A container's logs go away with the container at each switch.
+- Tabs that stay open across a switch do not get the previous version's static assets.
+- Past logs are copied when the agent removes a container. The log of one removed by hand (`docker rm`), or that the engine had already rotated away (`run.log`), is not kept. A search looks in one past log at a time.
 - A deployment of an image without a `HEALTHCHECK` waits the `stable_after` delay (about 10 s) at the switch step.
 - The agent's schema upgrade only goes forward. The database is copied first, and an older agent refuses a newer schema.
 

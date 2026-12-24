@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 - **A GitHub App that calls an old address is noticed and repaired.** The App keeps the webhook address the dashboard had when it was created: after a move to another domain, pushes stopped deploying with no sign of it. *Settings, Integrations* now says *Pushes do not reach this dashboard* and *Send them here* changes the address on GitHub, with the same webhook secret.
+- **The log of a container is kept when a deployment replaces it.** It used to go away with the container, and with it what the previous version said before it was replaced, or why a new one failed. The agent now copies it, compressed, to its data directory first, and a service has a *Past logs* tab that opens and searches it. Logs stay for `platform.retention.logs` (30 days by default), at most 50 per service and environment. `GET /v2/services/{ref}/logs/past` is the API. It starts once the server's agent is updated.
 - **Requests, errors and latency of every site in Prometheus.** `GET /v2/metrics` now has `keelson_http_requests_total`, `keelson_http_request_duration_seconds` (a histogram) and `keelson_http_response_bytes_total` per host, counted from the proxy's access log with nothing to add to the application, and `keelson_service_cpu_cores` and `keelson_service_memory_bytes` per service. The example alert rules gain three: too many errors, slow answers, access log not read.
 
 ### Fixed

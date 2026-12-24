@@ -22,6 +22,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
+	"github.com/0x2u/keelson/agent/internal/pastlogs"
 	"github.com/0x2u/keelson/agent/internal/postgres"
 	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
@@ -61,6 +62,7 @@ type stack struct {
 	pg       *postgres.Manager
 	notifier *notify.Service
 	traffic  *traffic.Recorder
+	pastLogs *pastlogs.Store
 	conns    connections
 
 	// hasProxy says the engine drives a proxy: the platform.proxy section is in the server file in force. A change of the
@@ -175,9 +177,10 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 		return s, fmt.Errorf("sweep the containers of interrupted steps: %w", err)
 	}
 
+	s.pastLogs = pastlogs.New(filepath.Join(c.dataDir, "logs"))
 	s.engine = deploy.New(deploy.Options{
 		Docker: s.admin, Store: s.st, Secrets: s.sec, Steps: runner, Proxy: driver, Builder: s.builder, Workspaces: workspaces,
-		Registries: regs, Databases: seam, Emitter: s.notifier, DataDir: c.dataDir, Log: c.log, Server: cfg.Server.Name,
+		Registries: regs, Databases: seam, Emitter: s.notifier, PastLogs: s.pastLogs, DataDir: c.dataDir, Log: c.log, Server: cfg.Server.Name,
 	}, cfg)
 	s.engine.SetDatabaseEnsurer(seam)
 	source.eng.Store(s.engine)
@@ -301,6 +304,11 @@ func (s *stack) pruneLoop(ctx context.Context) {
 		} else if err == nil && res != (store.PruneResult{}) {
 			s.log.Info("pruned the history", "deployments", res.Deployments, "events", res.Events, "job_runs", res.JobRuns, "stats", res.Stats, "server_events", res.ServerEvents, "traffic", res.Traffic)
 		}
+		if n, err := s.pastLogs.Prune(p.Logs); err != nil {
+			s.log.Warn("could not prune the past logs", "err", err)
+		} else if n > 0 {
+			s.log.Info("pruned the past logs", "logs", n)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -322,7 +330,7 @@ func (s *stack) apiDeps() api.Deps {
 	return api.Deps{
 		Version: s.cfg.version, Logger: s.log, DataDir: s.cfg.dataDir, DeploySecret: s.cfg.secret,
 		Store: s.st, Config: s.mgr, Secrets: s.sec,
-		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic,
+		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, PastLogs: s.pastLogs,
 		OnConnectionsChanged: s.reloadConnections,
 		ProbeConnection:      probeConnection(s.conns, &http.Client{Timeout: probeTimeout}),
 	}

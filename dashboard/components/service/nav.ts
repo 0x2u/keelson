@@ -2,7 +2,7 @@ import type { ServiceKind } from "@/contract/types";
 import { ICONS } from "@/components/ui/icons";
 import { projectHref } from "@/lib/nav-core";
 
-export type ServiceTab = "overview" | "configuration";
+export type ServiceTab = "overview" | "logs" | "configuration";
 
 /**
  * A tab of a service in an environment: the same query as `serviceHref` (`?env=`), on the tab's own route. `?server=` is kept when
@@ -10,7 +10,7 @@ export type ServiceTab = "overview" | "configuration";
  */
 export function serviceTabHref(ref: { project: string; service: string; env: string }, tab: ServiceTab, server?: string): string {
   const enc = encodeURIComponent;
-  const base = `${projectHref(ref.project)}/services/${enc(ref.service)}${tab === "configuration" ? "/configuration" : ""}`;
+  const base = `${projectHref(ref.project)}/services/${enc(ref.service)}${tab === "overview" ? "" : `/${tab}`}`;
   return `${base}?env=${enc(ref.env)}${server ? `&server=${enc(server)}` : ""}`;
 }
 

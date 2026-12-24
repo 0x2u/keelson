@@ -18,6 +18,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
+	"github.com/0x2u/keelson/agent/internal/pastlogs"
 	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/steps"
@@ -575,6 +576,8 @@ type rig struct {
 	bd  *fakeBuilder
 	em  *recordingEmitter
 	cfg *model.Config
+	// past is where the logs of removed containers go.
+	past *pastlogs.Store
 }
 
 // A project with one routed service whose health check is the container staying up, and whose soak and drain are short.
@@ -629,8 +632,9 @@ func newRig(t *testing.T, project string) *rig {
 	}
 	r := &rig{t: t, st: st, dk: newFakeDocker(), px: &fakeProxy{}, sr: &fakeSteps{fail: map[string]error{}, hold: map[string]chan struct{}{}, entered: make(chan string, 16)}, em: &recordingEmitter{}, cfg: loadConfig(t, project)}
 	r.bd = &fakeBuilder{dk: r.dk}
+	r.past = pastlogs.New(filepath.Join(dir, "logs"))
 	r.e = New(Options{
-		Docker: r.dk, Store: st, Secrets: sec, Steps: r.sr, Proxy: r.px, Builder: r.bd, Emitter: r.em,
+		Docker: r.dk, PastLogs: r.past, Store: st, Secrets: sec, Steps: r.sr, Proxy: r.px, Builder: r.bd, Emitter: r.em,
 		DataDir: dir, Log: engineTestLog(), Server: "node-a",
 	}, r.cfg)
 	r.e.PollEvery = time.Millisecond

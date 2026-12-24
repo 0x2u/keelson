@@ -271,6 +271,20 @@ export const endpoints = {
     stream: true,
     summary: 'The container\'s log: the tail, then the new lines.',
   },
+  'GET /v2/services/{ref}/logs/past': {
+    method: 'GET',
+    path: '/v2/services/{ref}/logs/past',
+    auth: 'read',
+    stream: false,
+    summary: 'The logs of the containers that deployments replaced, newest first.',
+  },
+  'GET /v2/services/{ref}/logs/past/{id}': {
+    method: 'GET',
+    path: '/v2/services/{ref}/logs/past/{id}',
+    auth: 'read',
+    stream: false,
+    summary: 'Lines of one past log, searched.',
+  },
   'GET /v2/services/{ref}/stats': {
     method: 'GET',
     path: '/v2/services/{ref}/stats',
@@ -680,6 +694,8 @@ export interface EndpointTypes {
   'GET /v2/projects/{project}/services': { query: T.ServicesQuery; request: undefined; response: T.Page<T.ServiceView> };
   'GET /v2/services/{ref}': { query: undefined; request: undefined; response: T.ServiceView };
   'GET /v2/services/{ref}/logs': { query: T.LogsQuery; request: undefined; response: T.LogLine };
+  'GET /v2/services/{ref}/logs/past': { query: undefined; request: undefined; response: T.PastLogs };
+  'GET /v2/services/{ref}/logs/past/{id}': { query: T.PastLogQuery; request: undefined; response: T.PastLogLines };
   'GET /v2/services/{ref}/stats': { query: T.StatsQuery; request: undefined; response: T.StatsHistory };
   'GET /v2/services/{ref}/stats/stream': { query: undefined; request: undefined; response: T.StatsSample };
   'GET /v2/services/{ref}/availability': { query: T.AvailabilityQuery; request: undefined; response: T.Availability };

@@ -382,6 +382,9 @@ func (e *Engine) destroyEnv(ctx context.Context, row store.Environment) error {
 			return err
 		}
 	}
+	for ref := range refs {
+		e.forgetLogs(ref)
+	}
 	if err := e.st.DeleteEnvironment(ctx, row.Project, row.Name); err != nil {
 		return err
 	}

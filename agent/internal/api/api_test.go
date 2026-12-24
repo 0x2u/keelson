@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
+	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/pastlogs"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -180,6 +182,12 @@ func TestEveryGETAnswersWithItsDeclaredType(t *testing.T) {
 	if a := r.sign("PUT", "/v2/connections/telegram/ops", apitypes.ConnectionPut{Secrets: map[string]string{"token": "T"}}); a.status != 200 {
 		t.Fatalf("%d %s", a.status, a.body)
 	}
+	// And a service whose container was replaced has a past log.
+	if err := r.deps.PastLogs.(*pastlogs.Store).Keep(context.Background(), webRef, pastlogs.Log{Container: "shop-web-1"}, func(_ context.Context, _ int, fn func(docker.LogLine) error) error {
+		return fn(docker.LogLine{Time: time.Now(), Stream: "stdout", Line: "listening"})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	seen := 0
 	for _, e := range apitypes.Endpoints {
 		if e.Method != http.MethodGet || e.Stream || e.Auth == apitypes.AuthPublic || e.RawResponse != "" {
@@ -191,6 +199,10 @@ func TestEveryGETAnswersWithItsDeclaredType(t *testing.T) {
 			var vs apitypes.Page[apitypes.ConfigVersion]
 			r.get(path[:i+len("/versions")]).decode(t, &vs)
 			path = path[:i+len("/versions/")] + itoa(vs.Items[0].ID)
+		}
+		if strings.HasSuffix(e.Path, "/logs/past/{id}") {
+			past, _ := r.deps.PastLogs.List(webRef)
+			path = strings.TrimSuffix(path, ids[0]) + past[0].ID
 		}
 		a := r.get(path)
 		if a.status != 200 {

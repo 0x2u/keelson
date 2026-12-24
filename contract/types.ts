@@ -1328,6 +1328,49 @@ export interface PageQuery {
   limit?: number;
 }
 
+/** PastLog is the log of a container of the service that a deployment replaced: the agent copies it before the container, and its log with it, is removed. */
+export interface PastLog {
+  id: string;
+  container: string;
+  /** Version is the image the container ran. */
+  version?: string;
+  /** DeploymentID is the deployment that created the container; absent for a container adopted in place. */
+  deployment_id?: string;
+  /** EndedAt is when the container was removed. */
+  ended_at: string;
+  /** From and To are the times of the first and the last line kept. */
+  from?: string;
+  to?: string;
+  /** Lines is how many lines are kept, Bytes the room they take on the server, compressed. */
+  lines: number;
+  bytes: number;
+  /** Truncated says that the oldest lines, or the end of very long ones, were left out. */
+  truncated: boolean;
+}
+
+/** PastLogLines is GET /v2/services/{ref}/logs/past/{id}: lines of one past log, oldest first. */
+export interface PastLogLines {
+  log: PastLog;
+  lines: LogLine[];
+  /** Matched is how many lines of the log match the query: more than Lines holds when the limit (or 4 MiB of text) cut it. */
+  matched: number;
+}
+
+/** PastLogQuery is the query of GET /v2/services/{ref}/logs/past/{id}. */
+export interface PastLogQuery {
+  /** Q keeps the lines that contain it, whatever the case. */
+  q?: string;
+  /** Stream keeps one stream; both when absent. */
+  stream?: LogStream;
+  /** Limit is how many lines to answer with at most, the newest that match; 1000 when absent, at most 5000. */
+  limit?: number;
+}
+
+/** PastLogs is GET /v2/services/{ref}/logs/past: the logs kept of the service, newest first. They stay for platform.retention.logs, and at most 50 of them. */
+export interface PastLogs {
+  items: PastLog[];
+}
+
 /** PathRuleView sends one path prefix of a route to services. */
 export interface PathRuleView {
   path: string;

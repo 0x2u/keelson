@@ -72,11 +72,11 @@ The current screens work but are not good enough for a product used daily. A red
 
 ## 1. Logs and observability
 
-Gaps today: container logs disappear with the container at each switch; no search; no network and restart metrics per container, no histograms of the agent's own work; no disk trend.
+Gaps today: no search across the logs of a service, nor by level; no network and restart metrics per container, no histograms of the agent's own work; no disk trend.
 
 | Item | Detail |
 |---|---|
-| Persistent logs | Keep each service's logs across deployments with size and age retention; search, filter by level and by deployment; live tail in the dashboard |
+| Persistent logs | *Shipped*: the log of every container a deployment replaces is kept, with size and age retention, and searched from the *Past logs* tab. Still to do: search across the logs of a service and filter by level |
 | Log shipping | Forward to Loki, OTLP, syslog or a file, per service or per server, with labels `project`, `environment`, `service`, `server`, `version` |
 | Structured fields | Parse JSON lines, show fields, link a line to the deployment that was serving |
 | Proxy metrics | *Shipped*: `keelson_http_*` in `/v2/metrics`, requests, errors and latency histograms per host, from Caddy's access log (which Caddy rotates), with alert rules |
@@ -140,7 +140,7 @@ Gaps today: no watching of base images or tags; updating an agent is a command; 
 ## Suggested order
 
 0. A read-only health page per server: disk, pending operating system updates and reboot-required, SSH and firewall settings, unused images, certificates. It is the Host audit and Host updates reports below, and it comes with the image findings of the next step, because both answer the same question: what needs attention on this machine.
-1. Persistent logs and the proxy RED metrics, because every later feature (SLOs, canary decisions, incident timelines) reads them.
+1. *Shipped*: persistent logs and the proxy RED metrics, because every later feature (SLOs, canary decisions, incident timelines) reads them.
 2. Image scanning and the findings page with acknowledge and mute, then the deployment policy gate.
 3. Image update watch with notify-only, then automatic updates inside a window using the existing canary and rollback.
 4. Audit trail shipping, roles and single sign-on.
