@@ -3,7 +3,7 @@
 import { PencilIcon, SlidersHorizontalIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { Disclosure } from "@/components/connections/parts";
+import { Disclosure } from "@/components/ui/disclosure";
 import { GatedButton } from "@/components/kit/actions";
 import { ServerStatusBadge } from "@/components/kit/status";
 import { ChannelChips } from "@/components/notifications/ChannelChips";

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ResourcesSection, ResourcesWithHistory } from "@/components/servers/ServerHealth";
-import { DeploymentsSection, ProxySection, ServicesSection, StatusSection } from "@/components/servers/ServerOverview";
+import { ProxySection, ServicesSection, StatusSection } from "@/components/servers/ServerOverview";
 import { PageBody } from "@/components/ui/page";
 import { canRunServices } from "@/lib/machine-core";
 import { entityMetadata } from "@/lib/metadata";
@@ -15,7 +15,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /**
  * The overview, short: the verdict when the agent does not answer, the resources now (their last day streams in from the
- * agent), the services placed here (each says why when it is not fine), the latest three deployments and the proxy in a line.
+ * agent), the services placed here (each says why when it is not fine), and the proxy when something about it is wrong.
  */
 export default async function ServerOverviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -34,7 +34,6 @@ export default async function ServerOverviewPage({ params }: { params: Promise<{
         <ResourcesSection snapshot={snapshot} />
       )}
       {!machine && <ServicesSection snapshot={snapshot} />}
-      {!machine && <DeploymentsSection snapshot={snapshot} />}
       {!machine && <ProxySection snapshot={snapshot} />}
     </PageBody>
   );

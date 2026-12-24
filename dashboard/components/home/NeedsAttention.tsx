@@ -1,11 +1,9 @@
 import { ChevronRightIcon, CircleAlertIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
-import Link from "next/link";
 import { WithCode } from "@/components/kit/inline-code";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { RowLink } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/time";
 import type { AttentionItem, Severity } from "@/lib/attention-core";
-import { serverHref } from "@/lib/nav-core";
 import { cn } from "@/lib/utils";
 
 const SEVERITY: Record<Severity, { label: string; Icon: typeof InfoIcon; text: string }> = {
@@ -27,20 +25,10 @@ export function splitMessage(message: string): { what: string; why?: string } {
 }
 
 /**
- * Everything that needs a look, most urgent first (lib/attention-core): the severity, what is wrong, why in one line, where
- * and since when, and the pages to act from. Nothing to show says so plainly.
+ * What needs a look, most urgent first (lib/attention-core): one line each, what is wrong and why, which opens the page to act
+ * from.
  */
 export function NeedsAttention({ items }: { items: AttentionItem[] }) {
-  if (items.length === 0) {
-    return (
-      <Card className="flex items-center gap-3 px-5 py-4" data-testid="attention">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-fg">Nothing needs you</p>
-          <p className="text-[13px] text-muted">Every service serves, no decision is owed and every server answers.</p>
-        </div>
-      </Card>
-    );
-  }
   const first = items.slice(0, SHOWN);
   const rest = items.slice(SHOWN);
   return (
@@ -69,45 +57,37 @@ export function NeedsAttention({ items }: { items: AttentionItem[] }) {
 }
 
 /** The most urgent are shown; the rest open on demand, so a bad day does not push the projects off the page. */
-const SHOWN = 6;
+const SHOWN = 3;
 
 function Row({ item }: { item: AttentionItem }) {
   const s = SEVERITY[item.severity];
   const { what, why } = splitMessage(item.message);
   return (
-    <li data-severity={item.severity} data-kind={item.kind} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-5 py-3.5 sm:flex-nowrap">
-      <span className={cn("mt-0.5 shrink-0", s.text)}>
+    <li data-severity={item.severity} data-kind={item.kind} className="relative flex items-center gap-3.5 px-5 py-3 transition-colors hover:bg-raised/50">
+      <span className={cn("shrink-0", s.text)}>
         <s.Icon className="size-4" aria-hidden />
         <span className="sr-only">{s.label}</span>
       </span>
-      <div className="min-w-0 flex-1 basis-60">
-        <p className="text-sm font-medium text-fg [overflow-wrap:anywhere]">{what}</p>
+      <div className="min-w-0 flex-1">
+        <RowLink href={item.actions[0].href} className="text-sm [overflow-wrap:anywhere]">
+          {what}
+        </RowLink>
         {why && (
-          <p className="mt-0.5 line-clamp-2 text-[13px] text-muted" title={why}>
+          <p className="truncate text-[13px] text-muted" title={why}>
             <WithCode text={why} />
           </p>
         )}
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-faint">
-          <Link href={serverHref(item.server.id)} className="rounded-sm hover:text-fg hover:underline">
-            {item.server.name}
-          </Link>
-          {item.since && (
-            <>
-              <span aria-hidden>·</span>
-              <span>
-                since <RelativeTime at={item.since} />
-              </span>
-            </>
-          )}
-        </p>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5 pl-11 sm:pl-0">
-        {item.actions.map((a, i) => (
-          <Button key={a.href + a.label} asChild size="xs" variant={i === 0 ? "secondary" : "ghost"}>
-            <Link href={a.href}>{a.label}</Link>
-          </Button>
-        ))}
-      </div>
+      <p className="shrink-0 text-right text-xs text-faint">
+        {item.server.name}
+        {item.since && (
+          <span className="max-sm:hidden">
+            {" · "}
+            <RelativeTime at={item.since} />
+          </span>
+        )}
+      </p>
+      <ChevronRightIcon className="size-4 shrink-0 text-faint" aria-hidden />
     </li>
   );
 }

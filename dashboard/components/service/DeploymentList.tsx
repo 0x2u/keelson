@@ -7,7 +7,7 @@ import { splitRef } from "@/lib/image-ref-core";
 import type { RailItem } from "@/lib/service-view-core";
 
 /** How many deployments show before the older ones fold away. */
-const SHOWN = 8;
+const SHOWN = 3;
 
 function Row({ d }: { d: RailItem }) {
   const { tag, digest } = splitRef(d.version);

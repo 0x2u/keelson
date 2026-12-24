@@ -5,7 +5,7 @@ import { ServiceStateBadge } from "@/components/kit/status";
 import { CantTell } from "@/components/kit/unanswered";
 import { VersionTag } from "@/components/kit/version";
 import { tabBadges } from "@/components/projects/project-model";
-import { serviceTabHref, type ServiceTab } from "@/components/service/nav";
+import { hasMetrics, serviceTabHref, type ServiceTab } from "@/components/service/nav";
 import { ProjectTabBadges } from "@/components/shell/scope";
 import { Badge, StatusDot } from "@/components/ui/badge";
 import { ICONS } from "@/components/ui/icons";
@@ -108,7 +108,7 @@ export async function servicePage(
         status={
           <>
             <ServiceStateBadge state={view.state} />
-            <Badge tone="outline">{kindLabel(view.kind)}</Badge>
+            {view.kind !== "container" && <Badge tone="outline">{kindLabel(view.kind)}</Badge>}
           </>
         }
         description={cause && <span className={cn(status.tone === "danger" ? "text-danger-text" : status.tone === "warning" ? "text-warning-text" : "text-muted")}>{cause}</span>}
@@ -121,16 +121,6 @@ export async function servicePage(
                 <VersionTag image={view.version} serving={view.state === "live"} />
               </span>
             )}
-            {view.gate === "manual" && (
-              <Badge tone="warning">
-                <ICONS.security aria-hidden /> Manual gate
-              </Badge>
-            )}
-            {view.build_on && (
-              <MetaItem>
-                Built on <span className="font-medium text-fg">{view.build_on}</span>
-              </MetaItem>
-            )}
             {!snapshot.server.canDeploy && <Badge tone="muted">Read-only server</Badge>}
           </>
         }
@@ -141,8 +131,8 @@ export async function servicePage(
           label="Service"
           tabs={[
             { href: hrefFor(view.env, "overview"), label: "Overview", icon: <ICONS.overview />, active: tab === "overview" },
-            // Only a container is replaced, and leaves a log behind.
-            ...(view.kind === "container" ? [{ href: hrefFor(view.env, "logs"), label: "Past logs", icon: <ICONS.history />, active: tab === "logs" }] : []),
+            ...(hasMetrics(view) ? [{ href: hrefFor(view.env, "metrics"), label: "Metrics", icon: <ICONS.activity />, active: tab === "metrics" }] : []),
+            ...(view.kind === "container" ? [{ href: hrefFor(view.env, "logs"), label: "Logs", icon: <ICONS.history />, active: tab === "logs" }] : []),
             { href: hrefFor(view.env, "configuration"), label: "Configuration", icon: <ICONS.config />, active: tab === "configuration" },
           ]}
         />

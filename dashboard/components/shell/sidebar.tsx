@@ -1,9 +1,9 @@
 "use client";
 
-import { PlusIcon, SearchIcon } from "lucide-react";
+import { ChevronDownIcon, PlusIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useFleetHealth, type FleetHealth } from "@/components/kit/live";
 import { SETTINGS_ICONS } from "@/components/settings/icons";
 import { AccountMenu } from "@/components/shell/account";
@@ -232,11 +232,17 @@ function Item({ label, href, tone, hint, icon, open, children }: { label: string
   );
 }
 
-/** The pages of what is open, under its name. */
+/**
+ * The pages of what is open, under its name. The ones opened now and then are behind *More*, except the one that is open and
+ * those that need a look.
+ */
 function SubPages({ pages, label }: { pages: TabLink[]; label: string }) {
+  const [all, setAll] = useState(false);
+  const foldable = pages.some((t) => t.more);
+  const shown = pages.filter((t) => all || !t.more || t.active || t.attention);
   return (
     <ul aria-label={label} className="mt-px mb-2 ml-[15px] space-y-px border-l pl-2">
-      {pages.map((t) => (
+      {shown.map((t) => (
         <li key={t.href}>
           <Link href={t.href} aria-current={t.active ? "page" : undefined} className={cn(ROW, "h-7", rowTone(t.active ?? false))}>
             {t.icon && <span className={cn("shrink-0 [&_svg]:size-3.5", t.active ? "text-accent-text" : "text-faint")}>{t.icon}</span>}
@@ -246,6 +252,14 @@ function SubPages({ pages, label }: { pages: TabLink[]; label: string }) {
           </Link>
         </li>
       ))}
+      {foldable && (all || shown.length < pages.length) && (
+        <li>
+          <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className={cn(ROW, "h-7 cursor-pointer font-normal text-faint hover:bg-raised hover:text-fg")}>
+            {all ? "Less" : "More"}
+            <ChevronDownIcon aria-hidden className={cn("size-3.5 transition-transform", all && "rotate-180")} />
+          </button>
+        </li>
+      )}
     </ul>
   );
 }
@@ -281,13 +295,13 @@ function scopePages(scope: Scope, pathname: string, health: FleetHealth, badges:
     const query = server ? `?server=${encodeURIComponent(server)}` : "";
     // Any page of the project that is not a tab (a service, a deployment) belongs to Services.
     const current = activeProjectTab(pathname, scope.project);
-    return projectTabs(scope.project, badges?.counts ?? {}).map((t) => ({ href: `${t.href}${query}`, label: t.label, count: t.count, attention: badges?.attention[t.id], active: t.id === current }));
+    return projectTabs(scope.project, badges?.counts ?? {}).map((t) => ({ href: `${t.href}${query}`, label: t.label, count: t.count, attention: badges?.attention[t.id], active: t.id === current, more: t.more }));
   }
   if (scope.kind === "server") {
     const machine = health.servers[scope.server]?.machine ?? false;
     // The agent's update and uninstall pages are reached from Settings: they light it.
     const current = /\/(update|uninstall)$/.test(pathname) ? "settings" : activeServerTab(pathname, scope.server);
-    return serverTabs(scope.server, machine).map((t) => ({ href: t.href, label: t.label, active: t.id === current }));
+    return serverTabs(scope.server, machine).map((t) => ({ href: t.href, label: t.label, active: t.id === current, more: t.more }));
   }
   return [];
 }

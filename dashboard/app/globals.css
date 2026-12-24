@@ -15,6 +15,7 @@
 :root {
   --canvas: #f0f1f4;
   --surface: #fcfcfd;
+  --card: rgb(252 252 253 / 0.74);
   --raised: rgb(27 28 32 / 0.055);
   --raised-strong: rgb(27 28 32 / 0.1);
   --knob: #ffffff;
@@ -50,8 +51,8 @@
 
   /* The backdrop's ribbons: the colour of their light and how much of it shows. */
   --ribbon: #ffffff;
-  --ribbon-edge: 0.9;
-  --ribbon-fill: 0.75;
+  --ribbon-edge: 0.7;
+  --ribbon-fill: 0.8;
 
   --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(27 28 32 / 0.04), 0 14px 32px -20px rgb(27 28 32 / 0.22);
   --shadow-pop: 0 0 0 1px var(--line-strong), 0 24px 60px -16px rgb(27 28 32 / 0.34);
@@ -68,6 +69,7 @@
 .dark {
   --canvas: #101114;
   --surface: #1b1c20;
+  --card: rgb(27 28 32 / 0.72);
   --raised: rgb(255 255 255 / 0.065);
   --raised-strong: rgb(255 255 255 / 0.11);
   --knob: rgb(255 255 255 / 0.14);
@@ -101,8 +103,8 @@
   --tile-fg: #f1f2f5;
 
   --ribbon: #c3cadb;
-  --ribbon-edge: 0.3;
-  --ribbon-fill: 0.17;
+  --ribbon-edge: 0.13;
+  --ribbon-fill: 0.2;
 
   --shadow-card: 0 0 0 1px var(--line), inset 0 1px 0 rgb(255 255 255 / 0.045), 0 18px 40px -22px rgb(0 0 0 / 0.75);
   --shadow-pop: 0 0 0 1px var(--line-strong), inset 0 1px 0 rgb(255 255 255 / 0.06), 0 28px 70px -14px rgb(0 0 0 / 0.72);
@@ -189,6 +191,7 @@
 
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
+  --color-card: var(--card);
   --color-raised: var(--raised);
   --color-raised-strong: var(--raised-strong);
   --color-knob: var(--knob);
@@ -370,6 +373,7 @@
     .dark {
       --overlay: var(--surface);
       --glass: var(--surface);
+      --card: var(--surface);
     }
   }
 }

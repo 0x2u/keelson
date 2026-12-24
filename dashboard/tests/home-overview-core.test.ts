@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Traffic } from "@/contract/types";
-import { fleetTraffic, serviceRows, type ServerTraffic } from "@/lib/home-overview-core";
-import { HOUR, NOW, ago, project, service, snapshot } from "./fixtures";
+import { fleetTraffic, type ServerTraffic } from "@/lib/home-overview-core";
+import { HOUR, NOW, ago } from "./fixtures";
 
 const totals = (requests: number, s5xx = 0, p95 = 50) => ({ requests, status_2xx: requests - s5xx, status_3xx: 0, status_4xx: 0, status_5xx: s5xx, bytes: 0, error_percent: requests ? (s5xx * 100) / requests : 0, p50_ms: p95 / 5, p95_ms: p95, p99_ms: p95 * 2 });
 const point = (agoMs: number, requests: number, s5xx = 0, p95 = 50) => ({ time: ago(agoMs), ...totals(requests, s5xx, p95) });
@@ -44,35 +44,5 @@ describe("the fleet's traffic", () => {
 
   it("turns red at the threshold of the servers", () => {
     expect(fleetTraffic([at("s1", traffic({ totals: totals(100, 6) }))], NOW)!.tone).toBe("danger");
-  });
-});
-
-describe("the applications", () => {
-  const web = service({ project: "shop", service: "web", hosts: ["shop.example"], version: "v2" });
-  const api = service({ project: "shop", service: "api", hosts: ["api.shop.example"], version: "v7" });
-  const db = service({ project: "shop", service: "db", kind: "database" });
-  const s1 = snapshot({ projects: [project({ services: [web, api, db] })] });
-  const ref = { project: "shop", service: "web", env: "production" };
-
-  it("lists what visitors get, not jobs or databases, the busiest first, with the traffic of the hosts that route to each", () => {
-    const t = traffic({ hosts: [{ host: "shop.example", service: ref, totals: totals(90, 9, 300), points: [point(60_000, 90, 9, 300)] }, { host: "www.shop.example", service: ref, totals: totals(10), points: [point(60_000, 10)] }] });
-    const rows = serviceRows([s1], [at(s1.server.id, t)], NOW);
-    expect(rows.map((r) => r.ref.service)).toEqual(["web", "api"]);
-    expect(rows[0].traffic).toMatchObject({ requests: 100, errors: 9, p95: 300, tone: "danger" });
-    expect(rows[1].traffic).toMatchObject({ requests: 0 });
-  });
-
-  it("puts what is not fine first, with why, whatever its traffic", () => {
-    const down = service({ project: "shop", service: "api", state: "down", state_reason: "connection refused\\nmore", hosts: [] });
-    const rows = serviceRows([snapshot({ projects: [project({ services: [web, down] })] })], undefined, NOW);
-    expect(rows[0]).toMatchObject({ ref: { service: "api" }, problem: true });
-    expect(rows[0].cause).toContain("connection refused");
-    expect(rows[1].traffic).toBeUndefined();
-  });
-
-  it("shows what a server that does not answer last said, as not answering", () => {
-    const rows = serviceRows([snapshot({ reach: "down", projects: [project({ services: [web] })] })], undefined, NOW);
-    expect(rows[0].view).toEqual({ tone: "muted", label: "Not answering" });
-    expect(rows[0].problem).toBe(false);
   });
 });

@@ -34,6 +34,19 @@ export async function FleetPulse({ stats, traffic, now }: { stats: OverviewStats
   return <FleetPulseView stats={stats} fleet={fleetTraffic(await traffic, now)} />;
 }
 
+/** The same day in one line: what visitors asked, what failed them, what was deployed. */
+export async function FleetPulseLine({ stats, traffic, now }: { stats: OverviewStats; traffic: Promise<ServerTraffic[]>; now: number }) {
+  const fleet = fleetTraffic(await traffic, now);
+  const { total } = stats.deployments;
+  const failures = stats.failures.total;
+  const parts = [
+    ...(fleet && fleet.reading > 0 ? [`${compactCount(fleet.requests)} requests`, `${formatPercent(fleet.errorPercent)} server errors`] : []),
+    total === 0 ? "nothing deployed" : `${total} deployment${total === 1 ? "" : "s"}`,
+    ...(failures > 0 ? [`${failures} failure${failures === 1 ? "" : "s"}`] : []),
+  ];
+  return <>{parts.join(" · ")}</>;
+}
+
 /** `fleet` undefined: the traffic is still on its way; null: no server could be asked. */
 export function FleetPulseView({ stats, fleet }: { stats: OverviewStats; fleet: FleetTraffic | null | undefined }) {
   const loading = <Skeleton className="h-8 w-full" />;

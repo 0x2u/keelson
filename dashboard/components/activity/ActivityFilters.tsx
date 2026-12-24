@@ -1,9 +1,9 @@
 "use client";
 
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon, ListFilterIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { KIND_ICONS } from "@/components/activity/kinds";
 import { Card } from "@/components/ui/card";
 import { SEGMENT, SEGMENTS, segmentTone } from "@/components/ui/segments";
@@ -52,6 +52,9 @@ const WINDOW_LABELS: Record<ActivityWindow, string> = { "1h": "1 h", "24h": "24 
 /** The feed's filters. Every choice is an address: a chip is a link, a select goes to one, so a filtered feed can be shared and reloaded. */
 export function ActivityFilters({ filter, options }: { filter: ActivityFilter; options: FeedOptions }) {
   const router = useRouter();
+  const narrowed = [filter.server, filter.project, filter.service, filter.actor].filter((v) => v !== undefined).length;
+  // The four selects are for a search: they show once asked for, or when the address already uses one.
+  const [open, setOpen] = useState(narrowed > 0);
   const go = (change: Partial<ActivityFilter>) => router.push(filterHref(filter, change), { scroll: false });
   const asChoices = (values: string[]) => values.map((v) => ({ value: v, label: v }));
   return (
@@ -87,9 +90,20 @@ export function ActivityFilters({ filter, options }: { filter: ActivityFilter; o
             <CircleAlertIcon aria-hidden />
             Failed only
           </Chip>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls="activity-narrow"
+            onClick={() => setOpen(!open)}
+            className={cn(SEGMENT, "cursor-pointer shadow-[inset_0_0_0_1px_var(--line-strong)] [&_svg]:size-3.5", segmentTone(open))}
+          >
+            <ListFilterIcon aria-hidden />
+            Filter
+            {narrowed > 0 && <span className="tabular text-xs text-accent-text">{narrowed}</span>}
+          </button>
         </div>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 border-t px-1.5 pt-2.5 pb-0.5">
+      <div id="activity-narrow" hidden={!open} className={cn("mt-2 flex-wrap items-center gap-x-5 gap-y-2 border-t px-1.5 pt-2.5 pb-0.5", open && "flex")}>
         <Choice label="Server" all="All servers" value={filter.server} choices={options.servers.map((s) => ({ value: s.id, label: s.name }))} onChange={(v) => go({ server: v })} />
         <Choice label="Project" all="All projects" value={filter.project} choices={asChoices(options.projects)} onChange={(v) => go({ project: v })} />
         <Choice label="Service" all="All services" value={filter.service} choices={asChoices(options.services)} onChange={(v) => go({ service: v })} />

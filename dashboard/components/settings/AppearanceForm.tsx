@@ -81,7 +81,7 @@ export function AppearanceForm({ initial }: { initial: Appearance }) {
         </div>
       </div>
       <div className="p-5">
-        <SwitchField id="backdrop" label="Backdrop" hint="The ribbons of light behind the pages. Without them the background is plain." checked={backdrop} onCheckedChange={chooseBackdrop} />
+        <SwitchField id="backdrop" label="Backdrop" hint="Soft, blurred light behind the pages. Without them the background is plain." checked={backdrop} onCheckedChange={chooseBackdrop} />
       </div>
     </Card>
   );

@@ -106,8 +106,7 @@ export function OverviewSkeleton() {
   return (
     <div {...root("Loading the server")} className="space-y-10">
       <TilesSkeleton />
-      <SectionSkeleton rows={4} />
-      <SectionSkeleton rows={3} />
+      <SectionSkeleton rows={6} />
     </div>
   );
 }

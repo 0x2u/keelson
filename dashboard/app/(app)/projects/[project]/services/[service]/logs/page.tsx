@@ -4,10 +4,11 @@ import { HeaderActions } from "@/components/service/header-actions";
 import { serviceTabHref } from "@/components/service/nav";
 import { PastLogList, PastLogView } from "@/components/service/PastLogs";
 import { servicePage } from "@/components/service/service-page";
+import { ServiceLive } from "@/components/service/ServiceLive";
 import { Card } from "@/components/ui/card";
 import { Callout, EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
-import { PageBody, Section } from "@/components/ui/page";
+import { PageBody, Section, TextLink } from "@/components/ui/page";
 import { AgentError, refKey } from "@/lib/agent-core";
 import { load } from "@/lib/data";
 import { PAST_LINES, parsePastLog, pastLogsProblem } from "@/lib/past-logs-core";
@@ -20,11 +21,11 @@ type Params = Promise<{ project: string; service: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { project, service } = await params;
-  return { title: `Past logs · ${service} · ${project}` };
+  return { title: `Logs · ${service} · ${project}` };
 }
 
-/** The logs of the containers that deployments replaced: the list, and the one that is open, searched. */
-export default function ServicePastLogsPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+/** The log of the container that serves, as it is written, then those of the containers that deployments replaced; opening one of these puts it first. */
+export default function ServiceLogsPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return servicePage(params, searchParams, "logs", async (ctx) => {
     const { query, serverId, view, ref } = ctx;
     if (view.kind !== "container") notFound();
@@ -52,9 +53,20 @@ export default function ServicePastLogsPage({ params, searchParams }: { params: 
       actions: <HeaderActions ctx={ctx} deployments={deployments} />,
       children: (
         <PageBody>
-          <Section title="Past logs" description="What the containers that are gone wrote: replaced by a deployment, or removed because they failed. The log of the one that serves is in Overview.">
+          {open && !("problem" in list) ? (
+            open.error !== undefined ? (
+              <Callout tone="warning" title="This log could not be read">
+                {open.error === "not found" ? "It is not kept any more." : open.error}
+              </Callout>
+            ) : (
+              <PastLogView result={open.data} selection={selection} base={base} path={path} hidden={[...new URLSearchParams(search)]} />
+            )
+          ) : (
+            <ServiceLive serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} show="logs" />
+          )}
+          <Section title="Past logs" description="Of the containers a deployment replaced, or removed because they failed." actions={open && <TextLink href={base} className="text-[13px]">Back to the live log</TextLink>}>
             {"problem" in list ? (
-              <Callout tone="warning" title={list.problem.title}>
+              <Callout tone="muted" title={list.problem.title}>
                 {list.problem.text}
               </Callout>
             ) : list.items.length === 0 ? (
@@ -65,13 +77,6 @@ export default function ServicePastLogsPage({ params, searchParams }: { params: 
               <PastLogList logs={list.items} deployments={deployments} base={base} open={selection.id} />
             )}
           </Section>
-          {open && !("problem" in list) && (open.error !== undefined ? (
-            <Callout tone="warning" title="This log could not be read">
-              {open.error === "not found" ? "It is not kept any more." : open.error}
-            </Callout>
-          ) : (
-            <PastLogView result={open.data} selection={selection} base={base} path={path} hidden={[...new URLSearchParams(search)]} />
-          ))}
         </PageBody>
       ),
     };

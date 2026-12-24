@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { Disclosure, Step, Steps } from "@/components/connections/parts";
+import { Step, Steps } from "@/components/connections/parts";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Code, CodeBlock } from "@/components/ui/code";
 import { TextField } from "@/components/ui/form";
 import { cleanDomain, INSTALL_DIR, installWithDomain } from "@/lib/public-url-help-core";

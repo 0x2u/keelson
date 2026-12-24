@@ -162,6 +162,12 @@ function servedSummary(e: ProjectEnvironment): { version: string | null; moreVer
 
 const problemCell = (c: MatrixCell): boolean => c.kind === "silent" || c.cause !== null;
 
+/** The environment that speaks for a project on its tile: one that is not fine, else production, else any it has. */
+export function mainCell(row: Pick<HomeRow, "cells">): MatrixCell | undefined {
+  const cells = Object.entries(row.cells).sort(([a], [b]) => rankOf(a) - rankOf(b)).map(([, c]) => c);
+  return cells.find((c) => c.kind === "answered" && c.cause !== null) ?? cells.find(problemCell) ?? cells[0];
+}
+
 /** The projects x environments matrix: rows with a problem first, then by name. Previews are one count per project, not columns. */
 export function homeMatrix(snapshots: readonly Pick<ServerSnapshot, "server" | "reach" | "lastSeen" | "projects">[], now: number): HomeMatrix {
   const silent = new Map(snapshots.filter((s) => s.reach === "down").map((s) => [s.server.id, s.lastSeen]));

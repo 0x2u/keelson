@@ -16,6 +16,8 @@ export interface TabLink {
   attention?: "warning" | "danger";
   /** Overrides the match on the path (for tabs that differ by query). */
   active?: boolean;
+  /** Opened now and then: a list that has room for few keeps it under *More*. */
+  more?: true;
 }
 
 /**

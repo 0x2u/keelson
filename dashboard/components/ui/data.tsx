@@ -49,7 +49,7 @@ const STROKE: Record<Tone | "accent", string> = { success: "var(--success)", war
  * The class of a row of Stat cells: one block with hairlines between the cells (gap-px over the line colour), never a row
  * of identical cards.
  */
-export const STAT_GROUP = "grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-line shadow-card lg:grid-cols-4 [&>*]:bg-surface";
+export const STAT_GROUP = "grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-line shadow-card lg:grid-cols-4 [&>*]:bg-card";
 
 /** A number that matters, with its label, an optional hint and an optional chart under it. Goes in a STAT_GROUP block. */
 export function Stat({ label, value, unit, hint, tone, chart, className }: { label: ReactNode; value: ReactNode; unit?: ReactNode; hint?: ReactNode; tone?: Tone; chart?: ReactNode; className?: string }) {

@@ -53,7 +53,7 @@ export function ResourcesSection({ snapshot, history }: { snapshot: Pick<ServerS
   const chart = (values: number[], tone: Tone | undefined, label: string, max?: number) => (values.length > 1 ? <Sparkline values={values} max={max} tone={lineTone(tone)} label={`${label} over the last 24 hours`} /> : undefined);
 
   return (
-    <Section title="Resources now" description={history && points.length > 1 ? "The lines are the last 24 hours." : undefined}>
+    <Section title="Resources now">
       {verdict.reasons.length > 0 && (
         <Callout tone={verdict.tone === "danger" ? "danger" : "warning"} icon={<TriangleAlertIcon />} className="mb-4">
           <span className="font-medium text-fg">{verdict.reasons.join(" · ")}</span>
