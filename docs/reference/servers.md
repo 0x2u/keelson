@@ -123,6 +123,20 @@ In the dashboard, the wizard logs in once (host key confirmed first, the login n
 
 Whichever way you use, the same agent is installed and the dashboard receives the same bundle (see [Direct connection](#direct-connection-installing-the-agent)).
 
+## Image updates
+
+With `platform.image_updates` in the server's file, or *Look for updates* on the server's *Images* tab, the agent asks the registry of every image that runs, managed by Keelson or not, whether it has something newer. It asks when it first sees the image, then once a day. It only tells: nothing is pulled and no service changes.
+
+- **New build.** The tag names another image than the one that runs. Deploy the same version again to take it.
+- **Newer version.** A later tag of the same form and the same major version exists: `1.31-alpine` follows `1.29-alpine`; `1.31`, `1.31-alpine-slim` and `1.31-alpine-rc1` do not. A later build of the same version (`1.29-r2` after `1.29-r1`) is not told: build counters start again, and the higher one may be the older image. Deploy the newer tag to take it.
+- **Next major version.** A tag of the same form with a later first number. It is listed, never notified: it may need more than a deployment (a new major version of PostgreSQL does not read the data of the old one).
+
+A tag that is no version (`latest`, `alpine`, a date, a commit) is only watched for a new build. An image run by digest is not watched. An image its registry does not show is counted apart: it was built on the server, or its registry asks for a login the server does not have. The logins are those of `registries` in the server's file, sent only over https.
+
+The event `image.outdated` tells of the updates found, all in one message ([Notifications](./notifications.md#events)). An image already told of is told of again only for another update, and at least a week later. Without a channel to tell, it is kept and told once there is one.
+
+The agent asks the registries itself, over https: a mirror or an insecure registry set in the Docker engine is not used. It reads the digest of a tag and the list of tags, which Docker Hub does not count as pulls.
+
 ## Updating an agent
 
 The dashboard carries one agent binary per platform (`linux/amd64`, `linux/arm64`) and knows the version of each: its own, and the one each server reports (`GET /v2/info`). When a server runs an older agent, its header and the *Servers* list show *Update available*, and its **Update** page offers the update.

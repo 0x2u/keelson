@@ -214,7 +214,7 @@ export class FakeAgent {
       connection_types: [
         { name: "telegram", summary: "A Telegram bot.", scope: "agent", fields: [{ name: "token", secret: true, required: true, kind: "string" }, { name: "chat_id", secret: false, required: true, kind: "string" }], slots: ["notify"], probe: true },
       ],
-      events: ["deployment.created"],
+      events: ["deployment.succeeded", "deployment.failed", "service.down", "service.recovered", "job.failed"],
     } as Capabilities,
   };
 

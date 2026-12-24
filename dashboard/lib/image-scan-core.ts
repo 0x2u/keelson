@@ -84,11 +84,16 @@ export function imagesProblem(status: number | undefined, message: string): { ti
 
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 
+/** How often, from a number of seconds. */
+export function everyText(seconds: number): string {
+  const hours = Math.round(seconds / 3600);
+  if (hours % 24 === 0) return hours === 24 ? "every day" : `every ${plural(hours / 24, "day")}`;
+  return hours === 1 ? "every hour" : `every ${plural(hours, "hour")}`;
+}
+
 /** Under the title: how often, with what. */
 export function scansDescription(s: ImageScans): string {
-  const hours = Math.round(s.every_seconds / 3600);
-  const every = hours % 24 === 0 ? (hours === 24 ? "every day" : `every ${plural(hours / 24, "day")}`) : hours === 1 ? "every hour" : `every ${plural(hours, "hour")}`;
-  return `The images of the containers that run here, scanned with ${s.scanner} when they are first seen and then ${every}. Java archives are not looked into.`;
+  return `The images of the containers that run here, scanned with ${s.scanner} when they are first seen and then ${everyText(s.every_seconds)}. Java archives are not looked into.`;
 }
 
 /** The edit of the server's file that turns the scan on, or off. */

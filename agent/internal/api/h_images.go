@@ -43,12 +43,8 @@ func (s *Server) systemImage(w http.ResponseWriter, r *http.Request) {
 }
 
 func imageScanView(r imagescan.Report) apitypes.ImageScan {
-	out := apitypes.ImageScan{ID: r.ID, Image: r.Image, UsedBy: make([]apitypes.ImageUser, len(r.UsedBy)), ScannedAt: timeOrNil(r.ScannedAt), Error: r.Error, OS: r.OS,
+	return apitypes.ImageScan{ID: r.ID, Image: r.Image, UsedBy: imageUsers(r.UsedBy), ScannedAt: timeOrNil(r.ScannedAt), Error: r.Error, OS: r.OS,
 		Found: severityCounts(r.Found), Fixable: severityCounts(r.Fixable)}
-	for i, u := range r.UsedBy {
-		out.UsedBy[i] = apitypes.ImageUser{Container: u.Container, Project: u.Ref.Project, Service: u.Ref.Service, Env: u.Ref.Env}
-	}
-	return out
 }
 
 func severityCounts(m map[imagescan.Severity]int) apitypes.SeverityCounts {

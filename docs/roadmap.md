@@ -103,11 +103,11 @@ Gaps today: the audit trail stays on the server; images are scanned only once th
 
 ## 3. Updates
 
-Gaps today: no watching of base images or tags; updating an agent is a command; no maintenance windows (`window` is reserved); no report on the host's operating system.
+Gaps today: updates of images are told, not taken; no watching of the base images of a build; updating an agent is a command; no maintenance windows (`window` is reserved); no report on the host's operating system.
 
 | Item | Detail |
 |---|---|
-| Image update watch | Detect a new digest for a tag, or a newer tag within a policy (`patch`, `minor`, `digest`), and show what changed |
+| Image update watch | *Shipped*: a new digest for a tag and a later tag of the same form, on the server's *Images* tab, with a notification. Still to do: a policy per service (`patch`, `minor`, `digest`), and show what changed |
 | Automatic updates | Per service policy: notify only, deploy to staging, or deploy to production through the existing canary, metric gate and automatic rollback, inside a maintenance window |
 | Security-driven updates | When a scan finds a fixable CVE and a patched image exists, propose or run the update |
 | Source updates | Pull requests that bump the base image or the preset's runtime in a repository |
@@ -142,6 +142,6 @@ Gaps today: no watching of base images or tags; updating an agent is a command; 
 0. A read-only health page per server: disk, pending operating system updates and reboot-required, SSH and firewall settings, unused images, certificates. It is the Host audit and Host updates reports below, and it comes with the image findings of the next step, because both answer the same question: what needs attention on this machine.
 1. *Shipped*: persistent logs and the proxy RED metrics, because every later feature (SLOs, canary decisions, incident timelines) reads them.
 2. Image scanning (*shipped*), then a findings page with acknowledge and mute, then the deployment policy gate.
-3. Image update watch with notify-only, then automatic updates inside a window using the existing canary and rollback.
+3. Image update watch with notify-only (*shipped*), then automatic updates inside a window using the existing canary and rollback.
 4. Audit trail shipping, roles and single sign-on.
 5. Everything in section 5, driven by demand.

@@ -13,6 +13,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/imagescan"
+	"github.com/0x2u/keelson/agent/internal/imagewatch"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
@@ -97,6 +98,9 @@ type Deps struct {
 	// Images says what is known of the vulnerabilities of the images in use (*imagescan.Scanner); nil answers CodeUnavailable.
 	Images Images
 
+	// ImageUpdates says which images in use have an update (*imagewatch.Watcher); nil answers CodeUnavailable.
+	ImageUpdates ImageUpdates
+
 	// OnConnectionsChanged is called, after the answer's state is written, when the secret half of a connection was
 	// written or deleted: the agent reloads what follows connections (notifications, jobs, the registries).
 	OnConnectionsChanged func()
@@ -139,6 +143,11 @@ type Engine interface {
 type Images interface {
 	State() imagescan.State
 	Report(id string) (imagescan.Report, error)
+}
+
+// ImageUpdates is the part of *imagewatch.Watcher the API reads.
+type ImageUpdates interface {
+	State() imagewatch.State
 }
 
 // PastLogs is the part of *pastlogs.Store the API reads.

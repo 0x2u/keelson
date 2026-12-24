@@ -26,6 +26,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/explore"
 	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/imagescan"
+	"github.com/0x2u/keelson/agent/internal/imagewatch"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
@@ -396,6 +397,18 @@ func (f *fakeImages) Report(id string) (imagescan.Report, error) {
 	return r, nil
 }
 
+// fakeImageUpdates has an image with an update, one run by digest and one of no registry.
+type fakeImageUpdates struct{}
+
+func (fakeImageUpdates) State() imagewatch.State {
+	at := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)
+	return imagewatch.State{Enabled: true, Every: 24 * time.Hour, Images: []imagewatch.Image{
+		{ID: webImage.ID, Name: "web:v2", UsedBy: webImage.UsedBy, CheckedAt: at, Rebuilt: true, Newer: "v3"},
+		{ID: strings.Repeat("b", 64), Name: "db@sha256:" + strings.Repeat("b", 64), Pinned: true},
+		{ID: strings.Repeat("c", 64), Name: "tool:here", CheckedAt: at, Unlisted: true},
+	}}
+}
+
 type fakePostgres struct{}
 
 func (fakePostgres) Status(context.Context) (postgres.Status, error) {
@@ -480,7 +493,7 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	r.deps = Deps{
 		Token: testToken, DeploySecret: testSecret, Version: "test", Logger: slog.New(slog.NewTextHandler(r.logs, nil)),
 		Store: st, Config: mgr, Secrets: sec, Engine: r.eng, Docker: r.docker, Jobs: &fakeJobs{st: st}, Databases: &fakeDatabases{st: st},
-		Postgres: fakePostgres{}, Notifier: r.notes, DataDir: t.TempDir(), PastLogs: pastlogs.New(filepath.Join(t.TempDir(), "logs")), Images: &fakeImages{},
+		Postgres: fakePostgres{}, Notifier: r.notes, DataDir: t.TempDir(), PastLogs: pastlogs.New(filepath.Join(t.TempDir(), "logs")), Images: &fakeImages{}, ImageUpdates: fakeImageUpdates{},
 		OnConnectionsChanged: func() { r.changed++ },
 		Host:                 func(...string) sysinfo.Host { return sysinfo.Host{CPUs: 4} },
 		// An empty folder as the machine: nothing is run and nothing of the test machine is read.

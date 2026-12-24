@@ -18,6 +18,7 @@ platform:
   labels: {arch: amd64, os: linux}
   allow: [host_steps]                    # monorepo and sqlite-app run a command on the host
   retention: {deployments: 200, logs: 30d, artifacts: 14d, stats: 30d}
+  image_updates: {every: 24h}            # ask the registries for updates of the images that run here
   image_scan: {every: 24h}               # look for known vulnerabilities in the images that run here
 
 connections:                        # the non-secret half; the secret half is write-only on this server

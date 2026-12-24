@@ -958,6 +958,7 @@
     "dashboard.unreachable",
     "dashboard.recovered",
     "traffic.errors",
-    "traffic.recovered"
+    "traffic.recovered",
+    "image.outdated"
   ]
 }

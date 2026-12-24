@@ -25,6 +25,7 @@ beforeEach(() => {
   fake.state.configs.server = { content: SERVER, version: 1 };
   fake.state.configs.projects.shop = { content: PROJECT, version: 1 };
   fake.state.capabilities.connection_types = CONNECTION_TYPES;
+  fake.state.capabilities.events = ["deployment.failed", "service.down", "job.failed"];
   fake.state.notificationTest = [];
   fake.requests.length = 0;
 });
@@ -143,6 +144,13 @@ describe("setThresholds", () => {
       { op: "set", path: ["notifications", "cooldown"], value: "10m" },
     ]);
     expect(audits[0].event).toBe("notifications_thresholds");
+  });
+
+  it("leaves out the events the agent does not know: it would refuse the file", async () => {
+    await setThresholds(ctx(), { events: ["deployment.failed", "image.outdated"], baseHash: await hashOf("server") });
+    expect(lastWrite().ops).toEqual([{ op: "set", path: ["notifications", "events"], value: ["deployment.failed"] }]);
+    const none = await setThresholds(ctx(), { events: ["image.outdated"], baseHash: await hashOf("server") });
+    expect(none).toMatchObject({ ok: false });
   });
 
   it("sets the events of the server, an empty list included", async () => {

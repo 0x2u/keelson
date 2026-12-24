@@ -178,6 +178,7 @@ const reads = [
   ["server-update", "/v2/server/update"],
   ["system-health", "/v2/system/health", fixHealth],
   ["system-images", "/v2/system/images"],
+  ["system-image-updates", "/v2/system/image-updates"],
   ["traffic", "/v2/traffic?range=1h"],
   ["server-observed", "/v2/server/observed"],
   ["proofs", "/v2/proofs"],
