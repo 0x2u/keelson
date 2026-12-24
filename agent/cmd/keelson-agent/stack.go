@@ -20,6 +20,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/docker"
 	statshistory "github.com/0x2u/keelson/agent/internal/history"
 	"github.com/0x2u/keelson/agent/internal/imagescan"
+	"github.com/0x2u/keelson/agent/internal/imagewatch"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
@@ -65,6 +66,7 @@ type stack struct {
 	traffic  *traffic.Recorder
 	pastLogs *pastlogs.Store
 	images   *imagescan.Scanner
+	updates  *imagewatch.Watcher
 	conns    connections
 
 	// hasProxy says the engine drives a proxy: the platform.proxy section is in the server file in force. A change of the
@@ -225,6 +227,9 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// The known vulnerabilities of the images that run here, when the server file asks for it.
 	s.images = imagescan.New(s.admin, filepath.Join(c.dataDir, "image-scan"), func() (time.Duration, bool) { return s.mgr.Current().Server.ImageScanEvery() }, c.log)
 	s.background(func() { s.images.Run(ctx) })
+	// The updates those images have in their registries, when the server file asks for it.
+	s.updates = imagewatch.New(s.admin, regs, filepath.Join(c.dataDir, "image-updates.json"), func() (time.Duration, bool) { return s.mgr.Current().Server.ImageUpdatesEvery() }, s.notifier.Emit, c.log)
+	s.background(func() { s.updates.Run(ctx) })
 	// When the services went down and came back, as the alerts judge it, whether or not notifications are configured.
 	s.background(func() { notify.NewAvailabilityWatcher(s.engine, s.st, c.log).Run(ctx) })
 	s.background(func() { s.pruneLoop(ctx) })
@@ -335,7 +340,7 @@ func (s *stack) apiDeps() api.Deps {
 	return api.Deps{
 		Version: s.cfg.version, Logger: s.log, DataDir: s.cfg.dataDir, DeploySecret: s.cfg.secret,
 		Store: s.st, Config: s.mgr, Secrets: s.sec,
-		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, PastLogs: s.pastLogs, Images: s.images,
+		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates,
 		OnConnectionsChanged: s.reloadConnections,
 		ProbeConnection:      probeConnection(s.conns, &http.Client{Timeout: probeTimeout}),
 	}

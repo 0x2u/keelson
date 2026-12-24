@@ -83,7 +83,7 @@ func TestMetricsCountTheVulnerabilitiesOfImages(t *testing.T) {
 		}
 	}
 	images.state = func(s *imagescan.State) { s.Enabled = false }
-	if strings.Contains(string(r.get("/v2/metrics").body), "keelson_image_") {
+	if strings.Contains(string(r.get("/v2/metrics").body), "keelson_image_vulnerabilities") {
 		t.Error("series on a server that does not scan")
 	}
 }

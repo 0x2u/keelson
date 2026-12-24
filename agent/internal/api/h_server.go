@@ -33,6 +33,7 @@ func (s *Server) serverRoutes(h map[string]http.HandlerFunc) {
 	h["GET /v2/system/disk"] = s.systemDisk
 	h["GET /v2/system/health"] = s.systemHealth
 	h["GET /v2/system/history"] = s.systemHistory
+	h["GET /v2/system/image-updates"] = s.systemImageUpdates
 	h["GET /v2/system/images"] = s.systemImages
 	h["GET /v2/system/images/{id}"] = s.systemImage
 	h["GET /v2/capabilities"] = s.capabilities

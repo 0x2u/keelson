@@ -1143,6 +1143,43 @@ export interface ImageScans {
   items: ImageScan[];
 }
 
+/** ImageUntracked is why no update of an image is looked for. */
+export type ImageUntracked =
+  /** ImagePinned: it runs by digest, which no update moves. */
+  | 'pinned'
+  /** ImageUnlisted: its registry does not show it. It was built here, or the registry asks for a login the server does not have. */
+  | 'unlisted';
+
+/** ImageUpdate is one image that runs here, and what its registry has now. */
+export interface ImageUpdate {
+  /** ID is the image's digest without its "sha256:". */
+  id: string;
+  /** Image is the name its containers were created with. */
+  image: string;
+  used_by: ImageUser[];
+  /** Untracked is why no update is looked for; absent for an image that is followed. */
+  untracked?: ImageUntracked;
+  /** CheckedAt is the last time the registry answered; absent when it has not yet. */
+  checked_at?: string;
+  /** Error is why the registry did not answer the last time; the rest is then what it said before. */
+  error?: string;
+  /** Rebuilt says the tag names another image than the one that runs. */
+  rebuilt: boolean;
+  /** Newer is the latest tag of the same form and major version, Major the latest of a later major version; absent when there is none. */
+  newer?: string;
+  major?: string;
+}
+
+/** ImageUpdates is GET /v2/system/image-updates. */
+export interface ImageUpdates {
+  /** Enabled says the server file has platform.image_updates; without it there is nothing else to say. */
+  enabled: boolean;
+  /** EverySeconds is how often a registry is asked again. */
+  every_seconds: number;
+  /** Items are the images of the running containers, by name. */
+  items: ImageUpdate[];
+}
+
 /** ImageUser is a container that runs an image, and the service it serves when it is one of a project. */
 export interface ImageUser {
   container: string;

@@ -84,6 +84,7 @@ A complete server file is [`docs/examples/server.yaml`](../examples/server.yaml)
 | `platform.retention.artifacts` | `14d` | How long build artifacts stay. |
 | `platform.retention.stats` | `24h` | How long resource history stays. |
 | `platform.image_scan.every` | off | Looks for known vulnerabilities in the images that run on the server, and again at this interval (at least 1h; `image_scan: {}` is `24h`). Off without `image_scan`. See [Image scanning](./security.md#image-scanning). |
+| `platform.image_updates.every` | off | Asks the registries of the images that run on the server whether they have an update, at this interval (at least 1h; `image_updates: {}` is `24h`). Off without `image_updates`. See [Image updates](./servers.md#image-updates). |
 | `connections` | none | `<type>/<name>` to the non-secret half of a connection. See [Connections](./connections.md). |
 | `registries` | none | Connections of type `registry` the agent pulls private images with. |
 | `notifications` | see [Notifications](./notifications.md) | `name`, `events`, `channels` (connections), `thresholds` (`disk_percent` 85, `memory_percent` 90, `cert_warn_days` 14, `traffic_error_percent` 5, `traffic_min_requests` 20), `cooldown` (5m). |

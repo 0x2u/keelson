@@ -162,6 +162,14 @@ export const IMAGE_SCANS = {
   ok: { tone: "success", label: "Nothing critical" },
 } as const satisfies Record<string, StatusView>;
 
+/** What the registry of an image offers. */
+export const IMAGE_UPDATES = {
+  newer: { tone: "warning", label: "Newer version" },
+  rebuilt: { tone: "warning", label: "New build" },
+  major: { tone: "info", label: "Next major version" },
+  failed: { tone: "warning", label: "Not checked" },
+} as const satisfies Record<string, StatusView>;
+
 /** What an action's outcome reads as in the activity feed when it has no state of its own. */
 export const ACTION_OUTCOMES = {
   done: { tone: "muted", label: "Done" },

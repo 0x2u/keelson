@@ -452,22 +452,26 @@ func TestDefaultsOnParsedExamples(t *testing.T) {
 	}
 }
 
-func TestImagesAreScannedOnlyWhenTheFileAsks(t *testing.T) {
+func TestImagesAreLookedAtOnlyWhenTheFileAsks(t *testing.T) {
 	for _, c := range []struct {
-		platform string
-		every    time.Duration
-		on       bool
+		key  string
+		read func(*Server) (time.Duration, bool)
 	}{
-		{"", 0, false},
-		{"platform: {image_scan: {}}", DefaultImageScanEvery, true},
-		{"platform: {image_scan: {every: 12h}}", 12 * time.Hour, true},
+		{"image_scan", (*Server).ImageScanEvery},
+		{"image_updates", (*Server).ImageUpdatesEvery},
 	} {
-		s := &Server{}
-		if err := yaml.Unmarshal([]byte("schema: 2\nserver: a\n"+c.platform), s); err != nil {
-			t.Fatal(err)
-		}
-		if every, on := s.ImageScanEvery(); every != c.every || on != c.on {
-			t.Errorf("%q: %v %v", c.platform, every, on)
+		for platform, want := range map[string]time.Duration{
+			"":                              0,
+			"platform: {" + c.key + ": {}}": 24 * time.Hour,
+			"platform: {" + c.key + ": {every: 12h}}": 12 * time.Hour,
+		} {
+			s := &Server{}
+			if err := yaml.Unmarshal([]byte("schema: 2\nserver: a\n"+platform), s); err != nil {
+				t.Fatal(err)
+			}
+			if every, on := c.read(s); every != want || on != (want > 0) {
+				t.Errorf("%q: %v %v", platform, every, on)
+			}
 		}
 	}
 }

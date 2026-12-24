@@ -36,6 +36,7 @@ export const KNOWN_EVENTS: { value: string; label: string }[] = [
   { value: "dashboard.recovered", label: "The server reaches the dashboard again" },
   { value: "traffic.errors", label: "A site answers too many requests with an error" },
   { value: "traffic.recovered", label: "A site answers normally again" },
+  { value: "image.outdated", label: "An image that runs has an update" },
 ];
 
 /** What a server sends when its file names no events (model.DefaultEvents): what needs attention, not every routine success. */
@@ -53,6 +54,7 @@ export const DEFAULT_EVENTS: readonly string[] = [
   "proxy.drifted",
   "traffic.errors",
   "traffic.recovered",
+  "image.outdated",
 ];
 
 export const DEFAULT_DISK_PERCENT = 85;

@@ -63,6 +63,8 @@ type Platform struct {
 	Retention *Retention `yaml:"retention"`
 	// ImageScan looks for known vulnerabilities in the images that run on the server. Off without it.
 	ImageScan *ImageScan `yaml:"image_scan"`
+	// ImageUpdates looks in the registries for updates of the images that run on the server. Off without it.
+	ImageUpdates *ImageUpdates `yaml:"image_updates"`
 	// Runtime is the kind of target the server drives. Only docker.
 	Runtime string     `yaml:"runtime"`
 	Events  *yaml.Node `yaml:"events" reserved:"platform.events"`
@@ -122,6 +124,12 @@ type BuildsPlatform struct {
 // ImageScan turns on the search for known vulnerabilities in the images that run on the server. It only reports.
 type ImageScan struct {
 	// Every is how often each image is scanned again (default 24h, at least 1h): new vulnerabilities are published every day.
+	Every *Duration `yaml:"every"`
+}
+
+// ImageUpdates turns on the search for updates of the images that run on the server. It only reports.
+type ImageUpdates struct {
+	// Every is how often each registry is asked again (default 24h, at least 1h).
 	Every *Duration `yaml:"every"`
 }
 

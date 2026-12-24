@@ -1,7 +1,8 @@
 "use server";
 
-import type { ConfigOutcome } from "@/contract/types";
+import type { ConfigOutcome, Op } from "@/contract/types";
 import { imageScanOps } from "@/lib/image-scan-core";
+import { imageUpdatesOps } from "@/lib/image-updates-core";
 import { serverTabHref } from "@/lib/nav-core";
 import { runOp } from "@/lib/ops/action";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
@@ -10,14 +11,28 @@ import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
 
-/**
- * Turns the scan of a server's images on or off: `platform.image_scan` of its file, edited on the `baseHash` the page was shown
- * with (a file changed since is refused, not overwritten). Like any other edit of the server's file, it asks for the unlock.
- */
+// Both edit the server's file on the `baseHash` the page was shown with (a file changed since is refused, not overwritten). Like
+// any other edit of that file, they ask for the unlock.
+
+const edit = (serverId: string, baseHash: string, ops: Op[], comment: string): Promise<ActionOutcome<ConfigOutcome>> =>
+  runOp(serverId, (ctx) => patchServerConfig(ctx, { ops, baseHash, comment }), { paths: [serverTabHref(serverId, "images")] });
+
+/** Turns the scan of a server's images on or off: `platform.image_scan` of its file. */
 export async function setImageScanAction(serverId: string, baseHash: string, on: boolean): Promise<ActionOutcome<ConfigOutcome>> {
   await requireSession();
   const ops = imageScanOps(on);
-  const locked = await stepUpError(stepUp.configEdit(ops), on ? "scan the images of the server" : "stop scanning the images of the server");
+  const what = on ? "scan the images" : "stop scanning the images";
+  const locked = await stepUpError(stepUp.configEdit(ops), `${what} of the server`);
   if (locked) return refusal(locked);
-  return runOp(serverId, (ctx) => patchServerConfig(ctx, { ops, baseHash, comment: on ? "scan the images" : "stop scanning the images" }), { paths: [serverTabHref(serverId, "images")] });
+  return edit(serverId, baseHash, ops, what);
+}
+
+/** Turns the search for updates of a server's images on or off: `platform.image_updates` of its file. */
+export async function setImageUpdatesAction(serverId: string, baseHash: string, on: boolean): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  const ops = imageUpdatesOps(on);
+  const what = on ? "look for updates of the images" : "stop looking for updates of the images";
+  const locked = await stepUpError(stepUp.configEdit(ops), `${what} of the server`);
+  if (locked) return refusal(locked);
+  return edit(serverId, baseHash, ops, what);
 }

@@ -44,6 +44,7 @@
   "system-disk": "GET /v2/system/disk",
   "system-health": "GET /v2/system/health",
   "system-history": "GET /v2/system/history?range=24h",
+  "system-image-updates": "GET /v2/system/image-updates",
   "system-images": "GET /v2/system/images",
   "traffic": "GET /v2/traffic?range=1h"
 }

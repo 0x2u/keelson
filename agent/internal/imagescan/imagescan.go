@@ -248,32 +248,41 @@ func (s *Scanner) setProblem(err error) {
 
 var imageID = regexp.MustCompile(`^sha256:([0-9a-f]{64})$`)
 
-// follow makes inUse the images of the running containers, and returns copies of those to scan now. The throwaway containers
-// of steps are gone in a moment and are left out.
+// InUse says which image a container runs, by its own digest without "sha256:", and for whom. It is false for the throwaway
+// containers of steps, which are gone in a moment.
+func InUse(c docker.Container) (u User, id string, ok bool) {
+	m := imageID.FindStringSubmatch(c.ImageID)
+	if m == nil || c.Labels[model.LabelRole] == model.RoleStep {
+		return User{}, "", false
+	}
+	u.Container = c.Name
+	if c.Labels[model.LabelManaged] == "true" {
+		if ref := (model.Ref{Project: c.Labels[model.LabelProject], Service: c.Labels[model.LabelService], Env: c.Labels[model.LabelEnv]}); ref.Valid() {
+			u.Ref = ref
+		}
+	}
+	return u, m[1], true
+}
+
+// follow makes inUse the images of the running containers, and returns copies of those to scan now.
 func (s *Scanner) follow(list []docker.Container, every time.Duration) []Report {
 	now := map[string]*Report{}
 	for _, c := range list {
-		m := imageID.FindStringSubmatch(c.ImageID)
-		if m == nil || c.Labels[model.LabelRole] == model.RoleStep {
+		user, id, ok := InUse(c)
+		if !ok {
 			continue
 		}
-		r := now[m[1]]
+		r := now[id]
 		if r == nil {
-			r = s.known(m[1])
+			r = s.known(id)
 			r.UsedBy = nil
-			now[m[1]] = r
+			now[id] = r
 		}
 		// An image whose tag has moved on is listed by its digest: the name it was first seen with says more.
 		if r.Image == "" || !strings.HasPrefix(c.Image, "sha256:") {
 			r.Image = c.Image
 		}
-		u := User{Container: c.Name}
-		if c.Labels[model.LabelManaged] == "true" {
-			if ref := (model.Ref{Project: c.Labels[model.LabelProject], Service: c.Labels[model.LabelService], Env: c.Labels[model.LabelEnv]}); ref.Valid() {
-				u.Ref = ref
-			}
-		}
-		r.UsedBy = append(r.UsedBy, u)
+		r.UsedBy = append(r.UsedBy, user)
 	}
 	var due []Report
 	for _, r := range now {

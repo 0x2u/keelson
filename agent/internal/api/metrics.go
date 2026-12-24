@@ -169,6 +169,9 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	if s.d.Images != nil {
 		imageMetrics(e, s.d.Images.State())
 	}
+	if s.d.ImageUpdates != nil {
+		imageUpdateMetrics(e, s.d.ImageUpdates.State())
+	}
 	if s.d.Jobs != nil {
 		collect("jobs", func() error { return s.jobMetrics(ctx, e) })
 	}

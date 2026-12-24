@@ -1,9 +1,9 @@
 "use client";
 
-import { ScanSearchIcon } from "lucide-react";
+import { RefreshCwIcon, ScanSearchIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { setImageScanAction } from "@/app/image-scan-actions";
+import { setImageScanAction, setImageUpdatesAction } from "@/app/image-scan-actions";
 import { ActionError, ConfirmDialog, GatedButton, useOpAction } from "@/components/kit/actions";
 
 /** Turns the scan on. */
@@ -51,5 +51,32 @@ export function StopImageScan({ serverId, baseHash, canDeploy }: { serverId: str
         )
       }
     />
+  );
+}
+
+/** Turns the search for updates on. */
+export function StartImageUpdates({ serverId, baseHash, canDeploy }: { serverId: string; baseHash: string; canDeploy: boolean }) {
+  const { pending, error, run } = useOpAction();
+  return (
+    <div className="grid justify-items-start gap-3">
+      <GatedButton canDeploy={canDeploy} size="sm" loading={pending} onClick={() => run(() => setImageUpdatesAction(serverId, baseHash, true), () => toast.success("Looking for updates", { description: "The registries answer within a minute or two." }))}>
+        <RefreshCwIcon />
+        Look for updates
+      </GatedButton>
+      <ActionError error={error} />
+    </div>
+  );
+}
+
+/** Turns it off. Nothing is lost that turning it on does not find again, so it asks nothing. */
+export function StopImageUpdates({ serverId, baseHash, canDeploy }: { serverId: string; baseHash: string; canDeploy: boolean }) {
+  const { pending, error, run } = useOpAction();
+  return (
+    <div className="grid justify-items-end gap-2">
+      <GatedButton canDeploy={canDeploy} variant="ghost" size="sm" loading={pending} onClick={() => run(() => setImageUpdatesAction(serverId, baseHash, false), () => toast.success("No longer looking for updates"))}>
+        Stop looking
+      </GatedButton>
+      <ActionError error={error} />
+    </div>
   );
 }

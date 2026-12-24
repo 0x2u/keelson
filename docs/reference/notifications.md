@@ -95,6 +95,7 @@ What is about the server itself (disk, memory, engine, the agent, the dashboard 
 | `certificate.renewed` | A name that had been announced is served with a certificate that runs well past the threshold again. | on |
 | `proxy.drifted` | The proxy no longer served what the agent had applied (it restarted empty, or something edited it) and the agent applied its routes again. At most one message an hour while the drift lasts. | on |
 | `traffic.errors` / `traffic.recovered` | A host answers `traffic_error_percent` or more of its requests over 5 minutes with a 5xx (critical from 50 %) / is back under half of it, or served nothing for 5 minutes. Needs the proxy's access log. | on |
+| `image.outdated` | Images that run here have an update, all in one message. The same image is not told again within a week. Needs [`platform.image_updates`](./servers.md#image-updates). | on |
 | `engine.down` / `engine.recovered` | The Docker engine stopped answering for three probes 15 s apart / answers again. | off |
 | `disk.high` / `disk.recovered` | The filesystem that holds Docker's data or the agent's is more than `disk_percent` full, and back 5 points below. | off |
 | `memory.low` | Memory in use passes `memory_percent`; it re-arms 5 points below. | off |

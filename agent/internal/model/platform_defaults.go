@@ -28,6 +28,8 @@ const (
 
 	// DefaultImageScanEvery is how often an image in use is scanned again.
 	DefaultImageScanEvery = 24 * time.Hour
+	// DefaultImageUpdatesEvery is how often an update of an image in use is looked for.
+	DefaultImageUpdatesEvery = 24 * time.Hour
 
 	DefaultDiskPercent = 85
 	// DefaultMemoryPercent is a share in use, like the disk's: 90 raises memory.low when 10% of the memory is left.
@@ -239,12 +241,25 @@ func (s *Server) ImageScanEvery() (time.Duration, bool) {
 	return scan.Every.Std(), true
 }
 
+// ImageUpdatesEvery is how often updates of the images in use are looked for; false when the file does not ask for it.
+func (s *Server) ImageUpdatesEvery() (time.Duration, bool) {
+	up := s.platform().ImageUpdates
+	switch {
+	case up == nil:
+		return 0, false
+	case up.Every == nil:
+		return DefaultImageUpdatesEvery, true
+	}
+	return up.Every.Std(), true
+}
+
 // defaultEvents is what is sent when a server's notifications name no events: everything that needs attention, without
 // the success of every routine deployment.
 var defaultEvents = []string{
 	"deployment.failed", "deployment.rolled_back", "deployment.rollback_failed", "deployment.pending_approval",
 	"service.down", "service.recovered", "job.failed", "job.recovered",
 	"certificate.expiring", "certificate.renewed", "proxy.drifted", "traffic.errors", "traffic.recovered",
+	"image.outdated",
 }
 
 // DefaultEvents lists the events sent when none is chosen.

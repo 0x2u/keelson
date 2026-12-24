@@ -25,4 +25,5 @@ const (
 	EventDashboardRecovered        = "dashboard.recovered"
 	EventTrafficErrors             = "traffic.errors"
 	EventTrafficRecovered          = "traffic.recovered"
+	EventImageOutdated             = "image.outdated"
 )

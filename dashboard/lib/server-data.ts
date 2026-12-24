@@ -34,6 +34,9 @@ export const serverDisk = cache((id: string) => load(serverAgent(id).get("GET /v
 /** The images that run on the server and what the scan of each found. */
 export const serverImages = cache((id: string) => serverAgent(id).get("GET /v2/system/images", {}));
 
+/** The images that run on the server and what their registries have now. */
+export const serverImageUpdates = cache((id: string) => load(serverAgent(id).get("GET /v2/system/image-updates", {})));
+
 /** The known vulnerabilities of one image in use. */
 export const serverImage = cache((id: string, image: string) => load(serverAgent(id).get("GET /v2/system/images/{id}", { params: { id: image } })));
 

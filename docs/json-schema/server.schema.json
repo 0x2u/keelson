@@ -75,6 +75,21 @@
       },
       "type": "object"
     },
+    "ImageUpdates": {
+      "additionalProperties": false,
+      "description": "ImageUpdates turns on the search for updates of the images that run on the server. It only reports.",
+      "properties": {
+        "every": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/duration"
+            }
+          ],
+          "description": "Every is how often each registry is asked again (default 24h, at least 1h)."
+        }
+      },
+      "type": "object"
+    },
     "ObservedRef": {
       "additionalProperties": false,
       "description": "ObservedRef is a container the agent shows but does not manage.",
@@ -117,6 +132,14 @@
             }
           ],
           "description": "ImageScan looks for known vulnerabilities in the images that run on the server. Off without it."
+        },
+        "image_updates": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ImageUpdates"
+            }
+          ],
+          "description": "ImageUpdates looks in the registries for updates of the images that run on the server. Off without it."
         },
         "labels": {
           "additionalProperties": {

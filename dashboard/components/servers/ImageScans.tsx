@@ -13,7 +13,7 @@ import { serviceHref } from "@/lib/nav-core";
 import { SEVERITIES } from "@/lib/status-core";
 
 /** The service a container serves, or its own name; the first two, then how many more. */
-function UsedBy({ users }: { users: readonly ImageUser[] }) {
+export function UsedBy({ users }: { users: readonly ImageUser[] }) {
   return (
     <span className="text-[13px]">
       {users.slice(0, 2).map((u, i) => (
@@ -34,7 +34,7 @@ function UsedBy({ users }: { users: readonly ImageUser[] }) {
   );
 }
 
-function ImageName({ image }: { image: string }) {
+export function ImageName({ image }: { image: string }) {
   const digest = untaggedDigest(image);
   if (!digest) return <ImageRef value={image} copy={false} />;
   return (

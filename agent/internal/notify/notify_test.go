@@ -42,7 +42,7 @@ func TestEventTypesAreTheNamesOfTheModel(t *testing.T) {
 		EventServiceDown, EventServiceRecovered, EventJobFailed, EventJobRecovered, EventJobMissed,
 		EventCertificateExpiring, EventCertificateRenewed, EventProxyDrifted, EventEngineDown, EventEngineRecovered,
 		EventDiskHigh, EventDiskRecovered, EventMemoryLow, EventAgentStarted, EventDashboardUnreachable, EventDashboardRecovered,
-		EventTrafficErrors, EventTrafficRecovered,
+		EventTrafficErrors, EventTrafficRecovered, EventImageOutdated,
 	}
 	known := model.KnownEvents()
 	if len(consts) != len(known) {

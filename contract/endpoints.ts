@@ -87,6 +87,13 @@ export const endpoints = {
     stream: false,
     summary: 'The host\'s load, memory and disk over time.',
   },
+  'GET /v2/system/image-updates': {
+    method: 'GET',
+    path: '/v2/system/image-updates',
+    auth: 'read',
+    stream: false,
+    summary: 'The images that run here and what their registries have now, when the server file asks for it.',
+  },
   'GET /v2/system/images': {
     method: 'GET',
     path: '/v2/system/images',
@@ -682,6 +689,7 @@ export interface EndpointTypes {
   'GET /v2/system/disk': { query: undefined; request: undefined; response: T.DiskUsage };
   'GET /v2/system/health': { query: undefined; request: undefined; response: T.HostHealth };
   'GET /v2/system/history': { query: T.HostHistoryQuery; request: undefined; response: T.HostHistory };
+  'GET /v2/system/image-updates': { query: undefined; request: undefined; response: T.ImageUpdates };
   'GET /v2/system/images': { query: undefined; request: undefined; response: T.ImageScans };
   'GET /v2/system/images/{id}': { query: undefined; request: undefined; response: T.ImageVulnerabilities };
   'GET /v2/capabilities': { query: undefined; request: undefined; response: T.Capabilities };
