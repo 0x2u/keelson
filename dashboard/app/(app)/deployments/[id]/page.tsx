@@ -157,7 +157,7 @@ export default async function DeploymentPage({ params, searchParams }: { params:
               </CardBody>
             </Card>
             {job.log?.kind === "deployment" ? (
-              <DeploymentLog key={`${job.log.deploymentId}-${job.key}-${pipeline.view.label}`} serverId={job.log.serverId} id={job.log.deploymentId} live={job.log.live} failedStep={failedStep?.name} steps={job.log.steps} />
+              <DeploymentLog key={`${job.log.deploymentId}-${job.key}`} serverId={job.log.serverId} id={job.log.deploymentId} live={job.log.live} failedStep={failedStep?.name} steps={job.log.steps} />
             ) : job.log ? (
               <LogPanel sections={job.log.sections} fileName={`handoff-${handoff?.id ?? pipeline.id}.log`} live={job.log.live} empty={job.log.empty} allOpen />
             ) : (

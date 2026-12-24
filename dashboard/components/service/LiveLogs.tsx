@@ -3,6 +3,7 @@
 import { ArrowDownIcon, ClockIcon, CopyIcon, DownloadIcon, PauseIcon, PlayIcon, RotateCwIcon, SearchIcon, Trash2Icon, WrapTextIcon } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { useFollow } from "@/components/kit/follow";
 import { StreamState, streamView, useEventStream, usePageVisible } from "@/components/kit/live";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,8 +16,6 @@ import { cn } from "@/lib/utils";
 /** Lines kept in memory: the oldest are dropped beyond this, and the viewer says so. */
 const MAX_LINES = 5000;
 const FLUSH_MS = 100;
-/** How far from the bottom (px) still counts as "at the bottom". */
-const BOTTOM_SLACK = 24;
 const EVENTS = ["log", "end", "error"] as const;
 const TERMINAL = ["end"] as const;
 
@@ -90,7 +89,7 @@ function Toggle({ on, onClick, icon, label }: { on: boolean; onClick: () => void
 export function LiveLogs({ url, name }: { url: string; name: string }) {
   const [buffer, setBuffer] = useState<Buffer>(EMPTY);
   const [filter, setFilter] = useState("");
-  const [follow, setFollow] = useState(true);
+  const { panel, follow, setFollow, measure } = useFollow<HTMLDivElement>();
   const [wrap, setWrap] = useState(true);
   const [timestamps, setTimestamps] = useState(true);
   const [paused, setPaused] = useState(false);
@@ -100,7 +99,6 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
   const pending = useRef<LogRow[]>([]);
   const pendingDropped = useRef(0);
   const nextId = useRef(0);
-  const panel = useRef<HTMLDivElement>(null);
   // After a reconnect the agent replays the tail: lines up to the newest one already shown are skipped.
   const lastMs = useRef<number | null>(null);
   const lastKeys = useRef<Set<string>>(new Set());
@@ -173,22 +171,6 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
   }, [buffer.rows, needle]);
   const pattern = useMemo(() => (needle ? new RegExp(`(${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "i") : null), [needle]);
 
-  useEffect(() => {
-    const el = panel.current;
-    if (follow && el) el.scrollTop = el.scrollHeight;
-  }, [shown.length, follow, wrap, timestamps]);
-
-  function onScroll() {
-    const el = panel.current;
-    if (el) setFollow(el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLACK);
-  }
-
-  function jumpToLatest() {
-    setFollow(true);
-    const el = panel.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }
-
   function clear() {
     pending.current = [];
     pendingDropped.current = 0;
@@ -251,7 +233,7 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
           <Input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter lines" aria-label="Filter log lines" className="h-8 pl-8 text-[13px]" />
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          <Toggle on={follow} onClick={() => (follow ? setFollow(false) : jumpToLatest())} icon={<ArrowDownIcon />} label="Follow" />
+          <Toggle on={follow} onClick={() => setFollow((f) => !f)} icon={<ArrowDownIcon />} label="Follow" />
           <Toggle on={wrap} onClick={() => setWrap((w) => !w)} icon={<WrapTextIcon />} label="Wrap" />
           <Toggle on={timestamps} onClick={() => setTimestamps((t) => !t)} icon={<ClockIcon />} label="Times" />
           <Toggle on={paused} onClick={() => setPaused((p) => !p)} icon={paused ? <PlayIcon /> : <PauseIcon />} label={paused ? "Resume" : "Pause"} />
@@ -286,7 +268,7 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
           aria-live="off"
           aria-label={`Logs of ${name}`}
           tabIndex={0}
-          onScroll={onScroll}
+          onScroll={measure}
           className="h-[60vh] min-h-72 overflow-auto bg-[#0b0c10] px-3 py-3 font-mono text-[12px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
         >
           {buffer.dropped > 0 && (
@@ -301,7 +283,7 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
           )}
         </div>
         {!follow && (
-          <Button type="button" size="xs" variant="secondary" className="absolute right-4 bottom-4 shadow-pop" onClick={jumpToLatest}>
+          <Button type="button" size="xs" variant="secondary" className="absolute right-4 bottom-4 shadow-pop" onClick={() => setFollow(true)}>
             <ArrowDownIcon />
             Jump to latest
           </Button>
