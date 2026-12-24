@@ -1,4 +1,4 @@
-import { ChevronRightIcon, PencilIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, PencilIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Version } from "@/components/deployments/Version";
@@ -11,6 +11,7 @@ import { RelativeTime } from "@/components/ui/time";
 import type { StepPlan } from "@/contract/types";
 import { projectTabHref } from "@/lib/nav-core";
 import type { ServicePipeline, Stage } from "@/lib/project-pipeline-core";
+import { DEFAULT_ENVIRONMENT } from "@/lib/projects-core";
 import type { ServiceSource } from "@/lib/stage-edit-core";
 import { cn } from "@/lib/utils";
 
@@ -25,15 +26,18 @@ export interface PipelineEdit {
 const EDITABLE: Partial<Record<Stage["key"], EditableStage>> = { trigger: "trigger", build: "build", rollout: "rollout" };
 
 /**
- * The pipeline of each service, one card per service and environment: its stages side by side as the file sets them up
- * (what starts it, where and with what it builds, the steps around the roll out, the hosts it serves), each closed by how
- * it went the last time, which opens that job of that run. With `edit`, a pencil on a stage opens its form; the one of
+ * The services, one line each per environment: the state, what serves and where, and what `container` puts at its end (what the
+ * container takes, its log and its menu). A line opens on the pipeline of the service:
+ * its stages side by side as the file sets them up (what starts it, where and with what it builds, the steps around the roll
+ * out, the hosts it serves), each closed by how it went the last time, which opens that job of that run. With `edit`, a pencil on a stage opens its form; the one of
  * Live opens the Routes tab on the routes of the service (on the form of a new one when it has none).
  */
-export function ServicePipelines({ pipelines, hrefOf, editHref, edit }: { pipelines: readonly ServicePipeline[]; hrefOf: (p: ServicePipeline) => string; editHref: (line?: number) => string; edit?: PipelineEdit }) {
+export function ServicePipelines({ pipelines, hrefOf, editHref, edit, container }: { pipelines: readonly ServicePipeline[]; container: (p: ServicePipeline) => ReactNode; hrefOf: (p: ServicePipeline) => string; editHref: (line?: number) => string; edit?: PipelineEdit }) {
   return (
-    <div className="space-y-4">
+    <Card className="divide-y overflow-hidden">
       {pipelines.map((p) => {
+        const live = p.stages.find((s) => s.key === "live");
+        const host = live?.hosts[0];
         const source = edit?.sourceOf(p);
         const pencil = (key: Stage["key"]): ReactNode => {
           if (edit && key === "live") {
@@ -49,31 +53,48 @@ export function ServicePipelines({ pipelines, hrefOf, editHref, edit }: { pipeli
           return edit && source && stage ? <StageEditButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} stage={stage} source={source} /> : undefined;
         };
         return (
-          <Card key={`${p.service}@${p.env}`} data-service={p.service} className="p-4">
-            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <Link href={hrefOf(p)} className="rounded-sm text-[15px] font-semibold text-fg hover:text-accent-text">
+          <details key={`${p.service}@${p.env}`} data-service={p.service} className="group/service">
+            <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-3.5 transition-colors outline-none select-none hover:bg-raised/50 focus-visible:bg-raised/60 [&::-webkit-details-marker]:hidden">
+              {live?.last?.view && <StatusDot tone={live.last.view.tone} live={live.last.view.live} label={live.last.view.label} />}
+              <Link href={hrefOf(p)} className="truncate rounded-sm text-sm font-semibold text-fg hover:text-accent-text">
                 {p.service}
               </Link>
-              <Badge tone="outline">{KIND_LABEL[p.kind]}</Badge>
-              <span className="text-[13px] text-muted">{p.env}</span>
-              {p.version && <Version value={p.version} serving />}
-              <Link href={editHref(p.line)} className="ml-auto inline-flex items-center gap-1.5 rounded-sm text-[13px] text-muted hover:text-fg">
-                <PencilIcon className="size-3.5" aria-hidden />
-                Edit in the file
-              </Link>
+              {p.env !== DEFAULT_ENVIRONMENT && <Badge>{p.env}</Badge>}
+              {host && (
+                <a href={`https://${host}`} target="_blank" rel="noreferrer" className="min-w-0 truncate rounded-sm text-[13px] text-muted hover:text-fg hover:underline max-sm:hidden">
+                  {host}
+                </a>
+              )}
+              <span className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
+                {p.version && <Version value={p.version} />}
+                {container(p)}
+                <span className="inline-flex items-center gap-1 text-xs text-faint">
+                  <span className="max-sm:sr-only">Pipeline</span>
+                  <ChevronDownIcon aria-hidden className="size-4 transition-transform group-open/service:rotate-180" />
+                </span>
+              </span>
+            </summary>
+            <div className="px-5 pt-1 pb-5">
+              <ol aria-label={`Pipeline of ${p.service} in ${p.env}`} className="flex flex-col items-stretch gap-2 lg:flex-row">
+                {p.stages.map((s, i) => (
+                  <li key={s.key} className="flex min-w-0 flex-1 flex-col items-stretch gap-2 lg:flex-row">
+                    {i > 0 && <ChevronRightIcon aria-hidden className="mx-auto size-4 shrink-0 rotate-90 self-center text-faint lg:rotate-0" />}
+                    <StageBox stage={s} edit={pencil(s.key)} />
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-3 flex items-center justify-between gap-3 text-[13px] text-muted">
+                {KIND_LABEL[p.kind]} in {p.env}
+                <Link href={editHref(p.line)} className="inline-flex items-center gap-1.5 rounded-sm hover:text-fg">
+                  <PencilIcon className="size-3.5" aria-hidden />
+                  Edit in the file
+                </Link>
+              </p>
             </div>
-            <ol aria-label={`Pipeline of ${p.service} in ${p.env}`} className="flex flex-col items-stretch gap-2 lg:flex-row">
-              {p.stages.map((s, i) => (
-                <li key={s.key} className="flex min-w-0 flex-1 flex-col items-stretch gap-2 lg:flex-row">
-                  {i > 0 && <ChevronRightIcon aria-hidden className="mx-auto size-4 shrink-0 rotate-90 self-center text-faint lg:rotate-0" />}
-                  <StageBox stage={s} edit={pencil(s.key)} />
-                </li>
-              ))}
-            </ol>
-          </Card>
+          </details>
         );
       })}
-    </div>
+    </Card>
   );
 }
 

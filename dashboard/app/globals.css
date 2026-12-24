@@ -1,116 +1,203 @@
 @import "tailwindcss";
-@import "@fontsource-variable/ibm-plex-sans";
-@import "@fontsource/ibm-plex-mono/400.css";
-@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/jetbrains-mono";
 
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Keelson design tokens (docs/design.md). Dark is the reference theme; light mirrors it.
+ * Keelson design tokens (docs/design.md): Graphite, a neutral desktop under a soft light. Dark is the reference; light mirrors it.
  *
- * Layers, from back to front: canvas (the page) < surface (cards, panels) < raised (hover, nested) < overlay (menus,
- * dialogs). Separation comes from the surface steps plus one hairline; shadows only lift overlays. One accent (iris)
- * carries focus, selection and the primary action. State colours are reserved for state: each has a solid (dots, bars),
- * a soft (badge fill) and a text shade that passes WCAG AA on its theme.
- */
-/*
- * Keelson design tokens (docs/design.md). Dark is the reference theme; light mirrors it.
- *
- * The palette comes from the mark: a hull's navy for the neutrals (every grey is tinted toward it), the keel's cyan for the
- * one accent. Layers, from back to front: canvas < surface (cards) < raised (hover, nested) < overlay (menus, dialogs);
- * inputs and code are sunken. Edges are one hairline; a card sits a hair above the canvas (a faint shadow in light, a faint top
- * highlight in dark) and only overlays cast a real shadow. State colours are for state only, each with a solid, a soft fill
- * and a text shade that passes WCAG AA.
+ * Layers, from back to front: the backdrop < canvas < surface (cards) < overlay (menus, dialogs: glass). What sits on a layer
+ * is a tint of white or black, never a fixed grey, so it reads the same on any of them: raised (fills, hover), knob (what is
+ * chosen in a group), sunken (inputs, code). Edges are a hairline of light. One accent, which the operator picks
+ * (data-accent); state colours are for state only, each with a solid, a soft fill and a text shade that passes WCAG AA.
  */
 :root {
-  --canvas: #f3f5f7;
-  --surface: #ffffff;
-  --raised: #eef1f4;
-  --sunken: #f7f9fa;
-  --overlay: #ffffff;
-  --line: #dde2e8;
-  --line-strong: #c9d0d8;
+  --canvas: #f0f1f4;
+  --surface: #fcfcfd;
+  --card: rgb(252 252 253 / 0.74);
+  --raised: rgb(27 28 32 / 0.055);
+  --raised-strong: rgb(27 28 32 / 0.1);
+  --knob: #ffffff;
+  --sunken: rgb(27 28 32 / 0.045);
+  --overlay: rgb(250 250 252 / 0.86);
+  --glass: rgb(252 252 253 / 0.72);
+  --line: rgb(27 28 32 / 0.09);
+  --line-strong: rgb(27 28 32 / 0.16);
 
-  --fg: #121a23;
-  --muted: #4e5b69;
-  --faint: #6b7784;
+  --fg: #1b1c20;
+  --muted: #4f535e;
+  --faint: #646976;
 
-  --accent: #0b6a8a;
-  --accent-hover: #095a75;
+  --accent: #2566d8;
+  --accent-hover: #1d57bd;
   --on-accent: #ffffff;
-  --accent-soft: #e3f1f6;
-  --accent-text: #0a5f7c;
+  --accent-text: #1f59c0;
 
-  --success: #1f9d6a;
-  --success-soft: #e3f4ec;
-  --success-text: #146b48;
-  --warning: #d48a0b;
-  --warning-soft: #fbf0dc;
-  --warning-text: #8a5500;
-  --danger: #d7383b;
-  --danger-soft: #fbe6e6;
-  --danger-text: #b1262a;
-  --info: #2f7ad6;
-  --info-soft: #e5eefa;
-  --info-text: #1f5fae;
-  --neutral: #94a0ad;
-  --neutral-soft: #eceff2;
-  --neutral-text: #4e5b69;
+  --success: #2ba35f;
+  --success-text: #17693a;
+  --warning: #d08a1c;
+  --warning-text: #855000;
+  --danger: #d8403b;
+  --danger-text: #b32722;
+  --info: #1c99a5;
+  --info-text: #0b6670;
+  --neutral: #8f94a0;
 
-  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(18 26 35 / 0.05), 0 2px 8px -2px rgb(18 26 35 / 0.06);
-  --shadow-pop: 0 12px 32px -8px rgb(18 26 35 / 0.18), 0 0 0 1px var(--line-strong);
+  /* A tile: the squircle that stands for an application. */
+  --tile-top: #ffffff;
+  --tile-bottom: #dfe2e8;
+  --tile-fg: #33363d;
+
+  /* The backdrop's ribbons: the colour of their light and how much of it shows. */
+  --ribbon: #ffffff;
+  --ribbon-edge: 0.7;
+  --ribbon-fill: 0.8;
+
+  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(27 28 32 / 0.04), 0 14px 32px -20px rgb(27 28 32 / 0.22);
+  --shadow-pop: 0 0 0 1px var(--line-strong), 0 24px 60px -16px rgb(27 28 32 / 0.34);
+  --shadow-knob: 0 0 0 0.5px rgb(27 28 32 / 0.1), 0 1px 3px rgb(27 28 32 / 0.16);
+
+  --r-sm: 6px;
+  --r-md: 9px;
+  --r-lg: 12px;
+  --r-xl: 18px;
+  --r-2xl: 22px;
   color-scheme: light;
 }
 
 .dark {
-  --canvas: #0b0f14;
-  --surface: #10161d;
-  --raised: #161e27;
-  --sunken: #0d1218;
-  --overlay: #141b23;
-  --line: #1e2731;
-  --line-strong: #2b3540;
+  --canvas: #101114;
+  --surface: #1b1c20;
+  --card: rgb(27 28 32 / 0.72);
+  --raised: rgb(255 255 255 / 0.065);
+  --raised-strong: rgb(255 255 255 / 0.11);
+  --knob: rgb(255 255 255 / 0.14);
+  --sunken: rgb(0 0 0 / 0.24);
+  --overlay: rgb(38 40 46 / 0.82);
+  --glass: rgb(27 28 32 / 0.66);
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.15);
 
-  --fg: #e5eaf0;
-  --muted: #98a4b1;
-  --faint: #76828f;
+  --fg: #f1f2f5;
+  --muted: #a9adb7;
+  --faint: #9296a2;
 
-  --accent: #5bbcdc;
-  --accent-hover: #74c8e4;
-  --on-accent: #06202b;
-  --accent-soft: #12303c;
-  --accent-text: #7ccbe6;
+  --accent: #7fb0ff;
+  --accent-hover: #97bfff;
+  --on-accent: #0b1830;
+  --accent-text: #a5c8ff;
 
-  --success: #3fbf86;
-  --success-soft: #11291f;
-  --success-text: #6fd3a6;
-  --warning: #e5a83a;
-  --warning-soft: #2b2212;
-  --warning-text: #edc275;
-  --danger: #ec6467;
-  --danger-soft: #2f1719;
-  --danger-text: #f39a9c;
-  --info: #5b9ee8;
-  --info-soft: #142338;
-  --info-text: #93bff2;
-  --neutral: #5f6b78;
-  --neutral-soft: #19212a;
-  --neutral-text: #98a4b1;
+  --success: #7fd39a;
+  --success-text: #9ce3b3;
+  --warning: #e8b56b;
+  --warning-text: #f3d398;
+  --danger: #ff6f6b;
+  --danger-text: #ff9a95;
+  --info: #74cfd6;
+  --info-text: #97e1e6;
+  --neutral: #7b808c;
 
-  --shadow-card: 0 0 0 1px var(--line), inset 0 1px 0 rgb(255 255 255 / 0.035), 0 2px 10px -4px rgb(0 0 0 / 0.5);
-  --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.6), 0 0 0 1px var(--line-strong);
+  --tile-top: #474a54;
+  --tile-bottom: #26282e;
+  --tile-fg: #f1f2f5;
+
+  --ribbon: #c3cadb;
+  --ribbon-edge: 0.13;
+  --ribbon-fill: 0.2;
+
+  --shadow-card: 0 0 0 1px var(--line), inset 0 1px 0 rgb(255 255 255 / 0.045), 0 18px 40px -22px rgb(0 0 0 / 0.75);
+  --shadow-pop: 0 0 0 1px var(--line-strong), inset 0 1px 0 rgb(255 255 255 / 0.06), 0 28px 70px -14px rgb(0 0 0 / 0.72);
+  --shadow-knob: inset 0 0.5px 0 rgb(255 255 255 / 0.12), 0 1px 3px rgb(0 0 0 / 0.35);
   color-scheme: dark;
 }
 
+/* The other accents. Blue is the default, above; none of them is a state colour. */
+[data-accent="purple"] {
+  --accent: #8a45c4;
+  --accent-hover: #7638ab;
+  --accent-text: #7a3bb0;
+}
+.dark[data-accent="purple"] {
+  --accent: #c79bf2;
+  --accent-hover: #d5b1f7;
+  --on-accent: #241036;
+  --accent-text: #dab8fa;
+}
+[data-accent="pink"] {
+  --accent: #c2347f;
+  --accent-hover: #a72a6c;
+  --accent-text: #ad2d71;
+}
+.dark[data-accent="pink"] {
+  --accent: #f59ac6;
+  --accent-hover: #f9b2d4;
+  --on-accent: #380f24;
+  --accent-text: #fab6d6;
+}
+[data-accent="graphite"] {
+  --accent: #4a4d57;
+  --accent-hover: #3a3d45;
+  --accent-text: #3f424b;
+}
+.dark[data-accent="graphite"] {
+  --accent: #c3c8d4;
+  --accent-hover: #d6dae3;
+  --on-accent: #1b1c20;
+  --accent-text: #d6dae3;
+}
+
+:root {
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 15%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 16%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 15%, transparent);
+  --neutral-soft: var(--raised);
+  --neutral-text: var(--muted);
+
+  /* A terminal is dark in both themes. */
+  --term: #131417;
+  --term-line: rgb(255 255 255 / 0.08);
+  --term-fg: #dcdfe6;
+  --term-faint: #868b97;
+  --term-warning: #f3d398;
+  --term-danger: #ff9a95;
+  --term-mark: rgb(127 176 255 / 0.38);
+}
+
+/*
+ * Continuous corners, the curve of a window rather than an arc of a circle, where the browser draws them (elsewhere they are
+ * plain rounded corners). The same radius looks tighter on that curve, hence the larger ones.
+ */
+@supports (corner-shape: superellipse(1.7)) {
+  :root {
+    --r-md: 11px;
+    --r-lg: 15px;
+    --r-xl: 24px;
+    --r-2xl: 29px;
+  }
+  .rounded-md,
+  .rounded-lg,
+  .rounded-xl,
+  .rounded-2xl {
+    corner-shape: superellipse(1.7);
+  }
+}
+
 @theme inline {
-  --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", monospace;
 
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
+  --color-card: var(--card);
   --color-raised: var(--raised);
+  --color-raised-strong: var(--raised-strong);
+  --color-knob: var(--knob);
   --color-sunken: var(--sunken);
   --color-overlay: var(--overlay);
+  --color-glass: var(--glass);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-fg: var(--fg);
@@ -136,22 +223,32 @@
   --color-neutral: var(--neutral);
   --color-neutral-soft: var(--neutral-soft);
   --color-neutral-text: var(--neutral-text);
+  --color-term: var(--term);
+  --color-term-line: var(--term-line);
+  --color-term-fg: var(--term-fg);
+  --color-term-faint: var(--term-faint);
+  --color-term-warning: var(--term-warning);
+  --color-term-danger: var(--term-danger);
+  --color-term-mark: var(--term-mark);
 
   --shadow-card: var(--shadow-card);
   --shadow-pop: var(--shadow-pop);
+  --shadow-knob: var(--shadow-knob);
 
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
-  --radius-2xl: 12px;
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
+  --radius-2xl: var(--r-2xl);
 
-  --animate-pop-in: pop-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-pop-out: pop-out 100ms ease-in forwards;
+  --ease-glide: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --animate-pop-in: pop-in 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-pop-out: pop-out 110ms ease-in forwards;
   --animate-fade-in: fade-in 160ms ease-out;
   --animate-fade-out: fade-out 120ms ease-in forwards;
-  --animate-slide-in-right: slide-in-right 220ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-slide-out-right: slide-out-right 160ms ease-in forwards;
+  --animate-slide-in-right: slide-in-right 320ms cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-slide-out-right: slide-out-right 180ms ease-in forwards;
   --animate-shimmer: shimmer 1.6s linear infinite;
   --animate-ping-soft: ping-soft 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
   --animate-indeterminate: indeterminate 1.4s ease-in-out infinite;
@@ -159,7 +256,7 @@
   @keyframes pop-in {
     from {
       opacity: 0;
-      transform: translateY(-4px) scale(0.97);
+      transform: scale(0.94);
     }
   }
   @keyframes pop-out {
@@ -218,20 +315,27 @@
     border-color: var(--line);
   }
   html {
+    background: var(--canvas);
     font-size: 14px;
     -webkit-text-size-adjust: 100%;
-    scrollbar-gutter: stable;
   }
   body {
-    background: var(--canvas);
     color: var(--fg);
     font-family: var(--font-sans);
+    font-optical-sizing: auto;
+    letter-spacing: -0.006em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
+  h1 {
+    letter-spacing: -0.025em;
+  }
+  h2 {
+    letter-spacing: -0.012em;
+  }
   ::selection {
-    background: var(--accent-soft);
+    background: color-mix(in srgb, var(--accent) 32%, transparent);
     color: var(--fg);
   }
   :focus-visible {
@@ -244,6 +348,7 @@
   samp {
     font-family: var(--font-mono);
     font-feature-settings: "calt" 0;
+    letter-spacing: -0.01em;
   }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]) {
@@ -262,6 +367,20 @@
       transition-duration: 1ms !important;
     }
   }
+  /* Glass becomes a plain surface for who asks for less of it. */
+  @media (prefers-reduced-transparency: reduce) {
+    :root,
+    .dark {
+      --overlay: var(--surface);
+      --glass: var(--surface);
+      --card: var(--surface);
+    }
+  }
+}
+
+/* What floats over the page: blurred, a little more saturated than what is under it. */
+@utility glass {
+  backdrop-filter: blur(28px) saturate(1.5);
 }
 
 /* Numbers that line up in columns and do not jump while they change. */
@@ -272,7 +391,7 @@
 /* A skeleton block. */
 @utility skeleton {
   border-radius: var(--radius-md);
-  background: linear-gradient(90deg, var(--raised) 0%, var(--line-strong) 50%, var(--raised) 100%);
+  background: linear-gradient(90deg, var(--raised) 0%, var(--raised-strong) 50%, var(--raised) 100%);
   background-size: 200% 100%;
   animation: var(--animate-shimmer);
 }

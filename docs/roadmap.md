@@ -57,7 +57,7 @@ Still to do, in order of weight:
 
 ## Interface redesign
 
-The current screens work but are not good enough for a product used daily. A redesign, done once the flows above exist, covers: a calmer information hierarchy (what needs attention first, the rest one click away), consistent states (empty, loading, error, stale) on every page, a command palette and keyboard navigation, a phone layout for every page, light and dark themes checked for contrast, and a first-run path that gets from install to a first deployment without leaving the dashboard. [UI guidelines](./design.md) keeps the rules until then.
+Done: the Graphite interface (one sidebar for all the navigation, a phone layout with a dock, light and dark themes and four accents checked for contrast, application tiles). [UI guidelines](./design.md) has its rules. Still to do: a first-run path that gets from install to a first deployment without leaving the dashboard.
 
 ## What exists as a base
 

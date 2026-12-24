@@ -5,10 +5,11 @@ import { ServiceStateBadge } from "@/components/kit/status";
 import { CantTell } from "@/components/kit/unanswered";
 import { VersionTag } from "@/components/kit/version";
 import { tabBadges } from "@/components/projects/project-model";
-import { serviceTabHref, type ServiceTab } from "@/components/service/nav";
+import { hasMetrics, serviceTabHref, type ServiceTab } from "@/components/service/nav";
 import { ProjectTabBadges } from "@/components/shell/scope";
 import { Badge, StatusDot } from "@/components/ui/badge";
 import { ICONS } from "@/components/ui/icons";
+import { AppTile } from "@/components/ui/app-tile";
 import { MetaItem, PageHeader } from "@/components/ui/page";
 import { PillLinks, TabLinks } from "@/components/ui/tabs";
 import type { Ref, ServiceView } from "@/contract/types";
@@ -102,11 +103,12 @@ export async function servicePage(
       <LiveRefresh servers={[serverId]} slices={["services", "deployments", "projects"]} />
       <PageHeader
         crumbs={serviceCrumbs(ref)}
+        icon={<AppTile name={ref.project} size="lg" />}
         title={view.service}
         status={
           <>
             <ServiceStateBadge state={view.state} />
-            <Badge tone="outline">{kindLabel(view.kind)}</Badge>
+            {view.kind !== "container" && <Badge tone="outline">{kindLabel(view.kind)}</Badge>}
           </>
         }
         description={cause && <span className={cn(status.tone === "danger" ? "text-danger-text" : status.tone === "warning" ? "text-warning-text" : "text-muted")}>{cause}</span>}
@@ -119,32 +121,22 @@ export async function servicePage(
                 <VersionTag image={view.version} serving={view.state === "live"} />
               </span>
             )}
-            {view.gate === "manual" && (
-              <Badge tone="warning">
-                <ICONS.security aria-hidden /> Manual gate
-              </Badge>
-            )}
-            {view.build_on && (
-              <MetaItem>
-                Built on <span className="font-medium text-fg">{view.build_on}</span>
-              </MetaItem>
-            )}
             {!snapshot.server.canDeploy && <Badge tone="muted">Read-only server</Badge>}
           </>
         }
         actions={actions}
       />
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b">
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <TabLinks
           label="Service"
           tabs={[
             { href: hrefFor(view.env, "overview"), label: "Overview", icon: <ICONS.overview />, active: tab === "overview" },
-            // Only a container is replaced, and leaves a log behind.
-            ...(view.kind === "container" ? [{ href: hrefFor(view.env, "logs"), label: "Past logs", icon: <ICONS.history />, active: tab === "logs" }] : []),
+            ...(hasMetrics(view) ? [{ href: hrefFor(view.env, "metrics"), label: "Metrics", icon: <ICONS.activity />, active: tab === "metrics" }] : []),
+            ...(view.kind === "container" ? [{ href: hrefFor(view.env, "logs"), label: "Logs", icon: <ICONS.logs />, active: tab === "logs" }] : []),
             { href: hrefFor(view.env, "configuration"), label: "Configuration", icon: <ICONS.config />, active: tab === "configuration" },
           ]}
         />
-        {environments.length > 1 && <PillLinks label="Environment" items={environments} className="mb-2" />}
+        {environments.length > 1 && <PillLinks label="Environment" items={environments} />}
       </div>
       {children}
     </>

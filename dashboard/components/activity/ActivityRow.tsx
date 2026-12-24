@@ -19,7 +19,7 @@ const NODE: Record<Tone, string> = {
   danger: "bg-danger-soft text-danger-text",
 };
 
-const LINK = "rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent underline-offset-4";
+const LINK = "relative z-10 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent underline-offset-4";
 
 /** "Deployed shop/web" with the service as a link: the subject is the part of the sentence that names a page. */
 function Summary({ event }: { event: ActivityEvent }) {
@@ -38,18 +38,19 @@ function Summary({ event }: { event: ActivityEvent }) {
 }
 
 /**
- * One thing that happened, as a step of the timeline: its kind as an icon, what it was, where, who and why; its state, when
- * and a link to it at the right (under it on a narrow screen).
+ * One thing that happened, as a step of the timeline: its kind as an icon, what it was, where, who and why, and when; its state
+ * when it did not simply go well. The row opens it.
  */
 export function ActivityRow({ event }: { event: ActivityEvent }) {
   const Icon = KIND_ICONS[event.kind];
-  const open = event.href !== undefined && (
-    <Link href={event.href} className={cn(LINK, "text-[13px] font-medium text-accent-text")} aria-label={`Open: ${event.summary}${event.server ? ` on ${event.server.name}` : ""}`}>
-      Open
-    </Link>
-  );
+  const view = eventStatus(event);
+  const plain = view.tone === "success" || view.tone === "muted";
+  const state = plain ? <span className="sr-only">{view.label}</span> : <StatusText view={view} />;
   return (
     <li data-kind={event.kind} data-failed={event.failed || undefined} className="group/row relative flex gap-3 py-3 pr-5 pl-4 transition-colors hover:bg-raised/40 sm:pl-5">
+      {event.href !== undefined && (
+        <Link href={event.href} aria-label={`Open: ${event.summary}${event.server ? ` on ${event.server.name}` : ""}`} className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" />
+      )}
       <span aria-hidden className="absolute top-0 bottom-0 left-[29px] w-px bg-line group-first/row:top-6 group-last/row:bottom-auto group-last/row:h-6 sm:left-[33px]" />
       <span className={cn("relative z-[1] mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full shadow-[0_0_0_4px_var(--surface),inset_0_0_0_1px_var(--line)]", NODE[event.failed ? "danger" : event.tone])}>
         <Icon className="size-3.5" aria-hidden />
@@ -80,15 +81,13 @@ export function ActivityRow({ event }: { event: ActivityEvent }) {
           )}
         </p>
         <div className="mt-1.5 flex items-center gap-3 sm:hidden">
-          <StatusText view={eventStatus(event)} />
+          {state}
           <RelativeTime at={event.at} className="text-xs whitespace-nowrap text-faint" />
-          {open}
         </div>
       </div>
       <div className="hidden shrink-0 items-start gap-4 sm:flex">
-        <StatusText view={eventStatus(event)} />
+        {state}
         <RelativeTime at={event.at} className="w-16 pt-px text-right text-xs whitespace-nowrap text-faint tabular" />
-        <span className="w-9 text-right">{open}</span>
       </div>
     </li>
   );

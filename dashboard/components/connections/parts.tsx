@@ -1,7 +1,6 @@
 import {
   ArchiveIcon,
   ArrowUpRightIcon,
-  ChevronDownIcon,
   CloudIcon,
   ContainerIcon,
   HeartPulseIcon,
@@ -89,36 +88,6 @@ export function Step({ children, className }: { children: ReactNode; className?:
 /** Words that name something in GitHub's or Cloudflare's own screens. */
 export function Term({ children }: { children: ReactNode }) {
   return <span className="font-medium text-fg">{children}</span>;
-}
-
-/**
- * A fold: a summary that opens what is under it. A native <details>, so the content is in the page from the start (and
- * found by the browser's search) and the keyboard works with nothing added.
- */
-export function Disclosure({ summary, hint, children, className, contentClassName, defaultOpen, variant = "card", ...props }: Omit<ComponentProps<"details">, "children"> & { summary: ReactNode; hint?: ReactNode; children: ReactNode; contentClassName?: string; defaultOpen?: boolean; variant?: "card" | "inline" }) {
-  if (variant === "inline") {
-    return (
-      <details className={cn("group/fold", className)} open={defaultOpen} {...props}>
-        <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-sm text-[13px] text-muted transition-colors outline-none select-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
-          <ChevronDownIcon aria-hidden className="size-4 -rotate-90 transition-transform group-open/fold:rotate-0" />
-          {summary}
-        </summary>
-        <div className={cn("pt-4", contentClassName)}>{children}</div>
-      </details>
-    );
-  }
-  return (
-    <details className={cn("group/fold rounded-xl bg-surface shadow-card", className)} open={defaultOpen} {...props}>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-xl px-5 py-4 outline-none select-none focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0">
-          <span className="block text-[15px] font-semibold text-fg">{summary}</span>
-          {hint && <span className="mt-0.5 block text-[13px] leading-5 text-muted">{hint}</span>}
-        </span>
-        <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-faint transition-transform group-open/fold:rotate-180" />
-      </summary>
-      <div className={cn("border-t px-5 py-5", contentClassName)}>{children}</div>
-    </details>
-  );
 }
 
 /**

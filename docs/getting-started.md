@@ -59,7 +59,7 @@ It downloads the agent, creates a `keelson` account and installs a systemd servi
 
 The server shows as online after a few seconds.
 
-![The Servers page with one server online: agent version, load, memory and disk.](./images/servers.webp)
+![The Servers page: each server with its state, agent version, load, memory and disk.](./images/servers.webp)
 
 Later, when a release is out, *Update available* appears on it and **Update to vX.Y.Z** replaces the agent in one click, while *Servers* has **Update N servers** for all of them. An agent installed before v0.7.0 is updated once with a command first, which sets this up ([Updating an agent](./reference/servers.md#updating-an-agent)).
 

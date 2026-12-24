@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { homeMatrix, recentEvents } from "@/lib/home-core";
+import { homeMatrix, mainCell, recentEvents } from "@/lib/home-core";
 import { HOUR, NOW, ago, deployment, environment, project, service, snapshot } from "./fixtures";
 
 describe("home matrix", () => {
@@ -68,5 +68,34 @@ describe("an environment of many services on the overview", () => {
     });
     const cell = homeMatrix([snapshot({ projects: [shop] })], NOW).rows[0].cells.production;
     expect(cell).toMatchObject({ kind: "answered", version: "web c364eba, api v1.8", moreVersions: 1, others: "1 database · 2 jobs" });
+  });
+});
+
+describe("the environment that speaks for a project on its tile", () => {
+  const cellOf = (staging: "live" | "down") =>
+    mainCell(
+      homeMatrix(
+        [
+          snapshot({
+            projects: [
+              project({
+                name: "shop",
+                environments: [environment({ services: ["web"] }), environment({ name: "staging", services: ["web"], state: staging })],
+                services: [service({ project: "shop", service: "web", version: "v1" }), service({ project: "shop", service: "web", env: "staging", version: "v2", state: staging, state_reason: staging === "down" ? "connection refused" : undefined })],
+              }),
+            ],
+          }),
+        ],
+        NOW,
+      ).rows[0],
+    );
+
+  it("is production while all is fine, and the one that is not fine otherwise", () => {
+    expect(cellOf("live")).toMatchObject({ version: "v1", cause: null });
+    expect(cellOf("down")).toMatchObject({ version: "v2", cause: expect.stringContaining("connection refused") });
+  });
+
+  it("is nothing for a project without an environment", () => {
+    expect(mainCell({ cells: {} })).toBeUndefined();
   });
 });

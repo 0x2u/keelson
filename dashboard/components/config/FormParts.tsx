@@ -155,7 +155,7 @@ export function FormSection({ title, description, flagged, problems, children }:
 /** Save and Cancel, stuck to the bottom of the viewport so they stay reachable on a long form. */
 export function FormFooter({ pending, saveLabel, cancelHref }: { pending: boolean; saveLabel: string; cancelHref: string }) {
   return (
-    <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-2 border-t bg-canvas px-1 py-3">
+    <div className="glass sticky bottom-3 z-10 flex items-center justify-end gap-2 rounded-xl bg-overlay px-3 py-2.5 shadow-pop max-lg:bottom-24">
       <Button asChild variant="ghost">
         <Link href={cancelHref}>Cancel</Link>
       </Button>

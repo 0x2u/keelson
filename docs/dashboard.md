@@ -4,13 +4,15 @@ The dashboard is a web application (Next.js, React, TypeScript) for one operator
 
 ## Layout
 
-Every page has the same header. Its first row has the Keelson mark (back to the Overview) and, on the pages of a project or a server, that project or server with its status dot and a switcher to the others (with *New project* or *Add server*). At the right: the search box, which opens the command palette, an indicator that says whether the pages follow the servers live (*Live*, *Reconnecting…*, or *Stale since* a time), when `KEELSON_STEP_UP=on` a padlock that unlocks sensitive changes, the notifications, and the account menu (theme, settings, shortcuts, the documentation, the dashboard's version with *Update available* when a newer release is known, sign out).
+Everything is in the sidebar. At the top: the Keelson mark (back to the Overview), an indicator that says whether the pages follow the servers live (*Live*, *Reconnecting…*, or *Stale since* a time), when `KEELSON_STEP_UP=on` a padlock that unlocks sensitive changes, and the notifications. Then the search box, which opens the command palette, and the pages of the whole fleet: Overview, Environments, Activity and Delivery.
 
-The second row has the tabs of where you are. Everywhere else: Overview, Projects, Servers, Environments, Activity, Delivery and Settings. In a project: its tabs (below). On a server: its tabs (below).
+Under them are your servers and your projects, each with a dot for its state; *Servers* and *Projects* open the page of all of them, and the `+` beside each adds one. The server or the project you are in shows its own pages under its name (below), the ones used less often behind *More*, and so do the settings. At the bottom is the account menu (theme, settings, appearance, shortcuts, the documentation, the dashboard's version with *Update available* when a newer release is known, sign out).
+
+On a phone the sidebar becomes a bar at the top, the pages of the project or the server you are in as a row under it, and a dock at the bottom for the pages of the fleet.
 
 - `Ctrl+K` or `⌘K` opens the command palette. It jumps to any page, project (and each of its tabs), service, environment, server, connection, host or deployment waiting for approval. It also opens the dialog of an action (deploy, roll back, promote) with the service already chosen, but never acts by itself.
 - `g` then `h`, `p`, `e`, `s`, `a` or `c` goes to the Overview, Projects, Environments, Servers, Activity or Connections. `?` lists the shortcuts.
-- The theme is dark by default; light, and one that follows the system, are in the account menu.
+- *Settings, Appearance* has the theme (dark by default, light, or the system's), the accent colour and the backdrop. They are kept in your browser.
 
 The pages refresh themselves when a server reports a change. A server that does not answer is said so where its data would be (*Not answering*, *Can't tell*), never shown as an empty list.
 
@@ -18,15 +20,14 @@ The pages refresh themselves when a server reports a change. A server that does 
 
 The title says how the fleet is in one line (*Everything is fine*, or how many things need you), with the number of projects and servers.
 
-- **The day in five figures**: requests served by the proxies over the last 24 hours, the share of server errors (5xx), the response time (p95; with several proxies, the slowest one's), the deployments and the services live, each with its last day hour by hour. A server whose proxy keeps no access log is named instead of being counted as quiet.
-- **Needs attention**: what is not fine, most urgent first, with why and the page to act from: services, deployments, approvals, connections, the proxy, the machine's resources and what its own checks found (see *System* below).
-- **Applications**: every container, site and files service of the fleet with its state, the domain visitors use, the version that serves, its requests over the day hour by hour, its share of errors, its p95 and when it last changed. What is not fine comes first with why, then the busiest. *What runs where* opens the environments.
-- **Servers**: a card per server with its load, memory and disk over the day and now, its uptime, and its security in two lines: *Exposure* (what the internet can reach, containers that could take the machine over) and *System* (updates, restarts, SSH, the firewall), each with its worst finding.
-- **Recent activity**: the last deployments and failed job runs of the day.
+- **Needs attention**: what is not fine, most urgent first, with why and the page to act from: services, deployments, approvals, connections, the proxy, the machine's resources and what its own checks found (see *System* below). It is not there when everything is fine.
+- **Projects**: a tile each, with the state of its production, or of the environment that is not fine and why, and when it last changed.
+- **Servers**: a tile each, with how many things need attention, or how long it has been up.
+- **Last 24 hours**: one line with the requests, the share of server errors and the deployments. It opens on five figures hour by hour (requests, server errors (5xx), p95, deployments, services live; with several proxies, the p95 is the slowest one's) and on the last deployments and failed job runs. A server whose proxy keeps no access log is named instead of being counted as quiet. Your browser remembers whether you keep it open.
 
-Home has *New project* and *Add server* in its header. A new installation gets a checklist of first steps instead.
+*New project* is in the header. The traffic of an application is on the *Metrics* tab of its service. A new installation gets a checklist of first steps instead.
 
-![The home: five figures for the last day, what needs attention, the applications with their traffic, the servers with their load and security.](./images/home.webp)
+![The home: what needs attention, the projects and the servers in a line each, and the last 24 hours in a fold.](./images/home.webp)
 
 ## Projects
 
@@ -40,11 +41,11 @@ Home has *New project* and *Add server* in its header. A new installation gets a
 
 Each door asks for the project's name and the server it goes to. A project goes to an online server that is not read-only here. The file step has *Take the proposal back* after you edit the text by hand, because editing ends the link with the form. It warns about a service that answers HTTP and has no host.
 
-**A project page** (`/projects/[project]`) has a header (its state, the server and the repository it is built from) and tabs. When several servers hold the project a picker chooses which one is shown, and `?server=` follows you from tab to tab. A count and a dot on a tab say how many things it holds and whether one needs a look.
+**A project page** (`/projects/[project]`) has a header (its state, the server and the repository it is built from) and its own pages in the sidebar. When several servers hold the project a picker chooses which one is shown, and `?server=` follows you from page to page. A count and a dot beside a page say how many things it holds and whether one needs a look. Routes, Resources and Connections are under *More*.
 
-| Tab | Shows |
+| Page | Shows |
 |---|---|
-| Services | A row per service (its kind beside it) and a column per environment. Each cell: a dot, the version (a link to the service), when it changed, and a line when it is not fine or must be deployed again. |
+| Services | What needs doing first, then a line per service and environment: its state, its address, the version that serves and, for a container, the CPU and memory it takes, its *Logs*, and a menu to see its metrics, restart, stop or start it. A line opens on the pipeline of the service, from what starts a deployment to what serves; each stage opens its last run and can be edited. Then the jobs and the databases. |
 | Environments | The declared environments with their state, what they serve and their hosts, and the previews. *New preview* creates one from a template with the versions you name, and each preview can be deleted. |
 | Routes | The hosts of the project, their environment and kind, where they go and their restrictions. |
 | Resources | Databases (engine, state), volumes and declared secrets. |
@@ -56,9 +57,11 @@ Each door asks for the project's name and the server it goes to. A project goes 
 
 A service has one page per environment (`/projects/[project]/services/[service]?env=staging`), and a switch at the right of its tabs moves between its environments. The header shows its state and, when it is not fine, the cause.
 
-**Overview.** *Serving*: the version, the previous one, hosts, health and, by kind, a job's schedule and last run, or a database's engine and backups. *Deployments*: the latest deployments with their version, trigger, who started them and how long they took, each linking to its page. *Logs and stats*: for a container, live CPU, memory, network and a filterable log.
+**Overview.** *Container*: where it answers, since when, the CPU and memory it takes, its health and the version a roll back returns to, with its *Logs*, *Restart*, *Stop* and *Start*; for a job its schedule and last run, for a database its engine and backups. *Last 24 hours*: requests, server errors and response time. *Deployments*: the latest three with their version, trigger, who started them and how long they took, each linking to its page; the older ones unfold.
 
-**Past logs.** For a container: what the containers that are gone wrote (replaced by a deployment, or removed because they failed), with the outcome of their deployment. One opens on its last lines, and *Search* looks through the whole log on the server; the address holds the search, so it can be shared. How long they stay is the *Logs* retention of the server.
+**Metrics.** For a container, its CPU, memory and network as they are now. For a service with a host, its traffic over an hour to 30 days: requests, errors, latency and the latest 5xx.
+
+**Logs.** For a container: its log as it is written, which you can filter, pause and download. *Past logs* under it: what the containers that are gone wrote (replaced by a deployment, or removed because they failed), with the outcome of their deployment. One opens on its last lines, and *Search* looks through the whole log on the server; the address holds the search, so it can be shared. How long they stay is the *Logs* retention of the server.
 
 **Configuration.** *Variables and secrets*: the names the project declares, where each has a value (this service, every service in the environment, the project or the server) and which wins. Values are write-only: you can *Set*, *Replace* or remove one, and a change that needs a redeploy says so. *Build variables* are arguments of the service's builds and end up in the image. *Connections used*. *Recipe*: what starts a deployment, what a deployment goes through and, for a service that publishes, where.
 
@@ -88,11 +91,11 @@ Actions follow the state. One button leads: *Approve* while a decision is owed, 
 
 **Add server** (`/servers/new`) has one main card, *Connect with one command*: a one-time code and a `curl … | sudo sh` line to run on the server. The page waits and turns into a link when the server connects ([Agents that connect out](./reference/relay.md)). The dashboard must have an https address for this ([Hosting](./hosting.md#reaching-the-agents)). *Advanced* folds away the other ways, each a tab: *Install over SSH*, *Enrol with a code*, *A computer that connects* (a Mac or laptop that builds images and serves nothing), *Run it yourself*, *Existing agent* (an address and a token) and *Import a file* (several servers from a JSON file). See [Servers](./reference/servers.md).
 
-**A server page** has these tabs:
+**A server page** has these tabs. The ones used less often (Jobs, Images, Proxy, Observed, Configuration, Settings) are under *More* in the sidebar:
 
 | Tab | Shows |
 |---|---|
-| Overview | The verdict when the agent does not answer, *Services here* (each with its state and cause, and links to the server's jobs, databases and containers), the machine's resources, the latest three deployments and the proxy in one line. |
+| Overview | The verdict when the agent does not answer, the machine's resources, its services (each with its state and cause) and, only when something about it is wrong, the proxy. |
 | Images | *Updates*: the images that run here whose tag was built again, or that a later version follows ([Image updates](./reference/servers.md#image-updates)). *Vulnerabilities*: what is known of them, what to update first ([Image scanning](./reference/security.md#image-scanning)). Each is off until you turn it on. |
 | Proxy | The routes the proxy serves (hosts, where they go, version, state), whether its live configuration matches what the agent generates, and the services without a route ([Proxy](./reference/proxy.md)). |
 | System | *Health*: what the agent sees of the machine itself, read only, by what it protects. *Exposure*: ports Docker publishes on every address (Docker's rules come before ufw's, so they are open whatever ufw says), databases and control ports (PostgreSQL, Redis, the Docker or Caddy admin API...) on a public address, UDP services that can amplify an attack, other open ports. *Containers*: those that hold the Docker socket, run privileged or share the machine's processes. *System*: security updates and a restart waiting, root signing in with a password over SSH, the firewall weighed by what it protects. *Resources*: disk and memory. *Note* is worth knowing and not counted; what the agent may not read says *Cannot tell*, never *Fine*. What is not fine reaches *Needs attention* on Home. Then the build queue, the machine's resources over a range of hours, what the agent stores and for how long, the platform (agent, Docker and system facts, *Agent update available*) and, folded away, what Docker keeps on disk. |
@@ -123,6 +126,7 @@ The bell in the top bar counts what is new and lists it for the last seven days:
 
 `/settings` is the dashboard's own: who can sign in, what can call its API, the outside services it talks to. Its overview says where each section stands in one line and ends with *About* (the dashboard's version, the agent it installs, and the update, see [Hosting](./hosting.md#upgrading)). The sections:
 
+- **Appearance**: the theme, the accent colour and the backdrop of this browser.
 - **Security**: an authenticator app, passkeys, recovery codes, and the signed-in sessions, each of which can be revoked ([Security](./reference/security.md)).
 - **API tokens**: scoped, expiring tokens for scripts, CI and the [MCP server](./mcp.md) ([Hosting](./hosting.md#api-tokens-rest-api-and-mcp)).
 - **Connections**: the library above.

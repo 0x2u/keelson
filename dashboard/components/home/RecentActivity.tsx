@@ -16,7 +16,7 @@ function readableVersion(v: string): string {
   return tag ?? (digest ? `@${digest}` : v);
 }
 
-/** The last deployments and failed job runs of the day, compact for a side column: what, its state; the version and when under it. */
+/** The last deployments and failed job runs of the day: what, its state; the version and when under it. */
 export function RecentActivity({ events }: { events: RecentEvent[] }) {
   return (
     <Card className="overflow-hidden">

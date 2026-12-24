@@ -23,10 +23,10 @@ export function PastLogPanel({ rows, text, name, summary, truncated }: { rows: L
         aria-label={`Past log ${name}`}
         tabIndex={0}
         onScroll={measure}
-        className="h-[60vh] min-h-72 overflow-auto bg-[#0b0c10] px-3 py-3 font-mono text-[12px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+        className="h-[60vh] min-h-72 overflow-auto bg-term px-3 py-3 font-mono text-[12px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
       >
-        {truncated && <p className="mb-2 border-b border-white/10 px-1 pb-2 text-[#8b90a0]">This log was too large to keep whole: its oldest lines, or the end of very long ones, are missing.</p>}
-        {rows.length === 0 ? <p className="px-1 text-[#8b90a0]">No line matches.</p> : rows.map((row) => <LogRowLine key={row.id} row={row} pattern={pattern} wrap timestamps />)}
+        {truncated && <p className="mb-2 border-b border-term-line px-1 pb-2 text-term-faint">This log was too large to keep whole: its oldest lines, or the end of very long ones, are missing.</p>}
+        {rows.length === 0 ? <p className="px-1 text-term-faint">No line matches.</p> : rows.map((row) => <LogRowLine key={row.id} row={row} pattern={pattern} wrap timestamps />)}
       </div>
     </>
   );

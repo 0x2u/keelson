@@ -4,7 +4,7 @@ import type { StatusView, Tone } from "@/lib/status-core";
 import { cn } from "@/lib/utils";
 
 export const badgeVariants = cva(
-  "inline-flex h-5 shrink-0 items-center gap-1.5 rounded-sm px-1.5 text-xs font-medium whitespace-nowrap [&_svg]:size-3 [&_svg]:shrink-0",
+  "inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap [&_svg]:size-3 [&_svg]:shrink-0",
   {
     variants: {
       tone: {
@@ -50,7 +50,7 @@ export function StatusDot({ tone, live, label, className }: { tone: Tone; live?:
 /** A state from lib/status-core: dot and word in the state's tone. */
 export function StatusBadge({ view, className }: { view: StatusView; className?: string }) {
   return (
-    <span data-slot="status" data-tone={view.tone} className={cn(badgeVariants({ tone: view.tone }), "pl-1.5", className)}>
+    <span data-slot="status" data-tone={view.tone} className={cn(badgeVariants({ tone: view.tone }), "pl-2", className)}>
       <StatusDot tone={view.tone} live={view.live} className="size-1.5" />
       {view.label}
     </span>

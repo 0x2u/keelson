@@ -183,8 +183,8 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
       {children}
       <DialogPrimitive.Root open={isOpen} onOpenChange={setPalette}>
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
-          <DialogPrimitive.Content className="fixed top-[14vh] left-1/2 z-50 w-[calc(100%-2rem)] max-w-[640px] -translate-x-1/2 overflow-hidden rounded-2xl bg-overlay shadow-pop outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out">
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/25 dark:bg-black/40 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+          <DialogPrimitive.Content className="fixed top-[14vh] left-1/2 z-50 w-[calc(100%-2rem)] max-w-[640px] -translate-x-1/2 overflow-hidden rounded-2xl bg-overlay shadow-pop outline-none glass data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out">
             <DialogPrimitive.Title className="sr-only">Search</DialogPrimitive.Title>
             <DialogPrimitive.Description className="sr-only">Jump to a project, service, environment, server, connection or domain, or start an action.</DialogPrimitive.Description>
             <Command shouldFilter={false} loop label="Search" className="flex max-h-[min(560px,70vh)] flex-col">
@@ -209,19 +209,19 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
                           key={`${group}:${entry.id}`}
                           value={`${group}:${entry.id}`}
                           onSelect={() => choose(entry)}
-                          className="group flex h-10 cursor-default items-center gap-3 rounded-lg px-3 text-[13px] text-fg outline-none select-none data-[selected=true]:bg-raised"
+                          className="group flex h-10 cursor-default items-center gap-3 rounded-lg px-3 text-[13px] text-fg outline-none select-none data-[selected=true]:bg-accent data-[selected=true]:text-on-accent"
                         >
-                          <Icon className="size-4 shrink-0 text-faint group-data-[selected=true]:text-fg" aria-hidden />
+                          <Icon className="size-4 shrink-0 text-faint group-data-[selected=true]:text-on-accent" aria-hidden />
                           <span className="truncate">{entry.label}</span>
-                          {entry.hint !== undefined && <span className="ml-auto truncate pl-3 text-xs text-faint">{entry.hint}</span>}
+                          {entry.hint !== undefined && <span className="ml-auto truncate pl-3 text-xs text-faint group-data-[selected=true]:text-on-accent">{entry.hint}</span>}
                           {entry.shortcut !== undefined && (
-                            <span className={`${entry.hint === undefined ? "ml-auto" : "ml-2"} flex shrink-0 gap-1`}>
+                            <span className={`${entry.hint === undefined ? "ml-auto" : "ml-2"} flex shrink-0 gap-1 group-data-[selected=true]:hidden`}>
                               {entry.shortcut.map((k, i) => (
                                 <Kbd key={`${i}-${k}`}>{k}</Kbd>
                               ))}
                             </span>
                           )}
-                          <CornerDownLeftIcon className="hidden size-3.5 shrink-0 text-faint group-data-[selected=true]:block" aria-hidden />
+                          <CornerDownLeftIcon className="hidden size-3.5 shrink-0 group-data-[selected=true]:block" aria-hidden />
                         </Command.Item>
                       );
                     })}

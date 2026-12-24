@@ -1,8 +1,11 @@
-import type { ServiceKind } from "@/contract/types";
+import type { ServiceKind, ServiceView } from "@/contract/types";
 import { ICONS } from "@/components/ui/icons";
 import { projectHref } from "@/lib/nav-core";
 
-export type ServiceTab = "overview" | "logs" | "configuration";
+export type ServiceTab = "overview" | "metrics" | "logs" | "configuration";
+
+/** A service has readings when it keeps a container running or answers on a host; a job or a database has neither. */
+export const hasMetrics = (s: Pick<ServiceView, "kind" | "hosts">): boolean => s.kind === "container" || s.hosts.length > 0;
 
 /**
  * A tab of a service in an environment: the same query as `serviceHref` (`?env=`), on the tab's own route. `?server=` is kept when

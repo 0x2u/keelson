@@ -1,14 +1,14 @@
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-/** A surface on the canvas. `interactive` lifts on hover (a card that is a link). */
+/** A surface on the canvas, which lets a little of the blurred backdrop through. `interactive` lifts on hover (a card that is a link). */
 export function Card({ className, interactive, ...props }: ComponentProps<"div"> & { interactive?: boolean }) {
   return (
     <div
       data-slot="card"
       className={cn(
-        "relative rounded-xl bg-surface shadow-card",
-        interactive && "transition-colors hover:bg-raised/50 hover:shadow-[0_0_0_1px_var(--line-strong)]",
+        "relative rounded-xl bg-card shadow-card",
+        interactive && "transition-shadow hover:shadow-[var(--shadow-card),inset_0_0_0_999px_var(--sunken)] dark:hover:shadow-[var(--shadow-card),inset_0_0_0_999px_rgb(255_255_255/0.03)]",
         className,
       )}
       {...props}

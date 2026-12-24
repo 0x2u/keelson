@@ -123,16 +123,18 @@ export interface ProjectTabView {
   count?: number;
   /** A dot: something on this tab needs a look. */
   attention: boolean;
+  /** One of the pages that are opened now and then: the sidebar keeps it under *More*. */
+  more?: true;
 }
 
-const PROJECT_TABS: { id: ProjectTabId; label: string }[] = [
+const PROJECT_TABS: { id: ProjectTabId; label: string; more?: true }[] = [
   { id: "services", label: "Services" },
   { id: "environments", label: "Environments" },
-  { id: "routes", label: "Routes" },
-  { id: "resources", label: "Resources" },
-  { id: "connections", label: "Connections" },
-  { id: "config", label: "Configuration" },
   { id: "activity", label: "Activity" },
+  { id: "config", label: "Configuration" },
+  { id: "routes", label: "Routes", more: true },
+  { id: "resources", label: "Resources", more: true },
+  { id: "connections", label: "Connections", more: true },
 ];
 
 /** The address of a tab of a project: Services is the project's own address. */
@@ -140,7 +142,7 @@ export const projectTabHref = (project: string, tab: ProjectTabId): string => (t
 
 /** The tab bar of a project. Counts and dots only where the caller knows them. */
 export function projectTabs(project: string, counts: Partial<Record<ProjectTabId, number>> = {}, attention: readonly ProjectTabId[] = []): ProjectTabView[] {
-  return PROJECT_TABS.map(({ id, label }) => ({ id, label, href: projectTabHref(project, id), ...(counts[id] === undefined ? {} : { count: counts[id] }), attention: attention.includes(id) }));
+  return PROJECT_TABS.map(({ id, label, more }) => ({ id, label, href: projectTabHref(project, id), ...(counts[id] === undefined ? {} : { count: counts[id] }), attention: attention.includes(id), ...(more ? { more } : {}) }));
 }
 
 /** The tab a path of this project is on; any other path under the project (a service, a deployment) belongs to Services. */
@@ -153,18 +155,18 @@ export function activeProjectTab(pathname: string, project: string): ProjectTabI
 
 export type ServerTabId = "overview" | "containers" | "images" | "jobs" | "databases" | "proxy" | "traffic" | "system" | "observed" | "config" | "settings";
 
-const SERVER_TABS: { id: ServerTabId; label: string }[] = [
+const SERVER_TABS: { id: ServerTabId; label: string; more?: true }[] = [
   { id: "overview", label: "Overview" },
   { id: "containers", label: "Containers" },
-  { id: "images", label: "Images" },
-  { id: "jobs", label: "Jobs" },
   { id: "databases", label: "Databases" },
-  { id: "proxy", label: "Proxy" },
   { id: "traffic", label: "Traffic" },
   { id: "system", label: "System" },
-  { id: "observed", label: "Observed" },
-  { id: "config", label: "Configuration" },
-  { id: "settings", label: "Settings" },
+  { id: "jobs", label: "Jobs", more: true },
+  { id: "images", label: "Images", more: true },
+  { id: "proxy", label: "Proxy", more: true },
+  { id: "observed", label: "Observed", more: true },
+  { id: "config", label: "Configuration", more: true },
+  { id: "settings", label: "Settings", more: true },
 ];
 
 /** The tabs a machine that only builds has: it serves nothing, so it has no containers of projects, proxy, jobs or databases to show. */
@@ -172,15 +174,26 @@ const MACHINE_TABS: readonly ServerTabId[] = ["overview", "system", "settings"];
 
 export const serverTabHref = (id: string, tab: ServerTabId): string => (tab === "overview" ? serverHref(id) : `${serverHref(id)}/${tab}`);
 
-/** The tabs of a server, in order. */
-export function serverTabs(id: string, machine = false): { id: ServerTabId; label: string; href: string }[] {
-  return SERVER_TABS.filter((t) => !machine || MACHINE_TABS.includes(t.id)).map(({ id: tab, label }) => ({ id: tab, label, href: serverTabHref(id, tab) }));
+/** The tabs of a server, in order; `more` marks the ones that are opened now and then. A machine has too few to put any aside. */
+export function serverTabs(id: string, machine = false): { id: ServerTabId; label: string; href: string; more?: true }[] {
+  return SERVER_TABS.filter((t) => !machine || MACHINE_TABS.includes(t.id)).map(({ id: tab, label, more }) => ({ id: tab, label, href: serverTabHref(id, tab), ...(more && !machine ? { more } : {}) }));
 }
 
 /** The tab a path of this server is on. */
 export function activeServerTab(pathname: string, serverId: string): ServerTabId {
   for (const { id } of SERVER_TABS) if (id !== "overview" && within(pathname, serverTabHref(serverId, id))) return id;
   return "overview";
+}
+
+// --- The sidebar's lists --------------------------------------------------------------------------------------------------
+
+/** How many things a list of the sidebar shows before it points at the page that has them all. */
+export const SIDEBAR_ITEMS = 8;
+
+/** What a list of the sidebar shows: the first ones, and always the one that is open, in its place. */
+export function sidebarItems<T extends { key: string }>(items: readonly T[], open: string | null): { shown: T[]; hidden: number } {
+  const shown = items.filter((item, i) => i < SIDEBAR_ITEMS || item.key === open);
+  return { shown, hidden: items.length - shown.length };
 }
 
 // --- Breadcrumbs ---------------------------------------------------------------------------------------------------------

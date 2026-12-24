@@ -5,9 +5,9 @@ import { AlertDialog as AlertPrimitive, Dialog as DialogPrimitive } from "radix-
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const OVERLAY = "fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out";
+const OVERLAY = "fixed inset-0 z-50 bg-black/35 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out dark:bg-black/50";
 const CONTENT = cn(
-  "fixed top-[12vh] left-1/2 z-50 flex max-h-[80vh] w-[calc(100%-2rem)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-overlay shadow-pop outline-none",
+  "fixed top-[12vh] left-1/2 z-50 flex max-h-[80vh] w-[calc(100%-2rem)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-overlay shadow-pop outline-none glass",
   "data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out",
 );
 const WIDTH = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" } as const;
