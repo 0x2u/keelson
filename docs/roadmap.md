@@ -63,7 +63,7 @@ The current screens work but are not good enough for a product used daily. A red
 
 | Area | Today |
 |---|---|
-| Metrics | `GET /v2/metrics` (Prometheus text), tested alert rules, DORA numbers |
+| Metrics | `GET /v2/metrics` (Prometheus text), requests, errors and latency per host, CPU and memory per service, tested alert rules, DORA numbers |
 | Gates | `run.analysis` against a Prometheus-compatible API, canary, soak, rollback |
 | Audit | Local audit trail of the dashboard and of each server |
 | Alerts | Events, Telegram and Slack channels, thresholds, heartbeat |
@@ -72,15 +72,15 @@ The current screens work but are not good enough for a product used daily. A red
 
 ## 1. Logs and observability
 
-Gaps today: container logs disappear with the container at each switch; no search; Caddy's access log is not rotated; no per-container CPU and memory metrics, no histograms; no disk trend.
+Gaps today: container logs disappear with the container at each switch; no search; no network and restart metrics per container, no histograms of the agent's own work; no disk trend.
 
 | Item | Detail |
 |---|---|
 | Persistent logs | Keep each service's logs across deployments with size and age retention; search, filter by level and by deployment; live tail in the dashboard |
 | Log shipping | Forward to Loki, OTLP, syslog or a file, per service or per server, with labels `project`, `environment`, `service`, `server`, `version` |
 | Structured fields | Parse JSON lines, show fields, link a line to the deployment that was serving |
-| Proxy metrics | Request rate, error rate and latency histograms per route, from Caddy's access log: the RED numbers, with no instrumentation of the application; rotate that log |
-| Container metrics | Per-container CPU, memory, network and restarts in `/v2/metrics`; latency histograms for the agent's own work (deployments, builds, backups) |
+| Proxy metrics | *Shipped*: `keelson_http_*` in `/v2/metrics`, requests, errors and latency histograms per host, from Caddy's access log (which Caddy rotates), with alert rules |
+| Container metrics | *Shipped*: CPU and memory per service. Still to do: network and restarts; latency histograms for the agent's own work (deployments, builds, backups) |
 | Grafana | Ready dashboards (JSON, provisioned) for a server, a project and delivery; a documented Alertmanager setup beside the existing rules |
 | OpenTelemetry | Metrics and traces export of the agent, deployment steps as spans |
 | Trends | Disk time-to-full, memory and CPU trends in the dashboard; SLOs per service (availability and latency objective, error budget, burn-rate alerts) |

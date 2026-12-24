@@ -183,3 +183,40 @@ func TestLatestPerHostKeepsTheNewestOfEachHostInOrder(t *testing.T) {
 		t.Errorf("got %v", seen)
 	}
 }
+
+func TestRecorderTotalsOnlyGrowAndFollowTheServiceOfTheHost(t *testing.T) {
+	st := openStore(t)
+	sink := &flakySink{Store: st}
+	l := newLog(t)
+	r := newRecorder(l.path, sink)
+	l.write(line(t0, "shop.example.com", "/", 200, 12) + line(t0.Add(time.Minute), "shop.example.com", "/", 502, 30) + line(t0, "scanner.invalid", "/", 404, 1))
+	r.Cycle(ctx)
+
+	got := r.Totals()
+	if len(got) != 2 || got[0].Host != "" || got[1].Host != "shop.example.com" {
+		t.Fatalf("one total per host, the unknown names together: %+v", got)
+	}
+	if s := got[1]; s.Ref != web || s.Requests != 2 || s.S2xx != 1 || s.S5xx != 1 || s.DurationMs != 42 {
+		t.Errorf("both minutes of the host, on its service: %+v", s)
+	}
+
+	// A write the store refuses is written again later: the lines are counted once all the same.
+	sink.down = true
+	l.write(line(t0, "shop.example.com", "/", 200, 1))
+	r.Cycle(ctx)
+	sink.down = false
+	r.Cycle(ctx)
+	// The host moves to another service: what it served before stays on the first one.
+	r.hosts = map[string]model.Ref{"shop.example.com": pr}
+	l.write(line(t0, "shop.example.com", "/", 200, 1))
+	r.Cycle(ctx)
+	byRef := map[model.Ref]int64{}
+	for _, h := range r.Totals() {
+		if h.Host != "" {
+			byRef[h.Ref] = h.Requests
+		}
+	}
+	if byRef[web] != 3 || byRef[pr] != 1 {
+		t.Errorf("requests per service of the host: %+v", byRef)
+	}
+}

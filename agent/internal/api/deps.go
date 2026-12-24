@@ -82,8 +82,12 @@ type Deps struct {
 	Notifier Notifier
 	// Builds reports the build queue (*build.Builder); nil when the agent cannot build.
 	Builds interface{ QueueLength() int }
-	// Traffic says whether the proxy's access log is being read (*traffic.Recorder); nil reports it as not read.
-	Traffic interface{ Status() traffic.Status }
+	// Traffic says whether the proxy's access log is being read, and what it counted since the agent started
+	// (*traffic.Recorder); nil reports it as not read.
+	Traffic interface {
+		Status() traffic.Status
+		Totals() []traffic.HostTotals
+	}
 
 	// OnConnectionsChanged is called, after the answer's state is written, when the secret half of a connection was
 	// written or deleted: the agent reloads what follows connections (notifications, jobs, the registries).

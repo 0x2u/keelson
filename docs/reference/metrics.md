@@ -42,6 +42,12 @@ Labels: `project`, `environment`, `service` and `kind` for a service; `project`,
 | `keelson_service_deploying` | 1 while a deployment or an action holds the service. |
 | `keelson_service_last_deployment_success` | 1 when the last finished deployment succeeded; 0 when it failed, was rolled back or could not roll back. Absent before the first one. |
 | `keelson_service_last_deployment_timestamp_seconds{status}` | When that deployment started, labelled with how it ended (`succeeded`, `failed`, `rolled_back`, `rollback_failed`). |
+| `keelson_service_cpu_cores` | CPU the service's containers use, in cores (1.5 is one core and a half), at the latest sample: the agent takes one every 30 seconds. Absent when nothing was sampled for two minutes. |
+| `keelson_service_memory_bytes{kind}` | `used` at that sample, and the `limit` (the memory of the machine for a container without one). |
+| `keelson_http_requests_total{host,code}` | Counter: requests the proxy answered, by class of status (`2xx`, `3xx`, `4xx`, `5xx`, `other`). See [Requests, errors, duration](#requests-errors-duration). |
+| `keelson_http_request_duration_seconds{host}` | Histogram: how long the proxy took to answer (`_bucket{le}`, `_sum`, `_count`), 15 bounds from 5 ms to 10 s. |
+| `keelson_http_response_bytes_total{host}` | Counter: bytes of the bodies sent. |
+| `keelson_proxy_access_log_up` | 1 while the agent reads the proxy's access log. Absent when the server file names none, and the `keelson_http` series with it. |
 | `keelson_job_paused`, `keelson_job_running` | The job's state. |
 | `keelson_job_next_run_timestamp_seconds` | When it runs next; absent while it is paused. In the past, it means the scheduler did not run it. |
 | `keelson_job_last_run_timestamp_seconds` | When its latest run started. |
@@ -55,14 +61,29 @@ Labels: `project`, `environment`, `service` and `kind` for a service; `project`,
 | `keelson_delivery_deploys_per_day{window}`, `keelson_delivery_change_failure_ratio{window}` | The frequency, and the share that did not leave the new version serving (absent when nothing finished). See [Delivery performance](./delivery.md). |
 | `keelson_delivery_incidents{window}`, `keelson_delivery_restore_seconds{window,quantile}` | Outages of the window and how long they lasted (`quantile` 0.5 and 1). |
 | `keelson_delivery_lead_time_seconds{window,quantile}`, `keelson_delivery_lead_time_deployments{window}` | Commit to production over the deployments whose commit time the caller sent (`quantile` 0.5 and 0.9), and how many that is. |
-| `keelson_collector_success{collector}` | 1 when a part of the answer could be read: `engine`, `services`, `jobs`, `backups`, `proofs`, `delivery`. 0 means its series are missing from this scrape. |
+| `keelson_collector_success{collector}` | 1 when a part of the answer could be read: `engine`, `services`, `usage`, `jobs`, `backups`, `proofs`, `delivery`. 0 means its series are missing from this scrape. |
 | `keelson_scrape_duration_seconds` | How long the answer took to collect. |
 
 `window` is always `30d`. A part that cannot be read leaves its series out and says so in `keelson_collector_success` instead of failing the scrape: the rest is still worth having, and an alert on `absent()` or on the collector catches the gap. The host's numbers are exported even when the engine does not answer.
 
+## Requests, errors, duration
+
+The three numbers of a web service come from the proxy's access log, with nothing to add to the application. They need `platform.proxy.access_log` ([Proxy](./proxy.md)), which the agent sets when it starts the proxy itself. `host` is the host of the route (`*.example.com` for a wildcard one), with the `project`, `environment` and `service` it sends visitors to. Requests for a name no route answers for are counted together, without a `host`, so a scanner that tries names cannot create series.
+
+```promql
+# Requests a second, per host
+sum by (host) (rate(keelson_http_requests_total[5m]))
+# Share of errors
+sum by (host) (rate(keelson_http_requests_total{code="5xx"}[5m])) / sum by (host) (rate(keelson_http_requests_total[5m]))
+# 95th percentile of the time to answer
+histogram_quantile(0.95, sum by (host, le) (rate(keelson_http_request_duration_seconds_bucket[5m])))
+```
+
+They count from the start of the agent and go back to zero when it restarts, which `rate()` handles. A host appears with its first request. The lines written while the agent was stopped are counted when it comes back, as a burst. The same series can gate a deployment (`run.analysis`, see [Deployments](./deployments.md)) when the Prometheus that scrapes the agent is the one it queries.
+
 ## What it does not do
 
 - No history is kept by the agent: Prometheus keeps it. The agent still records host and service statistics (`platform.retention.stats`) for the dashboard's charts.
-- No per-container CPU and memory: run cAdvisor for those, or read them in the dashboard. The agent exports the state of the services it deploys, not the engine's metrics.
-- No histograms (a deployment's duration or its number of failures): the last deployment's start and outcome are exported, and Prometheus can count what changed.
+- CPU and memory are per service, from a sample every 30 seconds: the containers the agent does not manage, the network and the restarts are not exported. Run cAdvisor for those.
+- No histograms of the agent's own work (a deployment's duration or its number of failures): the last deployment's start and outcome are exported, and Prometheus can count what changed.
 - The alert rules assume a daily backup schedule: change `36 * 3600` in `KeelsonBackupTooOld` to your own.

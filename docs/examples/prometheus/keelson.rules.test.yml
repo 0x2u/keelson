@@ -106,3 +106,30 @@ tests:
             exp_annotations:
               summary: "The job report did not run when it was due"
               description: "Its next run is in the past: the scheduler is stuck or the agent was stopped."
+
+  - name: a site that answers errors, and one with too few visitors to judge
+    interval: 1m
+    input_series:
+      - series: 'keelson_http_requests_total{instance="server-a", host="shop.example", project="shop", environment="production", service="web", code="2xx"}'
+        values: '0+90x20'
+      - series: 'keelson_http_requests_total{instance="server-a", host="shop.example", project="shop", environment="production", service="web", code="5xx"}'
+        values: '0+10x20'
+      - series: 'keelson_http_requests_total{instance="server-a", host="quiet.example", project="quiet", environment="production", service="web", code="5xx"}'
+        values: '0+1x20'
+      - series: 'keelson_http_request_duration_seconds_bucket{instance="server-a", host="shop.example", le="1"}'
+        values: '0+90x30'
+      - series: 'keelson_http_request_duration_seconds_bucket{instance="server-a", host="shop.example", le="5"}'
+        values: '0+100x30'
+      - series: 'keelson_http_request_duration_seconds_bucket{instance="server-a", host="shop.example", le="+Inf"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: KeelsonHighErrorRatio
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: server-a, host: shop.example, project: shop, environment: production, service: web}
+            exp_annotations: {summary: "10% of the requests to shop.example fail on server-a"}
+      - eval_time: 25m
+        alertname: KeelsonSlowRequests
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: server-a, host: shop.example}
+            exp_annotations: {summary: "One request in twenty to shop.example takes more than 3s"}

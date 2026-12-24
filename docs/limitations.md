@@ -58,7 +58,6 @@ Not tested on real servers:
 - A Let's Encrypt certificate was issued once, on one server (HTTP-01 behind Cloudflare). Renewal, including after a reboot, and the dashboard installer's own ACME setup have not been checked. Other runs used Caddy's internal CA.
 - The certificate watch reads what the proxy serves on `127.0.0.1:443`. A name served elsewhere, a proxy on another port, or TLS terminated by a CDN in front is not watched; the agent has no view of the certificate a visitor is given. The agent's CA and client certificates last 5 years and are not renewed automatically.
 - Cloudflare behaviour (account-scoped tokens, rate limits, propagation, IPv6) comes from Cloudflare's documentation, not from tests.
-- The access log of Caddy is not rotated by the agent.
 
 ## GitHub
 
