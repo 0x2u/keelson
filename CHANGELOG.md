@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Fixed
 - The SSH check of the machine's health no longer answers *Cannot tell* because one file of `sshd_config.d` is readable by root only (cloud images and hardening files often are). A value found in a file the agent can read stands; what only an unreadable file could decide is said as not known.
 
+### Security
+- The agent is built with Go 1.27.5, which fixes four vulnerabilities of the standard library the agent calls (among them GO-2026-7038, memory use of `encoding/json`).
+
 ## [0.8.0] - 2026-12-06
 
 ### Added
