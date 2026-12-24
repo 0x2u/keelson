@@ -47,7 +47,7 @@ export function PastLogList({ logs, deployments, base, open }: { logs: readonly 
           {logs.map((l) => (
             <TR key={l.id} className={l.id === open ? "bg-raised/60" : undefined}>
               <TD>
-                <RowLink href={pastLogHref(base, { id: l.id, text: "" })} scroll={false} aria-current={l.id === open ? "true" : undefined} className="font-mono text-[12.5px]" title={l.version ?? l.container}>
+                <RowLink href={`${pastLogHref(base, { id: l.id, text: "" })}#log`} aria-current={l.id === open ? "true" : undefined} className="font-mono text-[12.5px]" title={l.version ?? l.container}>
                   {versionLabel(l)}
                 </RowLink>
               </TD>
@@ -85,7 +85,7 @@ export function PastLogView({ result, selection, base, path, hidden }: { result:
     { label: "stderr", stream: "stderr" as const },
   ];
   return (
-    <Section title={`Log of ${versionLabel(log)}`} description={<span className="font-mono text-[12.5px]">{log.container}</span>}>
+    <Section id="log" className="scroll-mt-32" title={`Log of ${versionLabel(log)}`} description={<span className="font-mono text-[12.5px]">{log.container}</span>}>
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 px-4 py-2.5">
           <Form action={path} scroll={false} className="flex w-full items-center gap-2 sm:w-auto" key={`${log.id}:${selection.text}`}>
