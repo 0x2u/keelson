@@ -99,7 +99,7 @@ export function Section({
     <section id={id} aria-labelledby={headingId} className={cn("", className)}>
       {(title || actions) && (
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3 px-1">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1 basis-80">
             {title && (
               <h2 id={headingId} className="text-[15px] font-semibold text-fg">
                 {title}
