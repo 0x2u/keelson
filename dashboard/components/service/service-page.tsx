@@ -132,7 +132,7 @@ export async function servicePage(
           tabs={[
             { href: hrefFor(view.env, "overview"), label: "Overview", icon: <ICONS.overview />, active: tab === "overview" },
             ...(hasMetrics(view) ? [{ href: hrefFor(view.env, "metrics"), label: "Metrics", icon: <ICONS.activity />, active: tab === "metrics" }] : []),
-            ...(view.kind === "container" ? [{ href: hrefFor(view.env, "logs"), label: "Logs", icon: <ICONS.history />, active: tab === "logs" }] : []),
+            ...(view.kind === "container" ? [{ href: hrefFor(view.env, "logs"), label: "Logs", icon: <ICONS.logs />, active: tab === "logs" }] : []),
             { href: hrefFor(view.env, "configuration"), label: "Configuration", icon: <ICONS.config />, active: tab === "configuration" },
           ]}
         />

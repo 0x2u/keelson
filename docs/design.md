@@ -9,6 +9,7 @@ A page answers one question before anything else: is this fine, and if not, what
 - **Say it once.** A fact shows in one place of a page. What the header says (the state, the version) is not repeated under it.
 - **What is fine is short.** A thing that runs well gets a line. A section that only has good news (a proxy in sync) does not show; the page that is about it still says so.
 - **Detail is one click away, and the way there is visible**: a tab for a subject (*Metrics*, *Logs*), a fold for more of the same (`Disclosure`: `card`, `section` or `inline`), the page of the thing for all of it. The line that is folded sums up what is in it. A fold that people keep open remembers it (`remember`).
+- **What people come for stays in reach.** Simple does not mean hidden: the log and the controls of a container are on its line in the project and at the top of its service, not only on the server's page.
 - **Never fold a problem.** What needs a look is out in the open, before the lists.
 - **A description earns its line.** A section has one only when its title does not say enough.
 

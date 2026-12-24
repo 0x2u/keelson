@@ -24,9 +24,9 @@ function Muted({ children }: { children: ReactNode }) {
 /**
  * What serves, in one row of facts: where it answers, since when, how it is judged healthy, the version a roll back returns to
  * (the one that serves is in the page's header). A job has its schedule and last run instead, a database its engine and
- * backups. Only the facts that carry information show.
+ * backups. Only the facts that carry information show. `usage` is what its container takes now.
  */
-export function ServingCard({ service, probe, serverId }: { service: ServiceView; probe: Probe; serverId: string }) {
+export function ServingCard({ service, probe, serverId, usage }: { service: ServiceView; probe: Probe; serverId: string; usage?: ReactNode }) {
   // A job and a database say when they last ran or were backed up in their own card.
   const since = service.job || service.database ? undefined : service.updated_at;
   const undeployed = !service.job && !service.database && service.version === undefined;
@@ -56,10 +56,11 @@ export function ServingCard({ service, probe, serverId }: { service: ServiceView
               </Fact>
             )}
             {since && !undeployed && (
-              <Fact label="Serving since">
+              <Fact label="Deployed">
                 <RelativeTime at={since} />
               </Fact>
             )}
+            {usage && <Fact label="Using now">{usage}</Fact>}
             {probe && (
               <Fact label="Health" hint={probe.summary}>
                 <Code>{probe.name}</Code>

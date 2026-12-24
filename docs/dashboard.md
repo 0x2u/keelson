@@ -45,7 +45,7 @@ Each door asks for the project's name and the server it goes to. A project goes 
 
 | Page | Shows |
 |---|---|
-| Services | What needs doing first, then a line per service and environment: its state, its address and the version that serves. A line opens on the pipeline of the service, from what starts a deployment to what serves; each stage opens its last run and can be edited. Then the jobs and the databases. |
+| Services | What needs doing first, then a line per service and environment: its state, its address, the version that serves and, for a container, the CPU and memory it takes, its *Logs*, and a menu to see its metrics, restart, stop or start it. A line opens on the pipeline of the service, from what starts a deployment to what serves; each stage opens its last run and can be edited. Then the jobs and the databases. |
 | Environments | The declared environments with their state, what they serve and their hosts, and the previews. *New preview* creates one from a template with the versions you name, and each preview can be deleted. |
 | Routes | The hosts of the project, their environment and kind, where they go and their restrictions. |
 | Resources | Databases (engine, state), volumes and declared secrets. |
@@ -57,7 +57,7 @@ Each door asks for the project's name and the server it goes to. A project goes 
 
 A service has one page per environment (`/projects/[project]/services/[service]?env=staging`), and a switch at the right of its tabs moves between its environments. The header shows its state and, when it is not fine, the cause.
 
-**Overview.** Where it answers, since when, its health and the version a roll back returns to; for a job its schedule and last run, for a database its engine and backups. *Last 24 hours*: requests, server errors and response time. *Deployments*: the latest three with their version, trigger, who started them and how long they took, each linking to its page; the older ones unfold.
+**Overview.** *Container*: where it answers, since when, the CPU and memory it takes, its health and the version a roll back returns to, with its *Logs*, *Restart*, *Stop* and *Start*; for a job its schedule and last run, for a database its engine and backups. *Last 24 hours*: requests, server errors and response time. *Deployments*: the latest three with their version, trigger, who started them and how long they took, each linking to its page; the older ones unfold.
 
 **Metrics.** For a container, its CPU, memory and network as they are now. For a service with a host, its traffic over an hour to 30 days: requests, errors, latency and the latest 5xx.
 

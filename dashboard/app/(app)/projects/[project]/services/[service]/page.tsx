@@ -4,11 +4,14 @@ import { Suspense } from "react";
 import { DeploymentList } from "@/components/service/DeploymentList";
 import { HandoffNotice } from "@/components/service/HandoffNotice";
 import { serviceTabHref } from "@/components/service/nav";
+import { ContainerControls } from "@/components/service/ContainerControls";
+import { ContainerUsage } from "@/components/service/ContainerUsage";
 import { HeaderActions } from "@/components/service/header-actions";
 import { servicePage } from "@/components/service/service-page";
 import { ServingCard } from "@/components/service/ServingCard";
 import { TrafficGlance } from "@/components/traffic/TrafficView";
 import { Callout, EmptyState, Skeleton } from "@/components/ui/feedback";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ICONS } from "@/components/ui/icons";
 import { PageBody, Section } from "@/components/ui/page";
@@ -17,7 +20,7 @@ import { handoffForPage } from "@/lib/handoff";
 import { noticeOf } from "@/lib/handoff-core";
 import { activityHref } from "@/lib/nav-core";
 import { loadCapabilities, loadServiceDeployments } from "@/lib/project-data";
-import { serverTraffic } from "@/lib/server-data";
+import { serverTraffic, serviceStats } from "@/lib/server-data";
 import { deploymentRail, healthProbe } from "@/lib/service-view-core";
 
 export const dynamic = "force-dynamic";
@@ -30,8 +33,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /**
- * A service in one environment, at a glance: where it answers and since when, what its visitors got today, its latest
- * deployments. Metrics, Logs and Configuration have the rest.
+ * A service in one environment, at a glance: its container (where it answers, what it takes, its log, restart and stop), what
+ * its visitors got today, its latest deployments. Metrics, Logs and Configuration have the rest.
  */
 export default function ServicePage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return servicePage(params, searchParams, "overview", async (ctx) => {
@@ -54,7 +57,37 @@ export default function ServicePage({ params, searchParams }: { params: Params; 
               <Link href={configHref}>See where the values come from</Link>
             </Callout>
           )}
-          <ServingCard service={view} probe={healthProbe(view.health, capabilities)} serverId={serverId} />
+          {view.kind === "container" ? (
+            <Section
+              title="Container"
+              actions={
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Button asChild size="sm" variant="secondary">
+                    <Link href={serviceTabHref(ref, "logs", server)}>
+                      <ICONS.logs /> Logs
+                    </Link>
+                  </Button>
+                  <ContainerControls serverId={serverId} service={view} canDeploy={ctx.canDeploy} size="sm" />
+                </div>
+              }
+            >
+              <ServingCard
+                service={view}
+                probe={healthProbe(view.health, capabilities)}
+                serverId={serverId}
+                usage={
+                  view.state !== "stopped" &&
+                  view.version !== undefined && (
+                    <Suspense fallback={<Skeleton className="h-4 w-32" />}>
+                      <ContainerUsage history={serviceStats(serverId, refKey(ref))} limit empty={<span className="text-muted">No reading yet</span>} />
+                    </Suspense>
+                  )
+                }
+              />
+            </Section>
+          ) : (
+            <ServingCard service={view} probe={healthProbe(view.health, capabilities)} serverId={serverId} />
+          )}
           {view.hosts.length > 0 && (
             <Suspense fallback={<Skeleton className="h-28 rounded-xl" />}>
               <TrafficGlance traffic={serverTraffic(serverId, "24h", refKey(ref))} href={serviceTabHref(ref, "metrics", server)} />

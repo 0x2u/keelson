@@ -26,12 +26,13 @@ export interface PipelineEdit {
 const EDITABLE: Partial<Record<Stage["key"], EditableStage>> = { trigger: "trigger", build: "build", rollout: "rollout" };
 
 /**
- * The services, one line each per environment: the state, what serves and where. A line opens on the pipeline of the service:
+ * The services, one line each per environment: the state, what serves and where, and what `container` puts at its end (what the
+ * container takes, its log and its menu). A line opens on the pipeline of the service:
  * its stages side by side as the file sets them up (what starts it, where and with what it builds, the steps around the roll
  * out, the hosts it serves), each closed by how it went the last time, which opens that job of that run. With `edit`, a pencil on a stage opens its form; the one of
  * Live opens the Routes tab on the routes of the service (on the form of a new one when it has none).
  */
-export function ServicePipelines({ pipelines, hrefOf, editHref, edit }: { pipelines: readonly ServicePipeline[]; hrefOf: (p: ServicePipeline) => string; editHref: (line?: number) => string; edit?: PipelineEdit }) {
+export function ServicePipelines({ pipelines, hrefOf, editHref, edit, container }: { pipelines: readonly ServicePipeline[]; container: (p: ServicePipeline) => ReactNode; hrefOf: (p: ServicePipeline) => string; editHref: (line?: number) => string; edit?: PipelineEdit }) {
   return (
     <Card className="divide-y overflow-hidden">
       {pipelines.map((p) => {
@@ -64,8 +65,9 @@ export function ServicePipelines({ pipelines, hrefOf, editHref, edit }: { pipeli
                   {host}
                 </a>
               )}
-              <span className="ml-auto flex shrink-0 items-center gap-3">
+              <span className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
                 {p.version && <Version value={p.version} />}
+                {container(p)}
                 <span className="inline-flex items-center gap-1 text-xs text-faint">
                   <span className="max-sm:sr-only">Pipeline</span>
                   <ChevronDownIcon aria-hidden className="size-4 transition-transform group-open/service:rotate-180" />

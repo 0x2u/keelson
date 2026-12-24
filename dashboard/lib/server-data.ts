@@ -28,6 +28,9 @@ export const serverHostHistory = cache((id: string, range: HistoryRange) => load
 /** What the proxy served over a range, from its access log: every host, or those of one service ("project/service@env"). */
 export const serverTraffic = cache((id: string, range: TrafficRange, service?: string) => load(serverAgent(id).get("GET /v2/traffic", { query: { range, ...(service ? { service } : {}) } })));
 
+/** The CPU and memory of a service's container over the last day ("project/service@env"); its last point is what it takes now. */
+export const serviceStats = cache((id: string, service: string) => load(serverAgent(id).get("GET /v2/services/{ref}/stats", { params: { ref: service }, query: { range: "24h" } })));
+
 /** What Docker keeps on the host: images, containers, volumes, build cache. */
 export const serverDisk = cache((id: string) => load(serverAgent(id).get("GET /v2/system/disk", {})));
 

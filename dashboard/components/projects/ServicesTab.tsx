@@ -1,10 +1,14 @@
 import { RefreshCwIcon } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { DatabasesTable } from "@/components/databases/DatabasesTable";
 import { JobsTable } from "@/components/jobs/JobsTable";
 import { changedAt, serviceLink } from "@/components/projects/project-model";
 import { BackupsEditButton, JobEditButton, NewServiceButton, type JobContext } from "@/components/projects/ServiceEditors";
 import { ServicePipelines } from "@/components/projects/ServicePipelines";
+import { ContainerMenu } from "@/components/service/ContainerControls";
+import { ContainerUsage } from "@/components/service/ContainerUsage";
+import { serviceTabHref } from "@/components/service/nav";
 import { Card } from "@/components/ui/card";
 import { Callout, EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
@@ -18,12 +22,13 @@ import type { LastPipeline, ProjectDocument } from "@/lib/project-pipeline-data"
 import { servicePipeline, type ServicePipeline } from "@/lib/project-pipeline-core";
 import { environmentColumns } from "@/lib/project-view-core";
 import type { FleetProject, Placement } from "@/lib/projects-core";
+import { serviceStats } from "@/lib/server-data";
 import { declaredSecrets, serviceNames, serviceVariables } from "@/lib/service-edit-core";
 import { serviceSource } from "@/lib/stage-edit-core";
 
 /**
  * The home of a project: what needs doing first (a file not in force, issues, services to deploy again), then its services,
- * each opening on its pipeline, its jobs and its databases. With the file at hand and the right to deploy, a job, the backups
+ * each with its container's log and controls and opening on its pipeline, its jobs and its databases. With the file at hand and the right to deploy, a job, the backups
  * of a database and a new service are edited here too (`connections`: the server's, for a backup's destination).
  */
 export function ServicesTab({ project, placement, last, canDeploy, file, connections }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; canDeploy: boolean; file?: ProjectDocument; connections: readonly ConnectionView[] }) {
@@ -49,6 +54,25 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
   const runner = builtHere.length > 0 ? project.placements.find((pl) => pl.server.id !== server.id && pl.project.services.some((s) => !s.build_only)) : undefined;
   const hrefOf = (sp: ServicePipeline) => serviceLink({ project: p.name, service: sp.service, env: sp.env }, project, server.id);
   const editHref = (line?: number) => `${configHref}?${new URLSearchParams({ ...(project.placements.length > 1 ? { server: server.id } : {}), ...(line ? { line: String(line) } : {}) })}`;
+  const held = project.placements.length > 1 ? server.id : undefined;
+  const container = (sp: ServicePipeline) => {
+    const s = p.services.find((x) => x.service === sp.service && x.env === sp.env);
+    if (s?.kind !== "container") return null;
+    return (
+      <>
+        {s.state !== "stopped" && s.version !== undefined && (
+          <span className="text-xs text-muted max-lg:hidden">
+            <Suspense>
+              <ContainerUsage history={serviceStats(server.id, refKey(s))} />
+            </Suspense>
+          </span>
+        )}
+        <span className="flex items-center">
+          <ContainerMenu serverId={server.id} service={s} canDeploy={canDeploy} logsHref={serviceTabHref(s, "logs", held)} metricsHref={serviceTabHref(s, "metrics", held)} />
+        </span>
+      </>
+    );
+  };
   // The forms of the stages start from the file as written; without it (unreadable, or no right to write) there are none.
   const edit =
     canDeploy && file
@@ -118,7 +142,7 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
       )}
       {pipelines.length > 0 && (
         <Section title="Services" actions={newService}>
-          <ServicePipelines pipelines={pipelines} hrefOf={hrefOf} editHref={editHref} edit={edit} />
+          <ServicePipelines pipelines={pipelines} hrefOf={hrefOf} editHref={editHref} edit={edit} container={container} />
         </Section>
       )}
       {jobs.length > 0 && (
