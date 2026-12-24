@@ -88,11 +88,11 @@ Gaps today: no search across the logs of a service, nor by level; no network and
 
 ## 2. Security audits
 
-Gaps today: the audit trail stays on the server; no scanning of images, hosts or certificates; no revoke-all or credential rotation.
+Gaps today: the audit trail stays on the server; images are scanned only once they run; no scanning of certificates; no revoke-all or credential rotation.
 
 | Item | Detail |
 |---|---|
-| Image scanning | Scan each built or pulled image for known vulnerabilities (Trivy or Grype) at deployment and on a schedule, with SBOM; a policy such as "block a deployment with a critical fixable CVE" as a gate |
+| Image scanning | *Shipped*: the images that run are scanned for known vulnerabilities when first seen and on a schedule, on the server's *Images* tab. Still to do: scan before the switch, an SBOM, Java archives, and a policy such as "block a deployment with a critical fixable CVE" as a gate |
 | Secrets scan | Look for secrets in the repository checkout, build arguments and image layers |
 | Host audit | Docker daemon and host checks in the spirit of CIS Docker Benchmark: exposed ports, host-network services, docker socket mounts, privileged containers, SSH and firewall settings, rootless gaps |
 | Config audit | Services running as root, no healthcheck, no resource limits, no backup on a database, backups only on the same disk, secrets stale for long |
@@ -141,7 +141,7 @@ Gaps today: no watching of base images or tags; updating an agent is a command; 
 
 0. A read-only health page per server: disk, pending operating system updates and reboot-required, SSH and firewall settings, unused images, certificates. It is the Host audit and Host updates reports below, and it comes with the image findings of the next step, because both answer the same question: what needs attention on this machine.
 1. *Shipped*: persistent logs and the proxy RED metrics, because every later feature (SLOs, canary decisions, incident timelines) reads them.
-2. Image scanning and the findings page with acknowledge and mute, then the deployment policy gate.
+2. Image scanning (*shipped*), then a findings page with acknowledge and mute, then the deployment policy gate.
 3. Image update watch with notify-only, then automatic updates inside a window using the existing canary and rollback.
 4. Audit trail shipping, roles and single sign-on.
 5. Everything in section 5, driven by demand.

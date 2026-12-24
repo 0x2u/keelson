@@ -61,6 +61,8 @@ type Platform struct {
 	// docker_socket, docker_host_namespaces.
 	Allow     []string   `yaml:"allow"`
 	Retention *Retention `yaml:"retention"`
+	// ImageScan looks for known vulnerabilities in the images that run on the server. Off without it.
+	ImageScan *ImageScan `yaml:"image_scan"`
 	// Runtime is the kind of target the server drives. Only docker.
 	Runtime string     `yaml:"runtime"`
 	Events  *yaml.Node `yaml:"events" reserved:"platform.events"`
@@ -115,6 +117,12 @@ type BuildLimits struct {
 type BuildsPlatform struct {
 	Parallel *int `yaml:"parallel"`
 	Queue    *int `yaml:"queue"`
+}
+
+// ImageScan turns on the search for known vulnerabilities in the images that run on the server. It only reports.
+type ImageScan struct {
+	// Every is how often each image is scanned again (default 24h, at least 1h): new vulnerabilities are published every day.
+	Every *Duration `yaml:"every"`
 }
 
 // Retention bounds what the server keeps. Nothing is kept forever.

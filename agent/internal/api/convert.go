@@ -40,6 +40,13 @@ func deploymentOf(d store.Deployment, approval *store.Approval) apitypes.Deploym
 	return out
 }
 
+func timeOrNil(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
 func utc(t *time.Time) *time.Time {
 	if t == nil {
 		return nil

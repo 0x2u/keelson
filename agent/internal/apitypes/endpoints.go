@@ -114,6 +114,8 @@ var Endpoints = []Endpoint{
 	get("/system/disk", "The engine's accounting of the disk it uses: images, containers, volumes, build cache.", of[DiskUsage]()),
 	get("/system/health", "What the agent can see of the machine's own condition: disk, memory, pending operating system updates, reboot, SSH and firewall settings. Read only.", of[HostHealth]()),
 	get("/system/history", "The host's load, memory and disk over time.", of[HostHistory]()).query(of[HostHistoryQuery]()),
+	get("/system/images", "The images that run here and how many known vulnerabilities each has, when the server file asks for the scan.", of[ImageScans]()),
+	get("/system/images/{id}", "The known vulnerabilities of one image in use, the most severe first.", of[ImageVulnerabilities]()),
 	get("/capabilities", "The registry of capabilities (implemented and reserved) and the connection types.", of[Capabilities]()),
 	get("/server/update", "Whether this server can update its own agent, and how the last update went.", of[AgentUpdate]()),
 	put("/server/update", "Replace the agent with the binary in the body: it is kept, checked against its sha256 and installed by the host's updater, with a return to the previous version when the new one does not come up.", nil, of[AgentUpdate]()).query(of[AgentUpdateParams]()).raw("application/octet-stream", ""),

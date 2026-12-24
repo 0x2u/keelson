@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -32,6 +33,8 @@ func (s *Server) serverRoutes(h map[string]http.HandlerFunc) {
 	h["GET /v2/system/disk"] = s.systemDisk
 	h["GET /v2/system/health"] = s.systemHealth
 	h["GET /v2/system/history"] = s.systemHistory
+	h["GET /v2/system/images"] = s.systemImages
+	h["GET /v2/system/images/{id}"] = s.systemImage
 	h["GET /v2/capabilities"] = s.capabilities
 	h["GET /v2/metrics"] = s.metrics
 	h["GET /v2/events"] = s.events
@@ -324,7 +327,13 @@ func (s *Server) systemHealth(w http.ResponseWriter, r *http.Request) {
 			root = info.RootDir
 		}
 	}
-	writeJSON(w, r, http.StatusOK, s.hostCheck.Report(c, s.host(root, "/")))
+	report := s.hostCheck.Report(c, s.host(root, "/"))
+	if s.d.Images != nil {
+		if check, ok := imagesCheck(s.d.Images.State()); ok {
+			report.Checks = append(slices.Clip(report.Checks), check)
+		}
+	}
+	writeJSON(w, r, http.StatusOK, report)
 }
 
 // containerFacts is what the host checks need of each running container: what it publishes, and what lets it reach past itself.

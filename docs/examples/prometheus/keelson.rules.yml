@@ -36,6 +36,14 @@ groups:
           summary: "Less than 10% free on {{ $labels.path }} of {{ $labels.instance }}"
           description: "A full disk stops deployments and makes the agent refuse signed requests."
 
+      - alert: KeelsonImageVulnerable
+        # Only what an update fixes: the others are nothing you can act on. Needs platform.image_scan.
+        expr: sum by (instance, image) (keelson_image_vulnerabilities{severity="critical", fixable="true"}) > 0
+        for: 1d
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.image }} has {{ $value }} critical vulnerabilities that an update fixes"
+
   - name: keelson-services
     rules:
       - alert: KeelsonServiceDown

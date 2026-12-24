@@ -176,6 +176,9 @@ func (v *val) platform(p *Platform) {
 			}
 		}
 	}
+	if sc := p.ImageScan; sc != nil && sc.Every != nil && sc.Every.Std() < time.Hour {
+		v.fail(CodeBadValue, k("platform", "image_scan", "every"), "every must be at least 1h")
+	}
 	if pg := p.Postgres; pg != nil {
 		if pg.Version != nil && (*pg.Version < 12 || *pg.Version > 99) {
 			v.fail(CodeBadValue, k("platform", "postgres", "version"), "version must be a PostgreSQL major version")

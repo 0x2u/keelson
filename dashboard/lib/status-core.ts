@@ -144,6 +144,24 @@ export const DOMAIN_CHECKS = {
   skipped: { tone: "muted", label: "Skipped" },
 } as const satisfies Record<string, StatusView>;
 
+/** How bad a known vulnerability is. */
+export const SEVERITIES = {
+  critical: { tone: "danger", label: "Critical" },
+  high: { tone: "warning", label: "High" },
+  medium: { tone: "info", label: "Medium" },
+  low: { tone: "muted", label: "Low" },
+  unknown: { tone: "muted", label: "Not rated" },
+} as const satisfies Record<string, StatusView>;
+
+/** Where the scan of an image stands, and what its result asks for. */
+export const IMAGE_SCANS = {
+  waiting: { tone: "info", label: "Waiting for its scan", live: true },
+  failed: { tone: "warning", label: "Scan failed" },
+  update: { tone: "warning", label: "Update it" },
+  unfixed: { tone: "info", label: "No fix yet" },
+  ok: { tone: "success", label: "Nothing critical" },
+} as const satisfies Record<string, StatusView>;
+
 /** What an action's outcome reads as in the activity feed when it has no state of its own. */
 export const ACTION_OUTCOMES = {
   done: { tone: "muted", label: "Done" },

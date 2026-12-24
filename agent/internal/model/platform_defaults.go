@@ -26,6 +26,9 @@ const (
 	DefaultRetentionArtifacts   = 14 * 24 * time.Hour
 	DefaultRetentionStats       = 24 * time.Hour
 
+	// DefaultImageScanEvery is how often an image in use is scanned again.
+	DefaultImageScanEvery = 24 * time.Hour
+
 	DefaultDiskPercent = 85
 	// DefaultMemoryPercent is a share in use, like the disk's: 90 raises memory.low when 10% of the memory is left.
 	DefaultMemoryPercent = 90
@@ -222,6 +225,18 @@ func (s *Server) RetentionPolicy() RetentionPolicy {
 		out.Stats = r.Stats.Std()
 	}
 	return out
+}
+
+// ImageScanEvery is how often the images in use are scanned for known vulnerabilities; false when the file does not ask for it.
+func (s *Server) ImageScanEvery() (time.Duration, bool) {
+	scan := s.platform().ImageScan
+	switch {
+	case scan == nil:
+		return 0, false
+	case scan.Every == nil:
+		return DefaultImageScanEvery, true
+	}
+	return scan.Every.Std(), true
 }
 
 // defaultEvents is what is sent when a server's notifications name no events: everything that needs attention, without

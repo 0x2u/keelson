@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // These numbers are documented behaviour: a change here is a change of what every file without the key means.
@@ -447,5 +449,25 @@ func TestDefaultsOnParsedExamples(t *testing.T) {
 	job := ps[0].Services["purge-analytics"].Spec.(*Job)
 	if job.AlertThreshold() != 2 || job.RunTimeout() != time.Minute || job.Cron() != "0 4 * * *" {
 		t.Errorf("job: %d %v %s", job.AlertThreshold(), job.RunTimeout(), job.Cron())
+	}
+}
+
+func TestImagesAreScannedOnlyWhenTheFileAsks(t *testing.T) {
+	for _, c := range []struct {
+		platform string
+		every    time.Duration
+		on       bool
+	}{
+		{"", 0, false},
+		{"platform: {image_scan: {}}", DefaultImageScanEvery, true},
+		{"platform: {image_scan: {every: 12h}}", 12 * time.Hour, true},
+	} {
+		s := &Server{}
+		if err := yaml.Unmarshal([]byte("schema: 2\nserver: a\n"+c.platform), s); err != nil {
+			t.Fatal(err)
+		}
+		if every, on := s.ImageScanEvery(); every != c.every || on != c.on {
+			t.Errorf("%q: %v %v", c.platform, every, on)
+		}
 	}
 }

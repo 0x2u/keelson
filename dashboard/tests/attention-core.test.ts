@@ -25,6 +25,10 @@ describe("the machine itself", () => {
     expect(got[1]).toMatchObject({ message: "Check reboot: found warn", actions: [{ label: "Health", href: "/servers/s1/system" }] });
   });
 
+  it("sends to the images what is about them", () => {
+    expect(items(snapshot({ health: health([{ id: "images", status: "warn" }]) }))[0].actions).toEqual([{ label: "Images", href: "/servers/s1/images" }]);
+  });
+
   it("leaves disk and memory to the resource signals, which already raise them", () => {
     expect(items(snapshot({ health: health([{ id: "disk", status: "critical" }, { id: "memory", status: "warn" }]) }))).toEqual([]);
   });

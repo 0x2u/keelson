@@ -12,6 +12,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/explore"
+	"github.com/0x2u/keelson/agent/internal/imagescan"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/pastlogs"
@@ -71,7 +72,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, confmgr.ErrNotFound), errors.Is(err, secrets.ErrNotFound),
 		errors.Is(err, deploy.ErrUnknownService), errors.Is(err, deploy.ErrNoPreview), errors.Is(err, deploy.ErrNotObserved),
 		errors.Is(err, deploy.ErrNoContainer), errors.Is(err, databases.ErrUnknownDatabase), errors.Is(err, postgres.ErrUnknownDatabase), errors.Is(err, explore.ErrUnknownTable),
-		errors.Is(err, jobs.ErrUnknownJob), errors.Is(err, pastlogs.ErrNotFound), docker.IsNotFound(err):
+		errors.Is(err, jobs.ErrUnknownJob), errors.Is(err, pastlogs.ErrNotFound), errors.Is(err, imagescan.ErrNotFound), docker.IsNotFound(err):
 		writeError(w, apitypes.CodeNotFound, "not found")
 
 	case errors.Is(err, store.ErrBadCursor), errors.Is(err, errBadCursor), errors.Is(err, secrets.ErrBadName), errors.Is(err, docker.ErrInvalidID),

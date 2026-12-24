@@ -204,6 +204,9 @@ func TestEveryGETAnswersWithItsDeclaredType(t *testing.T) {
 			past, _ := r.deps.PastLogs.List(webRef)
 			path = strings.TrimSuffix(path, ids[0]) + past[0].ID
 		}
+		if strings.HasSuffix(e.Path, "/system/images/{id}") {
+			path = strings.TrimSuffix(path, ids[0]) + webImage.ID
+		}
 		a := r.get(path)
 		if a.status != 200 {
 			t.Errorf("%s: %d %s", path, a.status, a.body)
