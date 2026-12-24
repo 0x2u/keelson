@@ -59,6 +59,23 @@ async function render(query: Record<string, string> = {}): Promise<string> {
   return renderToStaticMarkup(createElement(TooltipProvider, null, await IntegrationsPage({ searchParams: Promise.resolve(query) })));
 }
 
+/** The same GitHub, whose App sends its deliveries to `url`; returns what the dashboard asked to change. */
+function stubHook(url: string, patchStatus = 200) {
+  stubGithub([{ id: 1, repos: [{ full_name: "acme/shop", private: false }] }]);
+  const rest = globalThis.fetch;
+  const changes: unknown[] = [];
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    if (new URL(String(input)).pathname !== "/app/hook/config") return rest(input, init);
+    if (init?.method !== "PATCH") return Response.json({ url, content_type: "json", secret: "********" });
+    if (patchStatus !== 200) return new Response("{}", { status: patchStatus });
+    const change = JSON.parse(String(init.body)) as { url: string };
+    changes.push(change);
+    url = change.url;
+    return Response.json({ url });
+  });
+  return changes;
+}
+
 /** An App as the manifest flow stores it. */
 const connectedApp = () => integrations.saveGithubApp({ appId: "4242", slug: "keelson-ab", privateKey: keys.privateKey, name: "Keelson ab", owner: { login: "acme", type: "Organization" } });
 const advanced = (html: string) => html.slice(html.indexOf("Advanced / manual setup"));
@@ -121,6 +138,40 @@ describe("the Integrations page", () => {
     expect(html).toContain("Disconnect");
     expect(html).toContain("Connected");
     expect(html).not.toContain("Install the App to choose repositories");
+  });
+
+  it("says when GitHub calls another address, and moves the webhook here without touching its secret", async () => {
+    connectedApp();
+    const changes = stubHook("https://old.example.com/api/webhooks/github");
+    const html = main(await render());
+    expect(html).toContain("Pushes do not reach this dashboard");
+    expect(html).toContain("https://old.example.com/api/webhooks/github");
+    expect(html).toContain("Pushes not received");
+
+    expect(await actions.moveGithubHookAction()).toEqual({ ok: true });
+    expect(changes).toEqual([{ url: "https://keelson.example.com/api/webhooks/github", content_type: "json" }]);
+    expect(main(await render())).not.toContain("Pushes do not reach this dashboard");
+    expect(JSON.stringify(db().prepare("SELECT * FROM audit_log").all())).toContain("github_app_hook_moved");
+
+    // Already right: nothing is sent.
+    expect(await actions.moveGithubHookAction()).toEqual({ ok: true });
+    expect(changes).toHaveLength(1);
+  });
+
+  it("reports a webhook GitHub refuses to change, and records nothing", async () => {
+    connectedApp();
+    stubHook("https://old.example.com/api/webhooks/github", 403);
+    expect((await actions.moveGithubHookAction()).error).toContain("403");
+    expect(JSON.stringify(db().prepare("SELECT * FROM audit_log").all())).not.toContain("github_app_hook_moved");
+  });
+
+  it("does not offer to move the webhook without a public https address", async () => {
+    connectedApp();
+    const changes = stubHook("https://old.example.com/api/webhooks/github");
+    delete process.env.KEELSON_PUBLIC_URL;
+    expect(main(await render())).not.toContain("Pushes do not reach this dashboard");
+    expect((await actions.moveGithubHookAction()).error).toContain("KEELSON_PUBLIC_URL");
+    expect(changes).toHaveLength(0);
   });
 
   it("(c) shows a GitHub failure with its cause instead of pretending the App is not installed", async () => {
