@@ -34,6 +34,8 @@ export const KNOWN_EVENTS: { value: string; label: string }[] = [
   { value: "agent.started", label: "The agent started (a reboot or a crash loop shows)" },
   { value: "dashboard.unreachable", label: "The server cannot reach the dashboard" },
   { value: "dashboard.recovered", label: "The server reaches the dashboard again" },
+  { value: "traffic.errors", label: "A site answers too many requests with an error" },
+  { value: "traffic.recovered", label: "A site answers normally again" },
 ];
 
 /** What a server sends when its file names no events (model.DefaultEvents): what needs attention, not every routine success. */
@@ -49,6 +51,8 @@ export const DEFAULT_EVENTS: readonly string[] = [
   "certificate.expiring",
   "certificate.renewed",
   "proxy.drifted",
+  "traffic.errors",
+  "traffic.recovered",
 ];
 
 export const DEFAULT_DISK_PERCENT = 85;
