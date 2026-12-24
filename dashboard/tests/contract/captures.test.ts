@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { endpoints } from "../../../contract/endpoints";
 import { golden, goldenNames, requests } from "./golden";
+import { KNOWN_EVENTS } from "@/lib/notifications-core";
 import { loadShapes } from "./shape";
 
 // What a real agent answered (contract/agent, written by scripts/capture-contract.sh) must fit the generated types of
@@ -57,6 +58,11 @@ describe("the captures of the agent's answers", () => {
   it("does not list a read endpoint as not captured when it is", () => {
     const covered = new Set(Object.values(asked).map(endpointOf));
     expect(Object.keys(notCaptured).filter((key) => covered.has(key))).toEqual([]);
+  });
+
+  // An event missing here cannot be chosen, and choosing the others stops it.
+  it("offers every event the agent can send", () => {
+    expect(KNOWN_EVENTS.map((e) => e.value).toSorted()).toEqual(golden<{ events: string[] }>("capabilities").events.toSorted());
   });
 
   it("is checked by a checker that finds what is wrong", () => {
