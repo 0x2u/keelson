@@ -314,7 +314,7 @@ function hostCheckItems(s: ServerSnapshot): AttentionItem[] {
       subject: c.id,
       message: `${c.title}: ${c.detail}`,
       since: null,
-      actions: [{ label: "Health", href: serverTabHref(s.server.id, "system") }],
+      actions: [c.id === "images" ? { label: "Images", href: serverTabHref(s.server.id, "images") } : { label: "Health", href: serverTabHref(s.server.id, "system") }],
     });
   }
   return out;

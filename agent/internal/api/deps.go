@@ -12,6 +12,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/hostcheck"
+	"github.com/0x2u/keelson/agent/internal/imagescan"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
@@ -93,6 +94,9 @@ type Deps struct {
 	// PastLogs reads the logs of the containers a deployment replaced (*pastlogs.Store); nil answers CodeUnavailable.
 	PastLogs PastLogs
 
+	// Images says what is known of the vulnerabilities of the images in use (*imagescan.Scanner); nil answers CodeUnavailable.
+	Images Images
+
 	// OnConnectionsChanged is called, after the answer's state is written, when the secret half of a connection was
 	// written or deleted: the agent reloads what follows connections (notifications, jobs, the registries).
 	OnConnectionsChanged func()
@@ -129,6 +133,12 @@ type Engine interface {
 	View(ctx context.Context) (*deploy.ProxyView, error)
 	ExportVersion(ctx context.Context, ref model.Ref, version string, w io.Writer) error
 	ImportVersion(ctx context.Context, ref model.Ref, version string, r io.Reader, sha256sum string) error
+}
+
+// Images is the part of *imagescan.Scanner the API reads.
+type Images interface {
+	State() imagescan.State
+	Report(id string) (imagescan.Report, error)
 }
 
 // PastLogs is the part of *pastlogs.Store the API reads.

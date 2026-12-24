@@ -25,6 +25,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/explore"
 	"github.com/0x2u/keelson/agent/internal/hostcheck"
+	"github.com/0x2u/keelson/agent/internal/imagescan"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
@@ -368,6 +369,33 @@ func (f *fakeDatabases) ExploreRows(_ context.Context, _ model.Ref, q apitypes.E
 	return apitypes.ExploreRows{Schema: "public", Table: "customers", Columns: []apitypes.ExploreColumn{{Name: "email"}}, Rows: [][]apitypes.ExploreCell{{{Value: &email}}}, Revealed: q.Reveal}, nil
 }
 
+// fakeImages has one image, scanned, with one critical vulnerability an update fixes; state changes what it answers.
+type fakeImages struct{ state func(*imagescan.State) }
+
+var webImage = imagescan.Report{
+	ID: strings.Repeat("a", 64), Image: "web:v2", OS: "alpine 3.23", ScannedAt: time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC),
+	Found: map[imagescan.Severity]int{imagescan.Critical: 3}, Fixable: map[imagescan.Severity]int{imagescan.Critical: 1},
+	UsedBy: []imagescan.User{{Container: "shop-web-2", Ref: webRef}, {Container: "tool"}},
+}
+
+func (f *fakeImages) State() imagescan.State {
+	st := imagescan.State{Enabled: true, Every: 24 * time.Hour, Images: []imagescan.Report{webImage}}
+	if f.state != nil {
+		f.state(&st)
+	}
+	return st
+}
+
+func (f *fakeImages) Report(id string) (imagescan.Report, error) {
+	if id != webImage.ID {
+		return imagescan.Report{}, imagescan.ErrNotFound
+	}
+	r := webImage
+	r.Findings = []imagescan.Finding{{ID: "CVE-1", Severity: imagescan.Critical, Package: "openssl", Installed: "3.0", Fixed: "3.1"}}
+	r.Truncated = true
+	return r, nil
+}
+
 type fakePostgres struct{}
 
 func (fakePostgres) Status(context.Context) (postgres.Status, error) {
@@ -452,7 +480,7 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	r.deps = Deps{
 		Token: testToken, DeploySecret: testSecret, Version: "test", Logger: slog.New(slog.NewTextHandler(r.logs, nil)),
 		Store: st, Config: mgr, Secrets: sec, Engine: r.eng, Docker: r.docker, Jobs: &fakeJobs{st: st}, Databases: &fakeDatabases{st: st},
-		Postgres: fakePostgres{}, Notifier: r.notes, DataDir: t.TempDir(), PastLogs: pastlogs.New(filepath.Join(t.TempDir(), "logs")),
+		Postgres: fakePostgres{}, Notifier: r.notes, DataDir: t.TempDir(), PastLogs: pastlogs.New(filepath.Join(t.TempDir(), "logs")), Images: &fakeImages{},
 		OnConnectionsChanged: func() { r.changed++ },
 		Host:                 func(...string) sysinfo.Host { return sysinfo.Host{CPUs: 4} },
 		// An empty folder as the machine: nothing is run and nothing of the test machine is read.

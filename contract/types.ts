@@ -1008,7 +1008,7 @@ export type HistoryRange =
 
 /** HostCheck is one thing looked at on the machine. */
 export interface HostCheck {
-  /** ID is stable: docker-ports, open-services, amplification, open-ports, container-escape, updates, auto-updates, reboot, ssh, firewall, disk, memory. */
+  /** ID is stable: docker-ports, open-services, amplification, open-ports, container-escape, images, updates, auto-updates, reboot, ssh, firewall, disk, memory. */
   id: string;
   category: HostCheckCategory;
   /** Title is what it is, in a few words. */
@@ -1108,6 +1108,55 @@ export interface HostPoint {
   mem_percent_max?: number;
   disk_percent?: number;
   disk_percent_max?: number;
+}
+
+/** ImageScan is one image that runs here, and how many known vulnerabilities its last scan found. */
+export interface ImageScan {
+  /** ID is the image's digest without its "sha256:". */
+  id: string;
+  image: string;
+  used_by: ImageUser[];
+  /** ScannedAt is the last scan that worked; absent when none has yet, and then the counts say nothing. */
+  scanned_at?: string;
+  /** Error is why the last scan did not work; the counts are then those of the one before. */
+  error?: string;
+  /** OS is the distribution the image is made from. */
+  os?: string;
+  /** Found counts the vulnerabilities, Fixable those a newer version of the package fixes. */
+  found: SeverityCounts;
+  fixable: SeverityCounts;
+}
+
+/** ImageScans is GET /v2/system/images. */
+export interface ImageScans {
+  /** Enabled says the server file has platform.image_scan; without it there is nothing else to say. */
+  enabled: boolean;
+  /** EverySeconds is how often an image is scanned again. */
+  every_seconds: number;
+  /** Scanner is the program that scans, with its version. */
+  scanner: string;
+  /** DatabaseAt is when the database of vulnerabilities in use was made; absent before the first one. */
+  database_at?: string;
+  /** Problem is why no image can be scanned at the moment (no room, no way to the registry); it is tried again every hour. */
+  problem?: string;
+  /** Items are the images of the running containers, by name. */
+  items: ImageScan[];
+}
+
+/** ImageUser is a container that runs an image, and the service it serves when it is one of a project. */
+export interface ImageUser {
+  container: string;
+  project?: string;
+  service?: string;
+  env?: string;
+}
+
+/** ImageVulnerabilities is GET /v2/system/images/{id}. */
+export interface ImageVulnerabilities {
+  image: ImageScan;
+  items: Vulnerability[];
+  /** Truncated says the image has more than are listed: the least severe are left out, the counts have them. */
+  truncated: boolean;
 }
 
 /** ImagesUsage is the room images take. */
@@ -2097,6 +2146,15 @@ export type Severity =
   | 'warning'
   | 'critical';
 
+/** SeverityCounts are numbers of vulnerabilities by severity. */
+export interface SeverityCounts {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  unknown: number;
+}
+
 /**
  * SourceRef is where the agent downloads the source archive of a commit from: an https URL on a host the build allows (source_hosts, GitHub's by default) and a short-lived bearer token for it. The token is held in memory for the download and is never logged, stored, recorded in an event, an error or the audit log.
  *
@@ -2443,6 +2501,30 @@ export interface VolumesUsage {
   unused: number;
   size: number;
 }
+
+/** Vulnerability is one known vulnerability of one package of an image. */
+export interface Vulnerability {
+  /** ID is its public name, such as CVE-2026-1234. */
+  id: string;
+  severity: VulnerabilitySeverity;
+  package: string;
+  /** Installed is the version in the image, Fixed the first one without the vulnerability; absent while there is none. */
+  installed: string;
+  fixed?: string;
+  title?: string;
+  /** Path is the file of the image the package is in; absent for a package of its distribution. */
+  path?: string;
+  /** URL is a page about it. */
+  url?: string;
+}
+
+/** VulnerabilitySeverity is how bad a vulnerability is, as the image's distribution or the NVD rates it. */
+export type VulnerabilitySeverity =
+  | 'critical'
+  | 'high'
+  | 'medium'
+  | 'low'
+  | 'unknown';
 
 /** WaitingFor is what a pending deployment waits for. */
 export type WaitingFor =

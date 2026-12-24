@@ -48,6 +48,9 @@ Labels: `project`, `environment`, `service` and `kind` for a service; `project`,
 | `keelson_http_request_duration_seconds{host}` | Histogram: how long the proxy took to answer (`_bucket{le}`, `_sum`, `_count`), 15 bounds from 5 ms to 10 s. |
 | `keelson_http_response_bytes_total{host}` | Counter: bytes of the bodies sent. |
 | `keelson_proxy_access_log_up` | 1 while the agent reads the proxy's access log. Absent when the server file names none, and the `keelson_http` series with it. |
+| `keelson_image_vulnerabilities{image,image_id,severity,fixable}` | Known vulnerabilities of an image that runs here, by severity (`critical`, `high`, `medium`, `low`, `unknown`) and by whether a newer package fixes them. The `keelson_image` series need [`platform.image_scan`](./security.md#image-scanning). |
+| `keelson_image_scan_success{image,image_id}` | 1 when its last scan worked, 0 when it failed or none was made yet. |
+| `keelson_image_scan_timestamp_seconds{image,image_id}` | When it was last scanned. |
 | `keelson_job_paused`, `keelson_job_running` | The job's state. |
 | `keelson_job_next_run_timestamp_seconds` | When it runs next; absent while it is paused. In the past, it means the scheduler did not run it. |
 | `keelson_job_last_run_timestamp_seconds` | When its latest run started. |

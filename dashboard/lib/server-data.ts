@@ -31,6 +31,12 @@ export const serverTraffic = cache((id: string, range: TrafficRange, service?: s
 /** What Docker keeps on the host: images, containers, volumes, build cache. */
 export const serverDisk = cache((id: string) => load(serverAgent(id).get("GET /v2/system/disk", {})));
 
+/** The images that run on the server and what the scan of each found. */
+export const serverImages = cache((id: string) => serverAgent(id).get("GET /v2/system/images", {}));
+
+/** The known vulnerabilities of one image in use. */
+export const serverImage = cache((id: string, image: string) => load(serverAgent(id).get("GET /v2/system/images/{id}", { params: { id: image } })));
+
 /** The latest successful proofs of the server (key, restore, alert). */
 export const serverProofs = cache((id: string) => load(serverAgent(id).get("GET /v2/proofs", {})));
 

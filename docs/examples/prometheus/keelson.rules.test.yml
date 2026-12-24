@@ -133,3 +133,23 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, instance: server-a, host: shop.example}
             exp_annotations: {summary: "One request in twenty to shop.example takes more than 3s"}
+
+  # Only a critical vulnerability with a fix, and only once it has been there for a day.
+  - name: images
+    interval: 1m
+    input_series:
+      - series: 'keelson_image_vulnerabilities{instance="server-a", image="web:v1", image_id="aaaaaaaaaaaa", severity="critical", fixable="true"}'
+        values: '2x1600'
+      - series: 'keelson_image_vulnerabilities{instance="server-a", image="web:v1", image_id="aaaaaaaaaaaa", severity="high", fixable="true"}'
+        values: '40x1600'
+      - series: 'keelson_image_vulnerabilities{instance="server-a", image="db:v1", image_id="bbbbbbbbbbbb", severity="critical", fixable="false"}'
+        values: '1x1600'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: KeelsonImageVulnerable
+        exp_alerts: []
+      - eval_time: 26h
+        alertname: KeelsonImageVulnerable
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: server-a, image: "web:v1"}
+            exp_annotations: {summary: "web:v1 has 2 critical vulnerabilities that an update fixes"}

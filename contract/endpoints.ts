@@ -87,6 +87,20 @@ export const endpoints = {
     stream: false,
     summary: 'The host\'s load, memory and disk over time.',
   },
+  'GET /v2/system/images': {
+    method: 'GET',
+    path: '/v2/system/images',
+    auth: 'read',
+    stream: false,
+    summary: 'The images that run here and how many known vulnerabilities each has, when the server file asks for the scan.',
+  },
+  'GET /v2/system/images/{id}': {
+    method: 'GET',
+    path: '/v2/system/images/{id}',
+    auth: 'read',
+    stream: false,
+    summary: 'The known vulnerabilities of one image in use, the most severe first.',
+  },
   'GET /v2/capabilities': {
     method: 'GET',
     path: '/v2/capabilities',
@@ -668,6 +682,8 @@ export interface EndpointTypes {
   'GET /v2/system/disk': { query: undefined; request: undefined; response: T.DiskUsage };
   'GET /v2/system/health': { query: undefined; request: undefined; response: T.HostHealth };
   'GET /v2/system/history': { query: T.HostHistoryQuery; request: undefined; response: T.HostHistory };
+  'GET /v2/system/images': { query: undefined; request: undefined; response: T.ImageScans };
+  'GET /v2/system/images/{id}': { query: undefined; request: undefined; response: T.ImageVulnerabilities };
   'GET /v2/capabilities': { query: undefined; request: undefined; response: T.Capabilities };
   'GET /v2/server/update': { query: undefined; request: undefined; response: T.AgentUpdate };
   'PUT /v2/server/update': { query: T.AgentUpdateParams; request: Raw; response: T.AgentUpdate };

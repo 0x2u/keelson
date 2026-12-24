@@ -110,6 +110,7 @@ Not tested on real servers:
 ## Security and API
 
 - The audit trail is not shipped off the server. There is no command to revoke everything or to rotate credentials.
+- The [image scan](./reference/security.md#image-scanning) covers the packages of the distribution and those of most languages, not Java archives (`.jar`). It looks at images that run, not at one before it is deployed, and cannot refuse a deployment. A finding cannot be acknowledged or muted, and sends no notification of its own: alert on `keelson_image_vulnerabilities` for that.
 - API tokens have three scopes: `read`, `deploy` and `config`. A `deploy` token can deploy any service on its servers, with no per-service limit, and a `config` token can also edit configuration and write secrets.
 - A service on the host network may listen on all interfaces and bypass a CDN unless the firewall closes the ports.
 - A full disk makes signed requests fail with `507`.

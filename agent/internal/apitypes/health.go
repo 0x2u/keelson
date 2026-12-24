@@ -37,7 +37,7 @@ const (
 
 // HostCheck is one thing looked at on the machine.
 type HostCheck struct {
-	// ID is stable: docker-ports, open-services, amplification, open-ports, container-escape, updates, auto-updates,
+	// ID is stable: docker-ports, open-services, amplification, open-ports, container-escape, images, updates, auto-updates,
 	// reboot, ssh, firewall, disk, memory.
 	ID       string            `json:"id"`
 	Category HostCheckCategory `json:"category"`

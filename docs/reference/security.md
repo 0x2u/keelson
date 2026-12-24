@@ -32,6 +32,19 @@ Two components hold power. An agent with access to the Docker socket is root-equ
 
 [Hosting](../hosting.md) covers running the dashboard safely (master key, reverse proxy, allowlist, backups). The MCP server has its own [threat model](../mcp.md).
 
+## Image scanning
+
+With `platform.image_scan` in the server's file, or *Scan the images* on the server's *Images* tab, the agent looks for known vulnerabilities in the image of every running container, managed by Keelson or not: when it first sees the image, then every day. It only reports: no service is stopped, no deployment is refused. A critical vulnerability that an update fixes shows in the machine's health and in *Needs attention*; the others are listed on the tab only, because nearly every image has some.
+
+The scanner is [Trivy](https://trivy.dev), a third-party program that is shown everything an image holds. The agent treats it as such:
+
+- It is pulled by digest, never by tag. A new Trivy comes with a new agent.
+- It never gets the Docker socket. The agent gives it a copy of the image as a file, deleted after the scan.
+- It never has the network and an image at once. One run downloads the database of vulnerabilities and has nothing to read; the scan itself runs with no network at all.
+- Both run as the agent's own user, without capabilities, on a read-only root, with one CPU and 1 GiB of memory.
+
+It needs 5 GiB of free disk to start: the database takes 2 GiB, and its update needs room for two. The database is public and downloaded from `mirror.gcr.io`; nothing about your images is sent anywhere. Turning the scan off deletes the database and the results.
+
 ## Known limits
 
 - **One operator.** There are no accounts or roles. Whoever signs in can do everything the dashboard can.

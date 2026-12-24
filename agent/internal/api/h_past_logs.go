@@ -3,7 +3,6 @@ package api
 import (
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/model"
@@ -83,14 +82,8 @@ func (s *Server) pastLog(w http.ResponseWriter, r *http.Request) {
 }
 
 func pastLogView(l pastlogs.Log) apitypes.PastLog {
-	at := func(t time.Time) *time.Time {
-		if t.IsZero() {
-			return nil
-		}
-		return &t
-	}
 	return apitypes.PastLog{
 		ID: l.ID, Container: l.Container, Version: l.Version, DeploymentID: l.Deployment, EndedAt: l.KeptAt,
-		From: at(l.From), To: at(l.To), Lines: l.Lines, Bytes: l.Bytes, Truncated: l.Truncated,
+		From: timeOrNil(l.From), To: timeOrNil(l.To), Lines: l.Lines, Bytes: l.Bytes, Truncated: l.Truncated,
 	}
 }
