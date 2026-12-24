@@ -5,6 +5,7 @@ import { Checkbox as CheckboxPrimitive, Select as SelectPrimitive, Switch as Swi
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SEGMENT, SEGMENTS, segmentTone } from "@/components/ui/segments";
 import { cn } from "@/lib/utils";
 
 // One form convention: every field is a `Field` (label, control, hint, error, wired with aria-describedby/aria-invalid);
@@ -12,9 +13,9 @@ import { cn } from "@/lib/utils";
 // most fields are needed, `required` where most have defaults; never both in one form.
 
 const CONTROL = cn(
-  "w-full min-w-0 rounded-lg bg-sunken px-3 text-sm text-fg shadow-[inset_0_0_0_1px_var(--line-strong)] transition-[box-shadow,background-color]",
+  "w-full min-w-0 rounded-md bg-sunken px-3 text-sm text-fg shadow-[inset_0_0_0_1px_var(--line-strong)] transition-[box-shadow,background-color]",
   "placeholder:text-faint hover:shadow-[inset_0_0_0_1px_var(--faint)]",
-  "outline-none focus-visible:bg-surface focus-visible:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_var(--accent-soft)]",
+  "outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_var(--accent-soft)]",
   "disabled:cursor-not-allowed disabled:opacity-50",
   "aria-invalid:shadow-[inset_0_0_0_1px_var(--danger),0_0_0_3px_var(--danger-soft)]",
 );
@@ -209,7 +210,7 @@ export function Select({
         <SelectPrimitive.Content
           position="popper"
           sideOffset={6}
-          className="z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl bg-overlay shadow-pop data-[state=open]:animate-pop-in"
+          className="z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl bg-overlay shadow-pop glass data-[state=open]:animate-pop-in"
         >
           <SelectPrimitive.Viewport className="p-1.5">
             {options.map((o) => (
@@ -217,7 +218,7 @@ export function Select({
                 key={o.value}
                 value={o.value}
                 disabled={o.disabled}
-                className="relative flex cursor-default items-center gap-2 rounded-lg py-1.5 pr-8 pl-2.5 text-[13px] outline-none select-none data-[disabled]:opacity-45 data-[highlighted]:bg-raised"
+                className="relative flex cursor-default items-center gap-2 rounded-lg py-1.5 pr-8 pl-2.5 text-[13px] outline-none select-none data-[disabled]:opacity-45 data-[highlighted]:bg-raised-strong"
               >
                 <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
                 {o.hint && <span className="ml-auto truncate pl-3 text-xs text-faint">{o.hint}</span>}
@@ -247,13 +248,13 @@ export function Switch({ className, ...props }: ComponentProps<typeof SwitchPrim
   return (
     <SwitchPrimitive.Root
       className={cn(
-        "peer inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 shadow-[inset_0_0_0_1px_var(--line-strong)] transition-colors outline-none",
-        "bg-sunken data-[state=checked]:bg-accent data-[state=checked]:shadow-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:opacity-45",
+        "peer inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full p-0.5 shadow-[inset_0_0_0_1px_var(--line)] transition-colors duration-200 outline-none",
+        "bg-raised-strong data-[state=checked]:bg-accent data-[state=checked]:shadow-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:opacity-45",
         className,
       )}
       {...props}
     >
-      <SwitchPrimitive.Thumb className="block size-4 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-4" />
+      <SwitchPrimitive.Thumb className="block size-[18px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.35)] transition-transform duration-200 ease-glide data-[state=checked]:translate-x-4" />
     </SwitchPrimitive.Root>
   );
 }
@@ -286,7 +287,7 @@ export function Checkbox({ className, ...props }: ComponentProps<typeof Checkbox
       {...props}
     >
       <CheckboxPrimitive.Indicator>
-        <CheckIcon className="size-3 text-white" strokeWidth={3} />
+        <CheckIcon className="size-3 text-on-accent" strokeWidth={3} />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );
@@ -312,7 +313,7 @@ export function CheckboxField({ id, label, hint, className, ...props }: Omit<Com
 export function Segmented<T extends string>({ value, onChange, options, label, size = "sm", className }: { value: T; onChange: (value: T) => void; options: readonly { value: T; label: ReactNode; disabled?: boolean }[]; label: string; size?: "xs" | "sm"; className?: string }) {
   const name = useId();
   return (
-    <div role="radiogroup" aria-label={label} className={cn("inline-flex w-fit items-center gap-0.5 rounded-lg bg-sunken p-0.5 shadow-[inset_0_0_0_1px_var(--line)]", className)}>
+    <div role="radiogroup" aria-label={label} className={cn(SEGMENTS, className)}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -324,11 +325,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
             aria-checked={on}
             disabled={o.disabled}
             onClick={() => onChange(o.value)}
-            className={cn(
-              "rounded-md px-2.5 font-medium whitespace-nowrap transition-all outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45",
-              size === "xs" ? "h-6 text-xs" : "h-7 text-[13px]",
-              on ? "bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.2),0_0_0_1px_var(--line-strong)]" : "text-muted hover:text-fg",
-            )}
+            className={cn(SEGMENT, size === "xs" && "h-6 px-2.5 text-xs", segmentTone(on))}
           >
             {o.label}
           </button>
@@ -354,7 +351,7 @@ export function ChoiceCards<T extends string>({ value, onChange, options, label,
             onClick={() => onChange(o.value)}
             className={cn(
               "group flex items-start gap-3 rounded-xl bg-surface p-4 text-left shadow-card transition-all outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-45",
-              on ? "bg-accent-soft shadow-[inset_0_0_0_1px_var(--accent)]" : "hover:bg-raised/50 hover:shadow-[0_0_0_1px_var(--line-strong)]",
+              on ? "bg-accent-soft shadow-[inset_0_0_0_1.5px_var(--accent)]" : "hover:shadow-[0_0_0_1px_var(--line-strong)]",
             )}
           >
             {o.icon && <span className={cn("mt-0.5 shrink-0 [&_svg]:size-4", on ? "text-accent-text" : "text-faint")}>{o.icon}</span>}

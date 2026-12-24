@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  SIDEBAR_ITEMS,
+  sidebarItems,
   FLEET_TABS,
   activeFleetTab,
   activeProjectName,
@@ -156,5 +158,20 @@ describe("where a form returns to", () => {
     for (const bad of ["https://evil.test/projects", "//evil.test/projects", "/\\evil.test", "/projects/../..", "/projects/%2e/x/./y", "/projects/a\nb", "/", "/login", "/projectsx", "", undefined, "projects/a", `/projects/${"a".repeat(600)}`]) {
       expect(safeReturnPath(bad), String(bad)).toBeNull();
     }
+  });
+});
+
+describe("the sidebar's lists", () => {
+  const items = Array.from({ length: SIDEBAR_ITEMS + 3 }, (_, i) => ({ key: `p${i}` }));
+
+  it("shows the first ones and says how many are left", () => {
+    expect(sidebarItems(items.slice(0, SIDEBAR_ITEMS), null)).toEqual({ shown: items.slice(0, SIDEBAR_ITEMS), hidden: 0 });
+    expect(sidebarItems(items, "p0")).toEqual({ shown: items.slice(0, SIDEBAR_ITEMS), hidden: 3 });
+  });
+
+  it("always shows the one that is open", () => {
+    const { shown, hidden } = sidebarItems(items, `p${SIDEBAR_ITEMS + 1}`);
+    expect(shown.at(-1)).toEqual({ key: `p${SIDEBAR_ITEMS + 1}` });
+    expect(hidden).toBe(2);
   });
 });

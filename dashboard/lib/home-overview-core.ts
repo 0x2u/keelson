@@ -25,6 +25,8 @@ export interface Hour {
   errors: number;
   /** The slowest p95 among the proxies that served in the hour, in ms; null without a request. */
   p95: number | null;
+  /** What its share of errors is worth, by the same rule as the day's. */
+  tone: Tone;
 }
 
 export interface TrafficSummary {
@@ -48,7 +50,7 @@ export interface FleetTraffic extends TrafficSummary {
 
 function emptyHours(now: number): Hour[] {
   const start = now - (HOURS - 1) * HOUR - (now % HOUR);
-  return Array.from({ length: HOURS }, (_, i) => ({ from: start + i * HOUR, requests: 0, errors: 0, p95: null }));
+  return Array.from({ length: HOURS }, (_, i) => ({ from: start + i * HOUR, requests: 0, errors: 0, p95: null, tone: "muted" }));
 }
 
 /** Adds points (any step) into the hours they fall in; points older than the first hour are left out. */
@@ -74,7 +76,7 @@ function summary(hours: Hour[], parts: { requests: number; status_5xx: number; p
     errorPercent,
     p95: served.length > 0 ? Math.max(...served.map((t) => t.p95_ms)) : null,
     p50: served.length > 0 ? Math.max(...served.map((t) => t.p50_ms)) : null,
-    hours,
+    hours: hours.map((h) => ({ ...h, tone: errorTone({ requests: h.requests, error_percent: h.requests > 0 ? (h.errors * 100) / h.requests : 0 }, alertPercent) })),
     tone: errorTone({ requests, error_percent: errorPercent }, alertPercent),
   };
 }

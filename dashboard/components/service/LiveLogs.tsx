@@ -205,15 +205,15 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
           aria-label={`Logs of ${name}`}
           tabIndex={0}
           onScroll={measure}
-          className="h-[60vh] min-h-72 overflow-auto bg-[#0b0c10] px-3 py-3 font-mono text-[12px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+          className="h-[60vh] min-h-72 overflow-auto bg-term px-3 py-3 font-mono text-[12px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
         >
           {buffer.dropped > 0 && (
-            <p className="mb-2 border-b border-white/10 pb-2 text-[#8b90a0]">
+            <p className="mb-2 border-b border-term-line pb-2 text-term-faint">
               {buffer.dropped.toLocaleString()} older {buffer.dropped === 1 ? "line was" : "lines were"} dropped: the viewer keeps the latest {MAX_LINES.toLocaleString()}. Download the logs from the agent host for the full history.
             </p>
           )}
           {shown.length === 0 ? (
-            <p className="px-1 text-[#8b90a0]">{!empty ? "No line matches the filter." : status === "connecting" || reconnecting ? "Waiting for logs…" : "This container has written no logs."}</p>
+            <p className="px-1 text-term-faint">{!empty ? "No line matches the filter." : status === "connecting" || reconnecting ? "Waiting for logs…" : "This container has written no logs."}</p>
           ) : (
             shown.map((row) => <LogRowLine key={row.id} row={row} pattern={pattern} wrap={wrap} timestamps={timestamps} />)
           )}

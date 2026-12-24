@@ -6,10 +6,9 @@ import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { KIND_ICONS } from "@/components/activity/kinds";
 import { Card } from "@/components/ui/card";
+import { SEGMENT, SEGMENTS, segmentTone } from "@/components/ui/segments";
 import { FEED_KIND_LABELS, KINDS, WINDOWS, filterHref, type ActivityFilter, type ActivityWindow, type FeedOptions } from "@/lib/activity-core";
 import { cn } from "@/lib/utils";
-
-const CHIP = "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent [&_svg]:size-3.5";
 
 /** A filter that is a link: on or off, and the address it goes to. */
 function Chip({ href, active, children, className }: { href: string; active: boolean; children: ReactNode; className?: string }) {
@@ -18,7 +17,7 @@ function Chip({ href, active, children, className }: { href: string; active: boo
       href={href}
       scroll={false}
       aria-current={active ? "true" : undefined}
-      className={cn(CHIP, active ? "bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.2),0_0_0_1px_var(--line-strong)]" : "text-muted hover:text-fg", className)}
+      className={cn(SEGMENT, "[&_svg]:size-3.5", segmentTone(active), className)}
     >
       {children}
     </Link>
@@ -26,7 +25,7 @@ function Chip({ href, active, children, className }: { href: string; active: boo
 }
 
 const SELECT =
-  "h-8 max-w-full min-w-0 cursor-pointer appearance-none rounded-lg bg-sunken bg-no-repeat pr-8 pl-3 text-[13px] text-fg shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none transition-shadow hover:shadow-[inset_0_0_0_1px_var(--faint)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_var(--accent-soft)]";
+  "h-8 max-w-full min-w-0 cursor-pointer appearance-none rounded-md bg-sunken bg-no-repeat pr-8 pl-3 text-[13px] text-fg shadow-[inset_0_0_0_1px_var(--line-strong)] outline-none transition-shadow hover:shadow-[inset_0_0_0_1px_var(--faint)] focus-visible:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_var(--accent-soft)]";
 /** The chevron of the selects, drawn in the faint text colour of either theme. */
 const CHEVRON = { backgroundImage: "linear-gradient(45deg, transparent 50%, var(--faint) 50%), linear-gradient(135deg, var(--faint) 50%, transparent 50%)", backgroundPosition: "calc(100% - 15px) 55%, calc(100% - 10px) 55%", backgroundSize: "5px 5px, 5px 5px" };
 
@@ -58,7 +57,7 @@ export function ActivityFilters({ filter, options }: { filter: ActivityFilter; o
   return (
     <Card className="p-2" data-testid="activity-filters">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <nav aria-label="Kind" className="no-scrollbar -m-0.5 flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-sunken p-0.5 shadow-[inset_0_0_0_1px_var(--line)]">
+        <nav aria-label="Kind" className={SEGMENTS}>
           <Chip href={filterHref(filter, { kind: undefined })} active={filter.kind === undefined}>
             All
           </Chip>
@@ -73,7 +72,7 @@ export function ActivityFilters({ filter, options }: { filter: ActivityFilter; o
           })}
         </nav>
         <div className="flex items-center gap-2">
-          <nav aria-label="Time window" className="flex items-center gap-0.5 rounded-lg bg-sunken p-0.5 shadow-[inset_0_0_0_1px_var(--line)]">
+          <nav aria-label="Time window" className={SEGMENTS}>
             {(Object.keys(WINDOWS) as ActivityWindow[]).map((w) => (
               <Chip key={w} href={filterHref(filter, { window: w })} active={filter.window === w}>
                 {WINDOW_LABELS[w]}

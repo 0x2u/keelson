@@ -18,7 +18,7 @@ export function EmptyState({ icon, title, description, actions, size = "card", c
     );
   }
   return (
-    <div className={cn("flex flex-col items-start justify-center", size === "page" ? "rounded-xl border border-dashed border-line-strong px-8 py-14" : "px-5 py-10", className)}>
+    <div className={cn("flex flex-col items-start justify-center", size === "page" ? "rounded-xl bg-surface px-8 py-14 shadow-card" : "px-5 py-10", className)}>
       {icon && <span className="mb-3 text-faint [&_svg]:size-5">{icon}</span>}
       <p className={cn("font-semibold text-fg", size === "page" ? "text-base" : "text-sm")}>{title}</p>
       {description && <div className="mt-1 max-w-lg text-[13px] leading-5 text-muted">{description}</div>}
@@ -27,11 +27,12 @@ export function EmptyState({ icon, title, description, actions, size = "card", c
   );
 }
 
+/** A tint over the surface colour (as a flat gradient), so a callout is as solid on the backdrop as it is inside a card. */
 const CALLOUT = {
-  info: { box: "bg-info-soft", icon: "text-info-text", Icon: InfoIcon },
-  success: { box: "bg-success-soft", icon: "text-success-text", Icon: CircleCheckIcon },
-  warning: { box: "bg-warning-soft", icon: "text-warning-text", Icon: TriangleAlertIcon },
-  danger: { box: "bg-danger-soft", icon: "text-danger-text", Icon: CircleAlertIcon },
+  info: { box: "from-info-soft to-info-soft", icon: "text-info-text", Icon: InfoIcon },
+  success: { box: "from-success-soft to-success-soft", icon: "text-success-text", Icon: CircleCheckIcon },
+  warning: { box: "from-warning-soft to-warning-soft", icon: "text-warning-text", Icon: TriangleAlertIcon },
+  danger: { box: "from-danger-soft to-danger-soft", icon: "text-danger-text", Icon: CircleAlertIcon },
   muted: { box: "bg-raised shadow-[inset_0_0_0_1px_var(--line)]", icon: "text-muted", Icon: InfoIcon },
 } as const;
 
@@ -39,7 +40,7 @@ const CALLOUT = {
 export function Callout({ tone = "info", title, children, actions, icon, className, role }: { tone?: keyof typeof CALLOUT; title?: ReactNode; children?: ReactNode; actions?: ReactNode; icon?: ReactNode; className?: string; role?: "alert" | "status" }) {
   const c = CALLOUT[tone];
   return (
-    <div role={role ?? (tone === "danger" ? "alert" : undefined)} className={cn("flex items-start gap-3 rounded-lg px-4 py-3", c.box, className)}>
+    <div role={role ?? (tone === "danger" ? "alert" : undefined)} className={cn("flex items-start gap-3 rounded-lg bg-surface bg-linear-to-r px-4 py-3", c.box, className)}>
       <span className={cn("mt-0.5 shrink-0 [&_svg]:size-4", c.icon)}>{icon ?? <c.Icon />}</span>
       <div className="min-w-0 flex-1 text-[13px] leading-5">
         {title && <p className="font-semibold text-fg">{title}</p>}

@@ -183,6 +183,17 @@ export function activeServerTab(pathname: string, serverId: string): ServerTabId
   return "overview";
 }
 
+// --- The sidebar's lists --------------------------------------------------------------------------------------------------
+
+/** How many things a list of the sidebar shows before it points at the page that has them all. */
+export const SIDEBAR_ITEMS = 8;
+
+/** What a list of the sidebar shows: the first ones, and always the one that is open, in its place. */
+export function sidebarItems<T extends { key: string }>(items: readonly T[], open: string | null): { shown: T[]; hidden: number } {
+  const shown = items.filter((item, i) => i < SIDEBAR_ITEMS || item.key === open);
+  return { shown, hidden: items.length - shown.length };
+}
+
 // --- Breadcrumbs ---------------------------------------------------------------------------------------------------------
 
 /** The breadcrumb of a page of one server: Servers, the server, then where on it. */

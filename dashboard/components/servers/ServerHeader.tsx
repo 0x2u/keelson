@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { LiveRefresh } from "@/components/kit/live";
 import { ServerStatusBadge } from "@/components/kit/status";
+import { AppTile } from "@/components/ui/app-tile";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ICONS } from "@/components/ui/icons";
@@ -33,6 +34,7 @@ export async function ServerHeader({ serverId, actions }: { serverId: string; ac
     <>
       <LiveRefresh servers={[serverId]} />
       <PageHeader
+        icon={<AppTile name={server.name} icon={machine ? <ICONS.build /> : <ICONS.server />} size="lg" />}
         title={server.name}
         status={<ServerStatusBadge reach={snapshot.reach} machine={machine} attention={attention} />}
         meta={

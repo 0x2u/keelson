@@ -4,6 +4,7 @@ import { SearchIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import type { ProjectCard } from "@/components/projects/project-model";
+import { AppTile } from "@/components/ui/app-tile";
 import { StatusBadge, StatusDot } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -93,7 +94,8 @@ function ProjectTile({ card: c }: { card: ProjectCard }) {
   ];
   return (
     <Card interactive className="flex w-full flex-col">
-      <div className="flex items-start gap-3 px-5 pt-4">
+      <div className="flex items-start gap-3 px-5 pt-5">
+        <AppTile name={c.name} />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[15px] leading-6 font-semibold">
             <RowLink href={c.href}>{c.name}</RowLink>

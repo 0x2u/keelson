@@ -6,6 +6,7 @@ import { ServiceStateBadge } from "@/components/kit/status";
 import { tabBadges } from "@/components/projects/project-model";
 import { ServerPicker } from "@/components/projects/ServerPicker";
 import { ProjectTabBadges } from "@/components/shell/scope";
+import { AppTile } from "@/components/ui/app-tile";
 import { StatusBadge } from "@/components/ui/badge";
 import { MetaItem, PageHeader } from "@/components/ui/page";
 import type { ConnectionView } from "@/contract/types";
@@ -25,6 +26,7 @@ export function ProjectFrame({ project, placement, connections, active, children
   return (
     <>
       <PageHeader
+        icon={<AppTile name={project.name} size="lg" />}
         title={project.name}
         status={project.enabled ? <ServiceStateBadge state={project.state} /> : <StatusBadge view={{ tone: "muted", label: "Disabled" }} />}
         meta={

@@ -386,7 +386,7 @@ export function ConfigEditor({
         </Card>
       </div>
 
-      <div className="grid min-w-0 gap-4 xl:sticky xl:top-24">
+      <div className="grid min-w-0 gap-4 xl:sticky xl:top-9">
         <CheckPanel current={current} failure={checkFailure} dirty={dirty} onSelectLine={jump} />
         {aside}
       </div>

@@ -7,9 +7,10 @@ export type { Crumb };
 
 /**
  * The head of a page: where it is (`crumbs`, the path above the current place), the title with its state beside it, one
- * line of facts (`meta`), and the page's actions at the right.
+ * line of facts (`meta`), and the page's actions at the right. `icon` is the tile of what the page is about.
  */
 export function PageHeader({
+  icon,
   title,
   status,
   description,
@@ -18,6 +19,7 @@ export function PageHeader({
   crumbs,
   className,
 }: {
+  icon?: ReactNode;
   title: ReactNode;
   status?: ReactNode;
   description?: ReactNode;
@@ -49,15 +51,18 @@ export function PageHeader({
         </nav>
       )}
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <h1 className="truncate text-2xl leading-8 font-semibold text-fg">{title}</h1>
-            {status}
+        <div className="flex min-w-0 items-center gap-4">
+          {icon}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <h1 className="truncate text-[28px] leading-9 font-bold text-fg">{title}</h1>
+              {status}
+            </div>
+            {description && <div className="mt-1 max-w-3xl text-sm leading-6 text-muted">{description}</div>}
+            {meta && <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted [&_svg]:size-3.5 [&_svg]:text-faint">{meta}</div>}
           </div>
-          {description && <div className="mt-1 max-w-3xl text-sm leading-6 text-muted">{description}</div>}
-          {meta && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted [&_svg]:size-3.5 [&_svg]:text-faint">{meta}</div>}
         </div>
-        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
     </header>
   );
@@ -93,7 +98,7 @@ export function Section({
   return (
     <section id={id} aria-labelledby={headingId} className={cn("", className)}>
       {(title || actions) && (
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-3 px-1">
           <div className="min-w-0">
             {title && (
               <h2 id={headingId} className="text-[15px] font-semibold text-fg">

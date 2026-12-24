@@ -1,11 +1,11 @@
-import Link from "next/link";
 import { HourBars } from "@/components/home/charts";
 import { Version } from "@/components/deployments/Version";
-import { StatusDot } from "@/components/ui/badge";
+import { AppTile } from "@/components/ui/app-tile";
+import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState, Skeleton } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
-import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
+import { RowLink } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/time";
 import { DEFAULT_ENVIRONMENT } from "@/lib/projects-core";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
@@ -13,7 +13,7 @@ import { serviceRows, type ServerTraffic, type ServiceRow } from "@/lib/home-ove
 import { compactCount, formatMs, formatPercent } from "@/lib/traffic-core";
 import { cn } from "@/lib/utils";
 
-const ERR_TEXT = { success: "text-muted", warning: "text-warning-text", danger: "text-danger-text", info: "text-muted", muted: "text-faint" } as const;
+const ERR_TEXT = { success: "text-fg", warning: "text-warning-text", danger: "text-danger-text", info: "text-fg", muted: "text-fg" } as const;
 
 type Snapshots = Pick<ServerSnapshot, "server" | "reach" | "projects">[];
 
@@ -22,7 +22,7 @@ export async function Applications({ snapshots, traffic, now }: { snapshots: Sna
   return <ApplicationsView rows={serviceRows(snapshots, await traffic, now)} loading={false} />;
 }
 
-/** The table before the traffic came: states and versions now, the traffic columns as placeholders. */
+/** The tiles before the traffic came: states and versions now, the traffic as a placeholder. */
 export function ApplicationsLoading({ snapshots, now }: { snapshots: Snapshots; now: number }) {
   return <ApplicationsView rows={serviceRows(snapshots, undefined, now)} loading />;
 }
@@ -37,59 +37,62 @@ function ApplicationsView({ rows, loading }: { rows: ServiceRow[]; loading: bool
   }
   const servers = new Set(rows.map((r) => r.server.id)).size;
   return (
-    <Card className="overflow-hidden">
-      <Table>
-        <THead>
-          <TR>
-            <TH className="pl-5">Application</TH>
-            <TH className="hidden md:table-cell">Version</TH>
-            <TH className="hidden sm:table-cell">Requests, 24 h</TH>
-            <TH className="hidden text-right lg:table-cell">Errors</TH>
-            <TH className="hidden text-right lg:table-cell">p95</TH>
-            <TH className="pr-5 text-right">Changed</TH>
-          </TR>
-        </THead>
-        <TBody>
-          {rows.map((r) => (
-            <TR key={r.key} className="group relative">
-              <TD className="py-3 pl-5">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <StatusDot tone={r.view.tone} label={r.view.label} />
-                  <Link href={r.href} className="truncate text-[13px] font-medium text-fg outline-none after:absolute after:inset-0 group-hover:text-accent-text focus-visible:underline">
+    <ul className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3" aria-label="Applications">
+      {rows.map((r) => (
+        <li key={r.key} className="flex min-w-0">
+          <Card interactive className="flex w-full min-w-0 flex-col gap-4 p-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <AppTile name={r.ref.project} status={{ tone: r.view.tone, label: r.view.label, live: r.view.live }} />
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-center gap-2">
+                  <RowLink href={r.href} className="truncate text-sm font-semibold">
                     {r.ref.project}
-                    <span className="text-faint">/</span>
-                    {r.ref.service}
-                  </Link>
-                  {r.ref.env !== DEFAULT_ENVIRONMENT && <span className="shrink-0 rounded-sm bg-raised px-1.5 text-[11px] leading-5 text-muted">{r.ref.env}</span>}
+                    <span className="font-normal text-muted"> {r.ref.service}</span>
+                  </RowLink>
+                  {r.ref.env !== DEFAULT_ENVIRONMENT && <Badge className="h-5 px-2 text-[11px]">{r.ref.env}</Badge>}
                 </div>
-                <div className={cn("mt-0.5 truncate pl-[18px] text-xs", r.cause ? "text-danger-text" : "text-faint")} title={r.cause ?? undefined}>
+                <p className={cn("mt-0.5 truncate text-xs", r.cause ? "text-danger-text" : "text-muted")} title={r.cause ?? undefined}>
                   {r.cause
                     ? `${r.view.label}: ${r.cause}`
                     : r.problem || r.view.tone === "muted"
                       ? r.view.label
                       : [r.host ? `${r.host}${r.moreHosts > 0 ? ` +${r.moreHosts}` : ""}` : "No public name", servers > 1 ? r.server.name : null].filter(Boolean).join(" · ")}
-                </div>
-              </TD>
-              <TD className="hidden max-w-48 md:table-cell">{r.version ? <Version value={r.version} /> : <span className="text-xs text-faint">Not deployed</span>}</TD>
-              <TD className="hidden w-52 sm:table-cell">
-                {loading ? (
-                  <Skeleton className="h-5 w-40" />
-                ) : r.traffic ? (
-                  <div className="flex items-center gap-3">
-                    <HourBars values={r.traffic.hours.map((h) => h.requests)} tones={r.traffic.hours.map((h) => (h.errors > 0 ? "danger" : undefined))} height={20} className="w-28" label={`Requests per hour of ${r.ref.service}`} />
-                    <span className="tabular w-12 text-right text-[13px] text-fg">{compactCount(r.traffic.requests)}</span>
-                  </div>
-                ) : (
-                  <span className="text-xs text-faint" title="No route sends visitors to it, or its server's proxy keeps no access log">–</span>
-                )}
-              </TD>
-              <TD className={cn("hidden text-right tabular text-[13px] lg:table-cell", r.traffic ? ERR_TEXT[r.traffic.tone] : "text-faint")}>{!loading && r.traffic && r.traffic.requests > 0 ? formatPercent(r.traffic.errorPercent) : "–"}</TD>
-              <TD className="hidden text-right tabular text-[13px] text-muted lg:table-cell">{!loading && r.traffic && r.traffic.p95 !== null ? formatMs(r.traffic.p95) : "–"}</TD>
-              <TD className="pr-5 text-right text-xs whitespace-nowrap text-faint">{r.at ? <RelativeTime at={r.at} /> : "–"}</TD>
-            </TR>
-          ))}
-        </TBody>
-      </Table>
-    </Card>
+                </p>
+              </div>
+            </div>
+            <Traffic row={r} loading={loading} />
+            <div className="mt-auto flex min-w-0 items-center justify-between gap-3 text-xs text-faint">
+              <span className="min-w-0 truncate">{r.version ? <Version value={r.version} /> : "Not deployed"}</span>
+              {r.at && <RelativeTime at={r.at} className="shrink-0 whitespace-nowrap" />}
+            </div>
+          </Card>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What its visitors asked over the day: a bar per hour, then the requests, the errors and the slow end of the answers. */
+function Traffic({ row: r, loading }: { row: ServiceRow; loading: boolean }) {
+  if (loading) return <Skeleton className="h-12 w-full" />;
+  if (!r.traffic) return null;
+  return (
+    <div>
+      <HourBars values={r.traffic.hours.map((h) => h.requests)} tones={r.traffic.hours.map((h) => (h.tone === "success" || h.tone === "muted" ? undefined : h.tone))} height={28} label={`Requests per hour of ${r.ref.service}`} />
+      <dl className="mt-2.5 flex gap-5 text-xs">
+        <Figure label="requests" value={compactCount(r.traffic.requests)} />
+        {r.traffic.requests > 0 && <Figure label="errors" value={formatPercent(r.traffic.errorPercent)} className={ERR_TEXT[r.traffic.tone]} />}
+        {r.traffic.p95 !== null && <Figure label="p95" value={formatMs(r.traffic.p95)} />}
+      </dl>
+    </div>
+  );
+}
+
+function Figure({ label, value, className }: { label: string; value: string; className?: string }) {
+  return (
+    <div className="flex items-baseline gap-1">
+      <dd className={cn("tabular font-semibold text-fg", className)}>{value}</dd>
+      <dt className="text-faint">{label}</dt>
+    </div>
   );
 }

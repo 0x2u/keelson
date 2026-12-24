@@ -2,6 +2,7 @@ import { ArrowUpCircleIcon, CableIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ServerStatusBadge } from "@/components/kit/status";
+import { AppTile } from "@/components/ui/app-tile";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -30,7 +31,7 @@ function Gauge({ label, icon, value, detail, ratio, tone }: { label: string; ico
       <div className="mt-1 truncate text-[13px] font-medium text-fg tabular" title={detail}>
         {value}
       </div>
-      {ratio !== undefined ? <Meter value={Math.round(ratio * 100)} tone={tone} size="sm" label={`${label}: ${detail ?? ""}`} className="mt-2" /> : <div className="mt-2 h-1 rounded-full bg-sunken" aria-hidden />}
+      {ratio !== undefined ? <Meter value={Math.round(ratio * 100)} tone={tone} size="sm" label={`${label}: ${detail ?? ""}`} className="mt-2" /> : <div className="mt-2 h-1 rounded-full bg-raised" aria-hidden />}
     </div>
   );
 }
@@ -92,6 +93,7 @@ function ServerCard({ row }: { row: ServerRow }) {
     <li data-server={row.id} className="min-w-0">
       <Card interactive className="flex h-full flex-col">
         <div className="flex items-start gap-3 px-5 pt-5">
+          <AppTile name={row.name} icon={row.machine ? <ICONS.build /> : <ICONS.server />} />
           <div className="min-w-0 flex-1">
             <RowLink href={serverHref(row.id)} aria-label={`Open ${row.name}`} className="block truncate text-[15px] leading-6">
               {row.name}

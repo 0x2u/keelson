@@ -5,7 +5,7 @@ import { Dialog as SheetPrimitive, DropdownMenu as MenuPrimitive, Popover as Pop
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const POP = "z-50 rounded-xl bg-overlay text-fg shadow-pop outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out";
+const POP = "z-50 rounded-xl bg-overlay text-fg shadow-pop outline-none glass data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out";
 
 // --- Sheet: a panel that slides in from the right (details, long forms, the notifications). -------------------------------
 
@@ -16,10 +16,10 @@ export const SheetClose = SheetPrimitive.Close;
 export function SheetContent({ className, children, title, description, actions, width = "max-w-md", ...props }: ComponentProps<typeof SheetPrimitive.Content> & { title: ReactNode; description?: ReactNode; actions?: ReactNode; width?: string }) {
   return (
     <SheetPrimitive.Portal>
-      <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-black/25 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out dark:bg-black/40" />
       <SheetPrimitive.Content
         className={cn(
-          "fixed inset-y-0 right-0 z-50 flex w-full flex-col overflow-hidden border-l border-line-strong bg-overlay shadow-pop outline-none data-[state=open]:animate-slide-in-right data-[state=closed]:animate-slide-out-right",
+          "fixed inset-y-2.5 right-2.5 z-50 flex w-[calc(100%-20px)] flex-col overflow-hidden rounded-xl bg-overlay shadow-pop outline-none glass data-[state=open]:animate-slide-in-right data-[state=closed]:animate-slide-out-right",
           width,
           className,
         )}
@@ -58,7 +58,7 @@ export function MenuContent({ className, sideOffset = 6, align = "end", ...props
 }
 
 const ITEM =
-  "relative flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[highlighted]:bg-raised [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-faint data-[highlighted]:[&_svg]:text-fg";
+  "relative flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[highlighted]:bg-raised-strong [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-faint data-[highlighted]:[&_svg]:text-fg";
 
 export function MenuItem({ className, tone, ...props }: ComponentProps<typeof MenuPrimitive.Item> & { tone?: "danger" }) {
   return <MenuPrimitive.Item className={cn(ITEM, tone === "danger" && "text-danger-text data-[highlighted]:bg-danger-soft [&_svg]:text-danger-text", className)} {...props} />;

@@ -1,8 +1,8 @@
 import { headers } from "next/headers";
 import type { ReactNode } from "react";
-import { Header } from "@/components/shell/header";
 import { PaletteProvider } from "@/components/shell/palette";
 import { ScopeProvider } from "@/components/shell/scope";
+import { Sidebar } from "@/components/shell/sidebar";
 import { dashboardVersion } from "@/lib/agent-binaries";
 import { totpEnabled } from "@/lib/auth/store";
 import { stepUpEnabled } from "@/lib/env";
@@ -23,16 +23,18 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <ScopeProvider>
       <PaletteProvider>
-        <Header
+        <Sidebar
           servers={servers}
           version={dashboardVersion()}
           update={release.status === "newer" && release.latest ? { tag: release.latest.tag } : null}
           authenticator={totpEnabled()}
           stepUp={stepUpEnabled()}
         />
-        <main id="main" className="mx-auto w-full max-w-[1320px] px-4 pt-8 pb-24 md:px-8">
-          {children}
-        </main>
+        <div className="lg:pl-[272px]">
+          <main id="main" className="mx-auto w-full max-w-[1280px] px-4 pt-6 pb-28 md:px-8 lg:pt-9 lg:pb-16">
+            {children}
+          </main>
+        </div>
       </PaletteProvider>
     </ScopeProvider>
   );

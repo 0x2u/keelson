@@ -30,6 +30,12 @@ describe("the fleet's traffic", () => {
     expect(f.hours.reduce((n, h) => n + h.requests, 0)).toBe(400);
   });
 
+  it("judges each hour by the server's own alert level: a few errors do not make it a bad hour", () => {
+    const t = traffic({ points: [point(10 * 60_000, 100, 1), point(HOUR + 10 * 60_000, 100, 3), point(2 * HOUR + 10 * 60_000, 100, 6)] });
+    const tones = fleetTraffic([at("s1", t)], NOW)!.hours.map((h) => h.tone);
+    expect(tones.slice(-5)).toEqual(["muted", "danger", "warning", "success", "muted"]);
+  });
+
   it("names the servers whose proxy keeps no log instead of counting them as quiet", () => {
     const f = fleetTraffic([at("s1", traffic({ totals: totals(10), points: [point(60_000, 10)] })), at("s2", traffic({ source: { reading: false } }))], NOW)!;
     expect(f).toMatchObject({ requests: 10, reading: 1, silent: [{ id: "s2", name: "s2" }] });

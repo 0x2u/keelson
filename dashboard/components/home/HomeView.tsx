@@ -90,8 +90,8 @@ export function HomeView({
       <PageHeader
         title={
           <span className="flex items-center gap-3" data-testid="headline">
-            <StatusDot tone={verdict.tone} className="size-2.5" />
             {headline}
+            <StatusDot tone={verdict.tone} className="size-3" />
           </span>
         }
         meta={
@@ -127,7 +127,7 @@ export function HomeView({
           <FleetPulse stats={stats} traffic={traffic} now={now} />
         </Suspense>
 
-        <div className="grid items-start gap-10 xl:grid-cols-[minmax(0,1fr)_22rem] xl:gap-8">
+        <div className="grid items-start gap-10 xl:grid-cols-[minmax(0,1fr)_21rem] xl:gap-6">
           <div className="min-w-0 space-y-10">
             <Section id="attention" title="Needs attention" description={verdict.count === 0 ? undefined : "Most urgent first."}>
               <NeedsAttention items={items} />

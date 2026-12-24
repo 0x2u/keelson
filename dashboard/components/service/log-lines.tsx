@@ -24,17 +24,17 @@ export const plainText = (row: LogRow): string => `${row.time ? `${row.time} ` :
 export const LogRowLine = memo(function LogRowLine({ row, pattern, wrap, timestamps }: { row: LogRow; pattern: RegExp | null; wrap: boolean; timestamps: boolean }) {
   const parts = pattern ? row.text.split(pattern) : [row.text];
   return (
-    <div className={cn("flex gap-3 rounded-sm px-1 hover:bg-white/[0.04]", !wrap && "w-max min-w-full", row.stderr && "bg-[#f5b74f]/[0.06]")}>
+    <div className={cn("flex gap-3 rounded-sm px-1 hover:bg-white/[0.04]", !wrap && "w-max min-w-full", row.stderr && "bg-[#e8b56b]/[0.07]")}>
       {timestamps && (
-        <span className="shrink-0 text-[#6b7280] select-none" title={row.time}>
+        <span className="shrink-0 text-term-faint select-none" title={row.time}>
           {row.time ? row.time.slice(11, 23) : "\u00a0".repeat(12)}
         </span>
       )}
-      <span className={cn(wrap ? "break-all whitespace-pre-wrap" : "whitespace-pre", row.stderr ? "text-[#f5c46b]" : "text-[#d4d7de]")}>
+      <span className={cn(wrap ? "break-all whitespace-pre-wrap" : "whitespace-pre", row.stderr ? "text-term-warning" : "text-term-fg")}>
         {row.stderr && <span className="sr-only">stderr: </span>}
         {parts.map((part, i) =>
           i % 2 === 1 ? (
-            <mark key={i} className="rounded-[3px] bg-[#7c6cf2]/45 px-px text-white">
+            <mark key={i} className="rounded-[3px] bg-term-mark px-px text-white">
               {part}
             </mark>
           ) : (

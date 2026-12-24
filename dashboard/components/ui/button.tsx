@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 export const buttonVariants = cva(
   [
     "relative inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap select-none",
-    "transition-colors duration-100",
+    "transition-[background-color,color,filter,scale] duration-150 active:scale-[0.98]",
     "outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
     "disabled:pointer-events-none disabled:opacity-45 aria-disabled:pointer-events-none aria-disabled:opacity-45",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -19,11 +19,11 @@ export const buttonVariants = cva(
         primary:
           "bg-accent text-on-accent hover:bg-accent-hover",
         /** Every other action. */
-        secondary: "bg-surface text-fg shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-raised",
+        secondary: "bg-raised text-fg shadow-[inset_0_0_0_1px_var(--line)] hover:bg-raised-strong",
         /** Quiet actions in toolbars and rows. */
         ghost: "text-muted hover:bg-raised hover:text-fg",
         /** Irreversible: removes, stops, overwrites. */
-        danger: "bg-danger text-white hover:brightness-110 dark:text-[#1a0809]",
+        danger: "bg-danger text-white hover:brightness-110 dark:text-[#2b0605]",
         /** A destructive action that is not the focus of its surface. */
         "danger-ghost": "text-danger-text hover:bg-danger-soft",
         link: "h-auto px-0 text-accent-text underline-offset-4 hover:underline",

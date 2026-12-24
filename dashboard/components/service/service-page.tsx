@@ -9,6 +9,7 @@ import { serviceTabHref, type ServiceTab } from "@/components/service/nav";
 import { ProjectTabBadges } from "@/components/shell/scope";
 import { Badge, StatusDot } from "@/components/ui/badge";
 import { ICONS } from "@/components/ui/icons";
+import { AppTile } from "@/components/ui/app-tile";
 import { MetaItem, PageHeader } from "@/components/ui/page";
 import { PillLinks, TabLinks } from "@/components/ui/tabs";
 import type { Ref, ServiceView } from "@/contract/types";
@@ -102,6 +103,7 @@ export async function servicePage(
       <LiveRefresh servers={[serverId]} slices={["services", "deployments", "projects"]} />
       <PageHeader
         crumbs={serviceCrumbs(ref)}
+        icon={<AppTile name={ref.project} size="lg" />}
         title={view.service}
         status={
           <>
@@ -134,7 +136,7 @@ export async function servicePage(
         }
         actions={actions}
       />
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b">
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <TabLinks
           label="Service"
           tabs={[
@@ -144,7 +146,7 @@ export async function servicePage(
             { href: hrefFor(view.env, "configuration"), label: "Configuration", icon: <ICONS.config />, active: tab === "configuration" },
           ]}
         />
-        {environments.length > 1 && <PillLinks label="Environment" items={environments} className="mb-2" />}
+        {environments.length > 1 && <PillLinks label="Environment" items={environments} />}
       </div>
       {children}
     </>

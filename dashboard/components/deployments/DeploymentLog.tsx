@@ -87,8 +87,8 @@ export function DeploymentLog({ serverId, id, live, failedStep, collapsed = fals
 
 const Line = memo(function Line({ line }: { line: Event }) {
   return (
-    <div className={cn("flex gap-4 whitespace-pre-wrap", line.level === "error" && "text-[#fda4a4]", line.level === "warn" && "text-[#fcd06a]")}>
-      <span className="shrink-0 text-white/30 select-none tabular">{line.time.slice(11, 19)}</span>
+    <div className={cn("flex gap-4 whitespace-pre-wrap", line.level === "error" && "text-term-danger", line.level === "warn" && "text-term-warning")}>
+      <span className="shrink-0 text-term-faint select-none tabular">{line.time.slice(11, 19)}</span>
       <span className="min-w-0 break-words">
         {line.level !== "info" && <span className="sr-only">{line.level}: </span>}
         {line.message}
@@ -145,11 +145,11 @@ export function LogPanel({
   };
 
   return (
-    <div className="overflow-hidden rounded-xl bg-[#0a0b10] text-[#d7dae3] shadow-[0_0_0_1px_var(--line-strong)] dark:bg-sunken">
-      <div className="flex flex-wrap items-center gap-3 border-b border-white/[0.07] px-4 py-2.5">
-        <TerminalIcon className="size-4 text-white/40" aria-hidden />
+    <div className="overflow-hidden rounded-xl bg-term text-term-fg shadow-card">
+      <div className="flex flex-wrap items-center gap-3 border-b border-term-line px-4 py-2.5">
+        <TerminalIcon className="size-4 text-term-faint" aria-hidden />
         <span className="text-[13px] font-medium text-white/90">Log</span>
-        <span className="text-xs text-white/40 tabular">
+        <span className="text-xs text-term-faint tabular">
           {lines.length} line{lines.length === 1 ? "" : "s"}
         </span>
         <span className="ml-auto flex items-center gap-1 [&_button]:text-white/60 [&_button:hover]:bg-white/10 [&_button:hover]:text-white [&_span[role=status]]:text-white/60">
@@ -169,12 +169,12 @@ export function LogPanel({
           )}
         </span>
       </div>
-      {shown && error && <p className="border-b border-white/[0.07] px-4 py-2 text-xs text-[#fda4a4]">{error}</p>}
+      {shown && error && <p className="border-b border-term-line px-4 py-2 text-xs text-term-danger">{error}</p>}
       {!shown ? null : sections.length === 0 ? (
-        <p className="px-4 py-6 font-mono text-xs text-white/40">{empty}</p>
+        <p className="px-4 py-6 font-mono text-xs text-term-faint">{empty}</p>
       ) : (
         <div className="relative">
-          <div ref={panel} onScroll={measure} className="max-h-[36rem] divide-y divide-white/[0.05] overflow-y-auto">
+          <div ref={panel} onScroll={measure} className="max-h-[36rem] divide-y divide-term-line overflow-y-auto">
             {sections.map((section, i) => (
               <details
                 key={`${section.step ?? section.label}-${i}`}
@@ -183,9 +183,9 @@ export function LogPanel({
                 className="group/section"
               >
                 <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 text-xs font-medium text-white/80 outline-none select-none hover:bg-white/[0.03] focus-visible:bg-white/[0.05] [&::-webkit-details-marker]:hidden">
-                  <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-white/40 transition-transform group-open/section:rotate-90" />
+                  <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-term-faint transition-transform group-open/section:rotate-90" />
                   {section.label}
-                  <span className="font-normal text-white/35 tabular">{section.lines.length}</span>
+                  <span className="font-normal text-term-faint tabular">{section.lines.length}</span>
                 </summary>
                 <pre className="overflow-x-auto px-4 pt-0.5 pb-3 font-mono text-[12px] leading-[1.7]">
                   {section.lines.map((l) => (
