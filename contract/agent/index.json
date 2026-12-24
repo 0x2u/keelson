@@ -38,6 +38,7 @@
   "service-reindex-runs": "GET /v2/services/blog%2Freindex%40production/runs",
   "service-web": "GET /v2/services/blog%2Fweb%40production",
   "service-web-availability": "GET /v2/services/blog%2Fweb%40production/availability",
+  "service-web-logs-past": "GET /v2/services/blog%2Fweb%40production/logs/past",
   "service-web-stats": "GET /v2/services/blog%2Fweb%40production/stats?range=24h",
   "system": "GET /v2/system",
   "system-disk": "GET /v2/system/disk",

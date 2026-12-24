@@ -139,6 +139,8 @@ export async function servicePage(
           label="Service"
           tabs={[
             { href: hrefFor(view.env, "overview"), label: "Overview", icon: <ICONS.overview />, active: tab === "overview" },
+            // Only a container is replaced, and leaves a log behind.
+            ...(view.kind === "container" ? [{ href: hrefFor(view.env, "logs"), label: "Past logs", icon: <ICONS.history />, active: tab === "logs" }] : []),
             { href: hrefFor(view.env, "configuration"), label: "Configuration", icon: <ICONS.config />, active: tab === "configuration" },
           ]}
         />

@@ -162,6 +162,8 @@ type Options struct {
 	Registries Registries
 	Databases  Databases
 	Emitter    notify.Emitter
+	// PastLogs keeps the log of a container the engine removes; nil: it goes with the container.
+	PastLogs PastLogs
 	// DataDir is the agent's data directory: the versions of static sites and files live under it.
 	DataDir string
 	Log     *slog.Logger

@@ -230,6 +230,7 @@ When a new container was started and then failed (it exited, restarted in a loop
 ### Housekeeping
 
 - **Logs.** Every container the agent creates rotates its logs: `json-file`, 10 MiB per file, 3 files. Change it with `run.log`.
+- **Past logs.** The engine deletes a container's log with the container. Before it removes one (replaced by a deployment, or failed), the agent copies its log, compressed, to `<data-dir>/logs/`. A log stays for `platform.retention.logs` (30 days by default), at most 50 per service and environment, and up to 200,000 lines or 64 MiB before compression: beyond that the oldest lines go, and a line is cut at 8 KiB. The copy takes 30 seconds at most and never fails a deployment: when it cannot be made, the agent's own log says so. The logs of a preview go with it. Like the output of a failed container, a log is kept as the service wrote it: the agent filters no secret from it. The files are readable by the agent's account only.
 - **Images.** After a successful deployment the agent removes the service's images beyond the last `run.keep_images` versions (3 by default, the serving one included). The engine refuses to remove an image a container uses, and the agent never forces it. A failure to prune never fails the deployment.
 - **The agent's database.** The agent keeps dated copies of its database in `<data-dir>/snapshots/` and, before an upgrade changes its schema, the database as it was.
 

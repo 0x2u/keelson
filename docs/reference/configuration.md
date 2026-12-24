@@ -80,7 +80,7 @@ A complete server file is [`docs/examples/server.yaml`](../examples/server.yaml)
 | `platform.labels` | none | What the server announces about itself (`arch`, `os`...). |
 | `platform.allow` | none | Privileges granted to project files, a closed list: `host_steps` (a `host:` command on the server), `docker_privileged`, `docker_socket`, `docker_host_namespaces`. |
 | `platform.retention.deployments` | `200` | Newest deployments kept per service. |
-| `platform.retention.logs` | `30d` | How long logs stay (at least 1h). |
+| `platform.retention.logs` | `30d` | How long logs stay (at least 1h): those of deployments and jobs, and the past logs of containers. |
 | `platform.retention.artifacts` | `14d` | How long build artifacts stay. |
 | `platform.retention.stats` | `24h` | How long resource history stays. |
 | `connections` | none | `<type>/<name>` to the non-secret half of a connection. See [Connections](./connections.md). |

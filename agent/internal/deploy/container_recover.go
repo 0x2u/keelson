@@ -36,12 +36,12 @@ func (c *containerActivator) Recover(ctx context.Context, d store.Deployment, in
 		if hasState && st.Version == d.Version && st.Container == name {
 			if _, ok := e.containerRunning(ctx, name); ok {
 				log.Warn("interrupted by an agent restart after the new version took over: it is serving")
-				c.removeContainer(ctx, log, prev, int(run.Stop().Seconds()))
+				c.removeContainer(ctx, in.Ref, log, prev, int(run.Stop().Seconds()))
 				return store.StatusSucceeded, nil
 			}
 		}
 		log.Warn("interrupted by an agent restart during the swap; restoring the previous version")
-		if err := e.eng.Remove(ctx, name); err != nil && !docker.IsNotFound(err) {
+		if err := e.discard(ctx, in.Ref, name); err != nil && !docker.IsNotFound(err) {
 			return store.StatusRollbackFailed, fmt.Errorf("interrupted: remove the new container: %w", err)
 		}
 		// The state still names the previous container until the new one took over: one adopted in place goes back
@@ -74,7 +74,7 @@ func (c *containerActivator) Recover(ctx context.Context, d store.Deployment, in
 		if hasState && ct.Name == st.Container {
 			continue
 		}
-		c.removeContainer(ctx, log, ct.Name, int(run.Stop().Seconds()))
+		c.removeContainer(ctx, in.Ref, log, ct.Name, int(run.Stop().Seconds()))
 	}
 	return store.StatusFailed, errors.New("interrupted: agent restarted")
 }
@@ -148,7 +148,7 @@ func (c *containerActivator) Sweep(ctx context.Context, in Instance) error {
 			continue
 		}
 		e.log.Warn("removing an orphaned container", "service", in.Ref.String(), "container", ct.Name)
-		if err := e.eng.Remove(ctx, ct.Name); err != nil && !docker.IsNotFound(err) {
+		if err := e.discard(ctx, in.Ref, ct.Name); err != nil && !docker.IsNotFound(err) {
 			return err
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
+	"github.com/0x2u/keelson/agent/internal/pastlogs"
 	"github.com/0x2u/keelson/agent/internal/postgres"
 	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
@@ -89,6 +90,9 @@ type Deps struct {
 		Totals() []traffic.HostTotals
 	}
 
+	// PastLogs reads the logs of the containers a deployment replaced (*pastlogs.Store); nil answers CodeUnavailable.
+	PastLogs PastLogs
+
 	// OnConnectionsChanged is called, after the answer's state is written, when the secret half of a connection was
 	// written or deleted: the agent reloads what follows connections (notifications, jobs, the registries).
 	OnConnectionsChanged func()
@@ -125,6 +129,12 @@ type Engine interface {
 	View(ctx context.Context) (*deploy.ProxyView, error)
 	ExportVersion(ctx context.Context, ref model.Ref, version string, w io.Writer) error
 	ImportVersion(ctx context.Context, ref model.Ref, version string, r io.Reader, sha256sum string) error
+}
+
+// PastLogs is the part of *pastlogs.Store the API reads.
+type PastLogs interface {
+	List(ref model.Ref) ([]pastlogs.Log, error)
+	Read(ctx context.Context, ref model.Ref, id string, q pastlogs.Query) (l pastlogs.Log, lines []docker.LogLine, matched int, err error)
 }
 
 // Docker is the part of the engine client the API needs.

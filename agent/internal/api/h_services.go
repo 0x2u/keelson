@@ -22,6 +22,8 @@ func (s *Server) serviceRoutes(h map[string]http.HandlerFunc) {
 	h["GET /v2/projects/{project}/services"] = s.listServices
 	h["GET /v2/services/{ref}"] = s.getService
 	h["GET /v2/services/{ref}/logs"] = s.serviceLogs
+	h["GET /v2/services/{ref}/logs/past"] = s.pastLogs
+	h["GET /v2/services/{ref}/logs/past/{id}"] = s.pastLog
 	h["GET /v2/services/{ref}/stats"] = s.serviceStats
 	h["GET /v2/services/{ref}/stats/stream"] = s.serviceStatsStream
 	h["GET /v2/services/{ref}/availability"] = s.serviceAvailability

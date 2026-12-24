@@ -47,11 +47,11 @@ func (c *containerActivator) stateOf(r *Run, name string, port int) store.Servic
 
 // removeContainer stops and removes a container of the service, saying what it cannot do, and reports whether it is gone.
 // A container that is not there is not an error.
-func (c *containerActivator) removeContainer(ctx context.Context, log Log, name string, stop int) bool {
+func (c *containerActivator) removeContainer(ctx context.Context, ref model.Ref, log Log, name string, stop int) bool {
 	if err := c.e.eng.Stop(ctx, name, stop); err != nil && !docker.IsNotFound(err) {
 		log.Warn("could not stop %s: %v", name, err)
 	}
-	if err := c.e.eng.Remove(ctx, name); err != nil && !docker.IsNotFound(err) {
+	if err := c.e.discard(ctx, ref, name); err != nil && !docker.IsNotFound(err) {
 		log.Warn("could not remove %s: %v", name, err)
 		return false
 	}
@@ -226,7 +226,7 @@ func (c *containerActivator) activateSwitch(ctx context.Context, r *Run) (undo U
 		e.recordOutput(r.ID, name) // before the container goes: its output is the cause
 		cctx, cancel := cleanupContext(ctx)
 		defer cancel()
-		if err := e.eng.Remove(cctx, name); err != nil && !docker.IsNotFound(err) {
+		if err := e.discard(cctx, r.Ref, name); err != nil && !docker.IsNotFound(err) {
 			r.Log.Warn("could not remove failed container %s: %v", name, err)
 		} else {
 			r.rolloutMoved(apitypes.RolloutNewRemoved, 0, "")
@@ -339,7 +339,7 @@ func (u *switchUndo) Revert(ctx context.Context, cause error) (string, error) {
 	}
 	r.Log.Info("traffic goes to the previous version again")
 	r.trafficBack()
-	if u.c.removeContainer(ctx, r.Log, u.name, int(r.Container().Run.Stop().Seconds())) {
+	if u.c.removeContainer(ctx, r.Ref, r.Log, u.name, int(r.Container().Run.Stop().Seconds())) {
 		r.rolloutMoved(apitypes.RolloutNewRemoved, 0, "")
 	}
 	return store.StatusRolledBack, fmt.Errorf("the new version failed: %w", cause)
@@ -360,7 +360,7 @@ func (u *switchUndo) Commit(ctx context.Context) error {
 			r.slotTo(r.Detail.Rollout.Previous, apitypes.SlotStopped)
 			r.rolloutMoved(apitypes.RolloutPrevStopped, 0, "")
 		}
-		if rerr := e.eng.Remove(ctx, u.old.Container); rerr != nil && !docker.IsNotFound(rerr) {
+		if rerr := e.discard(ctx, r.Ref, u.old.Container); rerr != nil && !docker.IsNotFound(rerr) {
 			err = fmt.Errorf("remove %s: %w", u.old.Container, rerr)
 		}
 	}
@@ -413,7 +413,7 @@ func (c *containerActivator) undoCanary(ctx context.Context, r *Run, name string
 	}
 	r.Log.Info("every visitor is on the previous version again")
 	r.trafficBack()
-	if c.removeContainer(cctx, r.Log, name, int(r.Container().Run.Stop().Seconds())) {
+	if c.removeContainer(cctx, r.Ref, r.Log, name, int(r.Container().Run.Stop().Seconds())) {
 		r.rolloutMoved(apitypes.RolloutNewRemoved, 0, "")
 	}
 	return store.StatusRolledBack, fmt.Errorf("the canary failed: %w", cause)
