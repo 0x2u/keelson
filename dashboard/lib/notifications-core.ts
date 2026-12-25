@@ -19,6 +19,7 @@ export const KNOWN_EVENTS: { value: string; label: string }[] = [
   { value: "deployment.rollback_failed", label: "A deployment failed and the previous version could not be restored" },
   { value: "deployment.pending_approval", label: "A deployment waits for approval" },
   { value: "service.down", label: "A service went down" },
+  { value: "service.degraded", label: "A service lost some of its replicas" },
   { value: "service.recovered", label: "A service recovered" },
   { value: "job.failed", label: "A job failed" },
   { value: "job.recovered", label: "A job recovered" },
@@ -30,6 +31,7 @@ export const KNOWN_EVENTS: { value: string; label: string }[] = [
   { value: "engine.recovered", label: "The Docker engine answers again" },
   { value: "disk.high", label: "A disk is nearly full" },
   { value: "disk.recovered", label: "A disk is back under its threshold" },
+  { value: "disk.filling", label: "A disk will be full within a week" },
   { value: "memory.low", label: "Memory is low" },
   { value: "agent.started", label: "The agent started (a reboot or a crash loop shows)" },
   { value: "dashboard.unreachable", label: "The server cannot reach the dashboard" },
@@ -37,6 +39,9 @@ export const KNOWN_EVENTS: { value: string; label: string }[] = [
   { value: "traffic.errors", label: "A site answers too many requests with an error" },
   { value: "traffic.recovered", label: "A site answers normally again" },
   { value: "image.outdated", label: "An image that runs has an update" },
+  { value: "image.vulnerable", label: "An image that runs has a new critical vulnerability to fix" },
+  { value: "server.unreachable", label: "Another server stopped answering the dashboard" },
+  { value: "server.recovered", label: "Another server answers again" },
 ];
 
 /** What a server sends when its file names no events (model.DefaultEvents): what needs attention, not every routine success. */
@@ -46,6 +51,7 @@ export const DEFAULT_EVENTS: readonly string[] = [
   "deployment.rollback_failed",
   "deployment.pending_approval",
   "service.down",
+  "service.degraded",
   "service.recovered",
   "job.failed",
   "job.recovered",
@@ -55,6 +61,10 @@ export const DEFAULT_EVENTS: readonly string[] = [
   "traffic.errors",
   "traffic.recovered",
   "image.outdated",
+  "image.vulnerable",
+  "disk.filling",
+  "server.unreachable",
+  "server.recovered",
 ];
 
 export const DEFAULT_DISK_PERCENT = 85;
@@ -114,11 +124,13 @@ export interface NotificationsBlock {
   memoryPercent: number | null;
   certWarnDays: number | null;
   cooldown: string | null;
+  /** Where the dashboard answers, for the link of each message; null when messages link nowhere. */
+  dashboardUrl: string | null;
 }
 
 export type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 
-const EMPTY_BLOCK: NotificationsBlock = { present: false, has: new Set(), name: null, channels: [], events: null, diskPercent: null, memoryPercent: null, certWarnDays: null, cooldown: null };
+const EMPTY_BLOCK: NotificationsBlock = { present: false, has: new Set(), name: null, channels: [], events: null, diskPercent: null, memoryPercent: null, certWarnDays: null, cooldown: null, dashboardUrl: null };
 
 class Unreadable extends Error {}
 
@@ -276,6 +288,8 @@ export function readNotifications(content: string): Read<NotificationsBlock> {
     const name = map.name ?? null;
     const cooldown = map.cooldown ?? null;
     if (typeof name !== "string" && name !== null) throw new Unreadable("name is not text");
+    const dashboardUrl = map.dashboard_url ?? null;
+    if (typeof dashboardUrl !== "string" && dashboardUrl !== null) throw new Unreadable("dashboard_url is not text");
     if (typeof cooldown !== "string" && cooldown !== null) throw new Unreadable("cooldown is not a duration");
     const has = new Set<string>(Object.keys(map));
     for (const k of Object.keys(thresholds)) has.add(`thresholds.${k}`);
@@ -291,6 +305,7 @@ export function readNotifications(content: string): Read<NotificationsBlock> {
         memoryPercent: asInt(thresholds.memory_percent, "memory_percent"),
         certWarnDays: asInt(thresholds.cert_warn_days, "cert_warn_days"),
         cooldown,
+        dashboardUrl,
       },
     };
   } catch (err) {
@@ -349,6 +364,13 @@ export function channelsOps(scope: "server" | "project", current: NotificationsB
     edits.put("events", drop ? undefined : [...(change.events as readonly string[])], !drop && current.events !== null && sameList(change.events as readonly string[], current.events));
   }
   return edits.finish(scope);
+}
+
+/** The edit that makes messages link to the dashboard at `url`, or to nothing (null). */
+export function linksOps(current: NotificationsBlock, url: string | null): Op[] {
+  const edits = new Edits(current);
+  edits.put("dashboard_url", url ?? undefined, url === current.dashboardUrl);
+  return edits.finish("server");
 }
 
 /** What the server's alert rules say: undefined leaves the key as it is, null removes it (the agent's default). */
@@ -534,6 +556,8 @@ export interface ServerCard {
   overrides: ProjectOverride[];
   history: NotificationRecord[];
   picker: PickerData;
+  /** Where this dashboard answers, when it knows: what the messages can link to. */
+  dashboardUrl: string | null;
 }
 
 export interface CardInput {
@@ -542,6 +566,7 @@ export interface CardInput {
   config?: Read<{ hash: string; block: NotificationsBlock }>;
   history: readonly NotificationRecord[];
   picker: PickerData;
+  dashboardUrl?: string | null;
 }
 
 function overrideOf(project: ProjectView, connections: readonly ConnectionView[], known: boolean): ProjectOverride {
@@ -556,7 +581,7 @@ function overrideOf(project: ProjectView, connections: readonly ConnectionView[]
 }
 
 /** What the page shows of one server, from its snapshot, its file and its history. */
-export function buildCard({ snapshot, config, history, picker }: CardInput): ServerCard {
+export function buildCard({ snapshot, config, history, picker, dashboardUrl = null }: CardInput): ServerCard {
   const { server, reach, info, connections } = snapshot;
   const known = reach === "up";
   return {
@@ -570,6 +595,7 @@ export function buildCard({ snapshot, config, history, picker }: CardInput): Ser
     overrides: snapshot.projects.map((p) => overrideOf(p, connections, known)).sort((a, b) => Number(b.overridden) - Number(a.overridden) || a.project.localeCompare(b.project)),
     history: [...history],
     picker,
+    dashboardUrl,
   };
 }
 

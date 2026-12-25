@@ -1,5 +1,6 @@
-import type { LogLine, LogStream, PastLogLines } from "@/contract/types";
+import type { LogLine, LogStream, PastLog, PastLogLines } from "@/contract/types";
 import { stripAnsi } from "@/lib/ansi-core";
+import { splitRef } from "@/lib/image-ref-core";
 
 // The past logs of a service: what its replaced containers wrote. Pure: the page reads the agent, this decides what it says.
 
@@ -34,6 +35,13 @@ export function pastLogHref(base: string, s: PastLogSelection): string {
   if (s.id && s.stream) extra.set("stream", s.stream);
   const query = extra.toString();
   return query ? `${base}&${query}` : base;
+}
+
+/** What the container ran, short: the tag of its image, else its digest. */
+export function versionLabel(log: PastLog): string {
+  if (!log.version) return log.container;
+  const { tag, digest } = splitRef(log.version);
+  return tag ?? (digest ? `@${digest}` : log.version);
 }
 
 export interface PastRow {

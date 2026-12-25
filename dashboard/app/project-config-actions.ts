@@ -7,11 +7,14 @@ import { projectHref } from "@/lib/nav-core";
 import { runOp } from "@/lib/ops/action";
 import { deleteProject, patchConfig, putConfig, restoreConfig, validateConfig } from "@/lib/ops/config";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
+import { setSecrets } from "@/lib/ops/secrets";
+import { loadSecrets } from "@/lib/project-data";
 import { projectDocument } from "@/lib/project-pipeline-data";
+import { passwordScopes, type PasswordWrite } from "@/lib/routes-edit-core";
 import { getCredentials } from "@/lib/servers";
 import { serviceNames } from "@/lib/service-edit-core";
 import { requireSession } from "@/lib/session";
-import { isMap } from "@/lib/stage-edit-core";
+import { isMap, list } from "@/lib/stage-edit-core";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
 
@@ -78,7 +81,7 @@ export type VersionText = { ok: true; content: string } | { ok: false; error: st
 
 /** Reads the text of one stored version, for the diff a restore would make. */
 export async function projectConfigVersionAction(serverId: string, project: string, version: number): Promise<VersionText> {
-  await requireSession();
+  await requireSession({ role: "read", project });
   const server = getCredentials(serverId);
   if (!server) return { ok: false, error: "Unknown server." };
   try {
@@ -95,18 +98,49 @@ export async function projectConfigVersionAction(serverId: string, project: stri
  * the form was shown with. Only the project's routes and an environment's own routes can be reached this way: an insert
  * adds to such a list, the other edits reach into one of its routes, never the list as a whole.
  */
-export async function saveRoutesAction(serverId: string, project: string, baseHash: string, what: string, ops: Op[]): Promise<ActionOutcome<ConfigOutcome>> {
+export async function saveRoutesAction(serverId: string, project: string, baseHash: string, what: string, ops: Op[], passwords: PasswordWrite[] = []): Promise<ActionOutcome<Pick<ConfigOutcome, "issues">>> {
   await requireSession();
-  if (ops.length === 0) return refusal("Nothing to change.", "invalid");
+  if (ops.length === 0 && passwords.length === 0) return refusal("Nothing to change.", "invalid");
   const reaches = (o: Op) => {
     const p = o.path;
     const list = p[0] === "routes" ? 1 : p[0] === "environments" && typeof p[1] === "string" && p[2] === "routes" ? 3 : 0;
     return list > 0 && (o.op === "insert" ? p.length === list : p.length > list && typeof p[list] === "number");
   };
   if (!ops.every(reaches)) return refusal("These edits reach beyond the routes.", "invalid");
-  const locked = await stepUpError(stepUp.configEdit(ops), `change the routes of ${project}`);
+  const locked =
+    (ops.length > 0 ? await stepUpError(stepUp.configEdit(ops), `change the routes of ${project}`) : null) ??
+    (passwords.length > 0 ? await stepUpError(stepUp.secrets(), `set the passwords of a route of ${project}`) : null);
   if (locked) return refusal(locked);
-  return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash, comment: `routes: ${what}, from the project page` }), refreshing(project));
+
+  // A value is only accepted for a declared name, and a route may only name a declared secret: the new names are declared
+  // by the same edit as the route. Until the values are stored the route is closed, never open.
+  const edits = [...ops];
+  if (passwords.length > 0) {
+    const file = await projectDocument(serverId, project);
+    if (!file || !isMap(file.doc)) return refusal(`The file of ${project} cannot be read.`, "invalid");
+    const declared = list(file.doc.secrets);
+    const added = passwords.map((p) => p.secret).filter((name) => !declared.includes(name));
+    if (added.length > 0) edits.unshift({ op: "set", path: ["secrets"], value: [...declared, ...added] });
+  }
+  let issues: ConfigOutcome["issues"] = [];
+  if (edits.length > 0) {
+    const saved = await runOp(serverId, (ctx) => patchConfig(ctx, { project, ops: edits, baseHash, comment: `routes: ${what}, from the project page` }), refreshing(project));
+    if (!saved.ok || passwords.length === 0) return saved;
+    issues = saved.value.issues;
+  }
+  const held = await loadSecrets(serverId, project);
+  const scopes = new Map<string, Record<string, string>>();
+  for (const { secret, value } of passwords) {
+    for (const scope of passwordScopes(project, secret, held)) scopes.set(scope, { ...scopes.get(scope), [secret]: value });
+  }
+  for (const [scope, set] of scopes) {
+    const stored = await runOp(serverId, (ctx) => setSecrets(ctx, { scope, set }), refreshing(project));
+    if (!stored.ok) {
+      const saved = edits.length > 0 ? "The route is saved, but its password was not stored, so it stays closed until it is. " : "";
+      return { ...stored, error: `${saved}${stored.error}` };
+    }
+  }
+  return { ok: true, value: { issues } };
 }
 
 /**

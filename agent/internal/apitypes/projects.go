@@ -57,6 +57,12 @@ type ProjectView struct {
 	Error string `json:"error,omitempty"`
 }
 
+// ProjectReview is GET /v2/projects/{project}/review.
+type ProjectReview struct {
+	// Items are what a review of the file in force finds, the warnings first; empty when it finds nothing.
+	Items []model.ReviewItem `json:"items"`
+}
+
 // SourceView is where a project's code comes from.
 type SourceView struct {
 	Provider string `json:"provider,omitempty"`
@@ -98,6 +104,9 @@ type Environment struct {
 	Max        *int   `json:"max,omitempty"`
 	// Gate is "manual" when a deployment to the environment waits for an approval.
 	Gate string `json:"gate,omitempty"`
+	// Approvals is how many people must approve when there is a gate, NoSelfApproval that the one who asked cannot be one.
+	Approvals      int  `json:"approvals,omitempty"`
+	NoSelfApproval bool `json:"no_self_approval,omitempty"`
 	// Template is the template an instance was generated from, Key what generated it (the pull request number).
 	Template string `json:"template,omitempty"`
 	Key      string `json:"key,omitempty"`
@@ -155,6 +164,15 @@ type RouteView struct {
 	Certificate string `json:"certificate,omitempty"`
 	// Allow restricts the route to these IP addresses or ranges.
 	Allow []string `json:"allow"`
+	// BasicAuth is set on a route that asks for a password.
+	BasicAuth *BasicAuthView `json:"basic_auth,omitempty"`
+}
+
+// BasicAuthView is who a protected route lets in: names only, never a password.
+type BasicAuthView struct {
+	Users []string `json:"users"`
+	// Except are the path prefixes left open.
+	Except []string `json:"except"`
 }
 
 // PathRuleView sends one path prefix of a route to services.

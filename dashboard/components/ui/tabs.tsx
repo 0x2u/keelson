@@ -9,15 +9,14 @@ import { cn } from "@/lib/utils";
 
 export interface TabLink {
   href: string;
-  label: ReactNode;
+  label: string;
+  /** For the lists that show one (the sidebar). */
   icon?: ReactNode;
   count?: number;
   /** Something under this tab needs a look: a dot. */
   attention?: "warning" | "danger";
   /** Overrides the match on the path (for tabs that differ by query). */
   active?: boolean;
-  /** Opened now and then: a list that has room for few keeps it under *More*. */
-  more?: true;
 }
 
 /**
@@ -36,12 +35,15 @@ export function TabLinks({ tabs, label, className }: { tabs: TabLink[]; label: s
     if (el && on) el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
   }, [current]);
   return (
-    <nav ref={row} aria-label={label} className={cn(SEGMENTS, className)}>
+    <nav ref={row} aria-label={label} className={cn("no-scrollbar relative flex gap-5 overflow-x-auto shadow-[inset_0_-1px_0_var(--line)]", className)}>
       {tabs.map((t) => {
         const on = t.active ?? t.href === current;
         return (
-          <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className={cn(SEGMENT, segmentTone(on))}>
-            {t.icon && <span className={cn("[&_svg]:size-3.5", on ? "text-accent-text" : "text-faint")}>{t.icon}</span>}
+          <Link key={t.href} href={t.href} aria-current={on ? "page" : undefined} className={cn(
+              "inline-flex h-9 shrink-0 items-center gap-1.5 text-[13px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset",
+              on ? "text-fg shadow-[inset_0_-2px_0_var(--fg)]" : "text-muted hover:text-fg",
+            )}
+          >
             {t.label}
             {t.count !== undefined && <span className="tabular text-xs text-faint">{t.count}</span>}
             {t.attention && <span role="img" aria-label="Needs a look" className={cn("size-1.5 rounded-full", t.attention === "danger" ? "bg-danger" : "bg-warning")} />}

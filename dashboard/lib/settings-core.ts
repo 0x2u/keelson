@@ -16,7 +16,7 @@ export interface SettingsStatus {
 }
 
 export interface SettingsCard {
-  id: "security" | "backup" | "api-tokens" | "github" | "cloudflare" | "retention" | "capabilities";
+  id: "security" | "accounts" | "backup" | "api-tokens" | "github" | "cloudflare" | "status-pages" | "retention" | "capabilities";
   title: string;
   href: string;
   description: string;
@@ -24,6 +24,8 @@ export interface SettingsCard {
 }
 
 export interface SettingsInput {
+  /** The accounts that can sign in. */
+  accounts: { admin: boolean; secondFactor: boolean }[];
   totp: boolean;
   passkeys: number;
   tokens: TokenStatus[];
@@ -34,6 +36,8 @@ export interface SettingsInput {
   cloudflare: { expiresOn: string | null } | null;
   /** The readiness item of the dashboard's own backup (see lib/readiness-core): the settings card says what the checklist says. */
   backup: ReadinessItem;
+  /** How many status pages are public. */
+  statusPages: number;
   /** The retention each server reports (System.storage), for servers that answered. */
   retentions: Retention[];
   /** How many entries of the capabilities registry are active and planned; null when no server answered it. */
@@ -52,9 +56,17 @@ export function securityStatus(totp: boolean, passkeys: number): SettingsStatus 
 
 /** Whether a copy of the dashboard's own state exists, and how old it is: the readiness item of it, in one line. */
 export function backupStatus(item: ReadinessItem, now: number): SettingsStatus {
-  if (item.since === undefined) return { tone: "warning", label: "No copy downloaded yet" };
-  const age = `Last copy downloaded ${spanText(now - Date.parse(item.since))} ago`;
+  if (item.since === undefined) return { tone: "warning", label: "No copy yet" };
+  const age = `Last copy made ${spanText(now - Date.parse(item.since))} ago`;
   return item.state === "ok" ? { tone: "success", label: age } : { tone: "warning", label: `${age}: it is out of date` };
+}
+
+/** How many people sign in, and whether an admin among them has the password alone. */
+export function accountsStatus(accounts: SettingsInput["accounts"]): SettingsStatus {
+  if (accounts.length <= 1) return { tone: "muted", label: "Only the owner's account" };
+  const bare = accounts.filter((a) => a.admin && !a.secondFactor).length;
+  if (bare > 0) return { tone: "warning", label: `${plural(accounts.length, "account")}: ${bare === 1 ? "an admin has" : `${bare} admins have`} no second factor` };
+  return { tone: "success", label: plural(accounts.length, "account") };
 }
 
 export function tokensStatus(tokens: TokenStatus[]): SettingsStatus {
@@ -100,6 +112,13 @@ export function settingsCards(input: SettingsInput): SettingsCard[] {
       status: securityStatus(input.totp, input.passkeys),
     },
     {
+      id: "accounts",
+      title: "Accounts",
+      href: "/settings/accounts",
+      description: "Who signs in here: a role for each person, and the projects they are held to.",
+      status: accountsStatus(input.accounts),
+    },
+    {
       id: "backup",
       title: "Backup",
       href: "/settings/backup",
@@ -126,6 +145,13 @@ export function settingsCards(input: SettingsInput): SettingsCard[] {
       href: "/settings/connections",
       description: "DNS records for the domains of new projects, and live domain checks.",
       status: cloudflareStatus(input.cloudflare),
+    },
+    {
+      id: "status-pages",
+      title: "Status pages",
+      href: "/settings/status-pages",
+      description: "Public pages that say whether your services are up, their last 30 days and their incidents.",
+      status: input.statusPages === 0 ? { tone: "muted", label: "None published" } : { tone: "success", label: `${plural(input.statusPages, "page")} published` },
     },
     {
       id: "retention",

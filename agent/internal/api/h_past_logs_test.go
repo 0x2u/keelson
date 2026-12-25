@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -58,5 +59,66 @@ func TestPastLogsAreListedAndSearched(t *testing.T) {
 	r.api.d.PastLogs = nil
 	if a := r.get(base); a.status != 503 {
 		t.Errorf("without a store: %d", a.status)
+	}
+}
+
+func TestASearchReadsTheCurrentLogThenThePastOnesNewestFirst(t *testing.T) {
+	past := pastlogs.New(filepath.Join(t.TempDir(), "logs"))
+	day := func(d, s int) time.Time { return time.Date(2026, 12, d, 10, 0, s, 0, time.UTC) }
+	keep := func(d int, lines ...string) {
+		t.Helper()
+		err := past.Keep(context.Background(), webRef, pastlogs.Log{Container: "shop-web-old"}, func(_ context.Context, _ int, fn func(docker.LogLine) error) error {
+			for i, l := range lines {
+				if err := fn(docker.LogLine{Time: day(d, i), Stream: "stdout", Line: l}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep(10, "ERROR payment refused: oldest", "INFO fine")
+	keep(12, "WARN payment slow", "ERROR payment refused: middle")
+	r := newRig(t, func(r *rig) { r.deps.PastLogs = past })
+	r.docker.logLines = []docker.LogLine{{Time: day(14, 0), Stream: "stderr", Line: `{"level":"error","msg":"Payment refused: now"}`}, {Time: day(14, 1), Stream: "stdout", Line: "GET /payment 200"}}
+	search := func(query string) (got apitypes.LogSearch, texts []string) {
+		t.Helper()
+		r.get("/v2/services/"+url.PathEscape(webRef.String())+"/logs/search?"+query).decode(t, &got)
+		for _, l := range got.Lines {
+			texts = append(texts, l.Line)
+		}
+		return got, texts
+	}
+	now, middle, oldest := `{"level":"error","msg":"Payment refused: now"}`, "ERROR payment refused: middle", "ERROR payment refused: oldest"
+
+	got, texts := search("q=payment+refused")
+	if !slices.Equal(texts, []string{now, middle, oldest}) || got.More || got.Logs != 3 || got.Of != 3 {
+		t.Errorf("%v %+v", texts, got)
+	}
+	if got.Lines[0].Log != "" || got.Lines[1].Log == "" || got.Lines[1].Log == got.Lines[2].Log || got.Lines[0].Level != apitypes.LogError {
+		t.Errorf("sources and levels: %+v", got.Lines)
+	}
+	if _, texts = search("level=warn&q=payment"); !slices.Equal(texts, []string{now, middle, "WARN payment slow", oldest}) {
+		t.Errorf("at least a warning: %v", texts)
+	}
+	// Enough lines: the older logs are not read, and the answer says there may be more.
+	if got, texts = search("level=error&limit=2"); !slices.Equal(texts, []string{now, middle}) || !got.More || got.Logs != 2 {
+		t.Errorf("limit: %v %+v", texts, got)
+	}
+	if got, texts = search("since=2026-12-12T00:00:00Z&until=2026-12-13T00:00:00Z"); !slices.Equal(texts, []string{middle, "WARN payment slow"}) || got.More {
+		t.Errorf("period: %v %+v", texts, got)
+	}
+	if _, texts = search("stream=stderr"); !slices.Equal(texts, []string{now}) {
+		t.Errorf("stream: %v", texts)
+	}
+	if got, _ = search("q=nothing-like-it"); got.Lines == nil || len(got.Lines) != 0 || got.More {
+		t.Errorf("nothing: %+v", got)
+	}
+	for _, bad := range []string{"level=loud", "limit=0", "limit=2001", "since=yesterday", "stream=stdin"} {
+		if a := r.get("/v2/services/" + url.PathEscape(webRef.String()) + "/logs/search?" + bad); a.status != 400 {
+			t.Errorf("%s: %d", bad, a.status)
+		}
 	}
 }

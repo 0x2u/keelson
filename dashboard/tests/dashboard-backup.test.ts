@@ -34,7 +34,7 @@ const leftovers = () => readdirSync(dir).filter((n) => n.startsWith(".backup-"))
 
 beforeEach(() => {
   for (const table of ["sessions", "audit_log", "login_failures", "dashboard_backup", "github_app_states", "admin_password", "setup_token", "setup_recovery"]) db().exec(`DELETE FROM ${table}`);
-  sessionId = store.createSessionRecord({ ip: "198.51.100.9", userAgent: "test", method: "password" }).id;
+  sessionId = store.createSessionRecord({ account: "owner", ip: "198.51.100.9", userAgent: "test", method: "password" }).id;
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -102,7 +102,7 @@ describe("downloading a copy of the dashboard", () => {
 
   it("leaves out the signed-in sessions, the sign-in throttle, the GitHub App states and the first-run setup, even their bytes", async () => {
     store.recordLoginFailure("203.0.113.99");
-    db().prepare("INSERT INTO pending_logins (id, expires_at) VALUES ('pending-login-marker', ?)").run(Date.now() + 60_000);
+    db().prepare("INSERT INTO pending_logins (id, account_id, expires_at) VALUES ('pending-login-marker', 'owner', ?)").run(Date.now() + 60_000);
     db().prepare("INSERT INTO github_app_states (hash, session_id, created_at, expires_at) VALUES ('deadbeefstate', ?, 1, 2)").run(sessionId);
     db().prepare("INSERT INTO admin_password (id, hash, created_at) VALUES (1, 'scrypt:stored-password-hash-marker', 1) ON CONFLICT (id) DO NOTHING").run();
     db().prepare("INSERT INTO setup_token (id, token_hash, created_at, expires_at) VALUES (1, 'setup-token-hash-marker', 1, 2) ON CONFLICT (id) DO NOTHING").run();
@@ -119,7 +119,7 @@ describe("downloading a copy of the dashboard", () => {
     try {
       for (const table of ["sessions", "login_failures", "pending_logins", "github_app_states", "admin_password", "setup_token", "setup_recovery"]) expect(copy.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
       // The rest of the sign-in data is kept: it is what a restored dashboard needs.
-      expect(copy.prepare("SELECT COUNT(*) AS n FROM auth_factor").get()).toEqual({ n: 1 });
+      expect(copy.prepare("SELECT COUNT(*) AS n FROM accounts").get()).toEqual({ n: 1 });
     } finally {
       copy.close();
       rmSync(copyPath, { force: true });

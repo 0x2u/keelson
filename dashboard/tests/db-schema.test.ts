@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { SCHEMA_VERSION, openDatabase } from "@/lib/db";
+import { SCHEMA_VERSION, migrations, openDatabase } from "@/lib/db";
 
 const dir = mkdtempSync(path.join(tmpdir(), "keelson-db-schema-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -12,21 +12,27 @@ const tables = (db: ReturnType<typeof open>) => (db.prepare("SELECT name FROM sq
 const columns = (db: ReturnType<typeof open>, table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((r) => r.name);
 
 describe("the schema of the v2 model", () => {
-  it("is the v2 schema plus the notifications, the handoffs and the handoff log migrations, applied at once to a new database", () => {
+  it("is the v2 schema plus the notifications, the handoffs, the handoff log, the items put aside, the rotations, the status pages, the outages, the accounts, the identity provider, the waiting handoff and the commit names migrations, applied at once to a new database", () => {
     const db = open();
-    expect(SCHEMA_VERSION).toBe(4);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
+    expect(SCHEMA_VERSION).toBe(14);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 14 });
     db.close();
   });
 
   it("keeps the tables of the operator, the servers and their security, and drops the ones the model absorbed", () => {
     const db = open();
     expect(tables(db)).toEqual([
+      "account_factors",
+      "account_links",
+      "accounts",
       "admin_password",
       "api_tokens",
+      "attention_aside",
       "audit_log",
-      "auth_factor",
+      "auto_backup",
+      "commits",
       "connections",
+      "console_visits",
       "dashboard_backup",
       "github_app_states",
       "handoff_events",
@@ -41,12 +47,34 @@ describe("the schema of the v2 model", () => {
       "pending_logins",
       "recovery_codes",
       "relay_codes",
+      "server_outages",
+      "server_rotations",
       "servers",
       "sessions",
       "setup_recovery",
       "setup_token",
+      "sso_provider",
+      "status_pages",
       "webhook_deliveries",
     ]);
+    db.close();
+  });
+
+  it("keeps the handoffs and their log when the table learns to wait, and lets one wait per service", () => {
+    const file = path.join(dir, "waiting.db");
+    const old = openDatabase(file, migrations.slice(0, 12));
+    const columnsOf = "id, created_at, updated_at, status, serving_server_id, serving_server_name, project, service, env, builder_server_id, builder_server_name, sha, trigger, actor";
+    const row = (id: string, status: string) => `INSERT INTO handoffs (${columnsOf}) VALUES ('${id}', 1, 1, '${status}', 's1', 'prod', 'shop', 'web', 'production', 'b1', 'mac', 'abc', 'push', 'github-webhook')`;
+    old.exec(row("h-1", "building"));
+    old.exec("INSERT INTO handoff_events (handoff_id, seq, at, phase, level, message) VALUES ('h-1', 1, 1, 'build', 'info', 'Asked mac to build')");
+    old.close();
+    const db = openDatabase(file);
+    expect(db.prepare("SELECT h.status, e.message FROM handoffs h JOIN handoff_events e ON e.handoff_id = h.id").all()).toEqual([{ status: "building", message: "Asked mac to build" }]);
+    db.exec(row("h-2", "waiting"));
+    expect(() => db.exec(row("h-3", "waiting"))).toThrow(/UNIQUE/);
+    expect(() => db.exec(row("h-4", "building"))).toThrow(/UNIQUE/);
+    db.exec("DELETE FROM handoffs WHERE id = 'h-1'");
+    expect(db.prepare("SELECT count(*) AS n FROM handoff_events").get()).toEqual({ n: 0 });
     db.close();
   });
 

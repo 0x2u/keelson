@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -161,8 +162,12 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.d.Engine != nil {
 		collect("services", func() error { return s.serviceMetrics(ctx, e) })
+		s.durationMetrics(e)
 	}
 	collect("usage", func() error { return s.usageMetrics(ctx, e) })
+	if s.d.Counters != nil {
+		s.counterMetrics(e)
+	}
 	if s.d.Traffic != nil {
 		s.trafficMetrics(e)
 	}
@@ -217,6 +222,9 @@ func (s *Server) engineMetrics(ctx context.Context, e *exposition) error {
 		e.gauge("keelson_host_disk_bytes", "The disk the engine keeps its data on (else the root): its size and what is free.", float64(d.Total), "path", d.Path, "kind", "total")
 		e.gauge("keelson_host_disk_bytes", "The disk the engine keeps its data on (else the root): its size and what is free.", float64(d.Free), "path", d.Path, "kind", "free")
 	}
+	if f, ferr := s.d.Store.DiskForecast(ctx, s.now()); ferr == nil && f != nil {
+		e.gauge("keelson_host_disk_full_timestamp_seconds", "When the disk is full if it keeps filling as it did over the last week; absent when it does not.", float64(f.FullAt.Unix()))
+	}
 	return err
 }
 
@@ -230,8 +238,12 @@ func (s *Server) serviceMetrics(ctx context.Context, e *exposition) error {
 		stopped := st.State == deploy.StateStopped
 		e.flag("keelson_service_enabled", "0 when the file stops the service (enabled: false), 1 otherwise.", !stopped, l...)
 		if !stopped { // a stopped service is not down: no series, so that an alert on keelson_service_up == 0 stays quiet
-			up := st.State == deploy.StateLive || st.State == deploy.StateStale
+			up := st.State == deploy.StateLive || st.State == deploy.StateStale || st.ServingReplicas() > 0
 			e.flag("keelson_service_up", "1 when the service serves and is healthy. Absent while the service is stopped (enabled: false).", up, l...)
+			if n := len(st.Replicas); n > 0 {
+				e.gauge("keelson_service_replicas", "The containers of a service that runs several replicas: all of them, and those that serve. Absent for a service with one.", float64(n), append(l, "kind", "total")...)
+				e.gauge("keelson_service_replicas", "The containers of a service that runs several replicas: all of them, and those that serve. Absent for a service with one.", float64(st.ServingReplicas()), append(l, "kind", "serving")...)
+			}
 		}
 		e.flag("keelson_service_stale", "1 when a secret or a connection the service uses changed since its last deployment.", st.Stale, l...)
 		e.flag("keelson_service_deploying", "1 while a deployment or an action holds the service.", st.Deploying, l...)
@@ -263,6 +275,27 @@ func (s *Server) usageMetrics(ctx context.Context, e *exposition) error {
 		e.gauge("keelson_service_memory_bytes", "Memory of the containers of the service: what they use, at the latest sample, and their limit (the memory of the machine without one).", float64(u.MemLimit), append(l, "kind", "limit")...)
 	}
 	return nil
+}
+
+// counterMetrics is what the containers of each service counted since the agent started: the agent sums them over the
+// containers a service has had, so that a deployment does not set a counter back, and only a restart of the agent does.
+func (s *Server) counterMetrics(e *exposition) {
+	for _, c := range s.d.Counters.Counters(s.now().Add(-usageFresh)) {
+		l := []string{"service", c.Service, "project", c.Project, "environment", c.Env}
+		e.add("keelson_service_restarts_total", "counter", "Restarts the engine's restart policy made of the service's containers since the agent started.", float64(c.Restarts), l...)
+		if !c.Network { // on the host's network: it has no figures of its own, which zeros would not say
+			continue
+		}
+		e.add("keelson_service_network_receive_bytes_total", "counter", "Bytes the containers of the service received since the agent started. Absent for a service on the host's network.", float64(c.RxBytes), l...)
+		e.add("keelson_service_network_transmit_bytes_total", "counter", "Bytes the containers of the service sent since the agent started. Absent for a service on the host's network.", float64(c.TxBytes), l...)
+	}
+}
+
+// durationMetrics is how long the agent's deployments took since it started, by how they ended.
+func (s *Server) durationMetrics(e *exposition) {
+	for _, d := range s.d.Engine.Durations() {
+		e.histogram("keelson_deployment_duration_seconds", "How long the deployments that ran took since the agent started, by how they ended. A rollback is one.", deploy.DurationBounds, d.Buckets, d.Seconds, "status", d.Status)
+	}
 }
 
 // latencyBounds are store.LatencyBoundsMs in seconds, the unit of Prometheus.
@@ -322,10 +355,10 @@ func (s *Server) jobMetrics(ctx context.Context, e *exposition) error {
 				e.flag("keelson_job_last_run_success", "1 when the job's latest finished run succeeded, 0 when it failed or was missed.", false, l...)
 			}
 		}
-		if at, ok, err := s.lastSuccess(ctx, j.Ref); err != nil {
+		if run, ok, err := s.lastSuccess(ctx, j.Ref); err != nil {
 			return err
 		} else if ok {
-			e.gauge("keelson_job_last_success_timestamp_seconds", "When the job last succeeded (Unix seconds), within its recent runs; absent when none did.", seconds(at), l...)
+			e.gauge("keelson_job_last_success_timestamp_seconds", "When the job last succeeded (Unix seconds), within its recent runs; absent when none did.", seconds(run.StartedAt), l...)
 		}
 	}
 	return nil
@@ -334,22 +367,31 @@ func (s *Server) jobMetrics(ctx context.Context, e *exposition) error {
 // recentRuns is how far back a job's history is searched for its last success.
 const recentRuns = 50
 
-// lastSuccess is when the latest successful run of a job started, among its recent runs.
-func (s *Server) lastSuccess(ctx context.Context, ref model.Ref) (time.Time, bool, error) {
+// lastSuccess is the latest successful run of a job, among its recent runs. A restore is recorded under its database's
+// reference without being a run of its backup.
+func (s *Server) lastSuccess(ctx context.Context, ref model.Ref) (store.JobRun, bool, error) {
 	page, err := s.d.Jobs.Runs(ctx, ref, "", recentRuns)
 	if err != nil {
-		return time.Time{}, false, err
+		return store.JobRun{}, false, err
 	}
 	for _, r := range page.Items { // newest first
-		if r.Status == store.JobSucceeded {
-			return r.StartedAt, true, nil
+		if r.Status == store.JobSucceeded && r.Trigger != databases.TriggerRestore {
+			return r, true, nil
 		}
 	}
-	return time.Time{}, false, nil
+	return store.JobRun{}, false, nil
 }
 
 // backupMetrics is what an operator wants to be woken for: a database that has a backup section and no recent success.
 func (s *Server) backupMetrics(ctx context.Context, e *exposition) error {
+	if st := s.d.Databases.ServerBackupState(); st.Scheduled {
+		if st.LastRun != nil {
+			e.flag("keelson_server_backup_last_run_success", "1 when the latest backup of the server itself succeeded, 0 when it failed.", st.LastRun.OK)
+		}
+		if st.LastSuccess != nil {
+			e.gauge("keelson_server_backup_last_success_timestamp_seconds", "When the server itself was last backed up (Unix seconds); absent when it never was.", seconds(st.LastSuccess.StartedAt))
+		}
+	}
 	dbs, err := s.d.Databases.Databases(ctx)
 	if err != nil {
 		return err
@@ -370,10 +412,13 @@ func (s *Server) backupMetrics(ctx context.Context, e *exposition) error {
 			}
 		}
 		if s.d.Jobs != nil {
-			if at, ok, err := s.lastSuccess(ctx, d.Ref); err != nil {
+			if run, ok, err := s.lastSuccess(ctx, d.Ref); err != nil {
 				return err
 			} else if ok {
-				e.gauge("keelson_backup_last_success_timestamp_seconds", "When the database's last backup run succeeded (Unix seconds), within its recent runs; absent when none did.", seconds(at), l...)
+				e.gauge("keelson_backup_last_success_timestamp_seconds", "When the database's last backup run succeeded (Unix seconds), within its recent runs; absent when none did.", seconds(run.StartedAt), l...)
+				if run.FinishedAt != nil {
+					e.gauge("keelson_backup_last_success_duration_seconds", "How long the database's last successful backup run took.", run.FinishedAt.Sub(run.StartedAt).Seconds(), l...)
+				}
 			}
 		}
 	}

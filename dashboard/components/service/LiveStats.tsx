@@ -49,7 +49,7 @@ export function LiveStats({ url, running, subject }: { url: string; running: boo
 
   if (!running) {
     return (
-      <div className="flex items-center gap-3 rounded-xl bg-surface px-5 py-4 text-[13px] text-muted shadow-card">
+      <div className="flex items-center gap-3 rounded-xl bg-surface px-4 py-4 text-[13px] text-muted shadow-card">
         <ICONS.cpu className="size-4 text-faint" aria-hidden />
         No live stats. Stats are sampled while the container runs: start it to see CPU, memory, network and processes.
       </div>
@@ -128,7 +128,7 @@ export function LiveStats({ url, running, subject }: { url: string; running: boo
           }
           chart={<Sparkline values={net} tone="success" label="Network throughput, last minute" />}
         />
-        <Stat label="Processes" value={String(now.pids)} hint="PIDs in the container" />
+        <Stat label="Processes" value={String(now.pids)} hint="Running now" />
       </div>
     </div>
   );

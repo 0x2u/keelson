@@ -30,6 +30,10 @@ func (f *fakeEngine) ListContainers(_ context.Context, all bool) ([]docker.Conta
 	return f.list, f.listErr
 }
 
+func (f *fakeEngine) Inspect(context.Context, string) (*docker.Detail, error) {
+	return nil, errors.New("no such container")
+}
+
 func (f *fakeEngine) Stats(_ context.Context, id string, fn func(docker.Stats) error) error {
 	cpu, ok := f.cpu[id]
 	if !ok {
@@ -174,3 +178,36 @@ func TestSampleWithoutAHostReaderRecordsNoHost(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReplicasShareTheirMemoryLimitsUpToThatOfTheHost(t *testing.T) {
+	made := func(id string) map[string]string {
+		l := managed(model.RoleService, "shop", "web", "production")
+		l[model.LabelDeployment] = id
+		return l
+	}
+	eng := &fakeEngine{
+		list: []docker.Container{ctr("1", "a", made("new")), ctr("2", "a-2", made("new")), ctr("3", "a-3", made("new")), ctr("4", "b", made("old"))},
+		cpu:  map[string]float64{"1": 1, "2": 1, "3": 1, "4": 1},
+	}
+	for _, c := range []struct{ host, want uint64 }{{0, 3000}, {8000, 3000}, {2500, 2500}} {
+		sink := &fakeSink{}
+		r := New(eng, sink, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		r.SampleHost(func() sysinfo.Host { return sysinfo.Host{Memory: &sysinfo.Memory{Total: c.host}} }, noHost{})
+		if err := r.Sample(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range sink.samples {
+			want := c.want
+			if s.Container == "b" { // another version, for the moment both run
+				want = 1000
+			}
+			if s.MemLimit != want {
+				t.Errorf("host %d: %s has %d, want %d", c.host, s.Container, s.MemLimit, want)
+			}
+		}
+	}
+}
+
+type noHost struct{}
+
+func (noHost) AddHostSample(context.Context, store.HostSample) error { return nil }

@@ -67,9 +67,28 @@ func (c *Config) EnvInstances(p *Project, env *Env) []Instance {
 		if s.Common() == nil || !c.onThisServer(serverOf(env, s), c.Server) {
 			continue
 		}
-		out = append(out, Instance{Ref: Of(p.Name, name, env.Name), Project: p, Env: env, Service: s})
+		out = append(out, Instance{Ref: Of(p.Name, name, env.Name), Project: p, Env: env, Service: c.withBackupDefaults(s)})
 	}
 	return out
+}
+
+// withBackupDefaults gives the backups of a database the keys and destinations of platform.backups where its file names
+// none. The service is copied: what was read from the file stays as written.
+func (c *Config) withBackupDefaults(s *Service) *Service {
+	db, _ := s.Spec.(*Database)
+	if db == nil || db.Backups == nil || c.Server == nil || c.Server.Platform == nil || c.Server.Platform.Backups == nil {
+		return s
+	}
+	def, b := c.Server.Platform.Backups, *db.Backups
+	if len(b.Recipients) == 0 {
+		b.Recipients = def.Recipients
+	}
+	if len(b.Destinations) == 0 {
+		b.Destinations = def.Destinations
+	}
+	spec, out := *db, *s
+	spec.Backups, out.Spec = &b, &spec
+	return &out
 }
 
 // BuildEnvInstances lists the services of one environment of p that this server only BUILDS: a container service whose
@@ -105,6 +124,25 @@ func (c *Config) BuildInstances() []Instance {
 		}
 	}
 	return out
+}
+
+// GatesImages says some service of the configuration refuses images by their vulnerabilities, in any environment,
+// generated ones included.
+func (c *Config) GatesImages() bool {
+	for _, p := range c.Projects {
+		for _, name := range p.EnvNames() {
+			env, _ := p.Effective(name)
+			if env == nil {
+				continue
+			}
+			for _, s := range env.Services {
+				if ct, _ := s.Spec.(*Container); ct != nil && ct.Run != nil && ct.Run.Vulnerabilities != nil && ct.Run.Vulnerabilities.Block != "" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // EnvOf is an environment of a project.
@@ -184,11 +222,11 @@ const previewPlaceholder = "{pr}"
 // previewDrops are the keys of a service a generated environment does not inherit from the environment it copies. They
 // hold what could reach production: variables, secrets and uses (a connection or a database of production), volumes and
 // host ports (its data and its ports), the release steps and publications, and what only visitors need (soak, verify,
-// canary, analysis). The template patches them back in when a preview really needs one.
+// canary, analysis, replicas). The template patches them back in when a preview really needs one.
 var previewDrops = [][]string{
-	{"env"}, {"env_file"}, {"secrets"}, {"uses"}, {"self"},
+	{"env"}, {"env_file"}, {"secrets"}, {"uses"}, {"self"}, {"replicas"},
 	{"before_activate"}, {"after_activate"}, {"publish"},
-	{"run", "volumes"}, {"run", "publish"}, {"run", "soak"}, {"run", "verify"}, {"run", "canary"}, {"run", "analysis"},
+	{"run", "volumes"}, {"run", "publish"}, {"run", "soak"}, {"run", "verify"}, {"run", "canary"}, {"run", "analysis"}, {"run", "balance"},
 }
 
 // bareService is the service without what a generated environment does not inherit (previewDrops).

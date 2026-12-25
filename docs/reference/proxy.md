@@ -84,6 +84,8 @@ A route sends a host to one thing: services (`to`), a redirect or an address. Ro
 | `redirect` | `{to, code}` answers every request with a redirect. `code` is 301, 302, 303, 307 or 308 (308 by default). In `to`, `{uri}` (path and query), `{path}`, `{query}` and `{host}` stand for parts of the request. |
 | `upstream` | An `http(s)` URL, host and port only, for something that is not a Keelson service (a program run by systemd, say). The `Host` header of the visitor is kept. |
 | `access.allow` | IP addresses or CIDR ranges that may reach the route; everyone else gets `403`. Behind trusted proxies the address is the client's, not the proxy's. |
+| `access.basic_auth` | A user name and a password are asked for ([Password protection](#password-protection)). |
+| `proxy` | Timeouts, flushing and the largest request body ([Proxy tuning](#proxy-tuning)). |
 
 A project may have routes and no service at all (the dashboard behind the proxy, a redirect): its `upstream` and `redirect` routes are served, nothing is deployed for them. A route takes exactly one of `to`, `redirect` or `upstream`, and a host is answered by one route only, across all the projects and environments of the server (the file is refused otherwise). A route may only reach services on one server.
 
@@ -116,6 +118,59 @@ routes:
   - {host: admin.example.com, upstream: "http://127.0.0.1:3100", access: {allow: [203.0.113.0/24]}}
 ```
 
+### Password protection
+
+`access.basic_auth` puts HTTP basic authentication in front of a route, whatever it answers with: services, files, a redirect or an upstream.
+
+```yaml
+secrets: [STAGING_PASSWORD_ALICE]
+routes:
+  - host: staging.shop.example.com
+    to: web
+    access:
+      allow: [203.0.113.0/24]                # optional: a visitor passes both
+      basic_auth:
+        realm: Staging
+        users: {alice: STAGING_PASSWORD_ALICE}
+        except: [/api/health, /webhooks/]
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `users` | required | User name to the name of a project secret (declared in `secrets:`) that holds the password. The file never holds a password. A name is up to 64 letters, digits, `.`, `_`, `@`, `+` and `-`. |
+| `realm` | Caddy's (`restricted`) | The name the browser shows when it asks, up to 128 printable ASCII characters without `"`, `\`, `{` or `}`. |
+| `except` | none | Path prefixes that need no password, for health checks and webhooks. |
+| `forward` | `false` | Hand the visitor's `Authorization` header on to the application. It is removed otherwise, so the password stops at the proxy. |
+
+**The password** is the plain value of the secret, set like any other ([Secrets](./environment.md#declaring-and-setting-secrets)) in the server, project or environment scope (for a preview, the template's preview scope wins); a secret of one service does not apply, a route belongs to none. It may have up to 72 bytes (the limit of bcrypt) and no line break. The agent gives Caddy a bcrypt hash only, keeps that hash next to the secrets so that the configuration does not change from one reconcile to the next, and shows neither in `GET /v2/server/proxy`. A changed password is served within 10 seconds, with no deployment.
+
+**A route is closed rather than open.** While the secret of any of its users has no value (or one that cannot be a password), the whole route answers `503` (`This route is closed: its password protection is not set up.`), excepted paths included. The agent's log and `GET /v2/server/proxy` (`closed`) name the secret.
+
+**What passes without a password.** A prefix in `except` matches the path itself and everything below it: `/healthz` opens `/healthz` and `/healthz/live`, not `/healthzadmin` or `/Healthz`; a trailing `/` or `/*` changes nothing, and `/` is refused. The request line is read as the client sent it, and anything an application could read as another path asks for the password: `//`, `.` and `..` segments, `\`, `;`, `#`, and the encodings of `.`, `/`, `\`, `%`, `;` and of control characters. On an open path a `Basic` header is still removed (unless `forward`), while another scheme, such as a webhook's `Bearer` token, reaches the application.
+
+A redirect route asks for the password before it redirects. A request refused by `allow` gets its `403` before any password is asked. A wrong or missing password gets `401` with `WWW-Authenticate`. The access log records the user name of a request that got in, never the `Authorization` header. Basic authentication sends the password with every request, so it is only as private as the HTTPS in front of it. It needs Caddy 2.8 or later.
+
+### Proxy tuning
+
+`proxy` adjusts how a route talks to the containers of its services or to its `upstream`. A key left out keeps Caddy's default. It is refused on a route that only serves files or redirects.
+
+```yaml
+routes:
+  - host: reports.example.com
+    to: web
+    proxy: {read_timeout: 5m, max_body: 100m, flush_interval: immediate}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `dial_timeout` | `3s` | How long to wait for a connection. |
+| `read_timeout` | none | How long the application may stay silent while its answer is read. It also cuts a WebSocket or a stream that is silent for that long. |
+| `write_timeout` | none | How long sending the request to the application may stall. |
+| `flush_interval` | Caddy's | How often a buffered answer is sent on: a duration, or `immediate`. Server-sent events and answers of unknown length are flushed at once anyway. |
+| `max_body` | none | The largest request body (`500k`, `20m`, `1g`); a bigger one is answered `413`. |
+
+Durations are written as elsewhere (`500ms`, `30s`, `5m`).
+
 ### Files: static and files services
 
 A `static` or `files` service is a directory of versions behind a `current` link that the proxy serves. How the files are answered is the service's `serve:` block (`static` only), not the route's:
@@ -125,7 +180,11 @@ A `static` or `files` service is a directory of versions behind a `current` link
 | `index` | `index.html` | The file of a directory (`/blog` redirects to `/blog/`). |
 | `try_files` | `{path}`, `{path}.html`, `{path}/` | Tried in order for a request path, so `/about` serves `about.html`; anything else is a 404. |
 | `not_found` | none | A file of the directory served with status 404 for every miss, with the route's `headers`. |
-| `immutable` | none | Path globs answered with `Cache-Control: public, max-age=31536000, immutable`. Put hashed assets there, never HTML. |
+| `immutable` | `/_next/static/*`, `/_astro/*`, `/_app/immutable/*` | Path globs answered with `Cache-Control: public, max-age=31536000, immutable`. Put hashed assets there, never HTML. `[]` for none. |
+
+Every file is compressed (zstd or gzip) when its type gains from it. A file that is not immutable is answered with `Cache-Control: public, max-age=0, must-revalidate`: a browser, or a CDN that follows it, asks before it shows what it kept, so a deployment is seen at the next page, and what did not change costs an empty `304`, across deployments too. A `Cache-Control` in the route's `headers` replaces both.
+
+**Files of the versions before** (`static`). A tab open on an earlier version still asks for its scripts and styles. A file named after its content that the current version does not have (one under `/_next/static/`, `/_astro/`, `/_nuxt/` or `/_app/immutable/`, one whose name ends with a hash as in `app-DkL3x9aB.js`, one that `immutable` matches) is answered from the last three versions still on the server; raise `keep` if you deploy often. Any other file goes with its version.
 
 With a list in `to`, the first service that has the file answers, and the last one answers with its own not-found page when none has it. A stopped service answers `503` (`This service is stopped.`).
 
@@ -171,6 +230,10 @@ platform:
 
 **Static roots.** A `static` or `files` service is served from the agent's data directory, so Caddy must see that directory at the same path: with a container, mount it read-only. The image starts with a default configuration that serves a placeholder on port 80; the agent replaces it at startup.
 
+**Live connections.** Any change of a route, each switch of a deployment included, replaces Caddy's configuration as a whole. The WebSockets opened before go on for up to 24 hours, and the requests under way (a download, an event stream) for up to an hour.
+
+**A service that is not listening.** A request that finds nothing at the address of a service waits for it and is tried again for 10 seconds before it is answered `502`: a container that restarts, or one replaced in place, comes back within that time. Only what cannot have been handled is sent again: a request that found no connection, or a `GET`.
+
 ## Canary routing
 
 During a [canary deployment](./deployments.md) the route of the service sends two upstreams, the serving version and the new one, and shares visitors between them with Caddy's own selection: each visitor gets a version by the weights of the current step and keeps it with a cookie (`keelson_canary`) until the step changes. A visitor that refuses cookies is drawn again at every request. When the deployment ends, the route goes back to one upstream.
@@ -187,8 +250,8 @@ The agent compares what Caddy serves with what it generates and applies its conf
 |---|---|
 | `type`, `admin` | The proxy and the address of its admin API. |
 | `in_sync`, `live_error` | Whether the live configuration is exactly the generated one, or why that could not be read. |
-| `generated` | The whole configuration the agent loads, as JSON. Paths of certificate keys are replaced by the certificate's name. |
-| `routes` | Each route of the proxy: `kind` (`service`, `files`, `redirect`, `upstream`), `hosts`, `service`, `target` (`host:port`, the redirect, the upstream or the files root), `version` and whether it `running`. |
+| `generated` | The whole configuration the agent loads, as JSON. Paths of certificate keys are replaced by the certificate's name, password hashes by `[redacted]`. |
+| `routes` | Each route of the proxy: `kind` (`service`, `files`, `redirect`, `upstream`), `hosts`, `service`, `target` (`host:port`, the redirect, the upstream or the files root), `version` and whether it `running`. A protected route says `protected`, and `closed` with the reason when it lets nobody in. |
 | `unrouted` | Services that declare a port and have no route yet, with the reason. |
 
-`GET /v2/projects/{project}/routes` lists the routes of one project per environment. Reading applies nothing. See [API](./api.md) for the conventions.
+`GET /v2/projects/{project}/routes` lists the routes of one project per environment, with the user names and open paths of the protected ones. Reading applies nothing. See [API](./api.md) for the conventions.

@@ -22,7 +22,7 @@ import {
 } from "@/lib/fleet-cache-core";
 import { canRunServices } from "@/lib/machine-core";
 import { relayStatus } from "@/lib/relay";
-import { getCredentials, lastSeen, listServers, markSeen, type ServerSummary } from "@/lib/servers";
+import { certificateEnd, getCredentials, lastSeen, listServers, markSeen, type ServerSummary } from "@/lib/servers";
 
 // What the dashboard knows about each server, kept current by the server's event stream (GET /v2/events) instead of being
 // read again by every page. One feed per server holds a snapshot; pages read it, the browser's stream (app/api/fleet/stream)
@@ -306,9 +306,9 @@ interface Fleet {
 const holder = globalThis as unknown as { keelsonFleet?: Fleet };
 const fleet = (): Fleet => (holder.keelsonFleet ??= { feeds: new Map(), listeners: new Set() });
 
-function metaOf(s: Pick<ServerSummary, "id" | "name" | "url" | "transport" | "serves" | "canDeploy">): ServerMeta {
+function metaOf(s: Pick<ServerSummary, "id" | "name" | "url" | "transport" | "serves" | "canDeploy" | "clientCert">): ServerMeta {
   // A direct server always runs services whatever its column says: only a machine that connects out can be a build machine.
-  return { id: s.id, name: s.name, url: s.url, transport: s.transport, serves: canRunServices(s), canDeploy: s.canDeploy };
+  return { id: s.id, name: s.name, url: s.url, transport: s.transport, serves: canRunServices(s), canDeploy: s.canDeploy, clientCertExpires: certificateEnd(s.clientCert) };
 }
 
 /** When the server last answered: a machine that connects out says it itself, the others are as the last read found them. */

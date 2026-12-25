@@ -39,12 +39,23 @@ type proxyState struct {
 	// next to the one in the state. They are memory only, on purpose: an agent that restarts mid-rollout comes back with
 	// the state, which names the version that served, and the reconciler puts every visitor back on it.
 	canaries map[model.Ref]proxy.Canary
+	// previous are the addresses of the versions just replaced and still running, by service: the proxy asks them for the
+	// files of their pages (see proxy.Upstream). Memory only, as the canaries are.
+	previous map[model.Ref]string
+	// misses are how many looks in a row each replica of a service that has several failed, and aside the replicas that are
+	// being restarted: neither gets visitors (see inRotation).
+	misses map[string]int
+	aside  map[string]bool
 	// leaving are the environments being removed: their routes are out of the proxy for good, even though their rows are
 	// still in the store, so that the reconciler does not bring a route back while the containers are being stopped.
 	leaving map[envKey]bool
 	// driftSince is when the proxy was last found drifted and said so: a drift that lasts is reported once per
 	// driftSilence (see reportDrift).
 	driftSince time.Time
+	// closed are the routes last found closed for want of a password, with why; hashFailure the last failure to keep
+	// their hashes. Both are there to say a lasting cause once.
+	closed      map[string]string
+	hashFailure string
 	// pv is the state of the generated environments (see preview.go). It lives here because the engine has one field
 	// for everything that decides what the proxy serves.
 	pv previewState
@@ -71,10 +82,10 @@ func (e *Engine) desired(ctx context.Context, o desiredOpts) (proxy.Desired, rul
 	}
 	byRef := make(map[model.Ref]store.ServiceState, len(states)+1)
 	for _, s := range states {
-		byRef[s.Ref] = s
+		byRef[s.Ref] = e.inRotation(s)
 	}
 	if o.override != nil {
-		byRef[o.override.Ref] = *o.override
+		byRef[o.override.Ref] = e.inRotation(*o.override)
 	}
 	groups, err := e.groups(ctx)
 	if err != nil {
@@ -84,7 +95,8 @@ func (e *Engine) desired(ctx context.Context, o desiredOpts) (proxy.Desired, rul
 		groups = filterGroups(groups, func(g envGroup) bool { return e.px.leaving[envKey{g.project.Name, g.env.Name}] })
 	}
 	d, refs := buildDesired(desiredInput{
-		server: e.config().Server, groups: groups, states: byRef, canaries: e.px.canaries, dataDir: e.o.DataDir,
+		server: e.config().Server, groups: groups, states: byRef, canaries: e.px.canaries, previous: e.px.previous, dataDir: e.o.DataDir,
+		auth: e.routeAuth(groups),
 	})
 	return d, refs, nil
 }
@@ -142,14 +154,28 @@ func (e *Engine) SetProxy(d proxy.Driver) {
 // px.mu. If recording fails the previous routes are restored, so that the proxy never serves a container the state does
 // not know.
 func (e *Engine) switchTraffic(ctx context.Context, st store.ServiceState) error {
+	return e.switchTrafficFrom(ctx, st, 0)
+}
+
+// switchTrafficFrom is switchTraffic from a version that still runs on the host port previous (0: none): until
+// dropPrevious the proxy asks it for the files of the pages it has already sent.
+func (e *Engine) switchTrafficFrom(ctx context.Context, st store.ServiceState, previous int) error {
 	e.px.mu.Lock()
 	defer e.px.mu.Unlock()
+	delete(e.px.previous, st.Ref)
+	if previous != 0 && previous != st.HostPort {
+		if e.px.previous == nil {
+			e.px.previous = map[model.Ref]string{}
+		}
+		e.px.previous[st.Ref] = loopback(previous)
+	}
 
 	// From here st alone serves the service: a canary ends with the switch, in the same step, so that the visitors never
 	// go back to the previous version in between.
 	prev, hadCanary := e.px.canaries[st.Ref]
 	delete(e.px.canaries, st.Ref)
 	restore := func() {
+		delete(e.px.previous, st.Ref)
 		if hadCanary {
 			e.px.canaries[st.Ref] = prev
 		}
@@ -164,12 +190,31 @@ func (e *Engine) switchTraffic(ctx context.Context, st store.ServiceState) error
 		return err
 	}
 	if err := e.st.SetServiceState(ctx, st, e.now()); err != nil {
+		delete(e.px.previous, st.Ref)
 		if back, _, derr := e.desired(ctx, desiredOpts{}); derr == nil {
 			_ = e.apply(ctx, back)
 		}
 		return fmt.Errorf("record the state of the service: %w", err)
 	}
 	return nil
+}
+
+// dropPrevious takes the version a service had before out of the proxy, before it is stopped. A proxy that cannot be
+// reached is put right by the reconciler, which no longer knows it.
+func (e *Engine) dropPrevious(ctx context.Context, ref model.Ref) {
+	e.px.mu.Lock()
+	defer e.px.mu.Unlock()
+	if _, ok := e.px.previous[ref]; !ok {
+		return
+	}
+	delete(e.px.previous, ref)
+	d, _, err := e.desired(ctx, desiredOpts{})
+	if err == nil {
+		err = e.apply(ctx, d)
+	}
+	if err != nil {
+		e.log.Warn("could not take the previous version out of the proxy", "service", ref.String(), "err", err)
+	}
 }
 
 // setCanary gives the new version of a service its share of the visitors, as one step under px.mu. When the proxy
@@ -255,7 +300,8 @@ func (e *Engine) leaveRoutes(ctx context.Context, project, env string) (done fun
 
 // liveStates are the states of the services checked against the engine: Docker may hand a restarted container another
 // random host port (which is corrected, in the store too), and a container can be gone or stopped (its service has no
-// route then). Services that are not containers keep their state as it is.
+// route then). The route of one being replaced stays: the proxy holds the requests for the seconds nothing listens,
+// where a host without a route would answer them with nothing. Services that are not containers keep their state as it is.
 func (e *Engine) liveStates(ctx context.Context) ([]store.ServiceState, error) {
 	states, err := e.st.ServiceStates(ctx, "")
 	if err != nil {
@@ -287,30 +333,45 @@ func (e *Engine) liveStates(ctx context.Context) ([]store.ServiceState, error) {
 			out = append(out, st) // a stopped service has its own route, whatever its container is
 			continue
 		}
-		det, err := e.eng.Inspect(ctx, st.Container)
-		if err != nil {
+		reps := st.Replicas()
+		running, moved, gone := false, false, 0
+		for i := range reps {
+			det, err := e.eng.Inspect(ctx, reps[i].Container)
 			if docker.IsNotFound(err) {
-				e.log.Warn("a container of a service is gone; its routes have no upstream", "service", st.Ref.String(), "container", st.Container)
+				gone++
 				continue
 			}
-			return nil, err
-		}
-		// The engine may have given a restarted container another host port: what the container publishes says where it
-		// listens. The file only names which of its ports to look for, and a file changed since the container started
-		// (another network, another port) describes the next deployment: until then the container keeps serving where it
-		// was recorded, rather than losing its route.
-		port := st.HostPort
-		if cp := containerPort(ct); len(hostPortsOf(ct.Run)) == 0 && cp > 0 {
-			if p := hostPortIn(det, cp); p != 0 {
-				port = p
+			if err != nil {
+				return nil, err
+			}
+			if !det.State.Running {
+				continue
+			}
+			running = true
+			// The engine may have given a restarted container another host port: what the container publishes says where it
+			// listens. The file only names which of its ports to look for, and a file changed since the container started
+			// (another network, another port) describes the next deployment: until then the container keeps serving where it
+			// was recorded, rather than losing its route.
+			if cp := containerPort(ct); len(hostPortsOf(ct.Run)) == 0 && cp > 0 {
+				if p := hostPortIn(det, cp); p != 0 && p != reps[i].HostPort {
+					reps[i].HostPort, moved = p, true
+				}
 			}
 		}
-		if !det.State.Running {
-			e.log.Warn("a container of a service is not serving; its routes have no upstream", "service", st.Ref.String(), "container", st.Container)
+		if !running {
+			if e.SwapOpen(st.Ref) {
+				out = append(out, st)
+				continue
+			}
+			what := "a container of a service is not serving; its routes have no upstream"
+			if gone == len(reps) {
+				what = "a container of a service is gone; its routes have no upstream"
+			}
+			e.log.Warn(what, "service", st.Ref.String(), "container", strings.Join(containerNames(st), ", "))
 			continue
 		}
-		if port != st.HostPort {
-			st.HostPort = port
+		if moved {
+			st.HostPort, st.Others = reps[0].HostPort, reps[1:]
 			if err := e.st.SetServiceState(ctx, st, e.now()); err != nil {
 				return nil, err
 			}
@@ -337,6 +398,9 @@ func (e *Engine) Reconcile(ctx context.Context) error {
 	if e.proxyDriver() == nil {
 		return nil
 	}
+	if err := e.lookAtReplicas(ctx); err != nil {
+		return err
+	}
 	e.px.mu.Lock()
 	defer e.px.mu.Unlock()
 	// The proxy may have been taken away while this waited for the lock.
@@ -356,6 +420,7 @@ func (e *Engine) Reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	e.reportClosed(d)
 	// Drift means the proxy lost what *this* agent had put there: the live configuration is compared with the one applied
 	// last, not with the new one (a change of a file makes those differ, and that is no drift). Before the first apply of
 	// the process there is nothing to have lost: a proxy that serves something else is simply not configured yet.
@@ -483,7 +548,7 @@ func (e *Engine) View(ctx context.Context) (*ProxyView, error) {
 	if err != nil {
 		return nil, err
 	}
-	view := &ProxyView{Inspection: redactKeys(drv.Inspect(ctx, d), d.Platform.Certificates), Routes: []RouteView{}, Unrouted: []Unrouted{}}
+	view := &ProxyView{Inspection: redact(drv.Inspect(ctx, d), d), Routes: []RouteView{}, Unrouted: []Unrouted{}}
 	seen := map[string]int{}
 	for _, rv := range view.Inspection.Routes {
 		i := seen[rv.VhostID]
@@ -495,14 +560,13 @@ func (e *Engine) View(ctx context.Context) (*ProxyView, error) {
 		if st, ok := byRef[out.Service]; ok {
 			out.Version, out.Label, out.Container, out.UpdatedAt = st.Version, versionOf(st.Version), st.Container, st.UpdatedAt
 			if st.Container != "" && rv.Kind == proxy.KindUpstream {
-				det, err := e.eng.Inspect(ctx, st.Container)
-				switch {
-				case err == nil:
-					out.Running = det.State.Running
-				case docker.IsNotFound(err):
-					out.Running = false // the reconciler drops the route, and the view says so meanwhile
-				default:
-					return nil, err
+				out.Running = false // when none runs the reconciler drops the route, and the view says so meanwhile
+				for _, name := range containerNames(st) {
+					det, err := e.eng.Inspect(ctx, name)
+					if err != nil && !docker.IsNotFound(err) {
+						return nil, err
+					}
+					out.Running = out.Running || err == nil && det.State.Running
 				}
 			}
 		}
@@ -555,18 +619,31 @@ func nonNil(s []string) []string {
 	return s
 }
 
-// redactKeys replaces, in the configuration an inspection shows, the path of the private key of every certificate with the
-// certificate's name: a path says where a secret lives on the server, and the view is for the operator's eyes, not for
-// the disk layout.
-func redactKeys(in proxy.Inspection, certs []proxy.Certificate) proxy.Inspection {
-	for _, c := range certs {
-		if c.KeyFile == "" {
+// redact takes out of the configuration an inspection shows what must not leave the server: the hash of every password
+// of a protected route, and the path of the private key of every certificate (the certificate's name stands for it: a
+// path says where a secret lives, and the view is for the operator's eyes, not for the disk layout).
+func redact(in proxy.Inspection, d proxy.Desired) proxy.Inspection {
+	var pairs []string
+	replace := func(secret, by string) {
+		if secret == "" {
+			return
+		}
+		from, _ := json.Marshal(secret)
+		to, _ := json.Marshal(by)
+		pairs = append(pairs, string(from), string(to))
+	}
+	for _, c := range d.Platform.Certificates {
+		replace(c.KeyFile, c.Name)
+	}
+	for _, v := range d.Vhosts {
+		if v.Auth == nil {
 			continue
 		}
-		path, _ := json.Marshal(c.KeyFile)
-		name, _ := json.Marshal(c.Name)
-		in.Generated = strings.ReplaceAll(in.Generated, string(path), string(name))
-		in.Config = strings.ReplaceAll(in.Config, string(path), string(name))
+		for _, u := range v.Auth.Users {
+			replace(u.Hash, "[redacted]")
+		}
 	}
+	r := strings.NewReplacer(pairs...)
+	in.Generated, in.Config = r.Replace(in.Generated), r.Replace(in.Config)
 	return in
 }

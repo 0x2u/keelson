@@ -13,6 +13,12 @@
 
 An app that keeps data is replaced in place and never runs twice at once (`strategy: replace`, `order: stop_first`): two instances on one SQLite file would corrupt it. A template never carries a secret: an app that needs one from the start is not a template.
 
+## Backups of its data
+
+When a database of the chosen server already has a backup key (`recipients`), the file of a template with data also declares a [volume database](./reference/databases.md#volumes), `data-files`, that saves the volume every night at 03:00 UTC with the same keys and destinations. The review step says so, and the lines can be edited or removed before creating.
+
+With no key on the server yet, the file has no backup (a backup without a key would fail). Once the app is deployed, its service page says that the volume is not backed up: *Back it up* asks for an age public key and adds the same database service. Set a destination off the server in its backups.
+
 ## Adding a template
 
 A template is one entry of `TEMPLATES` in `dashboard/lib/templates-data.ts`. To add one:

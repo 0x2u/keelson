@@ -85,8 +85,15 @@ export function findDatabase(projects: readonly { services: readonly ServiceView
   return databaseRows(projects).find((r) => refKey(r.ref) === refKey(ref));
 }
 
-/** "user@db:5432/shop" (a server, without a password: the agent holds none to show), or "data:/app.sqlite" / "/srv/app.sqlite" (a file). */
+/** The engines whose database is files on the server: restored in place only, with the services that mount them stopped. */
+export const isFileEngine = (engine: string): boolean => engine === "sqlite" || engine === "volume";
+
+/** Where a database lives in one word: on the platform, in files of this server, or declared from outside. */
+export const hostingLabel = (db: Pick<DatabaseInfo, "engine" | "managed">): string => (db.managed ? "Managed" : isFileEngine(db.engine) ? "On this server" : "External");
+
+/** "user@db:5432/shop" (a server, without a password: the agent holds none to show), "data:/app.sqlite" / "/srv/app.sqlite" (a file), or "data" (a volume). */
 export function addressOf(db: DatabaseInfo): string {
+  if (db.engine === "volume") return db.volume ?? "";
   if (db.path) return db.volume ? `${db.volume}:${db.path}` : db.path;
   const host = db.host ? `${db.host}${db.port ? `:${db.port}` : ""}` : "";
   const name = db.database ?? "";
@@ -97,7 +104,7 @@ export function addressOf(db: DatabaseInfo): string {
 /** A database reached with a password (a server, not a file): only then does a missing password matter. */
 export const needsPassword = (db: Pick<DatabaseInfo, "engine">): boolean => db.engine === "postgres";
 
-const ENGINES: Record<string, string> = { postgres: "PostgreSQL", sqlite: "SQLite" };
+const ENGINES: Record<string, string> = { postgres: "PostgreSQL", sqlite: "SQLite", volume: "Volume" };
 
 /** "PostgreSQL 16", or the engine's own word for one nobody named here. */
 export function engineLabel(db: Pick<DatabaseInfo, "engine" | "version">): string {

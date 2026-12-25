@@ -11,12 +11,12 @@ const after = (project: string) => ({ refresh: [{ kind: "project" as const, proj
 
 /** Creates a preview from a template, or deploys into one: what runs is what the template's file says, so it is a deployment, day-to-day work. */
 export async function putPreviewAction(serverId: string, project: string, name: string, services: Record<string, DeployRequest>, template?: string): Promise<ActionOutcome<EnvironmentResult>> {
-  await requireSession();
+  await requireSession({ role: "deploy", project });
   return runOp(serverId, (ctx) => putPreview(ctx, { project, name, services, template }), after(project));
 }
 
 /** Takes a preview down: only removes something. */
 export async function deletePreviewAction(serverId: string, project: string, name: string): Promise<ActionOutcome<null>> {
-  await requireSession();
+  await requireSession({ role: "deploy", project });
   return runOp(serverId, (ctx) => deletePreview(ctx, { project, name }), after(project));
 }

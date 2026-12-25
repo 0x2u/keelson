@@ -10,6 +10,7 @@ New here? Read the [project README](../README.md), then follow [Getting started]
 | [Concepts](./concepts.md) | Project, service and its kinds, environment, deployment, route, connection, secret, server, the capability registry |
 | [Hosting the dashboard](./hosting.md) | Install, environment variables, lost password, what to back up, reaching agents, the GitHub App, API tokens, a hardening checklist |
 | [The dashboard](./dashboard.md) | What each screen shows and does |
+| [Accounts and single sign-on](./accounts.md) | Roles, projects, sign-in with an identity provider, approvals by several people |
 | [Templates](./templates.md) | The apps *New project* starts from, and how to add one |
 | [GitHub Action](./github-action.md) | Deploy from CI with a signed request |
 | [MCP server](./mcp.md) | Let an AI assistant read your servers and, with a `deploy` token, deploy and roll back |
@@ -43,6 +44,7 @@ The agent, one page per area. Each page has the YAML keys, the behaviour and the
 | Page | What it covers |
 |---|---|
 | [Architecture](./architecture.md) | Components, state, how servers are reached |
+| [Versions and compatibility](./stability.md) | What an update never breaks, how the dashboard and the agents go together, how something is removed |
 | [Known limits](./limitations.md) | What is planned, not supported or not verified |
 | [Roadmap](./roadmap.md) | Where Keelson should go: logs and observability, security audits, automatic updates, teams |
 | [Building on another machine](./build-on.md) | The design of `build.on`: where a build runs, how it reaches a database, how the image moves |

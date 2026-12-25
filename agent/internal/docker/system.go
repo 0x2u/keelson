@@ -2,7 +2,12 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -99,6 +104,22 @@ type DiskUsage struct {
 		Size        int64 `json:"size"`
 		Reclaimable int64 `json:"reclaimable"`
 	} `json:"build_cache"`
+	// All are every image of the engine, for the agent's own use: which of them it may offer to remove.
+	All []StoredImage `json:"-"`
+}
+
+// StoredImage is an image with what says whose it is and whether it is needed.
+type StoredImage struct {
+	ID string
+	// Tags and Digests are empty for an untagged image; a digest says it came from, or went to, a registry.
+	Tags    []string
+	Digests []string
+	Labels  map[string]string
+	Created int64
+	// Size is what removing it frees: its size without the layers other images share.
+	Size int64
+	// Used is set when a container, running or not, was made from it, or when the engine did not count.
+	Used bool
 }
 
 // DiskUsage reads /system/df. The engine measures every layer and volume, which can take seconds on a busy host.
@@ -106,12 +127,14 @@ func (c *Client) DiskUsage(ctx context.Context) (*DiskUsage, error) {
 	var raw struct {
 		LayersSize int64 `json:"LayersSize"`
 		Images     []struct {
-			ID         string   `json:"Id"`
-			RepoTags   []string `json:"RepoTags"`
-			Created    int64    `json:"Created"`
-			Size       int64    `json:"Size"`
-			SharedSize int64    `json:"SharedSize"`
-			Containers int64    `json:"Containers"`
+			ID          string            `json:"Id"`
+			RepoTags    []string          `json:"RepoTags"`
+			RepoDigests []string          `json:"RepoDigests"`
+			Labels      map[string]string `json:"Labels"`
+			Created     int64             `json:"Created"`
+			Size        int64             `json:"Size"`
+			SharedSize  int64             `json:"SharedSize"`
+			Containers  int64             `json:"Containers"`
 		} `json:"Images"`
 		Containers []struct {
 			SizeRw int64 `json:"SizeRw"`
@@ -135,14 +158,15 @@ func (c *Client) DiskUsage(ctx context.Context) (*DiskUsage, error) {
 	u.Images.Count = len(raw.Images)
 	u.Images.Size = atLeastZero(raw.LayersSize)
 	for _, img := range raw.Images {
-		if img.Containers != 0 { // -1 means the engine did not count: treat it as used, never offer it for removal
-			continue
-		}
 		own := img.Size
 		if img.SharedSize >= 0 && img.SharedSize <= own {
 			own -= img.SharedSize
 		}
 		own = atLeastZero(own)
+		u.All = append(u.All, StoredImage{ID: img.ID, Tags: named(img.RepoTags), Digests: named(img.RepoDigests), Labels: img.Labels, Created: img.Created, Size: own, Used: img.Containers != 0})
+		if img.Containers != 0 { // -1 means the engine did not count: treat it as used, never offer it for removal
+			continue
+		}
 		u.Images.Unused++
 		u.Images.Reclaimable += own
 		u.Images.Largest = append(u.Images.Largest, UnusedImage{ID: img.ID, Tags: img.RepoTags, Created: img.Created, Size: own})
@@ -179,6 +203,40 @@ func (c *Client) DiskUsage(ctx context.Context) (*DiskUsage, error) {
 		}
 	}
 	return &u, nil
+}
+
+// named drops the "<none>:<none>" and "<none>@<none>" some engines list an untagged image under.
+func named(refs []string) []string {
+	var out []string
+	for _, r := range refs {
+		if !strings.HasPrefix(r, "<none>") {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// PruneBuildCache removes build cache that no build uses, the least recently used first, until at most keep bytes of it
+// stay (zero: all of it), and returns the bytes freed. It touches no image, container or volume.
+func (a *Admin) PruneBuildCache(ctx context.Context, keep int64) (int64, error) {
+	q := url.Values{"all": {"1"}}
+	if keep > 0 {
+		// The same limit under both names: engines before API 1.48 know the first, later ones prefer the second.
+		q.Set("keep-storage", strconv.FormatInt(keep, 10))
+		q.Set("reserved-space", strconv.FormatInt(keep, 10))
+	}
+	resp, err := request(ctx, a.hc, http.MethodPost, "/build/prune", q, nil, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		SpaceReclaimed int64 `json:"SpaceReclaimed"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return 0, fmt.Errorf("read the answer of the build cache prune: %w", err)
+	}
+	return atLeastZero(out.SpaceReclaimed), nil
 }
 
 // atLeastZero maps the engine's -1 ("not measured") to nothing rather than a negative size.

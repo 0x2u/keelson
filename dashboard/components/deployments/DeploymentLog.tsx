@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowDownIcon, ChevronRightIcon, DownloadIcon, TerminalIcon } from "lucide-react";
+import { ArrowDownIcon, ChevronRightIcon, DownloadIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useFollow } from "@/components/kit/follow";
 import { streamView, StreamState, useEventStream, usePageVisible } from "@/components/kit/live";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/code";
+import { ICONS } from "@/components/ui/icons";
 import type { Event, StepName } from "@/contract/types";
 import { stripAnsi } from "@/lib/ansi-core";
 import { mergeEvents, sectionsOf, type LogSection } from "@/lib/deployment-view-core";
@@ -147,12 +148,12 @@ export function LogPanel({
   return (
     <div className="overflow-hidden rounded-xl bg-term text-term-fg shadow-card">
       <div className="flex flex-wrap items-center gap-3 border-b border-term-line px-4 py-2.5">
-        <TerminalIcon className="size-4 text-term-faint" aria-hidden />
-        <span className="text-[13px] font-medium text-white/90">Log</span>
+        <ICONS.logs className="size-4 text-term-faint" aria-hidden />
+        <span className="text-[13px] font-medium text-fg">Log</span>
         <span className="text-xs text-term-faint tabular">
           {lines.length} line{lines.length === 1 ? "" : "s"}
         </span>
-        <span className="ml-auto flex items-center gap-1 [&_button]:text-white/60 [&_button:hover]:bg-white/10 [&_button:hover]:text-white [&_span[role=status]]:text-white/60">
+        <span className="ml-auto flex items-center gap-1 ">
           {shown && stream}
           {hasLines && (
             <>
@@ -182,7 +183,7 @@ export function LogPanel({
                 onToggle={measure}
                 className="group/section"
               >
-                <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 text-xs font-medium text-white/80 outline-none select-none hover:bg-white/[0.03] focus-visible:bg-white/[0.05] [&::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 text-xs font-medium text-fg outline-none select-none hover:bg-term-hover focus-visible:bg-term-hover [&::-webkit-details-marker]:hidden">
                   <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-term-faint transition-transform group-open/section:rotate-90" />
                   {section.label}
                   <span className="font-normal text-term-faint tabular">{section.lines.length}</span>

@@ -42,7 +42,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * container's name.
  */
 export default async function ContainerPage({ params }: { params: Params }) {
-  await requireSession();
+  await requireSession({ role: "read" });
   const { id, name: raw } = await params;
   const name = decodeURIComponent(raw);
   const server = loadServer(id);
@@ -120,12 +120,12 @@ export default async function ContainerPage({ params }: { params: Params }) {
             {s.version && <ImageRef value={s.version} serving={s.state === "live"} />}
             <MetaItem>
               Declared by{" "}
-              <Link href={serviceHref(s)} className="font-medium text-fg hover:text-accent-text">
+              <Link href={serviceHref(s)} className="font-medium text-fg hover:underline hover:underline-offset-4">
                 {s.project}/{s.service}
               </Link>{" "}
               in {s.env}
             </MetaItem>
-            {!snapshot.server.canDeploy && <Badge tone="muted">Read-only server</Badge>}
+            {!snapshot.server.canDeploy && <Badge tone="muted">Read-only</Badge>}
           </>
         }
         actions={keeps ? <ContainerControls serverId={id} service={s} canDeploy={snapshot.server.canDeploy} /> : undefined}
@@ -147,7 +147,7 @@ export default async function ContainerPage({ params }: { params: Params }) {
         </Section>
         {keeps ? (
           <Section title="Live" description="CPU, memory and network over the last minute, and the container's log as it is written.">
-            <ServiceLive serverId={id} service={refKey(s)} running={s.state !== "stopped" && s.version !== undefined} />
+            <ServiceLive key={s.updated_at} serverId={id} service={refKey(s)} running={s.state !== "stopped" && s.version !== undefined} />
           </Section>
         ) : (
           <Callout tone="muted" title="No container of its own">

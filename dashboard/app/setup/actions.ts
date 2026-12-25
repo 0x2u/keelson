@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { OWNER } from "@/lib/accounts-core";
 import { audit, clearLoginFailures, isLoginBlocked, recordLoginFailure } from "@/lib/auth/store";
 import { closeRecoveryStep, completeSetup, openRecoveryStep, recoveryStepOf, setupThrottleKey, setupTokenValid } from "@/lib/auth/setup";
 import { keySource, setupRequired } from "@/lib/env";
@@ -57,7 +58,7 @@ export async function completeSetupAction(_prev: SetupState, form: FormData): Pr
   }
   clearLoginFailures(throttle);
   audit("setup_completed", undefined, ip);
-  openRecoveryStep(await createSession("password"));
+  openRecoveryStep(await createSession({ id: OWNER, login: OWNER }, "password"));
   redirect("/setup/recovery");
 }
 

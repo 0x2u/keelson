@@ -272,14 +272,81 @@ describe("a builder that cannot build is refused before anything is asked of it"
 });
 
 describe("a handoff already running for the service", () => {
-  it("refuses a second one, naming it, and starts no second build", async () => {
+  const second = async (h: ReturnType<typeof createHandoffs>, sha: string) => {
+    const result = await deploy(ctxOf(h), { ref: REF, sha, trigger: "push" });
+    if (!result.ok || !isHandoff(result.value)) throw new Error(`not a handoff: ${JSON.stringify(result)}`);
+    return result.value;
+  };
+
+  it("lets the next commit wait for its turn, then builds and deploys it", async () => {
     builder.autoFinish(false);
     const { h, handoff } = await begin();
-    const again = await deploy(ctxOf(h), { ref: REF, sha: "b".repeat(40) });
-    expect(again).toMatchObject({ ok: false, error: { code: "conflict", status: 409 } });
-    expect(!again.ok && again.error.message).toContain(handoff.id);
+    const next = await second(h, "b".repeat(40));
+    expect(next).toMatchObject({ status: "waiting", sha: "b".repeat(40) });
     expect(startedBuilds()).toHaveLength(1);
-    expect(audits.at(-1)?.event).toBe("deployment_deploy_failed");
+    await h.tick();
+    expect(getHandoff(next.id)?.status).toBe("waiting");
+
+    builder.autoFinish(true);
+    builder.settle(builder.state.deployments[0].id, "succeeded");
+    for (let i = 0; i < 3; i++) await h.tick();
+    expect(getHandoff(handoff.id)?.status).toBe("done");
+    expect(getHandoff(next.id)?.status).toBe("done");
+    expect(startedBuilds().map((r) => bodyOf(r).sha)).toEqual([SHA, "b".repeat(40)]);
+    expect(servingDeploys().map((r) => bodyOf(r).version)).toEqual([IMAGE, `keelson-local/web:${"b".repeat(40)}`]);
+  });
+
+  it("builds only the newest of the ones that came in meanwhile, and says what became of the others", async () => {
+    builder.autoFinish(false);
+    const { h } = await begin();
+    const passed = await second(h, "b".repeat(40));
+    const newest = await second(h, "c".repeat(40));
+    expect(getHandoff(passed.id)).toMatchObject({ status: "cancelled", error: expect.stringContaining("ccccccc came in before its turn") });
+    expect(getHandoff(newest.id)?.status).toBe("waiting");
+    expect(listHandoffs(10).filter((r) => r.status === "waiting")).toHaveLength(1);
+  });
+
+  it("is one handoff for the same commit, whether it is being built or waits", async () => {
+    builder.autoFinish(false);
+    const { h, handoff } = await begin();
+    expect((await second(h, SHA)).id).toBe(handoff.id);
+    const next = await second(h, "b".repeat(40));
+    expect((await second(h, "b".repeat(40))).id).toBe(next.id);
+    expect(startedBuilds()).toHaveLength(1);
+  });
+
+  it("goes on with the one that waits when the one before it fails", async () => {
+    builder.autoFinish(false);
+    const { h, handoff } = await begin();
+    const next = await second(h, "b".repeat(40));
+    builder.settle(builder.state.deployments[0].id, "failed", "exit code 1");
+    await h.tick();
+    await h.tick();
+    expect(getHandoff(handoff.id)?.status).toBe("failed");
+    expect(getHandoff(next.id)?.status).toBe("building");
+    expect(startedBuilds()).toHaveLength(2);
+  });
+
+  it("can be cancelled while it waits: nothing was asked of the builder for it", async () => {
+    builder.autoFinish(false);
+    const { h, handoff } = await begin();
+    const next = await second(h, "b".repeat(40));
+    expect((await cancelHandoff(ctxOf(h), { id: next.id })).ok).toBe(true);
+    expect(getHandoff(next.id)?.status).toBe("cancelled");
+    expect(getHandoff(handoff.id)?.status).toBe("building");
+    expect(writes(builder, "/cancel")).toEqual([]);
+  });
+
+  it("still takes its turn in a dashboard that restarted meanwhile", async () => {
+    builder.autoFinish(false);
+    const { h } = await begin();
+    const next = await second(h, "b".repeat(40));
+    builder.autoFinish(true);
+    builder.settle(builder.state.deployments[0].id, "succeeded");
+    const after = createHandoffs(env());
+    for (let i = 0; i < 3; i++) await after.tick();
+    expect(getHandoff(next.id)?.status).toBe("done");
+    expect(startedBuilds()).toHaveLength(2);
   });
 
   it("answers a repeat of the same request, by its idempotency key, with the same handoff", async () => {

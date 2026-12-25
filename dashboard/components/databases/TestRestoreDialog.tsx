@@ -16,17 +16,28 @@ import { SelectField } from "@/components/ui/form";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { refKey } from "@/lib/agent-core";
 import { backupLabel, defaultTestBackup, keyInput } from "@/lib/database-restore-core";
-import { readinessToast, TEST_GIVE_UP_MS, TEST_POLL_MS, testProgress, VERDICT_RULE, type TestProgress } from "@/lib/readiness-run-core";
+import { readinessToast, TEST_GIVE_UP_MS, TEST_POLL_MS, testProgress, VERDICT_RULE, VOLUME_VERDICT_RULE, type TestProgress } from "@/lib/readiness-run-core";
 
 type Phase = { name: "idle" } | { name: "starting" } | { name: "running"; testId: string; since: number } | { name: "done"; progress: Exclude<TestProgress, { phase: "running" }> } | { name: "stalled" };
 
+/** How the agent tests a backup of each engine, and what the dialog says while it does. */
+const TEST_WORDING = {
+  postgres: {
+    description: "The agent restores the backup into a scratch database on the server, compares its row counts with the live database, and drops the scratch database.",
+    running: "Restoring into a scratch database and counting rows…",
+  },
+  sqlite: { description: "The agent decrypts the backup, checks the copy and compares its row counts with the live file.", running: "Checking the copy and counting rows…" },
+  volume: { description: "The agent decrypts the backup, reads the archive to its end and compares its number of files and their size with the volume.", running: "Reading the archive…" },
+} as const;
+
 /**
- * Restores a backup into a scratch database on the server, counts the rows of every table there and in the live database,
- * and drops the scratch database: it shows, table by table, what is in the backup and what is there now, with the verdict.
- * The age secret key lives in this component's state until the request is sent and is cleared at that moment; it is
- * never stored. No unlock is needed: nothing existing is touched.
+ * Tests that a backup restores: it shows, table by table (or, for a volume, files and size), what is in the backup and what
+ * is there now, with the verdict. The age secret key lives in this component's state until the request is sent and is
+ * cleared at that moment; it is never stored. No unlock is needed: nothing existing is touched.
  */
-export function TestRestoreDialog({ serverId, service, backups, canDeploy, label = "Test restore", variant = "secondary" }: { serverId: string; service: Ref; backups: Backup[]; canDeploy: boolean; label?: string; variant?: "secondary" | "ghost" }) {
+export function TestRestoreDialog({ serverId, service, engine, backups, canDeploy, label = "Test restore", variant = "secondary" }: { serverId: string; service: Ref; engine: string; backups: Backup[]; canDeploy: boolean; label?: string; variant?: "secondary" | "ghost" }) {
+  const volume = engine === "volume";
+  const wording = TEST_WORDING[engine === "sqlite" || engine === "volume" ? engine : "postgres"];
   const router = useRouter();
   const base = useId();
   const name = refKey(service);
@@ -55,7 +66,7 @@ export function TestRestoreDialog({ serverId, service, backups, canDeploy, label
         setError(out.error);
         return;
       }
-      const progress = testProgress(out.value);
+      const progress = testProgress(out.value, engine);
       if (progress.phase !== "running") {
         setPhase({ name: "done", progress });
         if (progress.phase === "passed") toast.success(readinessToast.restorePassed(name));
@@ -74,7 +85,7 @@ export function TestRestoreDialog({ serverId, service, backups, canDeploy, label
       live = false;
       clearTimeout(timer);
     };
-  }, [testId, since, serverId, service, name, router]);
+  }, [testId, since, serverId, service, engine, name, router]);
 
   function onOpenChange(next: boolean) {
     setOpen(next);
@@ -121,7 +132,7 @@ export function TestRestoreDialog({ serverId, service, backups, canDeploy, label
           <form onSubmit={(e) => void onSubmit(e)} noValidate className="flex min-h-0 flex-1 flex-col">
             <DialogHeader
               title={`Test a restore of ${name}`}
-              description="The agent restores the backup into a scratch database on the server, compares its row counts with the live database, and drops the scratch database. Nothing existing is touched, and your key is never stored or logged."
+              description={`${wording.description} Nothing existing is touched, and your key is never stored or logged.`}
             />
             <DialogBody className="grid gap-5">
               {error !== null && (
@@ -149,7 +160,7 @@ export function TestRestoreDialog({ serverId, service, backups, canDeploy, label
               {(phase.name === "starting" || phase.name === "running") && (
                 <div className="grid gap-3 rounded-xl bg-sunken px-4 py-4 shadow-[inset_0_0_0_1px_var(--line)]">
                   <p role="status" className="text-[13px] text-muted" data-testid="restore-test-running">
-                    {phase.name === "starting" ? "Starting the test…" : "Restoring into a scratch database and counting rows…"}
+                    {phase.name === "starting" ? "Starting the test…" : wording.running}
                   </p>
                   <Indeterminate label="Restore test running" />
                 </div>
@@ -172,7 +183,7 @@ export function TestRestoreDialog({ serverId, service, backups, canDeploy, label
                       <Table>
                         <THead>
                           <TR>
-                            <TH>Table</TH>
+                            <TH>{volume ? "Measure" : "Table"}</TH>
                             <TH className="text-right">In the backup</TH>
                             <TH className="text-right">Now</TH>
                           </TR>
@@ -189,9 +200,9 @@ export function TestRestoreDialog({ serverId, service, backups, canDeploy, label
                       </Table>
                     </div>
                   ) : (
-                    <p className="text-[13px] text-muted">No table was counted.</p>
+                    <p className="text-[13px] text-muted">{volume ? "Nothing was counted." : "No table was counted."}</p>
                   )}
-                  <p className="text-xs leading-5 text-muted">{VERDICT_RULE}</p>
+                  <p className="text-xs leading-5 text-muted">{volume ? VOLUME_VERDICT_RULE : VERDICT_RULE}</p>
                 </div>
               )}
             </DialogBody>

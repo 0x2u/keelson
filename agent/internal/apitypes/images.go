@@ -33,6 +33,8 @@ type ImageScan struct {
 	// Found counts the vulnerabilities, Fixable those a newer version of the package fixes.
 	Found   SeverityCounts `json:"found"`
 	Fixable SeverityCounts `json:"fixable"`
+	// AcceptedFixable counts those of Fixable that every service running the image accepts (run.vulnerabilities.ignore).
+	AcceptedFixable SeverityCounts `json:"accepted_fixable"`
 }
 
 // ImageUser is a container that runs an image, and the service it serves when it is one of a project.
@@ -86,4 +88,17 @@ type Vulnerability struct {
 	Path string `json:"path,omitempty"`
 	// URL is a page about it.
 	URL string `json:"url,omitempty"`
+	// Accepted says every service running the image accepts it; Acceptances are those that do.
+	Accepted    bool                      `json:"accepted,omitempty"`
+	Acceptances []VulnerabilityAcceptance `json:"acceptances,omitempty"`
+}
+
+// VulnerabilityAcceptance is a service that accepts a vulnerability of its image in its project's file, and why.
+type VulnerabilityAcceptance struct {
+	Project string `json:"project"`
+	Service string `json:"service"`
+	Env     string `json:"env"`
+	Reason  string `json:"reason"`
+	// Until is the last day it is accepted, as 2027-03-01; absent when it has no end.
+	Until string `json:"until,omitempty"`
 }

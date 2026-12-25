@@ -4,6 +4,10 @@
     "reclaimable": 0,
     "size": 0
   },
+  "cleanup": {
+    "image_bytes": 0,
+    "images": []
+  },
   "containers": {
     "count": 0,
     "size": 0

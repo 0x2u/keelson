@@ -70,10 +70,9 @@ export function EnvironmentMatrix({ matrix, canDeploy }: { matrix: Matrix; canDe
         <TBody>
           {projects.map((project) => (
             <Fragment key={project}>
-              <tr className="bg-raised/40">
-                <th scope="colgroup" colSpan={matrix.envs.length + 2} className="py-2 pr-5 pl-5 text-left">
-                  <Link href={projectHref(project)} className="inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-fg">
-                    <ICONS.project className="size-3.5" aria-hidden />
+              <tr className="bg-sunken">
+                <th scope="colgroup" colSpan={matrix.envs.length + 2} className="py-2 pr-4 pl-4 text-left">
+                  <Link href={projectHref(project)} className="text-xs font-medium text-muted hover:text-fg">
                     {project}
                   </Link>
                 </th>
@@ -83,7 +82,7 @@ export function EnvironmentMatrix({ matrix, canDeploy }: { matrix: Matrix; canDe
                 .map((row) => (
                   <TR key={`${row.project}/${row.service}`} data-drift={row.differs || undefined}>
                     <TD>
-                      <Link href={row.href} className="font-medium whitespace-nowrap text-fg hover:text-accent-text">
+                      <Link href={row.href} className="font-medium whitespace-nowrap text-fg hover:underline hover:underline-offset-4">
                         {row.service}
                       </Link>
                     </TD>

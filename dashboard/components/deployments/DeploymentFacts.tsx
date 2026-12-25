@@ -4,7 +4,7 @@ import { Version } from "@/components/deployments/Version";
 import { Callout } from "@/components/ui/feedback";
 import { RelativeTime } from "@/components/ui/time";
 import type { RolloutTraffic } from "@/contract/types";
-import { servingAfter, waitedSince, whenFact, type DeploymentFacts as Facts } from "@/lib/deployment-view-core";
+import { servingAfter, waitedSince, whenFact, type DeploymentAction, type DeploymentFacts as Facts } from "@/lib/deployment-view-core";
 import { shortRef } from "@/lib/format";
 import type { Tone } from "@/lib/status-core";
 
@@ -91,13 +91,16 @@ export function DeploymentSummary({ facts, status, env, waiting, failedStep, tra
 }
 
 /** What a deployment waiting for a decision asks: who wants what, what changes, what serves until then. Approve and Reject are the header's actions. */
-export function ApprovalBlock({ facts, env }: { facts: Facts; env: string }) {
+export function ApprovalBlock({ facts, env, approve }: { facts: Facts; env: string; approve?: DeploymentAction }) {
+  const { needed, votes, selfApproval } = facts.approval ?? { needed: 1, votes: [], selfApproval: true };
+  const people = needed > 1 || !selfApproval;
+  const mine = approve?.enabled === true;
   const requestedAt = facts.approval?.requestedAt ?? facts.createdAt;
   return (
-    <section aria-label="Approval requested" className="relative overflow-hidden rounded-xl bg-warning-soft p-5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--warning)_35%,transparent)]">
+    <section aria-label="Approval requested" className="relative overflow-hidden rounded-xl bg-warning-soft p-4 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--warning)_35%,transparent)]">
       <div className="flex items-start gap-3.5">
         <div className="min-w-0 space-y-1.5 text-[13px] leading-6">
-          <p className="text-[15px] font-semibold text-fg">Waiting for your decision</p>
+          <p className="text-[15px] font-semibold text-fg">{mine ? "Waiting for your decision" : "Waiting for an approval"}</p>
           <p className="text-fg">
             {facts.actor ?? "Somebody"} asked <RelativeTime at={requestedAt} /> to deploy <V value={facts.version} /> to {env}
             {facts.previousVersion ? (
@@ -107,9 +110,15 @@ export function ApprovalBlock({ facts, env }: { facts: Facts; env: string }) {
             ) : null}
             .
           </p>
+          {people && (
+            <p className="text-fg">
+              {needed > 1 ? `${votes.length} of ${needed} approvals so far` : "It takes the approval of somebody else"}
+              {votes.length > 0 && `: ${votes.map((v) => v.by).join(", ")}`}.{approve && !approve.enabled && approve.note ? ` ${approve.note}` : ""}
+            </p>
+          )}
           <p className="text-muted">
-            {facts.previousVersion ? <>{shortRef(facts.previousVersion)} keeps serving until you approve. </> : "Nothing serves until you approve. "}
-            Approving starts it and switches traffic once it is healthy; rejecting cancels it and changes nothing.
+            {facts.previousVersion ? <>{shortRef(facts.previousVersion)} keeps serving until then. </> : "Nothing serves until then. "}
+            {needed > 1 ? "The last approval" : "Approving"} starts it and switches traffic once it is healthy; rejecting cancels it and changes nothing.
           </p>
         </div>
       </div>
@@ -173,7 +182,7 @@ export function DeploymentFacts({ facts, repoHref }: { facts: Facts; repoHref?: 
       {decision && (
         <Row label="Approval">
           {decision}
-          {facts.approval?.decidedBy ? ` by ${facts.approval.decidedBy}` : ""}
+          {decision === "approved" && facts.approval && facts.approval.votes.length > 1 ? ` by ${facts.approval.votes.map((v) => v.by).join(", ")}` : facts.approval?.decidedBy ? ` by ${facts.approval.decidedBy}` : ""}
         </Row>
       )}
       {facts.changeId && (

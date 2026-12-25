@@ -2,7 +2,7 @@ import { servicesOf, type ServerSnapshot } from "@/lib/fleet-cache-core";
 import { canRunServices } from "@/lib/machine-core";
 
 // The numbers of the Overview's tiles, from what the servers said: how many services serve, what was deployed over the last
-// day hour by hour, and what failed. Pure. A server that does not answer adds nothing it last said to "the last 24 hours".
+// day hour by hour. Pure. A server that does not answer adds nothing it last said to "the last 24 hours".
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -13,8 +13,6 @@ export interface OverviewStats {
   services: { total: number; live: number; down: number; trouble: number };
   /** The deployments created over the last 24 hours, by hour, oldest first. */
   deployments: { total: number; failed: number; hours: { count: number; failed: number; from: number }[] };
-  /** Failed deployments and failed job runs over the last 24 hours. */
-  failures: { total: number; deployments: number; jobs: number };
 }
 
 export function overviewStats(snapshots: readonly Pick<ServerSnapshot, "server" | "reach" | "projects" | "deployments">[], now: number): OverviewStats {
@@ -27,7 +25,6 @@ export function overviewStats(snapshots: readonly Pick<ServerSnapshot, "server" 
   const hours = Array.from({ length: 24 }, (_, i) => ({ count: 0, failed: 0, from: start + i * HOUR }));
   let total = 0;
   let failed = 0;
-  let jobs = 0;
   for (const s of up) {
     for (const d of s.deployments) {
       const at = Date.parse(d.created_at);
@@ -41,10 +38,6 @@ export function overviewStats(snapshots: readonly Pick<ServerSnapshot, "server" 
         slot.failed++;
       }
     }
-    for (const svc of servicesOf(s)) {
-      const run = svc.job?.last_run;
-      if (run?.status === "failed" && Date.parse(run.started_at) >= since) jobs++;
-    }
   }
   return {
     servers: { total: runners.length, answering: runners.filter((s) => s.reach === "up").length },
@@ -55,6 +48,5 @@ export function overviewStats(snapshots: readonly Pick<ServerSnapshot, "server" 
       trouble: services.filter((s) => s.state === "degraded" || s.state === "blocked" || s.state === "stale").length,
     },
     deployments: { total, failed, hours },
-    failures: { total: failed + jobs, deployments: failed, jobs },
   };
 }

@@ -73,6 +73,8 @@ export interface ApiToken {
   scope: ApiScope;
   /** Server ids the token is limited to; null = every server. */
   servers: string[] | null;
+  /** Names of the projects the token is limited to; null = every project. */
+  projects: string[] | null;
   createdAt: number;
   expiresAt: number;
   lastUsedAt: number | null;
@@ -104,6 +106,8 @@ export interface NewTokenInput {
   scope: string;
   /** null or empty = every server. */
   servers: string[] | null;
+  /** null or empty = every project. */
+  projects: string[] | null;
   days: number;
 }
 
@@ -111,8 +115,12 @@ export interface NewTokenValues {
   name: string;
   scope: ApiScope;
   servers: string[] | null;
+  projects: string[] | null;
   days: number;
 }
+
+/** A project's name, as the agent accepts it. */
+const PROJECT = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** The validated values, or the message to show. Server ids are checked against the registry by the caller. */
 export function validateNewToken(input: NewTokenInput): { ok: true; values: NewTokenValues } | { ok: false; error: string } {
@@ -124,5 +132,9 @@ export function validateNewToken(input: NewTokenInput): { ok: true; values: NewT
     return { ok: false, error: `The expiry must be a whole number of days between 1 and ${MAX_EXPIRY_DAYS}.` };
   }
   const servers = input.servers === null || input.servers.length === 0 ? null : [...new Set(input.servers)];
-  return { ok: true, values: { name, scope: input.scope, servers, days: input.days } };
+  const projects = input.projects === null || input.projects.length === 0 ? null : [...new Set(input.projects)];
+  if (projects?.some((p) => !PROJECT.test(p))) return { ok: false, error: "One of the projects is not the name of a project." };
+  // What a project's file may say reaches further than the project: volumes, networks, the connections of the server.
+  if (projects && input.scope === "config") return { ok: false, error: "A token limited to some projects can read or deploy: editing configuration needs every project." };
+  return { ok: true, values: { name, scope: input.scope, servers, projects, days: input.days } };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RestoreTest } from "@/contract/types";
+import { formatBytes } from "@/lib/format";
 import { keyProofView, readinessToast, restoreRows, TEST_GIVE_UP_MS, TEST_POLL_MS, testProgress, VERDICT_RULE } from "@/lib/readiness-run-core";
 
 const test = (over: Partial<RestoreTest> = {}): RestoreTest => ({
@@ -43,6 +44,21 @@ describe("the rows of a restore test", () => {
       { table: "users", backup: "1,234", live: "1,300" },
       { table: "a_only_backup", backup: "2", live: "not there" },
       { table: "z_only_now", backup: "not there", live: "3" },
+    ]);
+  });
+
+  it("shows the files and their size for a volume, which has no table", () => {
+    expect(
+      restoreRows(
+        [
+          { name: "files", backup_rows: 1200, live_rows: 1300 },
+          { name: "bytes", backup_rows: 2_000_000, live_rows: null },
+        ],
+        "volume",
+      ),
+    ).toEqual([
+      { table: "Files", backup: "1,200", live: "1,300" },
+      { table: "Size", backup: formatBytes(2_000_000), live: "not there" },
     ]);
   });
 

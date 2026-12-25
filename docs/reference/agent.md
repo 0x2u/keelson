@@ -15,6 +15,7 @@ The agent is a single static Go binary, `keelson-agent`, that runs on every mana
 | `keelson-agent connect [CONNECTION-STRING]` | Connect a computer to a dashboard as a build machine; no port is opened ([relay](./relay.md)). |
 | `keelson-agent ps [-a]`, `logs [-f] [-n N] NAME`, `stats NAME` | Local CLI over the Docker engine; no token needed. |
 | `keelson-agent install`, `enroll-code`, `uninstall` | Set the agent up on a server, pair it with a dashboard, remove it ([Servers](./servers.md)). |
+| `keelson-agent sync-host` | (root; started by systemd units) After a [credential rotation](./servers.md#rotating-a-servers-credentials), write the new token, deploy secret and connection credential to `/etc/keelson`; [renew the server certificate](./servers.md#certificate-renewal) when it ends within 90 days. Safe to run by hand. |
 | `keelson-agent apply-update` | (root; started by a systemd unit, not by hand) Install the binary the agent received from the dashboard ([Updating from the dashboard](#updating-from-the-dashboard)). |
 | `keelson-agent version` | Print the version. |
 
@@ -65,7 +66,7 @@ The systemd unit `install` writes has `TimeoutStopSec=180` because the agent's o
 
 ### The data directory
 
-`--data-dir` holds `agent.db` (deployments and their events, what serves, environments, the audit log, configuration versions, replay protection and idempotency records, availability, stats), a daily copy of it under `snapshots/`, `agent.lock`, the write-only secrets and connection secrets (`secrets/` and `connections/`, files of mode `0600`), backups and staging directories. [Deployments](./deployments.md) describes what is kept and for how long (`platform.retention`).
+`--data-dir` holds `agent.db` (deployments and their events, what serves, environments, the audit log, configuration versions, replay protection and idempotency records, availability, stats), a daily copy of it under `snapshots/`, `agent.lock`, the write-only secrets and connection secrets (`secrets/` and `connections/`, files of mode `0600`), `credentials.json` (mode `0600`, after a [rotation](./servers.md#rotating-a-servers-credentials): the values in force, which win over the files the agent was started with; damaged, the agent does not start), backups and staging directories. [Deployments](./deployments.md) describes what is kept and for how long (`platform.retention`).
 
 The `update/` directory under it belongs to the agent's account and holds what an [update from the dashboard](#updating-from-the-dashboard) passes to the host: `agent.new` (the received binary), `request.json`, `status.json` and `update.log`.
 

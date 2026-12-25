@@ -1,0 +1,465 @@
+{
+  "uid": "keelson-delivery",
+  "title": "Keelson: delivery",
+  "description": "How often deployments happen, how often they fail, how long they take and how long outages last.",
+  "tags": [
+    "keelson"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "prometheus"
+      },
+      {
+        "name": "server",
+        "label": "Server",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(keelson_agent_info, server)",
+          "refId": "server"
+        },
+        "definition": "label_values(keelson_agent_info, server)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "project",
+        "label": "Project",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(keelson_service_enabled{server=~\"$server\"}, project)",
+          "refId": "project"
+        },
+        "definition": "label_values(keelson_service_enabled{server=~\"$server\"}, project)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(keelson_service_enabled{server=~\"$server\", project=~\"$project\"}, service)",
+          "refId": "service"
+        },
+        "definition": "label_values(keelson_service_enabled{server=~\"$server\", project=~\"$project\"}, service)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Last 30 days, per server",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Successful deployments a day",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "keelson_delivery_deploys_per_day{server=~\"$server\"}",
+          "legendFormat": "{{server}}"
+        }
+      ],
+      "description": "Over the whole server: the project and service variables do not apply."
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Change failure ratio",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "keelson_delivery_change_failure_ratio{server=~\"$server\"}",
+          "legendFormat": "{{server}}"
+        }
+      ],
+      "description": "Over the whole server: the project and service variables do not apply."
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Time to restore, median",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "keelson_delivery_restore_seconds{server=~\"$server\", quantile=\"0.5\"}",
+          "legendFormat": "{{server}}"
+        }
+      ],
+      "description": "Over the whole server: the project and service variables do not apply."
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Lead time, median",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "keelson_delivery_lead_time_seconds{server=~\"$server\", quantile=\"0.5\"}",
+          "legendFormat": "{{server}}"
+        }
+      ],
+      "description": "Commit to production, over the deployments whose commit time is known. Over the whole server: the project and service variables do not apply."
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Deployments of the window by outcome",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "keelson_delivery_deployments{server=~\"$server\"}",
+          "legendFormat": "{{server}} {{status}}"
+        }
+      ],
+      "description": "Over the whole server: the project and service variables do not apply."
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Outages of the window",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "keelson_delivery_incidents{server=~\"$server\"}",
+          "legendFormat": "{{server}}"
+        }
+      ],
+      "description": "Over the whole server: the project and service variables do not apply."
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Deployments as they happen",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Deployments a day by outcome",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "sum by (server, status) (increase(keelson_deployment_duration_seconds_count{server=~\"$server\"}[1d]))",
+          "legendFormat": "{{server}} {{status}}"
+        }
+      ],
+      "description": "Over the whole server: the project and service variables do not apply."
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Deployment duration, 50th and 95th percentile (last day)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (server, le) (increase(keelson_deployment_duration_seconds_bucket{server=~\"$server\"}[1d])))",
+          "legendFormat": "{{server}} p50"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (server, le) (increase(keelson_deployment_duration_seconds_bucket{server=~\"$server\"}[1d])))",
+          "legendFormat": "{{server}} p95"
+        }
+      ],
+      "description": "Over the whole server: the project and service variables do not apply."
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Services: last finished deployment",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Failed",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Succeeded",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "keelson_service_last_deployment_success{server=~\"$server\", project=~\"$project\", service=~\"$service\"}",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "instance": true,
+              "kind": true,
+              "job": true
+            },
+            "indexByName": {
+              "server": 0,
+              "project": 1,
+              "environment": 2,
+              "service": 3,
+              "Value": 4
+            },
+            "renameByName": {
+              "Value": "Last deployment"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

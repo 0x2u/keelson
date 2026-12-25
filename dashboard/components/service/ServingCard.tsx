@@ -1,5 +1,6 @@
 import { ArrowUpRightIcon } from "lucide-react";
 import Link from "next/link";
+import { gateWords } from "@/lib/approval-core";
 import type { ReactNode } from "react";
 import { BackupBadge, JobBadge } from "@/components/kit/status";
 import { VersionTag } from "@/components/kit/version";
@@ -34,7 +35,7 @@ export function ServingCard({ service, probe, serverId, usage }: { service: Serv
   return (
     <div className="grid gap-4">
       {facts && (
-        <Card className="px-5 py-4">
+        <Card className="px-4 py-4">
           <Facts columns={4}>
             {service.hosts.length > 0 && (
               <Fact label="Address">
@@ -72,7 +73,7 @@ export function ServingCard({ service, probe, serverId, usage }: { service: Serv
                 <VersionTag image={service.previous_version} />
               </Fact>
             )}
-            {service.gate === "manual" && <Fact label="Gate">A deployment waits for an approval</Fact>}
+            {service.gate === "manual" && <Fact label="Gate">A deployment waits for {gateWords(service)}</Fact>}
             {service.build_on && <Fact label="Built on">{service.build_on}</Fact>}
           </Facts>
         </Card>
@@ -97,7 +98,7 @@ function JobCard({ service, serverId }: { service: ServiceView; serverId: string
           </Link>
         }
       />
-      <div className="px-5 pb-5">
+      <div className="px-4 pb-5">
         <Facts columns={4}>
           {job.schedule && (
             <Fact label="Cron">
@@ -139,7 +140,7 @@ function DatabaseCard({ service, serverId }: { service: ServiceView; serverId: s
           </Link>
         }
       />
-      <div className="px-5 pb-5">
+      <div className="px-4 pb-5">
         <Facts columns={4}>
           <Fact label="Address">{address ? <Code className="break-all">{address}</Code> : "Internal"}</Fact>
           <Fact label="Backups" hint={backups ? retentionText(backups) : undefined}>

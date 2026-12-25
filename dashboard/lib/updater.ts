@@ -21,7 +21,7 @@ const READ_MAX = 8192;
 export function readText(name: string): string | null {
   let fd: number | null = null;
   try {
-    fd = openSync(path.join(runDir(), name), "r");
+    fd = openSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ runDir(), name), "r");
     const buffer = Buffer.alloc(READ_MAX);
     const n = readSync(fd, buffer, 0, READ_MAX, 0);
     return n === READ_MAX ? null : buffer.toString("utf8", 0, n);
@@ -52,7 +52,7 @@ export function writeRunFile(name: string, content: string): void {
   try {
     writeFileSync(tmp, content, { mode: 0o644, flag: "wx" });
     chmodSync(tmp, 0o644); // the process umask must not narrow it: the host reads it as another user
-    renameSync(tmp, path.join(dir, name));
+    renameSync(tmp, /*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ dir, name));
   } catch (err) {
     rmSync(tmp, { force: true });
     throw err;

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/model"
@@ -61,11 +62,6 @@ func (e *Engine) activator(in Instance) (Activator, error) {
 	return a, nil
 }
 
-// gated says a deployment of the instance waits for an approval.
-func gated(in Instance) bool {
-	return in.Env.Gate == "manual" || in.Common().Gate == "manual"
-}
-
 // Deploy asks for a deployment of a service. It returns once the deployment is recorded: id is its identifier and done
 // closes when it has reached its final status. The deployment runs in the background, independent of the caller's
 // context: a dropped HTTP connection must not abort a half-finished swap. It runs at once when nothing else of the
@@ -113,6 +109,11 @@ func (e *Engine) start(ctx context.Context, in Instance, req Request, res *Resol
 	if req.Trigger == "" {
 		req.Trigger = "api"
 	}
+	if ct := in.Container(); ct != nil && fromRegistry(in) {
+		if detail.Follows, err = e.follows(ctx, in, req); err != nil {
+			return "", nil, err
+		}
+	}
 	raw, err := json.Marshal(detail)
 	if err != nil {
 		return "", nil, err
@@ -132,17 +133,21 @@ func (e *Engine) start(ctx context.Context, in Instance, req Request, res *Resol
 	e.mu.Unlock()
 	e.publish(apitypes.EventDeploymentCreated, dep)
 
-	if gated(in) && !in.BuildOnly && req.Trigger != TriggerRollback {
-		if err := e.st.RequestApproval(ctx, dep.ID, e.now()); err != nil {
+	if gate, gated := model.ApprovalsOf(in.Common(), in.Env); gated && !in.BuildOnly && req.Trigger != TriggerRollback {
+		if err := e.st.RequestApproval(ctx, dep.ID, gate, e.now()); err != nil {
 			e.finishCancelled(dep.ID, "the approval could not be requested: "+err.Error())
 			return "", nil, err
 		}
-		e.event(dep.ID, "info", "waiting for an approval")
+		e.event(dep.ID, "info", "waiting for %s", approvalsText(gate.Needed))
 		e.publishMoved(dep.ID)
-		e.emitPendingApproval(in, dep)
+		e.emitPendingApproval(dep, gate)
 		return dep.ID, done, nil
 	}
-	if err := e.enqueue(in, dep.ID); err != nil {
+	enqueue := e.enqueue
+	if req.Trigger == TriggerImageUpdate {
+		enqueue = e.enqueueIdle
+	}
+	if err := enqueue(in, dep.ID); err != nil {
 		e.finishCancelled(dep.ID, err.Error())
 		return "", nil, err
 	}
@@ -172,9 +177,15 @@ func (e *Engine) Rollback(ctx context.Context, ref model.Ref, actor string) (id 
 		return "", nil, err
 	}
 	var candidates []string
-	for _, p := range past {
-		if p.Version != sv.Version && !slices.Contains(candidates, p.Version) {
-			candidates = append(candidates, p.Version)
+	if fromRegistry(in) {
+		if candidates, err = e.imageTargets(ctx, ref, sv.Version, past); err != nil {
+			return "", nil, err
+		}
+	} else {
+		for _, p := range past {
+			if p.Version != sv.Version && !slices.Contains(candidates, p.Version) {
+				candidates = append(candidates, p.Version)
+			}
 		}
 	}
 	version, err := a.Previous(ctx, in, candidates)
@@ -185,6 +196,77 @@ func (e *Engine) Rollback(ctx context.Context, ref model.Ref, actor string) (id 
 		return "", nil, ErrNoRollbackTarget
 	}
 	return e.start(ctx, in, Request{Version: version, Trigger: TriggerRollback, Actor: actor}, nil, Detail{})
+}
+
+// follows is Detail.Follows of a deployment that is asked for (see Resolve).
+func (e *Engine) follows(ctx context.Context, in Instance, req Request) (string, error) {
+	switch {
+	case req.Trigger == TriggerImageUpdate || req.Trigger == TriggerRollback || req.Trigger == TriggerRetry:
+	// Somebody chose a version: the file's tag is taken again the next time none is named.
+	case req.Trigger == TriggerPromotion || req.Version != "" || req.Tag != "" || req.Digest != "" || req.SHA != "":
+		return "", nil
+	}
+	s, err := e.served(ctx, in.Ref)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, fileTag := repository(in); req.Trigger == TriggerImageUpdate && s.tag == fileTag {
+		return fileTag, nil
+	}
+	return s.detail.Follows, nil
+}
+
+// imageTargets are the versions a rollback of an image pulled from a registry may go to, the newest first. A tag can be
+// moved: once the history shows that one named two images (or what serves was deployed by digest), a version is asked
+// for by the digest it ran as, so that going back is going back.
+func (e *Engine) imageTargets(ctx context.Context, ref model.Ref, serving string, past []store.Deployment) ([]string, error) {
+	var servingDigest string
+	switch s, err := e.served(ctx, ref); {
+	case err == nil && s.state.Version == serving && !s.detail.Built:
+		servingDigest = s.digest
+	case err != nil && !errors.Is(err, store.ErrNotFound):
+		return nil, err
+	}
+	digests, moved := map[string]string{}, map[string]bool{}
+	note := func(version, digest string) {
+		if digest == "" {
+			return
+		}
+		name, _, _ := strings.Cut(version, "@")
+		if d, ok := digests[name]; ok && d != digest {
+			moved[name] = true
+		}
+		digests[name] = digest
+	}
+	note(serving, servingDigest)
+	for _, p := range past {
+		note(p.Version, deploymentDigest(p))
+	}
+	exact := func(version, digest string) string {
+		if digest == "" || strings.Contains(version, "@") || imageTag(version) == "" {
+			return version
+		}
+		return version + "@" + digest
+	}
+	pinned := strings.Contains(serving, "@") && imageTag(serving) != ""
+	var out []string
+	for _, p := range past {
+		digest, version := deploymentDigest(p), p.Version
+		same := version == serving && (digest == "" || servingDigest == "" || digest == servingDigest)
+		if same || exact(version, digest) == exact(serving, servingDigest) {
+			continue
+		}
+		if name, _, _ := strings.Cut(version, "@"); pinned || moved[name] {
+			version = exact(version, digest)
+		}
+		if !slices.Contains(out, version) {
+			out = append(out, version)
+		}
+	}
+	return out, nil
 }
 
 // Promote deploys what serves in the environment of from to the environment toEnv of the same service, with the same

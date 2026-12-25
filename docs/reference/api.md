@@ -112,8 +112,8 @@ A stream answers `text/event-stream`. Each frame is `event: <name>`, `data: <JSO
 
 | Stream | Events | Data |
 |---|---|---|
-| `GET /v2/services/{ref}/logs?tail=&since=&stream=` | `log`, then `end` or `error` | `{time, stream: "stdout"\|"stderr", line}`. `tail` defaults to 200 lines. |
-| `GET /v2/services/{ref}/stats/stream` | `stats`, then `end` or `error` | `{time, cpu_percent, mem_usage, mem_limit, mem_percent, net_rx_bytes, net_tx_bytes, pids}`, one a second. |
+| `GET /v2/services/{ref}/logs?tail=&since=&stream=&replica=` | `log`, then `end` or `error` | `{time, stream: "stdout"\|"stderr", line}`. `tail` defaults to 200 lines. For a service with replicas, the lines of all of them in the order they were written, each with its `replica`; `replica=` keeps one. |
+| `GET /v2/services/{ref}/stats/stream` | `stats`, then `end` or `error` | `{time, cpu_percent, mem_usage, mem_limit, mem_percent, net_rx_bytes, net_tx_bytes, pids}`, one a second. The sum of its replicas for a service that has several; `?replica=` reads one. |
 | `GET /v2/deployments/{id}/events?after=` | `event`, then `end` when the deployment is over, or `error` | `{seq, time, level, message, step}`. Replays from the first line (or after `after`), then follows. |
 | `GET /v2/events?after=&project=&service=&env=` | one per event below | `{seq, time, type, project, service, env, deployment_id, data}` |
 
@@ -167,16 +167,21 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 | `GET /v2/health` | public | Liveness probe: `{"ok": true}`. |
 | `GET /v2/info` | read | Name, version, API (`v2`), schema, `read_only`, labels, the hash of the server file, `last_event_seq`. |
 | `GET /v2/system` | read | The machine, the engine, the build capacity and queue, what the agent keeps. |
-| `GET /v2/system/health` | read | The machine's own condition, read only, each check with a category (`exposure`, `containers`, `system`, `resources`) and a status (`ok`, `info`, `warn`, `critical`, `unknown`): ports Docker publishes past the firewall, databases and control ports on a public address, UDP amplifiers, other open ports, containers that can take over the machine, updates and a restart waiting, SSH, the firewall, disk, memory. What the agent may not read answers `unknown`. Kept a few minutes. |
-| `GET /v2/system/disk` | read | The engine's accounting of its disk: images, containers, volumes, build cache. |
+| `GET /v2/system/health` | read | The machine's own condition, read only, each check with a category (`exposure`, `containers`, `system`, `resources`) and a status (`ok`, `info`, `warn`, `critical`, `unknown`): ports Docker publishes past the firewall, databases and control ports on a public address, UDP amplifiers, other open ports, containers that can take over the machine, pending package updates and a restart waiting (looked at in the background every few hours: `unknown` until the first look, and when the package lists are over a week old), SSH, the firewall, disk, memory. What the agent may not read answers `unknown`. Kept a few minutes. |
+| `GET /v2/system/disk` | read | The engine's accounting of its disk: images, containers, volumes, build cache. `cleanup` lists the images a clean up may remove; an agent that cannot clean up leaves it out. |
+| `POST /v2/system/cleanup` | signed | `{images, build_cache}`: removes those of the named images that are still unused (of those in `cleanup`) and, with `build_cache`, the build cache not in use. Never a volume. Answers `{images, image_bytes, build_cache_bytes, error}`; `409` while a build runs. |
 | `GET /v2/system/image-updates` | read | The images of the running containers and what their registries have now: `{enabled, every_seconds, items}`, an item being `{id, image, used_by, untracked, checked_at, error, rebuilt, newer, major}`. `untracked` is `pinned` or `unlisted` for an image no update is looked for. `enabled` is false without `platform.image_updates`. |
-| `GET /v2/system/images` | read | The images of the running containers and how many known vulnerabilities each has: `{enabled, every_seconds, scanner, database_at, problem, items}`, an item being `{id, image, used_by, scanned_at, error, os, found, fixable}` with `found` and `fixable` counted by severity. `enabled` is false without `platform.image_scan`. |
-| `GET /v2/system/images/{id}` | read | One of them with its vulnerabilities, the most severe first and at most 2000: `{id, severity, package, installed, fixed, title, path, url}`. |
-| `GET /v2/system/history?range=` | read | The host's load, memory and disk over time (`range` 24h, 7d or 30d). |
+| `GET /v2/system/images` | read | The images of the running containers and how many known vulnerabilities each has: `{enabled, every_seconds, scanner, database_at, problem, items}`, an item being `{id, image, used_by, scanned_at, error, os, found, fixable, accepted_fixable}` with `found`, `fixable` and `accepted_fixable` (those of `fixable` that every service running the image accepts) counted by severity. `enabled` is false without `platform.image_scan`. |
+| `GET /v2/system/images/{id}` | read | One of them with its vulnerabilities, the most severe first and at most 2000: `{id, severity, package, installed, fixed, title, path, url, accepted, acceptances}`; `acceptances` lists the services that accept it (`{project, service, env, reason, until}`), and `accepted` is true when every service running the image does. |
+| `GET /v2/system/history?range=` | read | The host's load, memory and disk over time (`range` 24h, 7d or 30d), and `disk_forecast`: when the disk is full if it keeps filling as it did over the last week. |
 | `GET /v2/capabilities` | read | The capabilities (implemented and reserved) and the connection types. |
 | `GET /v2/metrics` | read | Prometheus metrics ([Metrics](./metrics.md)). |
 | `GET /v2/events` | read | The server's event stream (SSE, resumes with `Last-Event-ID`). |
 | `POST /v2/enroll` | public | Redeem a one-time enrolment code for a dashboard's credentials. |
+| `GET /v2/server/backups`, `POST /v2/server/backups` | read, signed | The backups of [the server itself](./databases.md#the-server-itself): schedule, last run, what the destinations hold. Back it up now (answers when it ended; `ok: false` says why it failed). |
+| `PUT /v2/server/dashboard-backup?name=&sha256=&keep=` | signed | Keep a copy of a dashboard's own data: the raw body (gzip, 256 MiB at most) is checked against `sha256`, encrypted to the keys of `platform.backups` and stored in its destinations; the newest `keep` of that `name` stay. Like an artifact, the body is not covered by the signature: its digest is. |
+| `POST /v2/server/backups/restore` | signed | `{backup, identity, apply?}`: say what a backup of a server holds and what restoring it here changes; with `apply`, restore it. |
+| `GET /v2/server/credentials`, `POST /v2/server/credentials/rotation`, `.../{id}/confirm`, `DELETE .../{id}` | read, signed | [Rotate the server's credentials](./servers.md#rotating-a-servers-credentials). `GET /v2/info` reports the end of the server certificate and of its authority in `certificates`. |
 
 ### Projects and configuration
 
@@ -184,6 +189,7 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 |---|---|---|
 | `GET /v2/projects` | read | The projects of this server. |
 | `GET /v2/projects/{project}` | read | One project: source, environments, services, routes, notifications, issues. |
+| `GET /v2/projects/{project}/review` | read | `{items: [{rule, severity, service, envs, title, detail, fix}]}`: what is [missing or risky](../dashboard.md#the-review-of-a-project) in the way the project runs, the warnings first. |
 | `GET /v2/projects/{project}/config` | read | The project's file, with its hash. |
 | `PUT /v2/projects/{project}/config` | signed | Replace the project's file (or create it without a `base_hash`). |
 | `PATCH /v2/projects/{project}/config` | signed | Edit the project's file by a list of operations, comments kept. |
@@ -207,6 +213,7 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 | `GET /v2/projects/{project}/services?env=&kind=` | read | The services of a project, one per environment. |
 | `GET /v2/services/{ref}` | read | One service of an environment: computed state, what serves, what is stale, its last deployment. |
 | `GET /v2/services/{ref}/logs` | read | The container's log (SSE). |
+| `GET /v2/services/{ref}/logs/search?q=&level=&stream=&since=&until=&limit=` | read | The lines that match in the log of the container that serves and in every past one, newest first: `{lines: [{time, stream, line, level, log}], logs, of, more}`. `level` (`debug`, `info`, `warn`, `error`) keeps the lines that say they are at least that serious; `log` is the id of the past log a line is in. `limit` is 500 by default, 2000 at most; `more` says that older lines may match. |
 | `GET /v2/services/{ref}/logs/past` | read | The logs of the containers that are gone, newest first: `{id, container, version, deployment_id, ended_at, from, to, lines, bytes, truncated}`. |
 | `GET /v2/services/{ref}/logs/past/{id}?q=&stream=&limit=` | read | The newest lines of one past log that contain `q` (whatever the case), oldest first, with `matched`, how many do in all. `limit` is 1000 by default, 5000 at most. |
 | `GET /v2/services/{ref}/stats?range=` | read | The recorded resource history. |
@@ -223,7 +230,7 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 | `GET /v2/deployments/{id}/events?after=` | read | The log of a deployment (SSE). |
 | `POST /v2/services/{ref}/deployments` | signed | Deploy a version. Body: at most one of `version`, `tag`, `digest`, `sha` (none means what the file names), plus `branch`, `trigger`, `change_id`, `committed_at`, and with `sha` a `source` (`{url, token}`, or `{url, public: true}` with no token for a public repository: the archive of the commit, see [Builds](./builds.md#where-the-source-comes-from)). Answers `202`. |
 | `POST /v2/deployments/{id}/cancel` | signed | Cancel a pending or running deployment. |
-| `POST /v2/deployments/{id}/approve` | signed | Approve a deployment behind a manual gate (`{"comment"}`). |
+| `POST /v2/deployments/{id}/approve` | signed | Approve a deployment behind a manual gate (`{"comment"}`). It stays `pending` until the gate has all its `approvals`; `409` for a second approval by the same person, or by who asked where the gate refuses it. |
 | `POST /v2/deployments/{id}/reject` | signed | Reject one. |
 | `POST /v2/deployments/{id}/retry` | signed | Deploy the same version again as a new deployment. |
 | `POST /v2/services/{ref}/rollback` | signed | Roll back to the version served before the last deployment. |
@@ -279,7 +286,7 @@ The age identity of a restore travels in the request, is held in memory and is n
 | `PUT /v2/connections/{type}/{name}` | signed | Write the secret fields of a connection (write-only). |
 | `DELETE /v2/connections/{type}/{name}` | signed | Delete the secret half; refused while a service uses it. |
 | `GET /v2/connections/{type}/{name}/fingerprint` | read | A keyed hash of the connection's secrets, to compare servers. |
-| `POST /v2/connections/{type}/{name}/test` | signed | Probe the connection (a Telegram `getMe`, for one) without changing anything. |
+| `POST /v2/connections/{type}/{name}/test` | signed | Test the connection without changing it: a `telegram`, `slack_webhook` or `smtp` one sends a test message. |
 
 A scope is written `server`, `project:shop`, `env:shop/@staging`, `service:shop/web@staging`, `preview:shop/@previews` (every environment generated from that template) or `build:shop/web@production` (build variables, which are not secrets). Values appear only in the request that sets them. See [Environment](./environment.md) and [Connections](./connections.md).
 
@@ -301,6 +308,7 @@ See [Proxy](./proxy.md).
 | Route | Auth | Summary |
 |---|---|---|
 | `GET /v2/notifications/history` | read | The notifications raised and how their delivery ended, newest first. |
+| `POST /v2/notifications/server` | signed | Tell this server's channels that another one, `{server, state, since}`, stopped answering (`unreachable`) or answers again (`recovered`). Answers `{channels}`, those the message goes to: none when this server does not send the event. |
 | `POST /v2/notifications/test` | signed | Send a test notification on every channel. |
 | `GET /v2/audit?project=&actor=&since=` | read | The audit log: every write the agent acted on, newest first. |
 | `GET /v2/delivery?project=&service=&env=&days=` | read | Delivery performance ([Delivery](./delivery.md)). |
@@ -318,7 +326,7 @@ This is how one machine hands a build to the server that runs it ([Builds](./bui
 
 The dashboard serves its own REST API under `/api/v1` for scripts and the [MCP server](../mcp.md). It is not the agent's `/v2`: it adds a token model, an audit trail and a view across servers.
 
-**Tokens.** `Authorization: Bearer kst_...` (`kst_` and 43 characters). Tokens are created in the dashboard, shown once, stored only as a SHA-256, and have a name, an expiry (30 days by default, 365 at most), optionally a list of servers, and a **scope**; each scope includes the ones before it:
+**Tokens.** `Authorization: Bearer kst_...` (`kst_` and 43 characters). Tokens are created in the dashboard, shown once, stored only as a SHA-256, and have a name, an expiry (30 days by default, 365 at most), optionally a list of servers and of projects, and a **scope**; each scope includes the ones before it:
 
 | Scope | Allows |
 |---|---|
@@ -327,6 +335,8 @@ The dashboard serves its own REST API under `/api/v1` for scripts and the [MCP s
 | `config` | Deploy, plus editing the server's and projects' files (and restoring a version), deleting a project, adopting a container, secrets, cloning and rotating a database's password. |
 
 A missing, malformed, unknown, revoked or expired token is one `401`; a valid token that may not do this is `403` (audited, with the reason); a client that failed too often gets `429` with `Retry-After`. A token limited to some servers cannot read `/api/v1/audit`.
+
+A `read` or `deploy` token can also be limited to some **projects**: the one to give a CI job. It calls what is about its projects (`services/{ref}`, `projects/{project}`, `deployments/{id}`, `deployments?project=`) and gets the rest without them (`GET /api/v1/servers/{server}` leaves out the machine, its proxy and its other containers). What is about the server (its files, secrets, connections, system) is `403`, and so is a clone, which reads another database. A deployment of another project is `404`.
 
 **Routes.** Everything about one server is `/api/v1/servers/{server}/...`, where `{server}` is the id from `GET /api/v1/servers`:
 
@@ -345,7 +355,7 @@ Across servers, read from the dashboard's own copy of what the agents say, with 
 | `GET /api/v1/projects` | read | `{projects, unreachable}`: the same project grouped across servers. |
 | `GET /api/v1/deployments?project=&service=&env=&status=&limit=` | read | `{deployments, unreachable}`: the latest deployments of all visible servers, newest first, each with its `server`. `limit` 1 to 200, default 50. |
 | `GET /api/v1/audit?limit=` | read | The dashboard's own audit log (1 to 200 entries). |
-| `GET /api/v1/handoffs?server=&project=&service=&env=&status=&limit=` | read | `{handoffs}`: the builds the dashboard handed to another server (`build.on`), newest first, those of the servers the token may see. `status` is `building`, `transferring`, `deploying`, `done`, `failed` or `cancelled`; `limit` 1 to 200, default 50. |
+| `GET /api/v1/handoffs?server=&project=&service=&env=&status=&limit=` | read | `{handoffs}`: the builds the dashboard handed to another server (`build.on`), newest first, those of the servers the token may see. `status` is `waiting`, `building`, `transferring`, `deploying`, `done`, `failed` or `cancelled`; `limit` 1 to 200, default 50. |
 | `GET /api/v1/handoffs/{id}` | read | One handoff, or `404`. |
 
 **A commit of a service that builds on another server.** `POST /api/v1/servers/{server}/services/{ref}/deployments` with `{"sha": ...}` for a service whose project file says `build.on: <builder>` is not forwarded to `{server}`. The dashboard checks the builder, starts the build there and answers **`202`** with a handoff, not a deployment (a `version`, `tag` or `digest` is a plain deployment, answered `200`):
@@ -366,9 +376,9 @@ Across servers, read from the dashboard's own copy of what the agents say, with 
 }
 ```
 
-`builder.deployment_id` is a deployment of the **builder** (`GET /api/v1/servers/{builder}/deployments/{id}` and its `/events` give the log). `status` goes `building` → `transferring` (the image crosses, checked by its SHA-256) → `deploying` (the serving agent is asked) → `done`, which means the serving agent has the deployment: `serving.deployment_id` appears then, with `version` (the image reference), and from there that deployment is the one to follow. `failed` carries `error`, which says what went wrong and what still serves; `cancelled` and `failed` never touched the serving server's running version. The request is refused before anything is done (`409`, or `503` when the builder does not answer) when the builder is not registered with a deploy secret, is read-only or cannot build, and `409` when a handoff of that service is already running. The same `Idempotency-Key` gives back the handoff it began. A handoff is not an agent object: it is the dashboard's own record, kept across restarts (the last 200 are kept).
+`builder.deployment_id` is a deployment of the **builder** (`GET /api/v1/servers/{builder}/deployments/{id}` and its `/events` give the log). A commit asked for while another of the same service is being built is `waiting`, with no `builder.deployment_id` yet: it is built when that one is over. Only the newest waits; one it replaces is `cancelled` and `error` says by which. Asking again for a commit that is being built or waits answers the same handoff. `status` goes `building` → `transferring` (the image crosses, checked by its SHA-256) → `deploying` (the serving agent is asked) → `done`, which means the serving agent has the deployment: `serving.deployment_id` appears then, with `version` (the image reference), and from there that deployment is the one to follow. `failed` carries `error`, which says what went wrong and what still serves; `cancelled` and `failed` never touched the serving server's running version. The request is refused before anything is done (`409`, or `503` when the builder does not answer) when the builder is not registered with a deploy secret, is read-only or cannot build. The same `Idempotency-Key` gives back the handoff it began. A handoff is not an agent object: it is the dashboard's own record, kept across restarts (the last 200 are kept).
 
-`POST /api/v1/servers/{server}/handoffs/{id}/cancel` (scope `deploy`, `{server}` is the server that runs the service) stops a handoff that is `building` or `transferring`: the build on the builder is cancelled and nothing reaches the serving server. It answers the handoff (`error` says when the build on the builder could not be stopped); `409` once the serving agent has been asked to deploy (cancel that deployment instead) or when it is over, `404` for another server's handoff.
+`POST /api/v1/servers/{server}/handoffs/{id}/cancel` (scope `deploy`, `{server}` is the server that runs the service) stops a handoff that is `waiting`, `building` or `transferring`: the build on the builder is cancelled and nothing reaches the serving server. It answers the handoff (`error` says when the build on the builder could not be stopped); `409` once the serving agent has been asked to deploy (cancel that deployment instead) or when it is over, `404` for another server's handoff.
 
 ```bash
 curl -H "Authorization: Bearer $KST" https://keelson.example.com/api/v1/servers

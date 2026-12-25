@@ -42,7 +42,7 @@ describe("the Use this machine card", () => {
     expect(out).not.toContain("use-this-machine-button");
   });
 
-  it("is not offered again to an installation that has a server, on the Overview", () => {
+  it("is not offered again to an installation that has a server, on the first page", () => {
     expect(html(h(UseThisMachine, { resume: null, hasServer: true, onlyFirst: true }))).toBe("");
     expect(html(h(UseThisMachine, { resume: null, hasServer: false, onlyFirst: true }))).toContain("use-this-machine-button");
     // on Add server the operator asked for it: it stays

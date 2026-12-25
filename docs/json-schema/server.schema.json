@@ -1,5 +1,32 @@
 {
   "$defs": {
+    "BackupDefaults": {
+      "additionalProperties": false,
+      "description": "BackupDefaults are the keys and destinations of a database whose `backups` names none, and of the backups of the server itself.",
+      "properties": {
+        "destinations": {
+          "items": {
+            "$ref": "#/$defs/Destination"
+          },
+          "type": "array"
+        },
+        "recipients": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "server": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ServerBackups"
+            }
+          ],
+          "description": "Server saves the server itself on a schedule: its file, its projects and its secrets. Off without it."
+        }
+      },
+      "type": "object"
+    },
     "BuildLimits": {
       "additionalProperties": false,
       "description": "BuildLimits are what the server accepts to build for other servers.",
@@ -60,6 +87,19 @@
       },
       "type": "object"
     },
+    "Destination": {
+      "additionalProperties": false,
+      "description": "Destination is where a backup goes: a local directory, or an s3 connection.",
+      "properties": {
+        "connection": {
+          "type": "string"
+        },
+        "local": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "ImageScan": {
       "additionalProperties": false,
       "description": "ImageScan turns on the search for known vulnerabilities in the images that run on the server. It only reports.",
@@ -110,6 +150,14 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "backups": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/BackupDefaults"
+            }
+          ],
+          "description": "Backups are what the backups of this server's databases take when their own section does not say."
         },
         "build_limits": {
           "$ref": "#/$defs/BuildLimits"
@@ -224,6 +272,14 @@
         "artifacts": {
           "$ref": "#/$defs/duration"
         },
+        "build_cache": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/size"
+            }
+          ],
+          "description": "BuildCache is how much build cache the engine keeps; absent: all of it, the agent prunes nothing."
+        },
         "deployments": {
           "type": "integer"
         },
@@ -232,6 +288,23 @@
         },
         "stats": {
           "$ref": "#/$defs/duration"
+        }
+      },
+      "type": "object"
+    },
+    "ServerBackups": {
+      "additionalProperties": false,
+      "description": "ServerBackups schedule and keep copies of what the server is made of, to put it back on another machine. They go to the destinations of platform.backups, encrypted to its keys.",
+      "properties": {
+        "keep": {
+          "description": "Keep is how many of the newest stay (default 14).",
+          "type": "integer"
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
         }
       },
       "type": "object"
@@ -248,6 +321,10 @@
         },
         "cooldown": {
           "$ref": "#/$defs/duration"
+        },
+        "dashboard_url": {
+          "description": "DashboardURL is where the dashboard answers (\"https://keelson.example.com\"): each message then links to the page of what it is about. Without it a message links nowhere.",
+          "type": "string"
         },
         "events": {
           "items": {
@@ -299,6 +376,7 @@
             "registry",
             "s3",
             "slack",
+            "slack_webhook",
             "smtp",
             "telegram",
             "token",

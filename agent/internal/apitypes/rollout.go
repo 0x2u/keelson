@@ -58,7 +58,9 @@ type RolloutSlot struct {
 	Container string `json:"container"`
 	Version   string `json:"version"`
 	// HostPort is where it listens on the host; absent while it is not known or for a container that publishes no port.
-	HostPort int              `json:"host_port,omitempty"`
+	HostPort int `json:"host_port,omitempty"`
+	// Replicas is how many containers the version runs, Container being the first; absent for one.
+	Replicas int              `json:"replicas,omitempty"`
 	State    RolloutSlotState `json:"state"`
 	// Since is when it reached its state.
 	Since time.Time `json:"since"`

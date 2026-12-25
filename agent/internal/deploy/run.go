@@ -16,7 +16,7 @@ import (
 // planned is the rail of every deployment, whatever the kind of service: the steps a record plans up front, so that a
 // reader sees the whole path. A step a deployment does not go through is skipped, with the reason.
 var planned = []string{
-	store.StepSource, store.StepBeforeBuild, store.StepBuild, store.StepBeforeActivate,
+	store.StepSource, store.StepBeforeBuild, store.StepBuild, store.StepScan, store.StepBeforeActivate,
 	store.StepActivate, store.StepVerify, store.StepAfterActivate, store.StepLive,
 }
 
@@ -150,6 +150,11 @@ func (e *Engine) drive(ctx context.Context, r *Run) (string, error) {
 	// The image is built and recorded: a server that only builds is done, and the image leaves for the server that runs it.
 	if in.BuildOnly {
 		return e.finishBuildOnly(ctx, r), nil
+	}
+
+	// scan: an image the service refuses goes no further, before anything runs or changes.
+	if err := e.scanGate(ctx, r); err != nil {
+		return store.StatusFailed, err
 	}
 
 	// before_activate: a backup, a migration. A rollback replays only the steps that ask for it.
@@ -363,6 +368,7 @@ func (e *Engine) finishRun(r *Run, a Activator, id string, dep store.Deployment,
 	}
 	e.event(id, level, "deployment %s", status)
 	if done, err := e.st.GetDeployment(bg, id); err == nil {
+		e.durations.observe(done)
 		e.emitFinished(done)
 	}
 	e.announce(id)

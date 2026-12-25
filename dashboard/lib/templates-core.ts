@@ -1,6 +1,8 @@
 import { blockers, doorOf, type Blocker, type DoorId, type WizardServer } from "@/lib/new-project-wizard-core";
 import { flow, scalar } from "@/lib/project-file-core";
 import { TEMPLATES, type Template } from "@/lib/templates-data";
+import type { BackupTarget } from "@/lib/service-edit-core";
+import { volumeDatabase, volumeDatabaseName } from "@/lib/volume-backup-core";
 
 // The template door of the new-project wizard: which template an address asks for, the project file a template and the two
 // answers of the review step (the project's name, a domain) write, and what stops it from being created. Pure.
@@ -42,9 +44,9 @@ const hostOf = (host: string): string => host.trim().toLowerCase();
 /**
  * The project file of a template for a project name and an optional domain, in the shape of docs/examples. An app that keeps
  * data is replaced in place and never runs twice at once: two instances on one SQLite file would corrupt it. The variables that
- * carry the domain are written only when there is one.
+ * carry the domain are written only when there is one. With a backup key known (`backup`), the volume is saved every night.
  */
-export function renderTemplate(t: Template, input: { name: string; host: string }): string {
+export function renderTemplate(t: Template, input: { name: string; host: string; backup?: BackupTarget }): string {
   const host = hostOf(input.host);
   const env = { ...t.env, ...(host === "" ? {} : Object.fromEntries(Object.entries(t.hostEnv ?? {}).map(([k, v]) => [k, v.replaceAll("{host}", host)]))) };
   const lines = [`# Started from the ${t.name} template. Edit freely: the agent checks the text as you type.`, "schema: 2", `project: ${scalar(input.name === "" ? t.id : input.name)}`, "services:", `  ${scalar(t.id)}:`, "    kind: container", `    image: ${scalar(t.image)}`];
@@ -54,6 +56,10 @@ export function renderTemplate(t: Template, input: { name: string; host: string 
     lines.push(`    run: ${flow({ port: t.port, health })}`);
   } else {
     lines.push("    run:", "      strategy: replace", "      order: stop_first", `      port: ${t.port}`, `      health: ${flow(health)}`, `      volumes: ${flow([`${TEMPLATE_VOLUME}:${t.data}`])}`);
+    if (input.backup) {
+      const { backups, ...service } = volumeDatabase(TEMPLATE_VOLUME, input.backup);
+      lines.push(`  ${volumeDatabaseName(undefined, TEMPLATE_VOLUME)}:`, ...Object.entries(service).map(([k, v]) => `    ${k}: ${v}`), `    backups: ${flow(backups)}`);
+    }
     lines.push(`resources: ${flow({ volumes: { [TEMPLATE_VOLUME]: {} } })}`);
   }
   if (host !== "") lines.push("routes:", `  - ${flow({ host, to: t.id })}`);

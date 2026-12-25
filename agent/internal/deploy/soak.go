@@ -49,7 +49,7 @@ func soakChecks(run *model.Run) []soakCheck {
 // own evaluations.
 //
 // What the pages show is what 127.0.0.1 sees: the service, not Cloudflare, the proxy or DNS.
-func (e *Engine) watch(ctx context.Context, r *Run, t target, wait time.Duration, label string, w *apitypes.RolloutWatch) (err error) {
+func (e *Engine) watch(ctx context.Context, r *Run, live []target, wait time.Duration, label string, w *apitypes.RolloutWatch) (err error) {
 	defer func() {
 		r.endPeriod(&w.RolloutPeriod, err)
 		if err != nil {
@@ -59,11 +59,11 @@ func (e *Engine) watch(ctx context.Context, r *Run, t target, wait time.Duration
 	run := r.Container().Run
 	checks := soakChecks(run)
 	an := analysisOf(r.Container())
-	gates := e.newGates(r, t.name)
+	gates := e.newGates(r, live[0].name)
 	r.Log.Info("%swatching the new version for %s (%s)", label, wait, describeChecks(checks, gates))
 	deadline := e.now().Add(wait)
 	round := func() error {
-		if err := e.soakRound(ctx, r, t, checks, w); err != nil {
+		if err := e.soakRound(ctx, r, live, checks, w); err != nil {
 			return err
 		}
 		w.Rounds++
@@ -124,45 +124,66 @@ func describeChecks(checks []soakCheck, gates []*metricGate) string {
 	return parts[0] + " and " + strings.Join(parts[1:], " and ")
 }
 
-// soakRound is one round of a watch: the container, then each page; w shows what each one found.
-func (e *Engine) soakRound(ctx context.Context, r *Run, t target, checks []soakCheck, w *apitypes.RolloutWatch) error {
-	det, err := e.eng.Inspect(ctx, t.name)
-	if err != nil {
-		err = fmt.Errorf("look at %s: %w", t.name, err)
-	} else {
-		switch st := det.State; {
-		case st.Restarting:
-			err = fmt.Errorf("the new container is restarting in a loop (exit code %d)", st.ExitCode)
-		case !st.Running:
-			err = fmt.Errorf("the new container exited with code %d", st.ExitCode)
-		case st.Health == "unhealthy":
-			err = errors.New("the new container reported unhealthy")
-		}
-	}
-	if err != nil {
+// soakRound is one round of a watch: the container, then each page, of every replica; w shows what each one found.
+func (e *Engine) soakRound(ctx context.Context, r *Run, live []target, checks []soakCheck, w *apitypes.RolloutWatch) error {
+	if err := eachTarget(live, func(t target) error { return e.soakContainer(ctx, t) }); err != nil {
 		r.looked(&w.Checks[0], apitypes.RolloutFailed, err.Error())
 		return err
 	}
 	r.looked(&w.Checks[0], apitypes.RolloutPassed, "running")
 	for i, c := range checks {
-		port := t.hostPortOf(c.port)
-		if port == 0 {
-			err = fmt.Errorf("%s: the container does not publish the port it is asked on", c.path)
-		} else {
-			url := fmt.Sprintf("http://127.0.0.1:%d%s", port, c.path)
-			err = e.httpCheck(ctx, url, c.status)
-			if err != nil && ctx.Err() == nil {
-				err = e.httpCheck(ctx, url, c.status) // once more before it counts
-			}
-			if err != nil {
-				err = fmt.Errorf("%s: %w", c.path, err)
-			}
-		}
-		if err != nil {
+		if err := eachTarget(live, func(t target) error { return e.soakPage(ctx, t, c) }); err != nil {
 			r.looked(&w.Checks[i+1], apitypes.RolloutFailed, err.Error())
 			return err
 		}
 		r.looked(&w.Checks[i+1], apitypes.RolloutPassed, "answers as expected")
+	}
+	return nil
+}
+
+// eachTarget looks at every container of the new version together, and names the first that fails when there are several.
+func eachTarget(live []target, look func(target) error) error {
+	if len(live) == 1 {
+		return look(live[0])
+	}
+	for i, err := range each(live, look) {
+		if err != nil {
+			return &replicaError{live[i].name, err}
+		}
+	}
+	return nil
+}
+
+// soakContainer looks at the container itself.
+func (e *Engine) soakContainer(ctx context.Context, t target) error {
+	det, err := e.eng.Inspect(ctx, t.name)
+	if err != nil {
+		return fmt.Errorf("look at %s: %w", t.name, err)
+	}
+	switch st := det.State; {
+	case st.Restarting:
+		return fmt.Errorf("the new container is restarting in a loop (exit code %d)", st.ExitCode)
+	case !st.Running:
+		return fmt.Errorf("the new container exited with code %d", st.ExitCode)
+	case st.Health == "unhealthy":
+		return errors.New("the new container reported unhealthy")
+	}
+	return nil
+}
+
+// soakPage requests one page, once more when it fails before it counts.
+func (e *Engine) soakPage(ctx context.Context, t target, c soakCheck) error {
+	port := t.hostPortOf(c.port)
+	if port == 0 {
+		return fmt.Errorf("%s: the container does not publish the port it is asked on", c.path)
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d%s", port, c.path)
+	err := e.httpCheck(ctx, url, c.status)
+	if err != nil && ctx.Err() == nil {
+		err = e.httpCheck(ctx, url, c.status)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", c.path, err)
 	}
 	return nil
 }

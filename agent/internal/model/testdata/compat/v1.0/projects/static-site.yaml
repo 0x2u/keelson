@@ -1,0 +1,16 @@
+# A static site built then published, no Docker at runtime.
+schema: 2
+project: portfolio
+source: {repo: example/portfolio}
+services:
+  site:
+    kind: static
+    before_build:
+      - name: build
+        run: {image: "node:22-bookworm-slim", command: [sh, -c, "corepack enable && pnpm install --frozen-lockfile && pnpm build"]}
+    from: ["out/**"]
+    serve: {try_files: ["{path}", "{path}.html", "/index.html"]}
+    on: {push: {branches: [main]}}
+routes:
+  - {host: example.com, to: site}
+  - {host: www.example.com, redirect: {to: "https://example.com{uri}", code: 308}}

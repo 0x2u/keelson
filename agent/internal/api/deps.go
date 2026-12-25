@@ -8,9 +8,11 @@ import (
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/confmgr"
+	"github.com/0x2u/keelson/agent/internal/credentials"
 	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/history"
 	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/imagescan"
 	"github.com/0x2u/keelson/agent/internal/imagewatch"
@@ -36,6 +38,13 @@ type Deps struct {
 	// Token authenticates reads; DeploySecret signs writes (see Sign). Both are at least MinTokenLength long and differ.
 	Token        string
 	DeploySecret string
+	// Credentials holds Token and DeploySecret and their rotation (POST /v2/server/credentials/rotation). Nil: the two
+	// above, which cannot be rotated. When set, they are not read.
+	Credentials *credentials.Manager
+	// OnRotated is called after a rotation is confirmed, for what else was made of the old credentials.
+	OnRotated func()
+	// Certificates says when the certificates the agent serves with end, for /v2/info; nil when it serves none.
+	Certificates func() *apitypes.CertificateExpiry
 
 	// Version is the agent's release, reported by /v2/info and /v2/metrics.
 	Version string
@@ -83,8 +92,17 @@ type Deps struct {
 	ProxySetup ProxySetup
 	// Notifier gives the history of notifications and sends the test (*notify.Service); nil for none.
 	Notifier Notifier
-	// Builds reports the build queue (*build.Builder); nil when the agent cannot build.
-	Builds interface{ QueueLength() int }
+	// Builds reports the build queue and holds builds back while the build cache is pruned (*build.Builder); nil when the
+	// agent cannot build.
+	Builds interface {
+		QueueLength() int
+		Idle(func()) bool
+	}
+	// Counters are what each service's containers counted since the agent started (*history.Recorder); nil leaves their
+	// metrics out.
+	Counters interface {
+		Counters(after time.Time) []history.ServiceCounters
+	}
 	// Traffic says whether the proxy's access log is being read, and what it counted since the agent started
 	// (*traffic.Recorder); nil reports it as not read.
 	Traffic interface {
@@ -104,8 +122,8 @@ type Deps struct {
 	// OnConnectionsChanged is called, after the answer's state is written, when the secret half of a connection was
 	// written or deleted: the agent reloads what follows connections (notifications, jobs, the registries).
 	OnConnectionsChanged func()
-	// ProbeConnection tests a connection without changing anything (notify's Telegram getMe, for one). Nil, or a type
-	// it does not know, answers ProbeUnsupported.
+	// ProbeConnection tests a connection, for the types that are probed by sending the test message through it. Nil, or a
+	// type it does not know, answers ProbeUnsupported.
 	ProbeConnection func(ctx context.Context, connection string) apitypes.ConnectionTestResult
 	// RemoveVolume deletes a Docker volume by name: what DELETE /v2/projects/{project}?volumes=delete asks. Nil answers
 	// CodeUnavailable to that policy ("keep" never needs it).
@@ -129,10 +147,15 @@ type Engine interface {
 	RestartService(ctx context.Context, ref model.Ref) error
 	Status(ctx context.Context) ([]deploy.ServiceStatus, error)
 	StatusOf(ctx context.Context, ref model.Ref) (deploy.ServiceStatus, error)
+	// ImagePlans says what the image update policies do next, and names the services that could have one.
+	ImagePlans(ctx context.Context) ([]deploy.ImagePlan, error)
 	PutPreview(ctx context.Context, project, template string, pr int, req deploy.Request) (deploy.PreviewResult, error)
 	RemovePreview(ctx context.Context, project, template string, pr int) error
 	Observed(ctx context.Context) ([]deploy.ObservedContainer, error)
 	Adopt(ctx context.Context, container, project, service string) (deploy.AdoptSuggestion, error)
+	UnusedImages(ctx context.Context, images []docker.StoredImage) ([]docker.StoredImage, error)
+	CleanUp(ctx context.Context, images []docker.StoredImage, ids []string, cache bool) (deploy.Cleaned, error)
+	Durations() []deploy.DurationCounts
 	AdoptInPlace(ctx context.Context, container string, ref model.Ref) error
 	View(ctx context.Context) (*deploy.ProxyView, error)
 	ExportVersion(ctx context.Context, ref model.Ref, version string, w io.Writer) error
@@ -191,6 +214,11 @@ type Databases interface {
 	VerifyKey(ctx context.Context, ref model.Ref, identity, backup string) (databases.KeyCheck, error)
 	Explore(ctx context.Context, ref model.Ref) (apitypes.DatabaseOverview, error)
 	ExploreRows(ctx context.Context, ref model.Ref, q apitypes.ExploreRowsRequest) (apitypes.ExploreRows, error)
+	ServerBackupState() apitypes.ServerBackups
+	ServerBackups(ctx context.Context) (apitypes.ServerBackups, error)
+	BackupServer(ctx context.Context) (apitypes.ServerBackupRun, error)
+	StoreDashboardBackup(ctx context.Context, p apitypes.DashboardBackupParams, body io.Reader) (apitypes.DashboardBackup, error)
+	RestoreServer(ctx context.Context, req apitypes.ServerRestoreRequest, actor string) (out apitypes.ServerRestore, changed []string, err error)
 }
 
 // Postgres is *postgres.Manager.
@@ -203,4 +231,5 @@ type Postgres interface {
 type Notifier interface {
 	Events(limit int) []notify.Record
 	Test(ctx context.Context) ([]notify.ChannelResult, error)
+	Tell(e notify.Event) []string
 }

@@ -159,6 +159,7 @@ export const IMAGE_SCANS = {
   failed: { tone: "warning", label: "Scan failed" },
   update: { tone: "warning", label: "Update it" },
   unfixed: { tone: "info", label: "No fix yet" },
+  accepted: { tone: "success", label: "Accepted" },
   ok: { tone: "success", label: "Nothing critical" },
 } as const satisfies Record<string, StatusView>;
 
@@ -168,6 +169,9 @@ export const IMAGE_UPDATES = {
   rebuilt: { tone: "warning", label: "New build" },
   major: { tone: "info", label: "Next major version" },
   failed: { tone: "warning", label: "Not checked" },
+  // Of an image listed only because a service takes its updates by itself.
+  current: { tone: "muted", label: "Up to date" },
+  unknown: { tone: "muted", label: "Not checked" },
 } as const satisfies Record<string, StatusView>;
 
 /** What an action's outcome reads as in the activity feed when it has no state of its own. */
@@ -201,6 +205,7 @@ export const PROXY_STATES = {
   drift: { tone: "warning", label: "Out of sync" },
   routeRunning: { tone: "success", label: "Running" },
   routeDown: { tone: "danger", label: "Not running" },
+  routeClosed: { tone: "danger", label: "Closed" },
 } as const satisfies Record<string, StatusView>;
 
 /** A capability of the platform: implemented, or reserved for later. A reserved one is shown, never hidden, and never offered as active. */

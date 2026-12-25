@@ -166,6 +166,39 @@ func TestSwitchDeploymentSucceeds(t *testing.T) {
 	}
 }
 
+func TestTheVersionBeforeAnswersForItsFilesUntilItStops(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{}))
+	r.serve(webRef, webV1)
+	before := r.state(webRef).HostPort
+	wantStatus(t, r.deploy(webRef, Request{Tag: "v2"}), store.StatusSucceeded)
+
+	var switched []proxy.Upstream // every description that sends the visitors to the new version, in order
+	for _, d := range r.px.applied {
+		for _, u := range upstreamsOf(d) {
+			if u.Address == fmt.Sprintf("127.0.0.1:%d", r.state(webRef).HostPort) {
+				switched = append(switched, u)
+			}
+		}
+	}
+	if len(switched) != 2 || switched[0].Previous != fmt.Sprintf("127.0.0.1:%d", before) || switched[1].Previous != "" {
+		t.Errorf("the previous version (port %d) is asked for its files from the switch, and no more before it stops: %+v", before, switched)
+	}
+}
+
+func TestAVersionThatIsPutBackIsAskedAlone(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{}))
+	old := r.serve(webRef, webV1)
+	// healthy for the gate (two looks), dead once the proxy points at it
+	r.dk.onStart = func(c *fakeContainer) { c.crashAfter = 2 }
+	wantStatus(t, r.deploy(webRef, Request{Tag: "v2"}), store.StatusRolledBack)
+	if st := r.state(webRef); st.Container != old {
+		t.Fatalf("state %+v", st)
+	}
+	if ups := r.px.upstreams(); len(ups) != 1 || ups[0].Address != fmt.Sprintf("127.0.0.1:%d", r.state(webRef).HostPort) || ups[0].Previous != "" {
+		t.Errorf("the proxy serves %+v", ups)
+	}
+}
+
 func TestFirstDeploymentHasNothingToGoBackTo(t *testing.T) {
 	r := newRig(t, shopYAML(shopOpts{}))
 	d := r.deploy(webRef, Request{Tag: "v1"})
@@ -522,6 +555,28 @@ func TestManualGate(t *testing.T) {
 	if st := r.state(stagingRef); st.Version != "ghcr.io/x/web:v1" {
 		t.Errorf("state %+v", st)
 	}
+}
+
+func TestAGateWithTwoApprovals(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{stagingExtra: "    gate: manual\n    approvals: 2\n    self_approval: false\n"}))
+	ctx := context.Background()
+	id, _, err := r.e.Deploy(ctx, stagingRef, Request{Tag: "v1", Actor: "ana"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Approve(ctx, id, "ana"); !errors.Is(err, store.ErrOwnDeployment) {
+		t.Errorf("who asked approved: %v", err)
+	}
+	if err := r.e.Approve(ctx, id, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if d := r.get(id); d.Status != store.StatusPending || d.WaitingFor != store.WaitApproval || len(r.dk.names()) != 0 {
+		t.Fatalf("after one approval of two: %s waiting for %q, containers %v", d.Status, d.WaitingFor, r.dk.names())
+	}
+	if err := r.e.Approve(ctx, id, "eve"); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.await(id), store.StatusSucceeded)
 }
 
 func TestACancelledGateIsCancelled(t *testing.T) {
@@ -1073,7 +1128,7 @@ func TestRecoverResumesWhatWaitedForItsTurn(t *testing.T) {
 	if err := r.st.CreateDeployment(ctx, store.Deployment{ID: gated, Ref: stagingRef, Kind: "container", Version: webV1, Trigger: "api", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.st.RequestApproval(ctx, gated, time.Now()); err != nil {
+	if err := r.st.RequestApproval(ctx, gated, model.Approvals{Needed: 1, Self: true}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

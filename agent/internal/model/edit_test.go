@@ -325,7 +325,7 @@ func TestApplyRefusesInvalidEditsAndChangesNothing(t *testing.T) {
 		{"a duration that is a number", []Op{set([]any{"services", "web", "run", "soak"}, float64(30))}, CodeBadValue},
 		{"the second edit breaks what the first made", []Op{set([]any{"services", "web", "run", "drain"}, "1s"), set([]any{"services", "web", "run", "strategy"}, "replace")}, CodeConflict},
 		{"deleting what is required", []Op{{Op: OpDelete, Path: []any{"services", "web", "image"}}}, CodeRequired},
-		{"reserved", []Op{set([]any{"services", "web", "replicas"}, float64(3))}, CodeReserved},
+		{"reserved", []Op{set([]any{"services", "web", "extends"}, "base")}, CodeReserved},
 		{"a reference that does not exist", []Op{{Op: OpInsert, Path: []any{"routes"}, Index: -1, Value: map[string]any{"host": "a.example.com", "to": "ghost"}}}, CodeReference},
 	}
 	for _, c := range cases {

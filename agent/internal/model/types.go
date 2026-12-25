@@ -65,6 +65,8 @@ type Platform struct {
 	ImageScan *ImageScan `yaml:"image_scan"`
 	// ImageUpdates looks in the registries for updates of the images that run on the server. Off without it.
 	ImageUpdates *ImageUpdates `yaml:"image_updates"`
+	// Backups are what the backups of this server's databases take when their own section does not say.
+	Backups *BackupDefaults `yaml:"backups"`
 	// Runtime is the kind of target the server drives. Only docker.
 	Runtime string     `yaml:"runtime"`
 	Events  *yaml.Node `yaml:"events" reserved:"platform.events"`
@@ -104,6 +106,27 @@ type PostgresPlatform struct {
 	Memory  *Size `yaml:"memory"`
 }
 
+// NoBackupKey is why a backup that no key can read is not made.
+const NoBackupKey = "backups have no key, so every one fails: they are only kept encrypted. Add an age public key to `recipients`, or to platform.backups.recipients of the server for all its databases"
+
+// BackupDefaults are the keys and destinations of a database whose `backups` names none, and of the backups of the server
+// itself.
+type BackupDefaults struct {
+	Recipients   []string      `yaml:"recipients"`
+	Destinations []Destination `yaml:"destinations"`
+	// Server saves the server itself on a schedule: its file, its projects and its secrets. Off without it.
+	Server *ServerBackups `yaml:"server"`
+}
+
+// ServerBackups schedule and keep copies of what the server is made of, to put it back on another machine. They go to the
+// destinations of platform.backups, encrypted to its keys.
+type ServerBackups struct {
+	Schedule string `yaml:"schedule"`
+	Timezone string `yaml:"timezone"`
+	// Keep is how many of the newest stay (default 14).
+	Keep *int `yaml:"keep"`
+}
+
 // BuildLimits are what the server accepts to build for other servers.
 type BuildLimits struct {
 	Memory      *Size     `yaml:"memory"`
@@ -139,6 +162,8 @@ type Retention struct {
 	Logs        *Duration `yaml:"logs"`
 	Artifacts   *Duration `yaml:"artifacts"`
 	Stats       *Duration `yaml:"stats"`
+	// BuildCache is how much build cache the engine keeps; absent: all of it, the agent prunes nothing.
+	BuildCache *Size `yaml:"build_cache"`
 }
 
 // ConnectionDef is the non-secret half of a connection: its type and its fields. The fields a type declares secret never
@@ -160,6 +185,9 @@ type ServerNotifications struct {
 	Channels   []string    `yaml:"channels"`
 	Thresholds *Thresholds `yaml:"thresholds"`
 	Cooldown   *Duration   `yaml:"cooldown"`
+	// DashboardURL is where the dashboard answers ("https://keelson.example.com"): each message then links to the page of
+	// what it is about. Without it a message links nowhere.
+	DashboardURL string `yaml:"dashboard_url"`
 }
 
 // Thresholds are the percentages and delays that raise a host or a traffic alert.
@@ -251,8 +279,13 @@ type Environment struct {
 	TTL *Duration `yaml:"ttl"`
 	Max *int      `yaml:"max"`
 
-	On   *Triggers `yaml:"on"`
-	Gate string    `yaml:"gate"`
+	On *Triggers `yaml:"on"`
+	// Gate "manual" makes every deployment to the environment wait for an approval.
+	Gate string `yaml:"gate"`
+	// Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.
+	Approvals *int `yaml:"approvals"`
+	// SelfApproval false refuses the approval of whoever asked for the deployment. Default true.
+	SelfApproval *bool `yaml:"self_approval"`
 	// Routes REPLACE the project's routes in this environment.
 	Routes []Route `yaml:"routes"`
 	// Services holds patches, merged deeply over the project's services. A patch is not a service: it only needs the
@@ -305,10 +338,41 @@ type Triggers struct {
 	Workflow string `yaml:"workflow"`
 	// Watch publishes a static or files service again when the files it takes change in the project's source.dir.
 	Watch bool `yaml:"watch"`
+	// ImageUpdate has the agent deploy by itself the newer image a container's registry has. Off without it.
+	ImageUpdate *ImageUpdateTrigger `yaml:"image_update"`
 
 	Schedule *yaml.Node `yaml:"schedule" reserved:"trigger:schedule"`
 	Webhook  *yaml.Node `yaml:"webhook" reserved:"trigger:webhook"`
 	Poll     *yaml.Node `yaml:"poll" reserved:"trigger:poll"`
+}
+
+// ImageUpdateTrigger takes the updates of the image of a container pulled from a registry.
+type ImageUpdateTrigger struct {
+	// Policy says how far it may go by itself: digest (the same tag built again), patch or minor (a later tag of the same
+	// minor or major version, and rebuilds). Never a later major version.
+	Policy string `yaml:"policy"`
+	// Window is when an update may start. Without it, any time.
+	Window *UpdateWindow `yaml:"window"`
+	// MinAge only takes an update the agent first saw at least this long ago.
+	MinAge *Duration `yaml:"min_age"`
+}
+
+// The policies of an image update.
+const (
+	UpdateDigest = "digest"
+	UpdatePatch  = "patch"
+	UpdateMinor  = "minor"
+)
+
+// UpdateWindow is a span of the wall clock, on some days of the week.
+type UpdateWindow struct {
+	// Days are mon, tue, wed, thu, fri, sat, sun. Default: every day.
+	Days []string `yaml:"days"`
+	// From and To are times of day, HH:MM. To before From crosses midnight. Both left out: the whole day.
+	From string `yaml:"from"`
+	To   string `yaml:"to"`
+	// Timezone is an IANA name. Default: UTC.
+	Timezone string `yaml:"timezone"`
 }
 
 // PushTrigger filters pushes.
@@ -410,9 +474,11 @@ type Route struct {
 	Upstream string       `yaml:"upstream"`
 	Access   *RouteAccess `yaml:"access"`
 
-	DNS   *yaml.Node `yaml:"dns" reserved:"route.dns"`
-	TCP   *yaml.Node `yaml:"tcp" reserved:"route.tcp"`
-	Proxy *yaml.Node `yaml:"proxy" reserved:"route.proxy"`
+	// Proxy tunes how the proxy talks to the service or the upstream of the route.
+	Proxy *RouteProxy `yaml:"proxy"`
+
+	DNS *yaml.Node `yaml:"dns" reserved:"route.dns"`
+	TCP *yaml.Node `yaml:"tcp" reserved:"route.tcp"`
 
 	Line int `yaml:"-"`
 }
@@ -442,13 +508,45 @@ type Redirect struct {
 	Code int    `yaml:"code"`
 }
 
-// RouteAccess restricts who may reach a route.
+// RouteAccess restricts who may reach a route. With both `allow` and `basic_auth`, a visitor must pass both.
 type RouteAccess struct {
+	// Allow lists the IP addresses and CIDR ranges that may reach the route.
 	Allow []string `yaml:"allow"`
+	// BasicAuth asks for a user name and a password.
+	BasicAuth *BasicAuth `yaml:"basic_auth"`
 
-	BasicAuth *yaml.Node `yaml:"basic_auth" reserved:"access.basic_auth"`
-	OIDC      *yaml.Node `yaml:"oidc" reserved:"access.oidc"`
+	OIDC *yaml.Node `yaml:"oidc" reserved:"access.oidc"`
 }
+
+// BasicAuth protects a route with HTTP basic authentication.
+type BasicAuth struct {
+	// Realm is the name the browser shows when it asks.
+	Realm string `yaml:"realm"`
+	// Users maps each user name to the name of the project secret that holds its password. A secret without a value
+	// closes the route.
+	Users map[string]string `yaml:"users"`
+	// Except are path prefixes left open: each matches the path itself and everything below it.
+	Except []string `yaml:"except"`
+	// Forward hands the visitor's Authorization header on to what answers the route. It is removed otherwise.
+	Forward bool `yaml:"forward"`
+}
+
+// RouteProxy tunes the reverse proxy of a route. A key left out keeps the proxy's own default.
+type RouteProxy struct {
+	// DialTimeout is how long to wait for a connection (3s by default).
+	DialTimeout *Duration `yaml:"dial_timeout"`
+	// ReadTimeout is the longest wait for the next bytes of an answer.
+	ReadTimeout *Duration `yaml:"read_timeout"`
+	// WriteTimeout is the longest wait to send the next bytes of a request.
+	WriteTimeout *Duration `yaml:"write_timeout"`
+	// FlushInterval is how often a buffered answer is sent on to the visitor: a duration, or "immediate".
+	FlushInterval string `yaml:"flush_interval"`
+	// MaxBody is the largest request body accepted; a bigger one is answered 413.
+	MaxBody *Size `yaml:"max_body"`
+}
+
+// FlushImmediate is the flush_interval that sends every piece of an answer as it arrives.
+const FlushImmediate = "immediate"
 
 // StringList is a string or a list of strings.
 type StringList []string

@@ -33,6 +33,8 @@ export function GithubMark({ className }: { className?: string }) {
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
   telegram: SendIcon,
+  slack: MessageSquareIcon,
+  slack_webhook: MessageSquareIcon,
   discord: MessageSquareIcon,
   webhook: WebhookIcon,
   heartbeat: HeartPulseIcon,
@@ -105,7 +107,7 @@ export function IntegrationCard({
 }: Omit<ComponentProps<"div">, "title"> & { title: ReactNode; status: StatusView; description: ReactNode; footer?: ReactNode }) {
   return (
     <Card className={cn("overflow-hidden", className)} data-status={status.tone} {...rest}>
-      <div className="flex flex-wrap items-start gap-4 px-5 pt-5 pb-4 sm:px-6">
+      <div className="flex flex-wrap items-start gap-4 px-4 pt-5 pb-4 sm:px-6">
         <div className="min-w-0 flex-1 basis-60">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h2 className="text-base font-semibold text-fg">{title}</h2>
@@ -114,8 +116,8 @@ export function IntegrationCard({
           <div className="mt-1 max-w-3xl text-[13px] leading-5 text-muted">{description}</div>
         </div>
       </div>
-      <div className="grid gap-5 px-5 pb-5 sm:px-6">{children}</div>
-      {footer && <div className="flex flex-wrap items-center gap-2 border-t bg-raised/40 px-5 py-3 sm:px-6">{footer}</div>}
+      <div className="grid gap-5 px-4 pb-5 sm:px-6">{children}</div>
+      {footer && <div className="flex flex-wrap items-center gap-2 border-t bg-raised/40 px-4 py-3 sm:px-6">{footer}</div>}
     </Card>
   );
 }

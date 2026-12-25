@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server (`mcp/`) that lets an AI assistant (Claude Code, Claude Desktop, any MCP client) look at your servers and, if you allow it, deploy and change configuration. It is a thin client of the dashboard's operator API (`/api/v1`). It holds no agent credential, deploy secret or certificate. It knows the dashboard's address and one API token, and can do only what that token can do.
 
-- 22 read tools and 13 write tools, all named `keelson_*`.
+- 23 read tools and 13 write tools, all named `keelson_*`.
 - Stdio transport, no listening port.
 - Configured through two environment variables.
 - Node 24+, TypeScript, [`@modelcontextprotocol/sdk`](https://github.com/modelcontextprotocol/typescript-sdk) pinned.
@@ -18,6 +18,7 @@ Create a token on the dashboard's **API tokens** page and copy it. A token looks
 | Scope `read` | Every read tool. The default, and enough for "what is running, why did it fail". |
 | Scope `deploy` | Includes `read`, and adds the deployment writes: deploy, roll back, promote, approve, reject, cancel and retry a deployment, run a job, create and delete a preview. |
 | Scope `config` | Includes `deploy`, and adds editing the configuration files (a project's, the server's) and writing secrets. |
+| Projects | All, or a list (`read` and `deploy` only). The tools about the server itself then answer that the token is not allowed. |
 | Servers | All, or a list. A token limited to a list cannot see or touch the others, and cannot read the dashboard's own audit log. |
 | Expiry and revocation | A token can expire and can be revoked. Either way the next request is refused with a 401. |
 
@@ -92,6 +93,8 @@ Reads (`readOnlyHint: true`, `idempotentHint: true`). Paths are under `/api/v1`;
 | `keelson_list_deployments` | `GET /deployments` or `GET …/deployments` | Latest deployments, newest first, filtered by project, service, environment and status. With `server` it is that server's list and pages with `cursor`. |
 | `keelson_get_deployment` | `GET …/deployments/{id}` and `…/events` | One deployment with its steps and approval, and its first 500 events as one block of text. |
 | `keelson_service_logs` | `GET …/services/{ref}/logs` | Last lines of a service's container log (tail 1 to 1000, default 200; `stream`, `since`; no streaming). |
+| `keelson_review_project` | `GET …/projects/{project}/review` | What is missing or risky in a project's setup, and what to write in its file: see [the review](./dashboard.md#the-review-of-a-project). |
+| `keelson_search_logs` | `GET …/services/{ref}/logs/search` | The newest lines that match in every log of a service, past ones included: `text`, `level` (at least), `stream`, `since`, `until`, `limit` (1 to 1000, default 200). |
 | `keelson_list_jobs` | `GET /servers/{server}` | The job services of a server (or one project): schedule, paused, next and last run. |
 | `keelson_job_runs` | `GET …/services/{ref}/runs` | Recent runs of a job, or the backups and restores of a database (limit, cursor). |
 | `keelson_list_databases` | `GET /servers/{server}` | The database services of a server (or one project): engine, backup state. No credentials. |
@@ -111,7 +114,7 @@ Writes (`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`)
 | `keelson_deploy` | `POST …/services/{ref}/deployments` | `deploy` | `server`, `project`, `service`, `env`, and at most one of `version`, `tag`, `digest` (`sha256:` + 64 hex) or `sha` (a commit); none deploys the version the project file names. Sent with `trigger: "mcp"`. |
 | `keelson_rollback` | `POST …/services/{ref}/rollback` | `deploy` | The four service fields. Back to the version served before the last deployment. |
 | `keelson_promote` | `POST …/services/{ref}/promote` | `deploy` | The four service fields and `to`, an environment. Deploys what serves here, with no rebuild. |
-| `keelson_approve_deployment` | `POST …/deployments/{id}/approve` | `deploy` | `server`, `deployment`, optional `comment`. For a deployment behind a manual gate. |
+| `keelson_approve_deployment` | `POST …/deployments/{id}/approve` | `deploy` | `server`, `deployment`, optional `comment`. For a deployment behind a manual gate. Refused where the gate asks for several people, or for somebody other than who asked. |
 | `keelson_reject_deployment` | `POST …/deployments/{id}/reject` | `deploy` | `server`, `deployment`, optional `comment`. |
 | `keelson_cancel_deployment` | `POST …/deployments/{id}/cancel` | `deploy` | `server`, `deployment`. |
 | `keelson_retry_deployment` | `POST …/deployments/{id}/retry` | `deploy` | `server`, `deployment`. Deploys the same version again as a new deployment. |

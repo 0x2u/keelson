@@ -87,6 +87,11 @@
     },
     {
       "finished_at": "2026-01-01T00:00:00Z",
+      "name": "scan",
+      "status": "skipped"
+    },
+    {
+      "finished_at": "2026-01-01T00:00:00Z",
       "name": "before_activate",
       "status": "skipped"
     },

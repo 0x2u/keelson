@@ -1,5 +1,23 @@
 {
   "$defs": {
+    "AcceptedVulnerability": {
+      "additionalProperties": false,
+      "description": "AcceptedVulnerability is one the service accepts, and why.",
+      "properties": {
+        "id": {
+          "description": "ID is its public name, such as CVE-2026-1234.",
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "until": {
+          "description": "Until is the last day (UTC) it is accepted, such as 2027-03-01. Absent: until the entry is removed.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "Analysis": {
       "additionalProperties": false,
       "description": "Analysis judges a new version by Prometheus queries.",
@@ -70,6 +88,35 @@
         },
         "timezone": {
           "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "BasicAuth": {
+      "additionalProperties": false,
+      "description": "BasicAuth protects a route with HTTP basic authentication.",
+      "properties": {
+        "except": {
+          "description": "Except are path prefixes left open: each matches the path itself and everything below it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "forward": {
+          "description": "Forward hands the visitor's Authorization header on to what answers the route. It is removed otherwise.",
+          "type": "boolean"
+        },
+        "realm": {
+          "description": "Realm is the name the browser shows when it asks.",
+          "type": "string"
+        },
+        "users": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Users maps each user name to the name of the project secret that holds its password. A secret without a value closes the route.",
+          "type": "object"
         }
       },
       "type": "object"
@@ -316,6 +363,10 @@
       "additionalProperties": false,
       "description": "Environment is a copy of the project: production, staging, one preview per pull request. It may patch services, replace the routes and live on another server.",
       "properties": {
+        "approvals": {
+          "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+          "type": "integer"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -324,6 +375,7 @@
           "type": "string"
         },
         "gate": {
+          "description": "Gate \"manual\" makes every deployment to the environment wait for an approval.",
           "type": "string"
         },
         "max": {
@@ -348,6 +400,10 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "self_approval": {
+          "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
+          "type": "boolean"
         },
         "server": {
           "type": "string"
@@ -465,6 +521,33 @@
         },
         "timeout": {
           "$ref": "#/$defs/duration"
+        }
+      },
+      "type": "object"
+    },
+    "ImageUpdateTrigger": {
+      "additionalProperties": false,
+      "description": "ImageUpdateTrigger takes the updates of the image of a container pulled from a registry.",
+      "properties": {
+        "min_age": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/duration"
+            }
+          ],
+          "description": "MinAge only takes an update the agent first saw at least this long ago."
+        },
+        "policy": {
+          "description": "Policy says how far it may go by itself: digest (the same tag built again), patch or minor (a later tag of the same minor or major version, and rebuilds). Never a later major version.",
+          "type": "string"
+        },
+        "window": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/UpdateWindow"
+            }
+          ],
+          "description": "Window is when an update may start. Without it, any time."
         }
       },
       "type": "object"
@@ -663,10 +746,10 @@
         "proxy": {
           "allOf": [
             {
-              "$ref": "#/$defs/reserved"
+              "$ref": "#/$defs/RouteProxy"
             }
           ],
-          "description": "Reserved (planned): proxy tuning: timeouts, flush interval."
+          "description": "Proxy tunes how the proxy talks to the service or the upstream of the route."
         },
         "redirect": {
           "$ref": "#/$defs/Redirect"
@@ -699,9 +782,10 @@
     },
     "RouteAccess": {
       "additionalProperties": false,
-      "description": "RouteAccess restricts who may reach a route.",
+      "description": "RouteAccess restricts who may reach a route. With both `allow` and `basic_auth`, a visitor must pass both.",
       "properties": {
         "allow": {
+          "description": "Allow lists the IP addresses and CIDR ranges that may reach the route.",
           "items": {
             "type": "string"
           },
@@ -710,10 +794,10 @@
         "basic_auth": {
           "allOf": [
             {
-              "$ref": "#/$defs/reserved"
+              "$ref": "#/$defs/BasicAuth"
             }
           ],
-          "description": "Reserved (planned): HTTP basic authentication on a route."
+          "description": "BasicAuth asks for a user name and a password."
         },
         "oidc": {
           "allOf": [
@@ -722,6 +806,49 @@
             }
           ],
           "description": "Reserved (planned): OpenID Connect in front of a route."
+        }
+      },
+      "type": "object"
+    },
+    "RouteProxy": {
+      "additionalProperties": false,
+      "description": "RouteProxy tunes the reverse proxy of a route. A key left out keeps the proxy's own default.",
+      "properties": {
+        "dial_timeout": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/duration"
+            }
+          ],
+          "description": "DialTimeout is how long to wait for a connection (3s by default)."
+        },
+        "flush_interval": {
+          "description": "FlushInterval is how often a buffered answer is sent on to the visitor: a duration, or \"immediate\".",
+          "type": "string"
+        },
+        "max_body": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/size"
+            }
+          ],
+          "description": "MaxBody is the largest request body accepted; a bigger one is answered 413."
+        },
+        "read_timeout": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/duration"
+            }
+          ],
+          "description": "ReadTimeout is the longest wait for the next bytes of an answer."
+        },
+        "write_timeout": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/duration"
+            }
+          ],
+          "description": "WriteTimeout is the longest wait to send the next bytes of a request."
         }
       },
       "type": "object"
@@ -742,6 +869,10 @@
       "properties": {
         "analysis": {
           "$ref": "#/$defs/Analysis"
+        },
+        "balance": {
+          "description": "Balance is how the visitors are shared between the replicas: least_conn (default), round_robin or sticky.",
+          "type": "string"
         },
         "canary": {
           "$ref": "#/$defs/Canary"
@@ -813,6 +944,14 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "vulnerabilities": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Vulnerabilities"
+            }
+          ],
+          "description": "Vulnerabilities refuses an image with known vulnerabilities, before anything of a deployment starts."
         }
       },
       "type": "object"
@@ -902,6 +1041,10 @@
                 "type": "string"
               },
               "type": "object"
+            },
+            "approvals": {
+              "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+              "type": "integer"
             },
             "artifacts": {
               "allOf": [
@@ -1003,12 +1146,8 @@
               "type": "array"
             },
             "replicas": {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/reserved"
-                }
-              ],
-              "description": "Reserved (planned): several instances of one service."
+              "description": "Replicas is how many copies of the container run side by side on the server, the visitors shared between them (run.balance). Default 1.",
+              "type": "integer"
             },
             "report": {
               "allOf": [
@@ -1029,6 +1168,10 @@
             },
             "self": {
               "description": "Self marks the dashboard itself: it replaces itself only once the new version is healthy.",
+              "type": "boolean"
+            },
+            "self_approval": {
+              "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
               "type": "boolean"
             },
             "server": {
@@ -1079,6 +1222,10 @@
                 "type": "string"
               },
               "type": "object"
+            },
+            "approvals": {
+              "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+              "type": "integer"
             },
             "backups": {
               "$ref": "#/$defs/Backups"
@@ -1152,19 +1299,15 @@
             "port": {
               "type": "integer"
             },
-            "replicas": {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/reserved"
-                }
-              ],
-              "description": "Reserved (planned): several instances of one service."
-            },
             "secrets": {
               "items": {
                 "type": "string"
               },
               "type": "array"
+            },
+            "self_approval": {
+              "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
+              "type": "boolean"
             },
             "server": {
               "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
@@ -1189,7 +1332,7 @@
               "type": "integer"
             },
             "volume": {
-              "description": "Volume is the named volume of a file-based engine (sqlite).",
+              "description": "Volume is the named volume of a file-based engine: what a `volume` database is, or the one a sqlite file is in.",
               "type": "string"
             }
           },
@@ -1220,6 +1363,10 @@
                 "type": "string"
               },
               "type": "object"
+            },
+            "approvals": {
+              "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+              "type": "integer"
             },
             "artifacts": {
               "allOf": [
@@ -1313,14 +1460,6 @@
               },
               "type": "array"
             },
-            "replicas": {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/reserved"
-                }
-              ],
-              "description": "Reserved (planned): several instances of one service."
-            },
             "report": {
               "allOf": [
                 {
@@ -1334,6 +1473,10 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "self_approval": {
+              "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
+              "type": "boolean"
             },
             "server": {
               "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
@@ -1392,6 +1535,10 @@
                 "type": "string"
               },
               "type": "object"
+            },
+            "approvals": {
+              "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+              "type": "integer"
             },
             "backup": {
               "description": "Backup names a database service of the project.",
@@ -1463,14 +1610,6 @@
             "realert_after": {
               "$ref": "#/$defs/duration"
             },
-            "replicas": {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/reserved"
-                }
-              ],
-              "description": "Reserved (planned): several instances of one service."
-            },
             "retry": {
               "$ref": "#/$defs/Retry"
             },
@@ -1486,6 +1625,10 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "self_approval": {
+              "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
+              "type": "boolean"
             },
             "server": {
               "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
@@ -1531,6 +1674,10 @@
                 "type": "string"
               },
               "type": "object"
+            },
+            "approvals": {
+              "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+              "type": "integer"
             },
             "artifacts": {
               "allOf": [
@@ -1631,14 +1778,6 @@
               },
               "type": "array"
             },
-            "replicas": {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/reserved"
-                }
-              ],
-              "description": "Reserved (planned): several instances of one service."
-            },
             "report": {
               "allOf": [
                 {
@@ -1652,6 +1791,10 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "self_approval": {
+              "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
+              "type": "boolean"
             },
             "serve": {
               "$ref": "#/$defs/Serve"
@@ -1816,6 +1959,14 @@
       "additionalProperties": false,
       "description": "Triggers say what starts a deployment of a service. A service without any is deployed on demand only.",
       "properties": {
+        "image_update": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ImageUpdateTrigger"
+            }
+          ],
+          "description": "ImageUpdate has the agent deploy by itself the newer image a container's registry has. Off without it."
+        },
         "poll": {
           "allOf": [
             {
@@ -1855,6 +2006,31 @@
         },
         "workflow": {
           "description": "Workflow is the CI workflow whose success deploys (existing behaviour: deploy_on).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "UpdateWindow": {
+      "additionalProperties": false,
+      "description": "UpdateWindow is a span of the wall clock, on some days of the week.",
+      "properties": {
+        "days": {
+          "description": "Days are mon, tue, wed, thu, fri, sat, sun. Default: every day.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "from": {
+          "description": "From and To are times of day, HH:MM. To before From crosses midnight. Both left out: the whole day.",
+          "type": "string"
+        },
+        "timezone": {
+          "description": "Timezone is an IANA name. Default: UTC.",
+          "type": "string"
+        },
+        "to": {
           "type": "string"
         }
       },
@@ -1910,6 +2086,28 @@
       },
       "type": "object"
     },
+    "Vulnerabilities": {
+      "additionalProperties": false,
+      "description": "Vulnerabilities says what the known vulnerabilities of the image mean for the service.",
+      "properties": {
+        "block": {
+          "description": "Block refuses to deploy an image with a vulnerability of this severity or worse that a newer package fixes: critical or high. Absent: nothing is refused.",
+          "type": "string"
+        },
+        "ignore": {
+          "description": "Ignore are the vulnerabilities that were looked at and accepted.",
+          "items": {
+            "$ref": "#/$defs/AcceptedVulnerability"
+          },
+          "type": "array"
+        },
+        "on_error": {
+          "description": "OnError is what a deployment does when the image cannot be checked: fail (the default) or allow.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "connectionDef": {
       "description": "The non-secret half of a connection. Its fields depend on its type; secret fields are never written in a file.",
       "properties": {
@@ -1921,6 +2119,7 @@
             "registry",
             "s3",
             "slack",
+            "slack_webhook",
             "smtp",
             "telegram",
             "token",

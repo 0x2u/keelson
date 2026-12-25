@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -22,6 +23,9 @@ import (
 )
 
 var httpClient = &http.Client{Timeout: sendTimeout}
+
+// pinnedClient is for an address that is itself the credential: a redirect is an answer, never followed with the message.
+var pinnedClient = &http.Client{Timeout: sendTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // redact turns a transport error into one that is safe to log: Go puts the
 // full URL in it, and the URL of a webhook or of the Telegram API carries a
@@ -35,10 +39,25 @@ func redact(err error) error {
 }
 
 // rejection is a channel that answered and refused the message (a status that is not 2xx, a bot that said not ok), as
-// opposed to one that could not be reached.
-type rejection struct{ msg string }
+// opposed to one that could not be reached. A permanent one would be answered the same way a second time.
+type rejection struct {
+	msg       string
+	permanent bool
+}
 
 func (r rejection) Error() string { return r.msg }
+
+// refusedWith is the refusal of an HTTP answer. A 4xx is about the request and stays true; a timeout (408, 425), a rate
+// limit (429) and anything else may pass.
+func refusedWith(status int, msg string) rejection {
+	permanent := status/100 == 4 && status != http.StatusRequestTimeout && status != http.StatusTooEarly && status != http.StatusTooManyRequests
+	return rejection{msg: msg, permanent: permanent}
+}
+
+func permanent(err error) bool {
+	var rej rejection
+	return errors.As(err, &rej) && rej.permanent
+}
 
 // Reason names why a delivery failed without quoting the error, which may carry a URL or a token: "timeout", "refused" (nothing
 // listens there), "rejected" (the channel answered no) or "other".
@@ -114,7 +133,7 @@ func (w *Webhook) Send(ctx context.Context, e Event) error {
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 	if resp.StatusCode/100 != 2 {
-		return rejection{fmt.Sprintf("answered %d", resp.StatusCode)}
+		return refusedWith(resp.StatusCode, fmt.Sprintf("answered %d", resp.StatusCode))
 	}
 	return nil
 }
@@ -125,6 +144,8 @@ type Telegram struct {
 	api    string
 	token  string
 	chatID string
+	// thread is the topic of a forum group, 0 for the chat itself.
+	thread int
 }
 
 // NewTelegram returns the sender of the telegram connection name, using the Bot API at api.
@@ -136,6 +157,9 @@ func NewTelegram(name, api, token, chatID string) *Telegram {
 func (t *Telegram) Name() string { return t.name }
 
 var icons = map[string]string{SeverityInfo: "✅", SeverityWarning: "⚠️", SeverityCritical: "🔥"}
+
+// linkText is what the link of a message reads.
+const linkText = "Open in Keelson"
 
 func icon(severity string) string {
 	if i := icons[severity]; i != "" {
@@ -162,17 +186,24 @@ func Text(e Event) string {
 	if e.Message != "" {
 		b.WriteString("\n" + html.EscapeString(e.Message))
 	}
+	if e.URL != "" {
+		b.WriteString("\n<a href=\"" + html.EscapeString(e.URL) + "\">" + linkText + "</a>")
+	}
 	return b.String()
 }
 
 // Send posts the message with sendMessage.
 func (t *Telegram) Send(ctx context.Context, e Event) error {
-	payload, err := json.Marshal(map[string]any{
+	message := map[string]any{
 		"chat_id":                  t.chatID,
 		"text":                     Text(e),
 		"parse_mode":               "HTML",
 		"disable_web_page_preview": true,
-	})
+	}
+	if t.thread != 0 {
+		message["message_thread_id"] = t.thread
+	}
+	payload, err := json.Marshal(message)
 	if err != nil {
 		return err
 	}
@@ -193,11 +224,12 @@ func (t *Telegram) Send(ctx context.Context, e Event) error {
 	}
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&out)
 	if resp.StatusCode != http.StatusOK || !out.OK {
-		msg := out.Description
+		// The token is in the address: an answer that quotes the request must not carry it into a log.
+		msg := strings.ReplaceAll(out.Description, t.token, "***")
 		if msg == "" {
 			msg = fmt.Sprintf("status %d", resp.StatusCode)
 		}
-		return rejection{"telegram: " + msg}
+		return refusedWith(resp.StatusCode, "telegram: "+msg)
 	}
 	return nil
 }
@@ -244,6 +276,10 @@ func SlackText(e Event) string {
 	if e.Message != "" {
 		b.WriteString("\n" + slackEscape.Replace(e.Message))
 	}
+	if e.URL != "" {
+		// "|" ends the address in Slack's markup.
+		b.WriteString("\n<" + strings.ReplaceAll(slackEscape.Replace(e.URL), "|", "%7C") + "|" + linkText + ">")
+	}
 	return b.String()
 }
 
@@ -281,9 +317,78 @@ func (s *Slack) Send(ctx context.Context, e Event) error {
 		if msg == "" {
 			msg = fmt.Sprintf("status %d", resp.StatusCode)
 		}
-		return rejection{"slack: " + msg}
+		return refusedWith(resp.StatusCode, "slack: "+msg)
 	}
 	return nil
+}
+
+// SlackWebhook posts events to the channel an incoming webhook was made for. The whole address is the secret.
+type SlackWebhook struct {
+	name string
+	url  string
+}
+
+// NewSlackWebhook returns the sender of the slack_webhook connection name.
+func NewSlackWebhook(name, rawURL string) *SlackWebhook {
+	return &SlackWebhook{name: name, url: rawURL}
+}
+
+// Name is the connection.
+func (s *SlackWebhook) Name() string { return s.name }
+
+// slackCode is what Slack answers a refused webhook with: a word such as no_service. Anything else in the body is left
+// out of the error.
+var slackCode = regexp.MustCompile(`^[a-z][a-z_]{0,63}$`)
+
+// Send posts the message. Slack answers 200 when it took it.
+func (s *SlackWebhook) Send(ctx context.Context, e Event) error {
+	payload, err := json.Marshal(map[string]any{"text": SlackText(e), "unfurl_links": false})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(payload))
+	if err != nil {
+		return redact(err)
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.Header.Set("User-Agent", "keelson-agent")
+	resp, err := pinnedClient.Do(req)
+	if err != nil {
+		return redact(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<12))
+	if resp.StatusCode/100 != 2 {
+		msg := fmt.Sprintf("slack: answered %d", resp.StatusCode)
+		if code := strings.TrimSpace(string(body)); slackCode.MatchString(code) {
+			msg += " (" + code + ")"
+		}
+		return refusedWith(resp.StatusCode, msg)
+	}
+	return nil
+}
+
+// PlainText renders an event without markup, in the words the other channels use.
+func PlainText(e Event) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %s", icon(e.Severity), e.Title)
+	where := e.Server
+	if s := e.subject(); s != "" {
+		where += " · " + s
+	}
+	if e.Version != "" {
+		where += " · " + e.Version
+	}
+	if where != "" {
+		b.WriteString("\n" + where)
+	}
+	if e.Message != "" {
+		b.WriteString("\n" + e.Message)
+	}
+	if e.URL != "" {
+		b.WriteString("\n" + e.URL)
+	}
+	return b.String()
 }
 
 // RunHeartbeat pings url every interval until ctx ends, starting at once. The

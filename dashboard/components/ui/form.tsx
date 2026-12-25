@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, ChevronDownIcon, KeyRoundIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, KeyRoundIcon, MinusIcon } from "lucide-react";
 import { Checkbox as CheckboxPrimitive, Select as SelectPrimitive, Switch as SwitchPrimitive } from "radix-ui";
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -13,8 +13,8 @@ import { cn } from "@/lib/utils";
 // most fields are needed, `required` where most have defaults; never both in one form.
 
 const CONTROL = cn(
-  "w-full min-w-0 rounded-md bg-sunken px-3 text-sm text-fg shadow-[inset_0_0_0_1px_var(--line-strong)] transition-[box-shadow,background-color]",
-  "placeholder:text-faint hover:shadow-[inset_0_0_0_1px_var(--faint)]",
+  "w-full min-w-0 rounded-md bg-sunken px-2.5 text-[13px] text-fg max-sm:text-base shadow-[inset_0_0_0_1px_var(--line-strong)] transition-[box-shadow,background-color]",
+  "placeholder:text-faint hover:shadow-[inset_0_0_0_1px_var(--neutral)]",
   "outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_var(--accent-soft)]",
   "disabled:cursor-not-allowed disabled:opacity-50",
   "aria-invalid:shadow-[inset_0_0_0_1px_var(--danger),0_0_0_3px_var(--danger-soft)]",
@@ -68,7 +68,7 @@ export function Field({
   const marker = required ? <span className="font-normal text-faint"> (required)</span> : optional ? <span className="font-normal text-faint"> (optional)</span> : null;
   const Wrapper = group ? "fieldset" : "div";
   return (
-    <Wrapper className={cn("grid min-w-0 gap-2", className)} aria-describedby={group ? describeField(id, Boolean(hint), error)["aria-describedby"] : undefined}>
+    <Wrapper className={cn("grid min-w-0 content-start gap-2", className)} aria-describedby={group ? describeField(id, Boolean(hint), error)["aria-describedby"] : undefined}>
       {group ? (
         <legend className="mb-2 flex w-full items-center justify-between gap-3 text-[13px] leading-none font-medium text-fg">
           <span>
@@ -210,7 +210,7 @@ export function Select({
         <SelectPrimitive.Content
           position="popper"
           sideOffset={6}
-          className="z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl bg-overlay shadow-pop glass data-[state=open]:animate-pop-in"
+          className="z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl bg-overlay shadow-pop data-[state=open]:animate-pop-in"
         >
           <SelectPrimitive.Viewport className="p-1.5">
             {options.map((o) => (
@@ -287,7 +287,7 @@ export function Checkbox({ className, ...props }: ComponentProps<typeof Checkbox
       {...props}
     >
       <CheckboxPrimitive.Indicator>
-        <CheckIcon className="size-3 text-on-accent" strokeWidth={3} />
+        {props.checked === "indeterminate" ? <MinusIcon className="size-3 text-on-accent" strokeWidth={3} /> : <CheckIcon className="size-3 text-on-accent" strokeWidth={3} />}
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );

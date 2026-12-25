@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
  * The first entry is the whole schema of the v2 model: the dashboard was unpublished when it was written, so no database
  * of an earlier shape exists and none is migrated.
  */
-const migrations: string[] = [
+export const migrations: string[] = [
   `
   CREATE TABLE servers (
     id                    TEXT PRIMARY KEY,
@@ -293,6 +293,258 @@ const migrations: string[] = [
     level      TEXT NOT NULL CHECK (level IN ('info', 'warn', 'error')),
     message    TEXT NOT NULL,
     PRIMARY KEY (handoff_id, seq)
+  );
+  `,
+  `
+  -- What the operator put aside in "Needs attention" (lib/attention-aside-core.ts): the item as it was then, so that one that
+  -- got worse shows again. until: when it shows again (milliseconds), NULL = when it changes.
+  CREATE TABLE attention_aside (
+    item_id  TEXT PRIMARY KEY,
+    severity TEXT NOT NULL CHECK (severity IN ('critical', 'warning', 'info')),
+    since    TEXT,
+    until    INTEGER
+  );
+  `,
+  `
+  -- The new credentials of a server whose rotation is not over (lib/rotation.ts): written before the agent is asked to take
+  -- them, so that no crash can leave the agent accepting something this dashboard does not hold. The server's own row keeps
+  -- the old ones until the agent confirmed. The secrets are encrypted like the server's; of a relay credential only the
+  -- SHA-256, as for the current one.
+  CREATE TABLE server_rotations (
+    server_id             TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+    rotation_id           TEXT NOT NULL,
+    created_at            INTEGER NOT NULL,
+    token_enc             TEXT NOT NULL,
+    deploy_secret_enc     TEXT NOT NULL,
+    client_key_enc        TEXT,
+    client_cert           TEXT,
+    relay_credential_hash TEXT UNIQUE
+  );
+  `,
+  `
+  -- The public status pages (lib/status-page-core.ts): the address, what the operator wrote, and the services shown, a JSON
+  -- list of {server, project, service, env, label} of which visitors only ever see the label.
+  CREATE TABLE status_pages (
+    slug       TEXT PRIMARY KEY,
+    title      TEXT NOT NULL,
+    message    TEXT NOT NULL,
+    components TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  `,
+  `
+  -- The servers that do not answer (lib/server-watch.ts): since when (milliseconds), and the server whose channels were told.
+  CREATE TABLE server_outages (
+    server_id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+    since     INTEGER NOT NULL,
+    told_by   TEXT
+  );
+  `,
+  `
+  -- projects: a JSON list of project names the token is limited to (lib/api-token-projects.ts), NULL = all.
+  ALTER TABLE api_tokens ADD COLUMN projects TEXT;
+  `,
+  `
+  -- The copies of this database that a server keeps (Settings > Backup). name tells them from those of another dashboard.
+  CREATE TABLE auto_backup (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    name        TEXT NOT NULL,
+    server_id   TEXT REFERENCES servers(id) ON DELETE SET NULL,
+    every_hours INTEGER NOT NULL,
+    keep        INTEGER NOT NULL,
+    last_run_at INTEGER,
+    last_error  TEXT,
+    last_ok_at  INTEGER,
+    last_key    TEXT,
+    last_size   INTEGER,
+    off_server  INTEGER
+  );
+  `,
+  `
+  -- Accounts (lib/accounts.ts). The operator of before is the account "owner": its password stays where it was
+  -- (KEELSON_ADMIN_PASSWORD_HASH or admin_password), and what it had (factors, sessions) becomes its own.
+  -- projects: a JSON list the account is held to, NULL = all. email joins an account to who the identity provider says signs in.
+  CREATE TABLE accounts (
+    id            TEXT PRIMARY KEY,
+    login         TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    name          TEXT NOT NULL,
+    email         TEXT COLLATE NOCASE UNIQUE,
+    role          TEXT NOT NULL CHECK (role IN ('read', 'deploy', 'admin')),
+    projects      TEXT,
+    password_hash TEXT,
+    sso_issuer    TEXT,
+    sso_subject   TEXT,
+    created_at    INTEGER NOT NULL,
+    disabled_at   INTEGER,
+    last_login_at INTEGER,
+    UNIQUE (sso_issuer, sso_subject),
+    CHECK (id <> 'owner' OR (role = 'admin' AND projects IS NULL AND disabled_at IS NULL AND password_hash IS NULL))
+  );
+  INSERT INTO accounts (id, login, name, role, created_at) VALUES ('owner', 'owner', 'Owner', 'admin', CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+
+  -- The single-use link that sets an account's password: only the hash of its token.
+  CREATE TABLE account_links (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE account_factors (
+    account_id        TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    totp_secret_enc   TEXT,
+    totp_confirmed_at INTEGER,
+    totp_last_step    INTEGER NOT NULL DEFAULT -1
+  );
+  INSERT INTO account_factors (account_id, totp_secret_enc, totp_confirmed_at, totp_last_step)
+    SELECT 'owner', totp_secret_enc, totp_confirmed_at, totp_last_step FROM auth_factor WHERE id = 1;
+  DROP TABLE auth_factor;
+
+  -- What belonged to the one operator now says whose it is. Built again rather than altered: a column that refers to another
+  -- table cannot be added without allowing NULL, and a session of nobody must not exist.
+  CREATE TABLE recovery_codes_new (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    hash       TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    used_at    INTEGER,
+    PRIMARY KEY (account_id, hash)
+  );
+  INSERT INTO recovery_codes_new (account_id, hash, created_at, used_at) SELECT 'owner', hash, created_at, used_at FROM recovery_codes;
+  DROP TABLE recovery_codes;
+  ALTER TABLE recovery_codes_new RENAME TO recovery_codes;
+  CREATE TABLE passkeys_new (
+    id           TEXT PRIMARY KEY,
+    account_id   TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    public_key   BLOB NOT NULL,
+    counter      INTEGER NOT NULL,
+    transports   TEXT,
+    name         TEXT NOT NULL,
+    created_at   INTEGER NOT NULL,
+    last_used_at INTEGER
+  );
+  INSERT INTO passkeys_new (account_id, id, public_key, counter, transports, name, created_at, last_used_at) SELECT 'owner', id, public_key, counter, transports, name, created_at, last_used_at FROM passkeys;
+  DROP TABLE passkeys;
+  ALTER TABLE passkeys_new RENAME TO passkeys;
+  CREATE TABLE sessions_new (
+    id             TEXT PRIMARY KEY,
+    account_id     TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    created_at     INTEGER NOT NULL,
+    last_seen_at   INTEGER NOT NULL,
+    expires_at     INTEGER NOT NULL,
+    ip             TEXT,
+    user_agent     TEXT,
+    method         TEXT NOT NULL,
+    revoked_at     INTEGER,
+    elevated_until INTEGER
+  );
+  INSERT INTO sessions_new (account_id, id, created_at, last_seen_at, expires_at, ip, user_agent, method, revoked_at, elevated_until) SELECT 'owner', id, created_at, last_seen_at, expires_at, ip, user_agent, method, revoked_at, elevated_until FROM sessions;
+  DROP TABLE sessions;
+  ALTER TABLE sessions_new RENAME TO sessions;
+  CREATE INDEX sessions_account ON sessions (account_id);
+  CREATE TABLE pending_logins_new (
+    id         TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0
+  );
+  INSERT INTO pending_logins_new (account_id, id, expires_at, attempts) SELECT 'owner', id, expires_at, attempts FROM pending_logins;
+  DROP TABLE pending_logins;
+  ALTER TABLE pending_logins_new RENAME TO pending_logins;
+
+  -- Each account has its own bell.
+  CREATE TABLE inbox_state_new (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    seen_at    INTEGER NOT NULL
+  );
+  INSERT INTO inbox_state_new (account_id, seen_at) SELECT 'owner', seen_at FROM inbox_state;
+  DROP TABLE inbox_state;
+  ALTER TABLE inbox_state_new RENAME TO inbox_state;
+  CREATE TABLE inbox_read_new (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    id         TEXT NOT NULL,
+    at         INTEGER NOT NULL,
+    PRIMARY KEY (account_id, id)
+  );
+  INSERT INTO inbox_read_new (account_id, id, at) SELECT 'owner', id, at FROM inbox_read;
+  DROP TABLE inbox_read;
+  ALTER TABLE inbox_read_new RENAME TO inbox_read;
+  CREATE TABLE inbox_dismissed_new (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    id         TEXT NOT NULL,
+    at         INTEGER NOT NULL,
+    PRIMARY KEY (account_id, id)
+  );
+  INSERT INTO inbox_dismissed_new (account_id, id, at) SELECT 'owner', id, at FROM inbox_dismissed;
+  DROP TABLE inbox_dismissed;
+  ALTER TABLE inbox_dismissed_new RENAME TO inbox_dismissed;
+  `,
+  // The identity provider members may sign in with (OpenID Connect): one at most.
+  `
+  CREATE TABLE sso_provider (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    name        TEXT NOT NULL,
+    issuer      TEXT NOT NULL,
+    client_id   TEXT NOT NULL,
+    secret_enc  TEXT NOT NULL,
+    only        INTEGER NOT NULL DEFAULT 0,
+    trust_email INTEGER NOT NULL DEFAULT 0,
+    updated_at  INTEGER NOT NULL
+  );
+  `,
+  // A handoff may wait for the one before it (status 'waiting', one per service): the CHECK of the table is part of it, so the
+  // table is made again. Its log would go with it (ON DELETE CASCADE), hence the copy.
+  `
+  CREATE TABLE handoffs_new (
+    id                    TEXT PRIMARY KEY,
+    created_at            INTEGER NOT NULL,
+    updated_at            INTEGER NOT NULL,
+    serving_server_id     TEXT NOT NULL,
+    serving_server_name   TEXT NOT NULL,
+    builder_server_id     TEXT NOT NULL,
+    builder_server_name   TEXT NOT NULL,
+    project               TEXT NOT NULL,
+    service               TEXT NOT NULL,
+    env                   TEXT NOT NULL,
+    sha                   TEXT NOT NULL,
+    branch                TEXT,
+    committed_at          TEXT,
+    trigger               TEXT NOT NULL,
+    actor                 TEXT NOT NULL,
+    request_key           TEXT,
+    builder_deployment_id TEXT,
+    serving_deployment_id TEXT,
+    version               TEXT,
+    status                TEXT NOT NULL CHECK (status IN ('waiting', 'building', 'transferring', 'deploying', 'done', 'failed', 'cancelled')),
+    error                 TEXT
+  );
+  INSERT INTO handoffs_new (id, created_at, updated_at, serving_server_id, serving_server_name, builder_server_id, builder_server_name, project, service, env, sha, branch, committed_at, trigger, actor, request_key, builder_deployment_id, serving_deployment_id, version, status, error)
+    SELECT id, created_at, updated_at, serving_server_id, serving_server_name, builder_server_id, builder_server_name, project, service, env, sha, branch, committed_at, trigger, actor, request_key, builder_deployment_id, serving_deployment_id, version, status, error FROM handoffs;
+  CREATE TABLE handoff_events_kept AS SELECT handoff_id, seq, at, phase, level, message FROM handoff_events;
+  DROP TABLE handoffs;
+  ALTER TABLE handoffs_new RENAME TO handoffs;
+  CREATE UNIQUE INDEX handoffs_in_flight ON handoffs (serving_server_id, project, service, env) WHERE status IN ('building', 'transferring', 'deploying');
+  CREATE UNIQUE INDEX handoffs_waiting ON handoffs (serving_server_id, project, service, env) WHERE status = 'waiting';
+  CREATE INDEX handoffs_service ON handoffs (serving_server_id, project, service, env, created_at DESC);
+  INSERT INTO handoff_events (handoff_id, seq, at, phase, level, message) SELECT handoff_id, seq, at, phase, level, message FROM handoff_events_kept;
+  DROP TABLE handoff_events_kept;
+  `,
+  // What a commit is called (lib/commit-info.ts): the title people know a change by. Written by the pushes GitHub tells of and
+  // by what was asked of GitHub; a commit never changes, so a row is never wrong, only absent.
+  `
+  CREATE TABLE commits (
+    repo   TEXT NOT NULL COLLATE NOCASE,
+    sha    TEXT NOT NULL,
+    title  TEXT NOT NULL,
+    author TEXT NOT NULL,
+    at     TEXT NOT NULL,
+    seen   INTEGER NOT NULL,
+    PRIMARY KEY (repo, sha)
+  );
+  -- When each account last had the console before it: at is the latest look, before_at the one before that visit began.
+  CREATE TABLE console_visits (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    at         INTEGER NOT NULL,
+    before_at  INTEGER
   );
   `,
 ];

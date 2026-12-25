@@ -113,13 +113,22 @@ var Endpoints = []Endpoint{
 	get("/system", "The machine, the engine, the build capacity and queue, what the agent keeps.", of[System]()),
 	get("/system/disk", "The engine's accounting of the disk it uses: images, containers, volumes, build cache.", of[DiskUsage]()),
 	get("/system/health", "What the agent can see of the machine's own condition: disk, memory, pending operating system updates, reboot, SSH and firewall settings. Read only.", of[HostHealth]()),
+	post("/system/cleanup", "Remove the images Keelson built that nothing needs, among those named, and the engine's build cache. Never a volume. Refused while a build runs.", of[CleanupRequest](), of[CleanupResult]()),
 	get("/system/history", "The host's load, memory and disk over time.", of[HostHistory]()).query(of[HostHistoryQuery]()),
-	get("/system/image-updates", "The images that run here and what their registries have now, when the server file asks for it.", of[ImageUpdates]()),
+	get("/system/image-updates", "The images that run here, what their registries have now (when the server file asks for it) and what the services' update policies do with it.", of[ImageUpdates]()),
 	get("/system/images", "The images that run here and how many known vulnerabilities each has, when the server file asks for the scan.", of[ImageScans]()),
 	get("/system/images/{id}", "The known vulnerabilities of one image in use, the most severe first.", of[ImageVulnerabilities]()),
 	get("/capabilities", "The registry of capabilities (implemented and reserved) and the connection types.", of[Capabilities]()),
+	put("/server/dashboard-backup", "Keep a copy of a dashboard's own data: the gzipped database in the body is checked against its sha256, encrypted to the keys of platform.backups and stored in its destinations.", nil, of[DashboardBackup]()).query(of[DashboardBackupParams]()).raw("application/octet-stream", ""),
 	get("/server/update", "Whether this server can update its own agent, and how the last update went.", of[AgentUpdate]()),
 	put("/server/update", "Replace the agent with the binary in the body: it is kept, checked against its sha256 and installed by the host's updater, with a return to the previous version when the new one does not come up.", nil, of[AgentUpdate]()).query(of[AgentUpdateParams]()).raw("application/octet-stream", ""),
+	get("/server/backups", "The backups of the server itself (its file, its projects, its secrets): the schedule, how the last one went, what the destinations hold.", of[ServerBackups]()),
+	post("/server/backups", "Back the server up now: its file, its projects and its secrets, encrypted to the keys of platform.backups.", nil, of[ServerBackupRun]()),
+	post("/server/backups/restore", "Read a backup of a server and say what restoring it here changes; with apply, write its configuration and its secrets. Nothing is deployed and no data is touched.", of[ServerRestoreRequest](), of[ServerRestore]()),
+	get("/server/credentials", "Whether a rotation waits for its confirmation and what one can replace. Never a secret.", of[ServerCredentials]()),
+	post("/server/credentials/rotation", "Take new credentials, valid next to the current ones until confirmed; unconfirmed, they expire after 30 minutes.", of[RotationRequest](), of[ServerCredentials]()),
+	post("/server/credentials/rotation/{id}/confirm", "Make the new credentials the only ones. Signed with the new deploy secret, over the new client certificate and relay credential when there are any.", nil, of[ServerCredentials]()),
+	del("/server/credentials/rotation/{id}", "Drop the new credentials that wait for their confirmation.", of[ServerCredentials]()),
 	get("/metrics", "Prometheus metrics of the server.", nil).raw("", "text/plain; version=0.0.4"),
 	get("/events", "The server's event stream: what happens to services, deployments, configuration and secrets. Resumes with Last-Event-ID.", of[ServerEvent]()).
 		query(of[EventsQuery]()).stream(),
@@ -132,6 +141,7 @@ var Endpoints = []Endpoint{
 	// ---- projects and configuration
 	list[ProjectSummary, PageQuery]("/projects", "The projects of this server."),
 	get("/projects/{project}", "One project: source, environments, services, routes, notifications, issues.", of[ProjectView]()),
+	get("/projects/{project}/review", "What is missing or risky in the way the project runs: no backup, no health check, a port open to everyone.", of[ProjectReview]()),
 	get("/projects/{project}/config", "The project's file, with its hash.", of[ConfigDocument]()),
 	put("/projects/{project}/config", "Replace the project's file (or create it without a base_hash); validated, versioned, applied.", of[ConfigPutRequest](), of[ConfigOutcome]()),
 	patch("/projects/{project}/config", "Edit the project's file by a list of operations, comments kept.", of[ConfigPatchRequest](), of[ConfigOutcome]()),
@@ -151,11 +161,12 @@ var Endpoints = []Endpoint{
 	// ---- services
 	list[ServiceView, ServicesQuery]("/projects/{project}/services", "The services of a project, one per environment."),
 	get("/services/{ref}", "One service of an environment: computed state, what serves, what is stale, its last deployment.", of[ServiceView]()),
-	get("/services/{ref}/logs", "The container's log: the tail, then the new lines.", of[LogLine]()).query(of[LogsQuery]()).stream(),
+	get("/services/{ref}/logs", "The container's log, or that of all the replicas in the order they were written: the tail, then the new lines.", of[LogLine]()).query(of[LogsQuery]()).stream(),
+	get("/services/{ref}/logs/search", "Lines of the current log and of every past one, searched together, newest first.", of[LogSearch]()).query(of[LogSearchQuery]()),
 	get("/services/{ref}/logs/past", "The logs of the containers that deployments replaced, newest first.", of[PastLogs]()),
 	get("/services/{ref}/logs/past/{id}", "Lines of one past log, searched.", of[PastLogLines]()).query(of[PastLogQuery]()),
 	get("/services/{ref}/stats", "The recorded resource history of the service.", of[StatsHistory]()).query(of[StatsQuery]()),
-	get("/services/{ref}/stats/stream", "Live resource readings of the service's container.", of[StatsSample]()).stream(),
+	get("/services/{ref}/stats/stream", "Live resource readings of the service's container, or of all its replicas together.", of[StatsSample]()).query(of[StatsStreamQuery]()).stream(),
 	get("/services/{ref}/availability", "How much of a window the service was up, and its incidents.", of[store.Availability]()).query(of[AvailabilityQuery]()),
 	post("/services/{ref}/actions", "Start, stop or restart the running service.", of[ActionRequest](), of[ServiceView]()),
 
@@ -204,7 +215,7 @@ var Endpoints = []Endpoint{
 	put("/connections/{type}/{name}", "Write the secret fields of a connection (write-only).", of[ConnectionPut](), of[ConnectionView]()),
 	del("/connections/{type}/{name}", "Delete the secret half of a connection; refused while a service uses it.", nil),
 	get("/connections/{type}/{name}/fingerprint", "A keyed hash of the connection's secrets, to compare servers.", of[ConnectionFingerprint]()),
-	post("/connections/{type}/{name}/test", "Probe the connection (a Telegram getMe, for one) without changing anything.", nil, of[ConnectionTestResult]()),
+	post("/connections/{type}/{name}/test", "Test the connection: a telegram, slack_webhook or smtp one sends the test message.", nil, of[ConnectionTestResult]()),
 
 	// ---- routes, proxy, observed
 	get("/server/proxy/status", "Whether this server can serve routes: the proxy the agent drives, whether its admin API answers, whether Keelson started the Caddy.", of[ProxyStatus]()),
@@ -218,6 +229,7 @@ var Endpoints = []Endpoint{
 
 	// ---- notifications, activity
 	list[NotificationRecord, PageQuery]("/notifications/history", "The notifications raised, with how their delivery ended, newest first."),
+	post("/notifications/server", "Tell this server's channels that another server stopped answering, or answers again.", of[ServerReport](), of[ServerReportResult]()),
 	post("/notifications/test", "Send a test notification on every channel.", nil, of[TestResult]()),
 	list[store.AuditEntry, AuditQuery]("/audit", "The audit log: every write the agent acted on, newest first."),
 	get("/delivery", "Delivery performance: frequency, failure ratio, restore and lead times.", of[store.Delivery]()).query(of[DeliveryQuery]()),

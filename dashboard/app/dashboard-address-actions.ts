@@ -2,9 +2,9 @@
 
 import { addressState, machineAddress, resolveName, writeAddressRequest } from "@/lib/dashboard-address";
 import { checkAddressRequest, dnsVerdict, type AddressPayload } from "@/lib/dashboard-address-core";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { publicUrl } from "@/lib/env";
-import { clientInfo, requireSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import { changeAddress } from "@/lib/step-up-core";
 
@@ -31,7 +31,7 @@ export async function changeAddressAction(typed: string): Promise<ChangeAddressR
   } catch {
     return { ok: false, error: "Could not write the request: the folder shared with the host is not writable. Run the install command of Keelson again, as root, on this machine." };
   }
-  audit("address_change_requested", `${current ?? "this machine"} -> ${verdict.domain}`, (await clientInfo()).ip);
+  await record("address_change_requested", `${current ?? "this machine"} -> ${verdict.domain}`);
   return { ok: true, domain: verdict.domain, requestedAt };
 }
 

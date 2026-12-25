@@ -83,8 +83,11 @@ A complete server file is [`docs/examples/server.yaml`](../examples/server.yaml)
 | `platform.retention.logs` | `30d` | How long logs stay (at least 1h): those of deployments and jobs, and the past logs of containers. |
 | `platform.retention.artifacts` | `14d` | How long build artifacts stay. |
 | `platform.retention.stats` | `24h` | How long resource history stays. |
-| `platform.image_scan.every` | off | Looks for known vulnerabilities in the images that run on the server, and again at this interval (at least 1h; `image_scan: {}` is `24h`). Off without `image_scan`. See [Image scanning](./security.md#image-scanning). |
+| `platform.retention.build_cache` | none | A size such as `10GiB`: the engine's build cache is pruned to it after builds and daily ([Builds](./builds.md#disk-and-cache)). Without it nothing is pruned. |
+| `platform.image_scan.every` | off | Looks for known vulnerabilities in the images that run on the server, and again at this interval (at least 1h; `image_scan: {}` is `24h`). Off without `image_scan`. It is also how recent what `run.vulnerabilities` judges by must be. See [Image scanning](./security.md#image-scanning). |
 | `platform.image_updates.every` | off | Asks the registries of the images that run on the server whether they have an update, at this interval (at least 1h; `image_updates: {}` is `24h`). Off without `image_updates`. See [Image updates](./servers.md#image-updates). |
+| `platform.backups` | none | `recipients` (age public keys) and `destinations`, for the databases whose own `backups` name none. See [Encryption](./databases.md#encryption). |
+| `platform.backups.server` | off | `{schedule, timezone, keep}`: back this server itself up (its files and its secrets) to those keys and destinations. `keep` is 14. See [The server itself](./databases.md#the-server-itself). |
 | `connections` | none | `<type>/<name>` to the non-secret half of a connection. See [Connections](./connections.md). |
 | `registries` | none | Connections of type `registry` the agent pulls private images with. |
 | `notifications` | see [Notifications](./notifications.md) | `name`, `events`, `channels` (connections), `thresholds` (`disk_percent` 85, `memory_percent` 90, `cert_warn_days` 14, `traffic_error_percent` 5, `traffic_min_requests` 20), `cooldown` (5m). |
@@ -155,6 +158,8 @@ environments:
 | `max` | `5` | Generated environments at once, 1 to 100: one more removes the oldest. |
 | `on` | the services' | Triggers for this environment. |
 | `gate` | none | `manual`: a deployment waits for an approval. |
+| `approvals` | `1` | With `gate`: how many people must approve, 1 to 10, each counted once. The higher of the environment's and the service's holds. |
+| `self_approval` | `true` | With `gate`: `false` refuses the approval of who asked for the deployment, if either the environment or the service says so. |
 | `routes` | the project's | **Replace** the project's routes in this environment. A route of a generated environment needs `{pr}` in its host. |
 | `services` | none | Patches merged deeply over the project's services. A patch needs only the keys it changes; the merged result is checked like any service. |
 | `uses`, `secrets` | none | Added to those of the services. |
@@ -176,6 +181,8 @@ Every service has `kind` and the common keys; the rest depends on the kind.
 | `env_file` | none | A `KEY=VALUE` file on the server, no interpolation. `env` wins over it. |
 | `accepts` | none | Connection types the dashboard offers first. |
 | `gate` | none | `manual`: a deployment waits for an approval. |
+| `approvals` | `1` | With `gate`: how many people must approve, 1 to 10, each counted once. The higher of the environment's and the service's holds. |
+| `self_approval` | `true` | With `gate`: `false` refuses the approval of who asked for the deployment, if either the environment or the service says so. |
 | `concurrency.cancel_pending` | `true` | A newer waiting deployment replaces an older waiting one; `false` queues (at most 10). |
 
 The variables of a service are, in this order, the last winning: `env_file`, `env`, the secrets, the variables of what it `uses`; the agent sets a few itself (the port). See [Environment variables and secrets](./environment.md).
@@ -192,6 +199,21 @@ The variables of a service are, in this order, the last winning: `env_file`, `en
 | `pull_request` | `true`: a pull request creates a preview environment (container, static and files services). See [Previews](./previews.md). |
 | `workflow` | The file name of a CI workflow, such as `ci.yml`: the deployment follows its success. |
 | `watch` | `true`, on a `static` or `files` service of a project with `source.dir`: when the files the service publishes change in that directory and then stay as they are for 10 seconds, the agent publishes them as a new version. The directory is looked at every 10 seconds; files it does not publish, and `.git`, do not count. The service must not make its files with steps (`before_build`, a `files` service's `steps`). After a restart of the agent, the files are compared with the version that serves: only a difference is published. A publication that fails is not retried until the files change again. |
+| `image_update.policy` | On a container run from an image of a registry (not `build`): the agent deploys newer images by itself. `digest`: the same tag built again. `patch`: also a later tag of the same minor version (`1.29.3` to `1.29.4`). `minor`: also of the same major (`1.29.3` to `1.31.0`). Never a later major version. See [Automatic image updates](./deployments.md#automatic-image-updates). |
+| `image_update.window` | When an update may start: `days` (`mon` to `sun`; default every day), `from` and `to` (`HH:MM`, both or neither; neither is the whole day), `timezone` (IANA name; default `UTC`). `to` before `from` crosses midnight and belongs to the day it starts on. Without a window, any time. |
+| `image_update.min_age` | Such as `48h`: only take an update the agent first saw at least this long ago. |
+
+```yaml
+services:
+  cache:
+    kind: container
+    image: redis:7.4.1
+    on:
+      image_update:
+        policy: patch
+        window: {days: [sat, sun], from: "03:00", to: "05:00", timezone: Europe/Paris}
+        min_age: 48h
+```
 
 #### Uses
 
@@ -248,6 +270,8 @@ services:
 | `image` | none | The repository, with an optional `:tag` (the tag deployed when none is asked for). A request chooses a tag or a digest, never the repository. |
 | `build` | none | Build the image from the project's source: see [Builds](./builds.md). |
 | `self` | `false` | Marks the dashboard itself: it replaces itself only once the new version is healthy. |
+| `replicas` | `1` | How many containers run it on its server, up to 20, with the visitors shared between them: see [Replicas](./deployments.md#replicas). |
+| `run.balance` | `least_conn` | With several replicas, which one gets a visitor: `least_conn`, `round_robin` or `sticky` (always the same one, by a cookie). |
 | `run.strategy` | `switch` when a route targets the service, else `replace` | `switch` is blue/green behind the proxy; `replace` stops the old version and starts the new one in its place. |
 | `run.order` | `start_first`, or `stop_first` with fixed host ports | For `replace`: `stop_first` never runs two instances. |
 | `run.port` | none | The container port the proxy forwards to (`port: 3000`), or `{container: 3000}`, or `{host: [3000, 3001], env: PORT}` for a service on the host network that alternates between two host ports and is told which one through `env` (default `PORT`). |
@@ -264,6 +288,7 @@ services:
 | `run.verify` | none | Pages requested on the new version during the soak: `{path, status}` (status 0 or absent: any 2xx). At most 10. |
 | `run.analysis` | none | Prometheus queries that judge the version: `address` (`http://127.0.0.1:9090`), `metrics` (`name`, `query`, `max`, `min`), `interval` (`10s`), `failure_limit` (`3`), `no_data` (`pass`, `fail` or `ignore`; default `pass`). |
 | `run.log` | `json-file`, `10m`, `3` | `driver`, `max_size`, `max_file`. |
+| `run.vulnerabilities` | none | `block` (`critical` or `high`: refuse an image with a fixable vulnerability that severe), `on_error` (`fail` or `allow`; default `fail`), `ignore` (`id`, `reason`, `until` as `2027-03-01`). See [Refusing vulnerable images](./security.md#refusing-vulnerable-images). |
 | `run.keep_images` | `3` | Versions kept on the server (1 to 100). |
 | `run.resources` | none | `memory`, `cpus`. |
 | `docker` | none | Pass-through options (a closed list): `user`, `cap_add`, `cap_drop`, `devices`, `extra_hosts`, `dns`, `sysctls`, `init`, `shm_size`, `ulimits`, `tmpfs`, `read_only`, `labels`; and `privileged`, `pid`, `ipc`, which need the matching `platform.allow`. |
@@ -281,7 +306,7 @@ A folder of files served by the proxy, versioned behind a `current` link.
 | `serve.index` | none | The index file. |
 | `serve.not_found` | none | The file answered for a path that does not exist. |
 | `serve.try_files` | none | Candidates tried in order, `{path}` being the request path. |
-| `serve.immutable` | none | Path globs that get a far-future `Cache-Control`. |
+| `serve.immutable` | the versioned directories of Next.js, Astro and SvelteKit | Path globs that get a far-future `Cache-Control` ([more](./proxy.md#files-static-and-files-services)). |
 
 ### Files
 
@@ -314,21 +339,21 @@ See [Scheduled jobs](./jobs.md).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `engine` | required | `postgres` or `sqlite`. |
+| `engine` | required | `postgres`, `sqlite` or `volume`. |
 | `managed` | `false` | `true` puts the database on the server's shared PostgreSQL; otherwise the keys below name an existing server. |
 | `shared` | `false` | Only with `managed`: marks the database as shared. |
 | `host`, `port`, `database`, `user` | port `5432` | An existing PostgreSQL server. |
 | `version` | none | The PostgreSQL major version. |
 | `network` | `host` | The Docker network an external database is reached on. |
 | `ssl_mode` | none | The connection's SSL mode. |
-| `volume`, `path` | none | A SQLite file: `path` relative inside the declared `volume`, or `path` alone, the absolute path of the file on the server. See [Databases](./databases.md#sqlite). |
+| `volume`, `path` | none | A SQLite file: `path` relative inside the declared `volume`, or `path` alone, the absolute path of the file on the server. See [Databases](./databases.md#sqlite). For `volume`, `volume` alone: the declared volume whose files are saved. See [Volumes](./databases.md#volumes). |
 | `backups.schedule` | none | Cron expression, as for a job. |
 | `backups.timezone`, `.timeout`, `.alert_after`, `.realert_after`, `.catch_up`, `.paused` | `UTC`, `30m`, `1`, `24h`, `false`, `false` | As for a job. |
 | `backups.keep` | `14` | Newest scheduled backups kept. |
 | `backups.keep_days` | none | Also drop backups older than this many days. |
 | `backups.keep_pre_deploy` | `5` | Pre-deployment backups kept (and as many pre-restore ones). |
-| `backups.recipients` | none | age public keys the backups are encrypted to. |
-| `backups.destinations` | none | `{local: /path}` or `{connection: s3/backups}`. |
+| `backups.recipients` | `platform.backups.recipients` | age public keys the backups are encrypted to. |
+| `backups.destinations` | `platform.backups.destinations` | `{local: /path}` or `{connection: s3/backups}`. |
 
 ### Routes
 
@@ -350,6 +375,8 @@ routes:
 | `redirect` | `to` and `code` (301, 302, 303, 307 or 308). |
 | `upstream` | An http(s) address that is not a Keelson service. |
 | `access.allow` | IP addresses or CIDR ranges allowed to reach the route. |
+| `access.basic_auth` | `{realm, users: {name: SECRET}, except: [/path], forward}`: [password protection](./proxy.md#password-protection). |
+| `proxy` | `{dial_timeout, read_timeout, write_timeout, flush_interval, max_body}`: [proxy tuning](./proxy.md#proxy-tuning). |
 
 A route takes one of `to`, `redirect` or `upstream`. A route reaches services on one server only. See [Reverse proxy](./proxy.md).
 

@@ -177,7 +177,7 @@ func TestRealDockerExploreSqlite(t *testing.T) {
 	w.Close()
 	svc := exploreService(t, fmt.Sprintf("schema: 2\nproject: shop\nservices:\n  db:\n    kind: database\n    engine: sqlite\n    path: %s\n", file), nil, bin)
 	ctx := context.Background()
-	if err := svc.ensureImage(ctx, sqliteImage, nil); err != nil {
+	if err := svc.ensureImage(ctx, agentImage, nil); err != nil {
 		t.Fatal(err)
 	}
 	o, err := svc.Explore(ctx, shopRef)

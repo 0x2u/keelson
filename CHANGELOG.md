@@ -4,6 +4,83 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-25
+
+What is meant to become 1.0: project and server files, the HTTP API and the command line now have a compatibility promise ([Stability](docs/stability.md)). Update the agents along with the dashboard: most of what follows needs both.
+
+### Added
+- **Replicas and load balancing.** `replicas: 3` runs several containers of a service on its server and shares the visitors between them: to the least busy, in turn, or always the same one with a cookie. Deployments replace them all together, restarts go through them a few at a time, and one that dies or stops answering gets no more visitors until it answers again: the service is then *Degraded* and `service.degraded` says so. The service's page, logs and metrics show each replica ([how](docs/reference/deployments.md#replicas)).
+- **Accounts.** *Settings, Accounts* lets others sign in, each with a role (viewer, deployer, admin), the projects they see, and their own password, second factor and sessions. The logs say who did what ([how](docs/accounts.md)).
+- **Single sign-on.** Accounts can sign in with an OpenID Connect provider (Google, Microsoft Entra, Okta, Keycloak), as another way in or as the only one. The owner's password always works.
+- **Approvals by several people.** With `gate: manual`, `approvals: 2` asks for two different people and `self_approval: false` for somebody other than who asked ([how](docs/reference/deployments.md#gates-concurrency-and-approvals)).
+- **A backup key for the whole server.** `platform.backups`, or *Backups* on a server's *Settings* tab, gives the age key and the destinations of every database whose own `backups` name none. The forms that add a database ask for a key when the server has none, and a file whose backups have no key gets a warning ([how](docs/reference/databases.md#encryption)).
+- **Backups of application volumes.** A `database` service of engine `volume` saves the files of a named volume like any database: scheduled, encrypted, verified, restore-tested. A container whose volume nothing backs up says so and adds it in one action, and templates with data include it when the server already has a backup key ([how](docs/reference/databases.md#volumes)).
+- **Restore a SQLite file or a volume from the dashboard or the API.** A safety backup is taken, the services that use the files are stopped, the files are swapped, and the services start again, also when it fails.
+- **Clone a database.** Replace a PostgreSQL, SQLite or volume database with a copy of another of the same engine on the server.
+- **Image updates that take themselves.** A container run from an image of a registry takes new builds, patch or minor versions on its own with `on.image_update`, inside a time window and after a minimum age if you say so, never a later major version. Each is an ordinary deployment with its health gate and automatic rollback; an update that failed or that you went back from is not tried again. Turn it on from the *Images* tab or the service's settings ([how](docs/reference/deployments.md#automatic-image-updates)).
+- **A vulnerable image can be refused at deployment.** With `run.vulnerabilities.block` (`critical` or `high`), also in the service's rollout settings, the agent scans the image before anything starts and fails the deployment if it has a vulnerability that a newer package fixes; the version that serves keeps serving. Rollbacks are never refused. What does not apply can be accepted with a reason and an end date, in the file or with *Accept* on the *Images* tab. It needs 5 GiB of free disk ([how](docs/reference/security.md#refusing-vulnerable-images)).
+- **Rotate a server's credentials from the dashboard.** *Rotate credentials*, on a server's *Settings* tab, gives it a new token, deploy secret and client certificate or connection credential, without a login on the server. The old ones stop working only once the new ones are proven, and an interrupted rotation is finished or undone.
+- **Revoke all access after a suspected leak.** *Settings, Security* signs every other session out, revokes every API token, drops pending sign-ins and unused enrolment codes, then rotates the servers one by one. `scripts/revoke-access.ts` does the first part from the command line.
+- **The agent renews its server certificate**, 90 days before it ends, and *Needs attention* warns 60 days before a certificate between the dashboard and a server ends.
+- **A password in front of a site.** A route takes `access.basic_auth`: user names, each with a project secret that holds its password, and path prefixes left open for health checks and webhooks. *Password protection* in the route form of a project's *Routes* tab sets it up. A route whose password has no value is closed, never open, and a changed password is served within seconds with no deployment. It needs Caddy 2.8 or later ([how](docs/reference/proxy.md#password-protection)).
+- **Timeouts, flushing and upload limits per route.** `proxy: {dial_timeout, read_timeout, write_timeout, flush_interval, max_body}` on a route tunes how the proxy talks to what answers it ([how](docs/reference/proxy.md#proxy-tuning)).
+- **A Telegram bot is added from its token alone.** Paste it, press *Start* on the bot (or write in the group or topic), choose the chat: it gets a test message and the connection is added. The fields by hand are under *Advanced*.
+- **Alerts by mail.** An `smtp` connection with `to` is a notification channel: plain text, over STARTTLS or TLS with the certificate verified.
+- **Alerts to Slack with one address.** A `slack_webhook` connection takes an incoming webhook's URL and nothing else.
+- **Put an item of *Needs attention* aside** until it changes, or for a day, a week or 30 days. It comes back if it gets worse.
+- **Pending updates and restarts of a server.** The *System* tab says which package updates wait (security ones apart where the distribution tells) and whether a restart is needed, on Debian, Ubuntu, Fedora, RHEL, Arch and Alpine, with the command to run.
+- **Network, restarts and deployment durations in Prometheus.** `GET /v2/metrics` now has bytes received and sent and restarts per service, a histogram of deployment durations and how long the last backup took.
+- **Grafana dashboards.** Two provisionable dashboards, for servers and delivery, in `docs/examples/grafana`.
+- **The build cache can be limited, and the disk cleaned up.** `platform.retention.build_cache` keeps the cache under a size; *Clean up* removes unused cache and images Keelson built, never volumes.
+- **A backup of the server itself.** Its configuration files, project files and secrets are kept encrypted in the same places as the backups of its databases, nightly or at the press of *Back up now* on its *Settings* tab, and restored on another machine from the dashboard, which lists what is left to do ([how](docs/reference/databases.md#the-server-itself)).
+- **Know when the disk will be full.** From how the disk filled over the last week, the *System* tab says in how many days it is full, *Needs attention* and the `disk.filling` event warn a week ahead, and `keelson_host_disk_full_timestamp_seconds` gives it to Prometheus. A server that has a channel for alerts gets this one without changing its file.
+- **Public status pages.** *Settings, Status pages* publishes at `/status/<name>` the services you choose, under the names you give them: up or down, 30 days, the incidents and a message of yours. Nothing else is shown, not the server nor the project, and it is served by the dashboard, so it still answers when the server does not ([how](docs/dashboard.md#status-pages)).
+- **Search every log of a service.** The *Logs* tab searches the container that serves and every past one at once, by text, level and period. The API has it as `GET /v2/services/{ref}/logs/search` and assistants as `keelson_search_logs`.
+- **Told when a server is gone.** The dashboard looks at every server each minute, and when one has not answered for 3 minutes another one tells its own channels: `server.unreachable`, then `server.recovered`. On by default for a server that has channels; it takes two servers ([how](docs/reference/notifications.md#a-server-that-is-gone)).
+- **Automatic copies of the dashboard's own data.** *Settings, Backup* has one of your servers keep them, every day, 6 hours or hour: encrypted with that server's backup key and stored where its backups go ([how](docs/hosting.md#what-to-back-up)).
+- **API tokens limited to projects.** A `read` or `deploy` token can be held to the projects you choose, so that a CI job sees and deploys its own and nothing else of the server.
+- **Told of a new critical vulnerability in an image that runs.** With the image scan on, `image.vulnerable` says once per service which critical vulnerability an update fixes, not the ones the service accepts.
+- **Alerts open the page they are about.** *Settings, Notifications*, then *Add links*, and each message of a server ends with a link to the deployment, the service or the project it names (`notifications.dashboard_url`; [how](docs/reference/notifications.md)).
+- **Commits by their name.** The console, the history of a service, a deployment and *Activity* show the title of the commit, told by the push or read from GitHub, and who or what started each change: a push, changed files, a person, the name of a token.
+- **A push that deployed nothing is said.** It is under *Needs attention* with the reason and *Deploy it*, until something newer is deployed. So is a build another server made that failed.
+- **A review of each project's setup.** Its *Configuration* tab lists what the file leaves out, with what to write: a database without backups or saved on its own disk, a volume nothing saves, a port open to everyone, a container that reaches the host, no health check, no memory limit, nobody told. Also `GET /v2/projects/{project}/review` and `keelson_review_project` ([how](docs/dashboard.md#the-review-of-a-project)).
+
+### Changed
+- **Static sites are compressed and never shown stale.** Their files go out in zstd or gzip. Those that are not immutable now say `Cache-Control: public, max-age=0, must-revalidate`, so a browser shows a deployment at the next page instead of keeping the old one as long as it likes, and a file a deployment does not change is not downloaded again. The versioned directories of Next.js, Astro and SvelteKit are immutable without being declared. A `Cache-Control` in the route's `headers` still wins ([how](docs/reference/proxy.md#files-static-and-files-services)).
+- Requests to a container that restarts, or that is replaced in place on a fixed port, wait up to 10 seconds for it instead of failing at once with a `502`.
+- **The first page is a console.** It used to show figures; it is now where the fleet is run from. Every service is a line under its server; the one you pick has its controls (deploy, roll back, promote, restart, stop), the deployment under way and its live log beside it, with the alarms and the operations below. Several services can be restarted, started or stopped at once, and everything has a key. The figures of the last 24 hours are on *Delivery* ([how](docs/dashboard.md#console)).
+- **A new look.** An instrument rather than a report: grey while all is well, a colour and a shape for what is not, dense tables, the title and the actions of a page always at the top, and a status line at the foot of every page with the servers, the alarms and what is under way. The sidebar follows where you are: inside a project, a server or the settings it shows that one's pages, all of them, with a switch to another. The theme follows your system unless you choose light or dark; the accent colours and the backdrop of *Settings, Appearance* are gone.
+- **A push during a build waits for it** when the service builds on another server; it was refused and lost. Only the newest commit waits.
+- **Signing in brings you to the page you asked for**, and a link opened from a chat or a mail no longer asks a signed-in person to sign in again.
+- *Operations*, on the console, lists the last changes of the services however old they are, where your last visit ended, and one line for a build made on another server and the deployment it becomes.
+- The first steps no longer vanish with the first project: what is left of them, alerts first, stays over the console until it is done or hidden.
+- A service page no longer offers the server that only builds it as if it were another environment.
+- *Add a connection* starts at Telegram where a bot fits, rather than at the first type of the alphabet.
+- Testing a `telegram`, `slack_webhook` or `smtp` connection sends a message.
+- A notification refused for good (HTTP 4xx, SMTP 5xx) is no longer tried three times.
+- Rolling back a service whose image tag was rebuilt goes back to the image that served, by digest.
+
+### Fixed
+- **A deployment no longer cuts the WebSockets of every other site** of the server. Any change of a route closed them all; they now go on, and those of the deployed service last until its old container stops.
+- **A page open during a deployment no longer loses its scripts and styles.** The proxy answers for the versioned files of the version before: from the old container until it stops, and from the last versions on disk for a static site.
+- After a `stop_first` deployment that failed late and went back to the version before, the service is no longer recorded under the container of the version that failed: its log, *Restart* and *Stop* reach the one that serves.
+- Fields side by side in a form line up.
+- A single-page application no longer has browsers keep its index for a year under the path of a script that does not exist, when that path is declared immutable.
+- Downloads and event streams under way are cut an hour after a change of the routes, not five minutes.
+- **New databases were given nightly backups that could only fail.** *New service*, a project made from a repository and the examples wrote backups without a key, and a backup is only kept encrypted. If a database of yours has never been backed up, give its server a key.
+- A database the agent does not create (external, SQLite) no longer stays in *Needs attention* as never deployed.
+- A restore no longer counts as the database's last successful backup in the metrics.
+- The backups form no longer says that backups without a key are stored unencrypted, nor that 7 are kept by default: they fail, and 14 are.
+- *Needs attention* and the search name a connection once (`s3/offsite`, not `s3/s3/offsite`).
+- The live log and the live readings follow the service to its new container after a deployment, instead of stopping with the old one.
+- On a phone, the *Images* tab no longer runs past the edge of the screen.
+- The health check about vulnerable images names an image deployed by digest by its tag.
+- The example `prometheus.yml` keeps the `job` label of scheduled jobs.
+- The dashboard's image no longer carries its source files and tests.
+
+### Security
+- The live streams of a revoked session now end instead of running until the page is closed.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added
@@ -213,7 +290,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.1...HEAD
+[1.0.0-rc.1]: https://github.com/0x2u/keelson/compare/v0.9.0...v1.0.0-rc.1
 [0.9.0]: https://github.com/0x2u/keelson/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/0x2u/keelson/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/0x2u/keelson/compare/v0.7.0...v0.7.1

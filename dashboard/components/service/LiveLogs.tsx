@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/form";
 import { Tooltip } from "@/components/ui/overlay";
 import type { LogLine } from "@/contract/types";
 import { stripAnsi } from "@/lib/ansi-core";
+import { cn } from "@/lib/utils";
 
 /** Lines kept in memory: the oldest are dropped beyond this, and the viewer says so. */
 const MAX_LINES = 5000;
@@ -49,14 +50,14 @@ function Toggle({ on, onClick, icon, label }: { on: boolean; onClick: () => void
 /**
  * The log of a container: the tail, then the new lines as they come, through the dashboard's stream proxy (`url`). A terminal
  * panel with a filter, follow, wrap, times and pause; the stream stops while the tab is hidden and resumes without repeating
- * what was already shown. `name` names the download.
+ * what was already shown. `name` names the download. `compact` is the panel of the console: one bar, and as high as there is room.
  */
-export function LiveLogs({ url, name }: { url: string; name: string }) {
+export function LiveLogs({ url, name, compact = false }: { url: string; name: string; compact?: boolean }) {
   const [buffer, setBuffer] = useState<Buffer>(EMPTY);
   const [filter, setFilter] = useState("");
   const { panel, follow, setFollow, measure } = useFollow<HTMLDivElement>();
   const [wrap, setWrap] = useState(true);
-  const [timestamps, setTimestamps] = useState(true);
+  const [timestamps, setTimestamps] = useState(!compact);
   const [paused, setPaused] = useState(false);
   const [held, setHeld] = useState(0);
   const [streamError, setStreamError] = useState<string | undefined>(undefined);
@@ -79,20 +80,21 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
         return;
       }
       if (event !== "log" || !isLogLine(data)) return;
-      const key = `${data.stream}|${data.line}`;
+      const key = `${data.replica ?? ""}|${data.stream}|${data.line}`;
       const ms = Date.parse(data.time);
       if (!Number.isNaN(ms)) {
         if (replaying.current && lastMs.current !== null) {
           if (ms < lastMs.current || (ms === lastMs.current && lastKeys.current.has(key))) return;
           replaying.current = false;
         }
-        if (ms !== lastMs.current) {
+        // Replicas write at the same time: a line may come after a newer one of another.
+        if (lastMs.current === null || ms > lastMs.current) {
           lastMs.current = ms;
           lastKeys.current = new Set();
         }
-        lastKeys.current.add(key);
+        if (ms === lastMs.current) lastKeys.current.add(key);
       }
-      pending.current.push({ id: nextId.current++, time: data.time, stderr: data.stream === "stderr", text: stripAnsi(data.line) });
+      pending.current.push({ id: nextId.current++, time: data.time, stderr: data.stream === "stderr", text: stripAnsi(data.line), ...(data.replica ? { replica: data.replica } : {}) });
       if (pending.current.length > MAX_LINES) {
         const excess = pending.current.length - MAX_LINES;
         pending.current.splice(0, excess);
@@ -158,8 +160,8 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
   const empty = buffer.rows.length === 0;
 
   return (
-    <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5">
+    <Card className={cn("overflow-hidden", compact && "flex min-h-72 flex-1 flex-col rounded-none shadow-none")}>
+      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5", compact && "border-b-0 pt-2.5 pb-0")}>
         <StreamState view={view} subject={`Log of ${name}`} />
         {lost && (
           <Button type="button" size="xs" variant="secondary" onClick={startOver}>
@@ -172,18 +174,18 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
           {paused && held > 0 ? `, ${held} held` : ""}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2.5">
-        <div className="relative w-full sm:w-64">
+      <div className={cn("flex items-center gap-2 px-4 py-2.5", compact ? "border-b py-2" : "flex-wrap")}>
+        <div className={cn("relative", compact ? "min-w-0 flex-1" : "w-full sm:w-64")}>
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-faint" aria-hidden />
           <Input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter lines" aria-label="Filter log lines" className="h-8 pl-8 text-[13px]" />
         </div>
-        <div className="flex flex-wrap items-center gap-1">
+        <div className={cn("flex items-center gap-1", compact ? "[&_button>span]:sr-only" : "flex-wrap")}>
           <Toggle on={follow} onClick={() => setFollow((f) => !f)} icon={<ArrowDownIcon />} label="Follow" />
           <Toggle on={wrap} onClick={() => setWrap((w) => !w)} icon={<WrapTextIcon />} label="Wrap" />
           <Toggle on={timestamps} onClick={() => setTimestamps((t) => !t)} icon={<ClockIcon />} label="Times" />
           <Toggle on={paused} onClick={() => setPaused((p) => !p)} icon={paused ? <PlayIcon /> : <PauseIcon />} label={paused ? "Resume" : "Pause"} />
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        <div className={cn("ml-auto flex items-center gap-1", compact && "hidden")}>
           <Tooltip content="Clear the viewer">
             <Button type="button" size="icon-xs" variant="ghost" onClick={clear} disabled={empty && held === 0} aria-label="Clear the viewer">
               <Trash2Icon />
@@ -197,7 +199,7 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
           The agent reported: {streamError}
         </p>
       )}
-      <div className="relative">
+      <div className={cn("relative", compact && "min-h-0 flex-1")}>
         <div
           ref={panel}
           role="log"
@@ -205,7 +207,7 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
           aria-label={`Logs of ${name}`}
           tabIndex={0}
           onScroll={measure}
-          className="h-[60vh] min-h-72 overflow-auto bg-term px-3 py-3 font-mono text-[12px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+          className={cn("overflow-auto bg-term px-3 py-3 font-mono text-[12px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset", compact ? "absolute inset-0" : "h-[60vh] min-h-72")}
         >
           {buffer.dropped > 0 && (
             <p className="mb-2 border-b border-term-line pb-2 text-term-faint">

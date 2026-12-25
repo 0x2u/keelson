@@ -38,13 +38,13 @@ export function PreviewTable({ rows, now, canDeploy }: { rows: PreviewRow[]; now
                     <ICONS.preview className="mt-0.5 size-4 shrink-0 text-faint" aria-hidden />
                     <div className="min-w-0">
                       <p>
-                        <Link href={projectTabHref(r.project, "environments")} className="font-medium text-fg hover:text-accent-text">
+                        <Link href={projectTabHref(r.project, "environments")} className="font-medium text-fg hover:underline hover:underline-offset-4">
                           {r.project}
                         </Link>
                         <span className="text-muted"> · {r.env.env.name}</span>
                       </p>
                       {r.env.env.domain && (
-                        <a href={`https://${r.env.env.domain}`} target="_blank" rel="noreferrer" className="font-mono text-xs text-muted hover:text-accent-text">
+                        <a href={`https://${r.env.env.domain}`} target="_blank" rel="noreferrer" className="font-mono text-xs text-muted hover:underline hover:underline-offset-4">
                           {r.env.env.domain}
                         </a>
                       )}

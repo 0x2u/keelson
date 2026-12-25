@@ -1,5 +1,5 @@
 // Package deploy puts versions of services into service. One Engine drives every deployment of every kind of service
-// through the same steps (source, before_build, build, before_activate, activate, verify, after_activate, live), records
+// through the same steps (source, before_build, build, scan, before_activate, activate, verify, after_activate, live), records
 // them in the store, computes their status, and leaves what differs between kinds to an Activator.
 //
 // A deployment never changes what serves before its version is on this server and its inputs are read, so the common
@@ -79,12 +79,16 @@ const (
 	TriggerPromotion = "promotion"
 	TriggerPreview   = "preview"
 	TriggerRetry     = "retry"
+	// TriggerImageUpdate: the agent took a newer image of the registry, as the service's on.image_update says.
+	TriggerImageUpdate = "image_update"
 )
 
 // Docker is the part of the container engine the deployments need.
 type Docker interface {
 	Inspect(ctx context.Context, id string) (*docker.Detail, error)
 	ImageRepoDigests(ctx context.Context, id string) ([]string, error)
+	// ImageID is the engine's own identifier of an image: the one a container names its image by.
+	ImageID(ctx context.Context, ref string) (string, error)
 	// ImageEnv is the environment the image sets: adoption leaves those variables out of the service it suggests.
 	ImageEnv(ctx context.Context, id string) ([]string, error)
 	ListByLabel(ctx context.Context, label string) ([]docker.Container, error)
@@ -107,6 +111,8 @@ type Docker interface {
 	// ListDanglingImages lists the untagged images nothing builds on: the stages a multi-stage build leaves behind.
 	ListDanglingImages(ctx context.Context) ([]docker.Image, error)
 	RemoveImage(ctx context.Context, ref string) error
+	// PruneBuildCache removes unused build cache beyond keep bytes (zero: all of it) and returns the bytes freed.
+	PruneBuildCache(ctx context.Context, keep int64) (int64, error)
 	// Info says which platform the engine runs images for: an imported image must be for it.
 	Info(ctx context.Context) (*docker.EngineInfo, error)
 	// SaveImage and LoadImage move an image between servers as a tar archive (docker save, docker load).
@@ -161,7 +167,9 @@ type Options struct {
 	Workspaces Workspaces
 	Registries Registries
 	Databases  Databases
-	Emitter    notify.Emitter
+	// Scanner finds the known vulnerabilities of an image, for the services that refuse some (run.vulnerabilities).
+	Scanner ImageScanner
+	Emitter notify.Emitter
 	// PastLogs keeps the log of a container the engine removes; nil: it goes with the container.
 	PastLogs PastLogs
 	// DataDir is the agent's data directory: the versions of static sites and files live under it.
@@ -214,6 +222,8 @@ type Engine struct {
 	cfg atomic.Pointer[model.Config]
 	// activators are the kinds this engine can deploy.
 	activators map[string]Activator
+	// images is what the image update policies go by (image_update.go).
+	images imageUpdates
 
 	// PollEvery is how often a container's health is looked at.
 	PollEvery time.Duration
@@ -245,7 +255,8 @@ type Engine struct {
 	busy map[model.Ref]bool
 	wg   sync.WaitGroup
 
-	px proxyState
+	px        proxyState
+	durations durations
 	// dbs is what a deployment of a database service creates the database with (see SetDatabaseEnsurer).
 	dbs *databaseEnsurer
 
@@ -351,14 +362,25 @@ func (e *Engine) done(id string) <-chan struct{} {
 // splitImage splits "repo", "repo:tag" or "repo@sha256:..." into the repository and the tag or digest ("" for none).
 // A colon is a tag only after the last slash: "localhost:5000/app" has none.
 func splitImage(ref string) (repo, tagOrDigest string) {
-	if i := strings.Index(ref, "@"); i >= 0 {
-		return ref[:i], ref[i+1:]
+	// "repository:tag@sha256:…" is the repository at that digest: the tag only says what is followed.
+	if name, digest, ok := strings.Cut(ref, "@"); ok {
+		repo, _ = splitImage(name)
+		return repo, digest
 	}
 	slash := strings.LastIndex(ref, "/")
 	if i := strings.LastIndex(ref, ":"); i > slash {
 		return ref[:i], ref[i+1:]
 	}
 	return ref, ""
+}
+
+// imageTag is the tag a reference names, "" when it has none ("repository@sha256:…" says an image and no tag).
+func imageTag(ref string) string {
+	name, _, _ := strings.Cut(ref, "@")
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
+		return name[i+1:]
+	}
+	return ""
 }
 
 // registryHost is the registry an image is pulled from.

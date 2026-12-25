@@ -16,8 +16,8 @@ const FACTORS = [
 ];
 
 export default async function SecurePage() {
-  await requireSession({ allowSetupSession: true });
-  if (secondFactorEnrolled()) redirect("/");
+  const account = await requireSession({ allowSetupSession: true });
+  if (secondFactorEnrolled(account.id)) redirect("/");
   return (
     <AuthShell
       wide

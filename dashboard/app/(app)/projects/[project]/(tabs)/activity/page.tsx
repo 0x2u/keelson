@@ -10,6 +10,6 @@ export async function generateMetadata({ params }: { params: Promise<{ project: 
 }
 
 export default async function ProjectActivityPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
+  await requireSession({ role: "read", project: (await params).project });
   return projectTabPage(params, searchParams, "activity", ({ snapshot, placement }) => <ActivityTab project={placement.project.name} serverId={placement.server.id} deployments={snapshot.deployments.filter((d) => d.project === placement.project.name)} />);
 }

@@ -51,6 +51,8 @@ export interface OpsContext {
   agent: Pick<AgentClient, "send" | "get">;
   server: { id: string; name: string };
   actor: string;
+  /** An API token asks, not a person who signed in. */
+  token?: true;
   scope: OpScope;
   audit: (entry: OpAuditEntry) => void;
   /**

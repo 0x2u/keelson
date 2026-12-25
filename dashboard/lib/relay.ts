@@ -50,6 +50,8 @@ interface Connection {
   open: boolean;
   /** What the machine said it can do when it connected. */
   features: ReadonlySet<string>;
+  /** SHA-256 of the credential it connected with: a rotation waits for the new one (lib/rotation.ts). */
+  credential: string;
   connectedAt: number;
   requests: Set<Pending>;
 }
@@ -97,6 +99,11 @@ export function relayConnectedAt(serverId: string): number | null {
   return hub().connections.get(serverId)?.connectedAt ?? null;
 }
 
+/** SHA-256 of the credential of the machine's present connection, or null while it is not connected. */
+export function relayConnectionCredential(serverId: string): string | null {
+  return hub().connections.get(serverId)?.credential ?? null;
+}
+
 // ---- Connections --------------------------------------------------------------------------------------------------
 
 /** Ends a connection (once) and fails what was in flight on it. */
@@ -115,19 +122,25 @@ function closeConnection(conn: Connection, why: RelayError): void {
   touch(conn.serverId, true);
 }
 
+/** Closes the machine's connection without telling it to stop: it connects again at once, with the credential it prefers. */
+export function dropRelayConnection(serverId: string): void {
+  const conn = hub().connections.get(serverId);
+  if (conn) closeConnection(conn, new RelayError(502, "the machine is connecting again with its new credential, so this request was dropped"));
+}
+
 /**
- * Registers the connection of a machine, which announced `features`, and returns the stream to give it; it ends with
- * `signal` (the client went away). A connection that exists already is replaced: it is told so and closed, and its
- * requests fail.
+ * Registers the connection of a machine, which announced `features` and presented the credential of this SHA-256, and
+ * returns the stream to give it; it ends with `signal` (the client went away). A connection that exists already is
+ * replaced: it is told so and closed, and its requests fail.
  */
-export function openRelayConnection(serverId: string, signal: AbortSignal, features: ReadonlySet<string>): ReadableStream<Uint8Array> {
+export function openRelayConnection(serverId: string, signal: AbortSignal, features: ReadonlySet<string>, credential = ""): ReadableStream<Uint8Array> {
   const h = hub();
   const old = h.connections.get(serverId);
   if (old) {
     send(old, { type: "replaced" });
     closeConnection(old, new RelayError(502, "the machine connected again from somewhere else, so this request was dropped"));
   }
-  const conn = { serverId, features, open: true, connectedAt: Date.now(), requests: new Set<Pending>() } as Connection;
+  const conn = { serverId, features, credential, open: true, connectedAt: Date.now(), requests: new Set<Pending>() } as Connection;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       conn.controller = controller;
@@ -447,10 +460,16 @@ export function failRequest(serverId: string, id: string, message: string): void
 
 // ---- Credentials and enrolment codes ------------------------------------------------------------------------------
 
-/** The machine whose credential the request carries (`Authorization: Bearer`), or null: unknown, or removed since. */
-export function relayMachine(request: Request): ServerSummary | null {
+/** SHA-256 of the credential the request carries (`Authorization: Bearer`), or null when it carries none. */
+export function presentedCredential(request: Request): string | null {
   const match = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "");
-  return match ? serverByCredentialHash(sha256Hex(match[1])) : null;
+  return match ? sha256Hex(match[1]) : null;
+}
+
+/** The machine whose credential the request carries, or null: unknown, or removed since. */
+export function relayMachine(request: Request): ServerSummary | null {
+  const hash = presentedCredential(request);
+  return hash === null ? null : serverByCredentialHash(hash);
 }
 
 /** A day after a code stopped being usable its row goes. */

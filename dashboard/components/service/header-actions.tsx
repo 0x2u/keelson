@@ -1,4 +1,5 @@
 import type { DeploymentSummary } from "@/contract/types";
+import { Allowed } from "@/components/kit/access";
 import { ServiceActions } from "@/components/service/ServiceActions";
 import type { ServiceContext } from "@/components/service/service-page";
 import { actionIntent } from "@/lib/action-intent-core";
@@ -15,16 +16,18 @@ export function HeaderActions({ ctx, deployments }: { ctx: ServiceContext; deplo
   const intent = actionIntent(query);
   const offer = latestDeploy(view, snapshot.projects.find((p) => p.name === ref.project)?.source, canDeploy);
   return (
-    <ServiceActions
-      key={`${intent.deploy}-${intent.rollback}-${intent.promote}`}
-      serverId={serverId}
-      service={view}
-      actions={serviceActions(view, { canDeploy, otherEnvironments: targets.map((t) => t.env) })}
-      recent={recentVersions(deployments)}
-      builds={view.plan?.build !== undefined}
-      targets={targets}
-      intent={intent}
-      latest={offer && { ...offer, note: latestNote(githubAppSummary() !== null || githubConnection() !== null) }}
-    />
+    <Allowed role="deploy">
+      <ServiceActions
+        key={`${Object.values(intent).join()}`}
+        serverId={serverId}
+        service={view}
+        actions={serviceActions(view, { canDeploy, otherEnvironments: targets.map((t) => t.env) })}
+        recent={recentVersions(deployments)}
+        builds={view.plan?.build !== undefined}
+        targets={targets}
+        intent={intent}
+        latest={offer && { ...offer, note: latestNote(githubAppSummary() !== null || githubConnection() !== null) }}
+      />
+    </Allowed>
   );
 }

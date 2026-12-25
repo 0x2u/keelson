@@ -1,6 +1,6 @@
 import { CopyButton } from "@/components/ui/code";
 import { Tooltip } from "@/components/ui/overlay";
-import { middleTruncate, splitRef } from "@/lib/image-ref-core";
+import { middleTruncate, splitRef, versionText } from "@/lib/image-ref-core";
 import { cn } from "@/lib/utils";
 
 /** A version as a chip that is never cut: a tag, a short digest or a commit. `serving` marks what serves now. */
@@ -14,7 +14,7 @@ export function VersionChip({ tag, digest, serving, className }: { tag?: string;
       )}
     >
       {serving && <span aria-hidden className="size-1.5 rounded-full bg-success" />}
-      {tag ?? (digest ? `@${digest}` : "latest")}
+      {(tag && versionText(tag)) ?? (digest ? `@${digest}` : "latest")}
       {tag !== undefined && digest !== undefined && <span className="text-faint">@{digest}</span>}
       {serving && <span className="sr-only"> (serving)</span>}
     </span>

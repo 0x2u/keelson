@@ -33,7 +33,7 @@ export function CopyButton({ value, label = "Copy", className, size = "icon-xs" 
 
 /** A short technical value inline (a version, a host, a path). */
 export function Code({ className, ...props }: ComponentProps<"code">) {
-  return <code className={cn("rounded-sm bg-raised px-1.5 py-0.5 font-mono text-[12px] text-fg shadow-[inset_0_0_0_1px_var(--line)]", className)} {...props} />;
+  return <code className={cn("rounded-sm bg-raised px-1 py-0.5 font-mono text-[12px] text-fg", className)} {...props} />;
 }
 
 /** A value on one line with its copy button (a digest, a token shown once, a URL). */
@@ -69,5 +69,5 @@ export function CodeBlock({ value, label, title, className, wrap = false, childr
 }
 
 export function Kbd({ className, ...props }: ComponentProps<"kbd">) {
-  return <kbd className={cn("inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] bg-raised px-1 font-mono text-[11px] leading-none text-muted shadow-[inset_0_-1px_0_var(--line-strong),0_0_0_1px_var(--line)]", className)} {...props} />;
+  return <kbd className={cn("inline-flex h-5 min-w-5 items-center justify-center rounded-sm px-1 font-mono text-[11px] leading-none text-muted shadow-[inset_0_0_0_1px_var(--line)]", className)} {...props} />;
 }

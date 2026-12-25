@@ -1,11 +1,14 @@
 package model
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"filippo.io/age"
 
 	"github.com/0x2u/keelson/agent/internal/schedule"
 )
@@ -20,9 +23,12 @@ const (
 var (
 	imagePattern   = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?$`)
 	publishPattern = regexp.MustCompile(`^((\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:]+\]):)?\d{1,5}:\d{1,5}(/(tcp|udp))?$`)
-	platformRe     = regexp.MustCompile(`^linux/(amd64|arm64|arm/v7|386)$`)
-	workflowRe     = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
-	restartPolicy  = []string{"", "no", "always", "unless-stopped", "on-failure"}
+	// vulnerabilityPattern is the shape of a public name of a vulnerability: CVE-2026-1234, GHSA-xxxx-xxxx-xxxx, and
+	// those of the distributions (DSA-5000-1, RHSA-2026:1234, TEMP-0290435-0B57B5).
+	vulnerabilityPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9._:]+)+$`)
+	platformRe           = regexp.MustCompile(`^linux/(amd64|arm64|arm/v7|386)$`)
+	workflowRe           = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
+	restartPolicy        = []string{"", "no", "always", "unless-stopped", "on-failure"}
 )
 
 // service checks one service in the scope of its environment.
@@ -79,9 +85,27 @@ func (v *val) common(c *Common, sc *scope, keys []any) {
 	if c.Gate != "" && c.Gate != "manual" {
 		v.fail(CodeBadValue, append(slices.Clone(keys), "gate"), "gate must be \"manual\"")
 	}
+	v.approvals(c.Gate, c.Approvals, c.SelfApproval, keys)
 	v.triggers(c.On, c, append(slices.Clone(keys), "on"))
 	v.uses(c.Uses, sc, nil, append(slices.Clone(keys), "uses"))
 	v.envConflicts(c, sc, keys)
+}
+
+// approvals checks who must let a gated deployment go; keys is where the gate is.
+func (v *val) approvals(gate string, n *int, self *bool, keys []any) {
+	at := func(key string) []any { return append(slices.Clone(keys), key) }
+	if n != nil && (*n < 1 || *n > MaxApprovals) {
+		v.fail(CodeBadValue, at("approvals"), "approvals must be between 1 and %d", MaxApprovals)
+	}
+	if gate != "" {
+		return
+	}
+	if n != nil {
+		v.fail(CodeConflict, at("approvals"), "approvals counts who lets a gated deployment go: add `gate: manual`")
+	}
+	if self != nil {
+		v.fail(CodeConflict, at("self_approval"), "self_approval is about a gated deployment: add `gate: manual`")
+	}
 }
 
 func (v *val) triggers(t *Triggers, c *Common, keys []any) {
@@ -110,6 +134,42 @@ func (v *val) triggers(t *Triggers, c *Common, keys []any) {
 	if t.Watch && c.Kind != "static" && c.Kind != "files" {
 		v.fail(CodeBadValue, append(slices.Clone(keys), "watch"), "watch publishes the files of a static or files service, not a %s: put it in the `on` of such a service", c.Kind)
 	}
+	if t.ImageUpdate != nil {
+		v.imageUpdate(t.ImageUpdate, c, append(slices.Clone(keys), "image_update"))
+	}
+}
+
+func (v *val) imageUpdate(u *ImageUpdateTrigger, c *Common, keys []any) {
+	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
+	if c.Kind != "container" {
+		v.fail(CodeBadValue, keys, "image_update deploys a newer image of a container, not of a %s", c.Kind)
+	}
+	switch u.Policy {
+	case UpdateDigest, UpdatePatch, UpdateMinor:
+	case "":
+		v.fail(CodeRequired, keys, "say how far an update may go by itself: policy digest, patch or minor")
+	default:
+		v.fail(CodeBadValue, at("policy"), "policy must be digest, patch or minor")
+	}
+	if u.MinAge != nil && u.MinAge.Std() < 0 {
+		v.fail(CodeBadValue, at("min_age"), "min_age must not be negative")
+	}
+	w := u.Window
+	if w == nil {
+		return
+	}
+	if _, err := w.Parse(); err != nil {
+		v.fail(CodeBadValue, at("window"), "%v", err)
+	}
+}
+
+// Parse reads the window.
+func (w *UpdateWindow) Parse() (schedule.Window, error) {
+	loc, err := time.LoadLocation(w.Timezone) // "" is UTC
+	if err != nil {
+		return schedule.Window{}, fmt.Errorf("unknown timezone %q", w.Timezone)
+	}
+	return schedule.ParseWindow(w.Days, w.From, w.To, loc)
 }
 
 // watch checks `on: {watch: true}` of a static or files service: it publishes the files of the project's source directory
@@ -141,6 +201,33 @@ func (v *val) glob(g string, keys []any) {
 
 // ---- container ------------------------------------------------------------------------------------------------------
 
+// replicas checks several copies of a container on one server: each has its own port, and the new ones start before the
+// old ones stop.
+func (v *val) replicas(c *Container, run *Run, at func(...any) []any) {
+	switch run.Balance {
+	case "", BalanceLeastConn, BalanceRoundRobin, BalanceSticky:
+	default:
+		v.fail(CodeBadValue, at("run", "balance"), "balance must be least_conn, round_robin or sticky")
+	}
+	n := c.Copies()
+	if n < 1 || n > MaxReplicas {
+		v.fail(CodeBadValue, at("replicas"), "replicas must be between 1 and %d (`enabled: false` stops a service)", MaxReplicas)
+	}
+	if n <= 1 {
+		return
+	}
+	switch {
+	case c.Self:
+		v.fail(CodeConflict, at("replicas"), "the dashboard runs as one container: it keeps its data in a file of its own")
+	case run.Network == "host":
+		v.fail(CodeConflict, at("replicas"), "replicas would all listen on the same port of the host network: give the service a network of its own and its `run.port`")
+	case len(run.Publish) > 0:
+		v.fail(CodeConflict, at("replicas"), "publish maps fixed host ports, which several containers cannot share: remove publish and give `run.port`, which gets a port of its own in each")
+	case run.Order == OrderStopFirst:
+		v.fail(CodeConflict, at("replicas"), "stop_first never runs two containers of the service at once: remove `run.order`, or keep one replica")
+	}
+}
+
 func (v *val) container(c *Container, s *Service, sc *scope, keys []any) {
 	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
 	if c.Image == "" && c.Build == nil {
@@ -151,6 +238,9 @@ func (v *val) container(c *Container, s *Service, sc *scope, keys []any) {
 	}
 	if c.Build != nil {
 		v.build(c.Build, at("build"))
+	}
+	if c.On != nil && c.On.ImageUpdate != nil && (c.Image == "" || c.Build != nil) {
+		v.fail(CodeConflict, at("on", "image_update"), "image_update takes the newer image of a registry: this service is built from source")
 	}
 	run := c.Run
 	if run == nil {
@@ -191,6 +281,7 @@ func (v *val) container(c *Container, s *Service, sc *scope, keys []any) {
 	if run.Order == "start_first" && (len(run.Publish) > 0 || len(run.Port.Host) > 0) {
 		v.fail(CodeConflict, at("run", "order"), "start_first runs two versions at once, which fixed host ports cannot allow: use stop_first, or `port` with strategy switch")
 	}
+	v.replicas(c, run, at)
 	if routed && !hasPort && len(run.Publish) == 0 {
 		v.fail(CodeRequired, at("run", "port"), "a route reaches this service: give its port in `run.port`")
 	}
@@ -275,6 +366,9 @@ func (v *val) container(c *Container, s *Service, sc *scope, keys []any) {
 			v.warn(CodeBadValue, at("run", "analysis"), "an analysis is only evaluated during the soak: with soak 0s it never runs")
 		}
 	}
+	if vu := run.Vulnerabilities; vu != nil {
+		v.vulnerabilities(vu, at("run", "vulnerabilities"))
+	}
 	if r := run.Resources; r != nil {
 		if r.Memory != nil && r.Memory.Bytes() <= 0 {
 			v.fail(CodeBadValue, at("run", "resources", "memory"), "memory must be positive")
@@ -297,6 +391,44 @@ func (v *val) container(c *Container, s *Service, sc *scope, keys []any) {
 		}
 	}
 	v.recipe(&c.Recipe, "container", sc, keys)
+}
+
+func (v *val) vulnerabilities(vu *Vulnerabilities, keys []any) {
+	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
+	switch vu.Block {
+	case "", BlockCritical, BlockHigh:
+	default:
+		v.fail(CodeBadValue, at("block"), "block must be critical or high")
+	}
+	switch vu.OnError {
+	case "", OnErrorFail, OnErrorAllow:
+	default:
+		v.fail(CodeBadValue, at("on_error"), "on_error must be fail or allow")
+	}
+	if vu.OnError != "" && vu.Block == "" {
+		v.warn(CodeBadValue, at("on_error"), "on_error only applies with block: nothing is refused without it")
+	}
+	seen := map[string]bool{}
+	for i, ig := range vu.Ignore {
+		switch id := strings.ToLower(ig.ID); {
+		case id == "":
+			v.fail(CodeRequired, at("ignore", i), "an ignored vulnerability needs its id, such as CVE-2026-1234")
+		case len(id) > 64 || !vulnerabilityPattern.MatchString(ig.ID):
+			v.fail(CodeBadValue, at("ignore", i, "id"), "%q is not the id of a vulnerability, such as CVE-2026-1234", ig.ID)
+		case seen[id]:
+			v.fail(CodeDuplicate, at("ignore", i, "id"), "%s is ignored twice", ig.ID)
+		default:
+			seen[id] = true
+		}
+		if strings.TrimSpace(ig.Reason) == "" {
+			v.fail(CodeRequired, at("ignore", i), "say in `reason` why %s is accepted", ig.ID)
+		}
+		if ig.Until != "" {
+			if _, err := time.Parse(time.DateOnly, ig.Until); err != nil {
+				v.fail(CodeBadValue, at("ignore", i, "until"), "%q is not a date: write it as 2027-03-01", ig.Until)
+			}
+		}
+	}
 }
 
 func (v *val) health(h *Health, keys []any) {
@@ -700,6 +832,16 @@ func (v *val) database(d *Database, sc *scope, keys []any) {
 		if d.Managed || d.Host != "" || d.Port != 0 {
 			v.fail(CodeConflict, keys, "a sqlite database is a file: managed, host and port do not apply")
 		}
+	case "volume":
+		switch {
+		case d.Volume == "":
+			v.fail(CodeRequired, keys, "a volume database needs `volume`: a volume declared in `resources.volumes`")
+		case !sc.volumes[d.Volume]:
+			v.fail(CodeReference, at("volume"), "volume %q is not declared: add it to `resources.volumes`", d.Volume)
+		}
+		if d.Managed || d.Host != "" || d.Port != 0 || d.Path != "" {
+			v.fail(CodeConflict, keys, "a volume database is the files of the volume: managed, host, port and path do not apply")
+		}
 	}
 	if d.Shared && !d.Managed {
 		v.fail(CodeConflict, at("shared"), "shared applies to a managed database")
@@ -742,31 +884,65 @@ func (v *val) sqlitePath(d *Database, sc *scope, keys []any) {
 	}
 }
 
-func (v *val) backups(b *Backups, keys []any) {
-	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
-	if b.Schedule == "" {
+// backupPlan checks what the backups of a database and those of the server share: when they run and how many stay.
+func (v *val) backupPlan(cron, timezone string, keep *int, keys []any) {
+	at := func(key string) []any { return append(slices.Clone(keys), key) }
+	if cron == "" {
 		v.fail(CodeRequired, at("schedule"), "backups need a `schedule`")
-	} else {
-		if _, err := schedule.Parse(b.Schedule, jobLocation(b.Timezone)); err != nil {
-			v.fail(CodeBadValue, at("schedule"), "schedule: %v", err)
+	} else if _, err := schedule.Parse(cron, jobLocation(timezone)); err != nil {
+		v.fail(CodeBadValue, at("schedule"), "schedule: %v", err)
+	}
+	if timezone != "" {
+		if _, err := time.LoadLocation(timezone); err != nil {
+			v.fail(CodeBadValue, at("timezone"), "unknown timezone %q", timezone)
 		}
 	}
-	if b.Timezone != "" {
-		if _, err := time.LoadLocation(b.Timezone); err != nil {
-			v.fail(CodeBadValue, at("timezone"), "unknown timezone %q", b.Timezone)
-		}
-	}
-	if b.Keep != nil && *b.Keep < 1 {
+	if keep != nil && *keep < 1 {
 		v.fail(CodeBadValue, at("keep"), "keep must be at least 1")
 	}
+}
+
+// serverBackups checks the backups of the server itself. What they protect from is the loss of the machine, so a copy that
+// stays on it is worth a warning.
+func (v *val) serverBackups(b *BackupDefaults) {
+	keys := k("platform", "backups", "server")
+	v.backupPlan(b.Server.Schedule, b.Server.Timezone, b.Server.Keep, keys)
+	if len(b.Recipients) == 0 {
+		v.fail(CodeRequired, k("platform", "backups", "recipients"), "the backups of the server hold its secrets and are only kept encrypted: add an age public key to `recipients`")
+	}
+	if !slices.ContainsFunc(b.Destinations, func(d Destination) bool { return d.Connection != "" }) {
+		v.warn(CodeRequired, keys, "the backups of the server stay on this machine, and are lost with it: add an s3 connection to platform.backups.destinations")
+	}
+}
+
+func (v *val) backups(b *Backups, keys []any) {
+	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
+	v.backupPlan(b.Schedule, b.Timezone, b.Keep, keys)
 	if b.KeepDays < 0 {
 		v.fail(CodeBadValue, at("keep_days"), "keep_days must not be negative")
 	}
 	if b.KeepPreDeploy != nil && *b.KeepPreDeploy < 0 {
 		v.fail(CodeBadValue, at("keep_pre_deploy"), "keep_pre_deploy must not be negative")
 	}
-	for i, d := range b.Destinations {
-		dk := at("destinations", i)
+	for i, r := range b.Recipients {
+		if err := recipientError(r); err != nil {
+			v.warn(CodeBadValue, at("recipients", i), "%v: every backup would fail", err)
+		}
+	}
+	v.destinations(b.Destinations, at("destinations"))
+}
+
+// recipientError says why r is not an age public key.
+func recipientError(r string) error {
+	if _, err := age.ParseX25519Recipient(r); err != nil {
+		return fmt.Errorf("%q is not an age public key (age1…, as printed by `age-keygen`)", r)
+	}
+	return nil
+}
+
+func (v *val) destinations(list []Destination, keys []any) {
+	for i, d := range list {
+		dk := append(slices.Clone(keys), i)
 		switch {
 		case d.Local != "" && d.Connection != "":
 			v.fail(CodeConflict, dk, "a destination is a local directory or a connection, not both")
@@ -781,9 +957,6 @@ func (v *val) backups(b *Backups, keys []any) {
 				v.fail(CodeBadValue, append(slices.Clone(dk), "connection"), "%q cannot receive backups: use an s3 connection", d.Connection)
 			}
 		}
-	}
-	if len(b.Destinations) == 0 {
-		v.warn(CodeRequired, keys, "backups without a destination are kept in the agent's default directory")
 	}
 }
 

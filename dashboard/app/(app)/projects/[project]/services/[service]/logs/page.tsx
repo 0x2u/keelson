@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { HeaderActions } from "@/components/service/header-actions";
 import { serviceTabHref } from "@/components/service/nav";
+import { LogSearch } from "@/components/service/LogSearch";
+import { ReplicaPills } from "@/components/service/Replicas";
 import { PastLogList, PastLogView } from "@/components/service/PastLogs";
 import { servicePage } from "@/components/service/service-page";
 import { ServiceLive } from "@/components/service/ServiceLive";
@@ -11,8 +13,10 @@ import { ICONS } from "@/components/ui/icons";
 import { PageBody, Section, TextLink } from "@/components/ui/page";
 import { AgentError, refKey } from "@/lib/agent-core";
 import { load } from "@/lib/data";
+import { logSearchProblem, logSearchQuery, parseLogSearch } from "@/lib/log-search-core";
 import { PAST_LINES, parsePastLog, pastLogsProblem } from "@/lib/past-logs-core";
 import { loadServiceDeployments } from "@/lib/project-data";
+import { parseReplica } from "@/lib/replicas-core";
 import { serverAgent } from "@/lib/server-data";
 import { requireSession } from "@/lib/session";
 
@@ -25,16 +29,17 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title: `Logs · ${service} · ${project}` };
 }
 
-/** The log of the container that serves, as it is written, then those of the containers that deployments replaced; opening one of these puts it first. */
+/** The search through every log, the log of the container that serves, as it is written, then those of the containers that deployments replaced; opening one of these puts it first. */
 export default async function ServiceLogsPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
+  await requireSession({ role: "read", project: (await params).project });
   return servicePage(params, searchParams, "logs", async (ctx) => {
     const { query, serverId, view, ref } = ctx;
     if (view.kind !== "container") notFound();
     const agent = serverAgent(serverId);
     const selection = parsePastLog(query);
+    const search = parseLogSearch(query);
     const at = { params: { ref: refKey(ref) } };
-    const [deployments, list, open] = await Promise.all([
+    const [deployments, list, open, found] = await Promise.all([
       loadServiceDeployments(serverId, ref),
       agent.get("GET /v2/services/{ref}/logs/past", at).then(
         (data) => ({ items: data.items }),
@@ -48,23 +53,35 @@ export default async function ServiceLogsPage({ params, searchParams }: { params
             }),
           )
         : undefined,
+      search
+        ? agent.get("GET /v2/services/{ref}/logs/search", { ...at, query: logSearchQuery(search, Date.now()) }).then(
+            (data) => ({ data }),
+            (err: unknown) => ({ problem: err instanceof AgentError ? logSearchProblem(err.status, err.message) : logSearchProblem(undefined, "Unexpected error talking to the agent.") }),
+          )
+        : undefined,
     ]);
     const base = serviceTabHref(ref, "logs", Array.isArray(query.server) ? query.server[0] : query.server);
-    const [path, search] = base.split("?");
+    const [path, rest] = base.split("?");
+    const replica = parseReplica(query.replica, view.replicas);
+    const hidden: [string, string][] = [...new URLSearchParams(rest)];
     return {
       actions: <HeaderActions ctx={ctx} deployments={deployments} />,
       children: (
         <PageBody>
+          {!open && <LogSearch selection={search} found={found} logs={"problem" in list ? [] : list.items} base={base} path={path} hidden={hidden} name={refKey(ref)} />}
           {open && !("problem" in list) ? (
             open.error !== undefined ? (
               <Callout tone="warning" title="This log could not be read">
                 {open.error === "not found" ? "It is not kept any more." : open.error}
               </Callout>
             ) : (
-              <PastLogView result={open.data} selection={selection} base={base} path={path} hidden={[...new URLSearchParams(search)]} />
+              <PastLogView result={open.data} selection={selection} base={base} path={path} hidden={hidden} />
             )
-          ) : (
-            <ServiceLive serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} show="logs" />
+          ) : search ? null : (
+            <>
+              <ReplicaPills replicas={view.replicas} selected={replica} base={base} />
+              <ServiceLive key={`${view.updated_at} ${replica}`} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} replica={replica} show="logs" />
+            </>
           )}
           <Section title="Past logs" description="Of the containers a deployment replaced, or removed because they failed." actions={open && <TextLink href={base} className="text-[13px]">Back to the live log</TextLink>}>
             {"problem" in list ? (

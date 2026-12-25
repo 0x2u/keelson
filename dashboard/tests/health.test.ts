@@ -21,7 +21,7 @@ function foreign(): string {
 
 beforeEach(() => {
   for (const table of ["key_check", "servers"]) db().exec(`DELETE FROM ${table}`);
-  db().exec("UPDATE auth_factor SET totp_secret_enc = NULL WHERE id = 1");
+  db().exec("DELETE FROM account_factors");
   resetHealthCache();
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

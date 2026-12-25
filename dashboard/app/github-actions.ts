@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { GithubError, githubAccount, githubBranches } from "@/lib/github";
 import { GithubAppError, appHookUrl, githubAppSlug, installationToken, installationTokens, invalidateInstalledRepos, setAppHookUrl } from "@/lib/github-app";
 import { isAppId, isAppSlug, parsePrivateKey } from "@/lib/github-app-core";
@@ -19,7 +19,7 @@ import {
   saveGithubToken,
   webhookSecretSince,
 } from "@/lib/integrations";
-import { clientInfo, requireSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
 
@@ -44,10 +44,6 @@ function text(form: FormData, name: string): string {
 
 function describe(err: unknown): string {
   return err instanceof GithubError || err instanceof GithubAppError ? err.message : "Something went wrong. Try again.";
-}
-
-async function record(event: string, detail?: string): Promise<void> {
-  audit(event, detail, (await clientInfo()).ip);
 }
 
 /** Connects (or replaces) the GitHub token after GitHub has accepted it. The token itself is never logged. */

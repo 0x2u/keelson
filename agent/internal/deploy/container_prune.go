@@ -2,7 +2,11 @@ package deploy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
@@ -52,11 +56,13 @@ func (c *containerActivator) keptVersionsN(ctx context.Context, r *Run, keep int
 	}
 	// The deployment under way is not in the history yet: it is protected by name, then the newest before it.
 	protected := map[string]bool{r.Version: true}
+	digests := map[string]string{r.Version: r.Detail.Digest}
 	for _, dep := range recent {
 		if len(protected) >= keep {
 			break
 		}
 		protected[dep.Version] = true
+		digests[dep.Version] = deploymentDigest(dep)
 	}
 	states, err := c.e.st.ServiceStates(ctx, "")
 	if err != nil {
@@ -65,6 +71,20 @@ func (c *containerActivator) keptVersionsN(ctx context.Context, r *Run, keep int
 	for _, st := range states {
 		if st.Kind == "container" && st.Version != "" {
 			protected[st.Version] = true
+			var detail stateDetail
+			if json.Unmarshal(st.Detail, &detail) == nil && !detail.Built {
+				digests[st.Version] = detail.Digest
+			}
+		}
+	}
+	// The engine knows an image pulled by digest, and one a tag has since left, as "repository@sha256:…".
+	for _, version := range slices.Collect(maps.Keys(protected)) {
+		repo, tagOrDigest := splitImage(version)
+		if strings.Contains(version, "@") {
+			protected[repo+"@"+tagOrDigest] = true
+		}
+		if d := digests[version]; d != "" {
+			protected[repo+"@"+d] = true
 		}
 	}
 	return protected, nil

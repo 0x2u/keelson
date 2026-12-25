@@ -101,6 +101,15 @@ const READS: Case[] = [
     query: { tail: "1000", stream: "stderr", since: "2026-01-02T03:04:05Z" },
     reply: { lines: ["x"], truncated: false },
   },
+  {
+    tool: "keelson_search_logs",
+    args: { ...SERVICE, text: "refused", level: "error", since: "2026-01-02T03:04:05Z" },
+    method: "GET",
+    path: `${SVC}/logs/search`,
+    query: { q: "refused", level: "error", since: "2026-01-02T03:04:05Z", limit: "200" },
+    reply: { lines: [{ time: "t", stream: "stdout", line: "refused", level: "error", log: "7" }], logs: 2, of: 2, more: false },
+  },
+  { tool: "keelson_review_project", args: { server: "s1", project: "shop" }, method: "GET", path: "/api/v1/servers/s1/projects/shop/review", reply: { items: [] } },
   { tool: "keelson_list_jobs", args: { server: "s1" }, method: "GET", path: "/api/v1/servers/s1", reply: { projects: [] } },
   { tool: "keelson_job_runs", args: SERVICE, method: "GET", path: `${SVC}/runs` },
   {
@@ -289,7 +298,9 @@ describe("tool list", () => {
         "keelson_list_secrets",
         "keelson_list_servers",
         "keelson_proxy_status",
+        "keelson_review_project",
         "keelson_server_overview",
+        "keelson_search_logs",
         "keelson_service_logs",
         "keelson_validate_config",
         ...WRITE_TOOLS,
@@ -315,7 +326,7 @@ describe("tool list", () => {
 
   test("tools that return outside text say it is data, and so do the server instructions", async () => {
     const { tools } = await c.client.listTools();
-    for (const name of ["keelson_service_logs", "keelson_get_deployment", "keelson_audit_log", "keelson_job_runs", "keelson_get_config", "keelson_list_projects"]) {
+    for (const name of ["keelson_service_logs", "keelson_search_logs", "keelson_get_deployment", "keelson_audit_log", "keelson_job_runs", "keelson_get_config", "keelson_list_projects"]) {
       expect(tools.find((t) => t.name === name)?.description, name).toContain(UNTRUSTED_NOTICE);
     }
     expect(c.client.getInstructions()).toBe(INSTRUCTIONS);

@@ -46,6 +46,8 @@ type Event struct {
 	DeploymentID string `json:"deployment_id,omitempty"`
 	// Version is what the event is about when it is a version: an image reference, a build identifier.
 	Version string `json:"version,omitempty"`
+	// URL is the page of the dashboard about what happened, when the configuration says where the dashboard is.
+	URL string `json:"url,omitempty"`
 
 	// Done, when set, is called once when the event is out of the agent's hands: with true when at least one
 	// channel got it, false when none did, it was not selected, or it was dropped. It runs on the delivery
@@ -180,6 +182,9 @@ func (n *Notifier) Emit(e Event) {
 	if e.Server == "" {
 		e.Server = p.server
 	}
+	if e.URL == "" {
+		e.URL = p.link(e)
+	}
 	if e.Time.IsZero() {
 		e.Time = time.Now().UTC()
 	}
@@ -310,7 +315,8 @@ func (n *Notifier) sendWithRetry(ctx context.Context, s Sender, e Event) error {
 		if err == nil {
 			return nil
 		}
-		if try == attempts-1 {
+		// A refusal that asking again will not change is not asked again.
+		if try == attempts-1 || permanent(err) {
 			break
 		}
 		n.log.Warn("notification failed, will retry", "channel", s.Name(), "attempt", try+1, "err", err)
@@ -332,10 +338,8 @@ type Result struct {
 // without retries: it answers "does this channel work right now".
 func (n *Notifier) Test(ctx context.Context) []Result {
 	p := n.plan.Load()
-	e := Event{
-		Type: EventTest, Severity: SeverityInfo, Server: p.serverName(), Time: time.Now().UTC(),
-		Title: "Test notification from keelson-agent", Message: "If you can read this, this channel works.",
-	}
+	e := testEvent(p.serverName())
+	e.URL = p.link(e)
 	senders := p.all()
 	results := make([]Result, len(senders))
 	var wg sync.WaitGroup
@@ -350,6 +354,14 @@ func (n *Notifier) Test(ctx context.Context) []Result {
 	}
 	wg.Wait()
 	return results
+}
+
+// testEvent is the message a test of a channel sends.
+func testEvent(server string) Event {
+	return Event{
+		Type: EventTest, Severity: SeverityInfo, Server: server, Time: time.Now().UTC(),
+		Title: "Test notification from keelson-agent", Message: "If you can read this, this channel works.",
+	}
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {

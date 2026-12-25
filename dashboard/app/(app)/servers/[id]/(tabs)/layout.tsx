@@ -7,7 +7,7 @@ import { requireSession } from "@/lib/session";
  * which agent it runs. The tabs themselves are in the app's header; an error in a tab keeps this frame.
  */
 export default async function ServerTabsLayout({ children, params }: { children: ReactNode; params: Promise<{ id: string }> }) {
-  await requireSession();
+  await requireSession({ role: "read" });
   const { id } = await params;
   return (
     <>

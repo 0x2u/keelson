@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { Agent, fetch as undiciFetch } from "undici";
 import { conventions, endpoints, type EndpointKey, type ParamsOf, type QueryOf, type RequestOf, type ResponseOf } from "@/contract/endpoints";
-import type { AgentUpdate, AgentUpdateParams, ArtifactParams, ArtifactResult, ErrorBody, Page } from "@/contract/types";
+import type { AgentUpdate, AgentUpdateParams, ArtifactParams, ArtifactResult, DashboardBackup, DashboardBackupParams, ErrorBody, Page } from "@/contract/types";
 import { AgentError, EtagCache, SseParser, parseErrorBody, queryString, scrub } from "@/lib/agent-core";
 import { RelayError, relayFetch } from "@/lib/relay";
 import { newNonce, sign } from "@/lib/sign";
@@ -28,10 +28,15 @@ const TIMEOUT_MS: Partial<Record<EndpointKey, number>> = {
   "POST /v2/services/{ref}/clone": 70_000,
   "POST /v2/services/{ref}/rotate-password": 70_000,
   "POST /v2/server/proxy/enable": 200_000,
+  "POST /v2/system/cleanup": 310_000,
+  "GET /v2/server/backups": 30_000,
+  "POST /v2/server/backups": 610_000,
+  "POST /v2/server/backups/restore": 610_000,
   "POST /v2/notifications/test": 30_000,
   "POST /v2/connections/{type}/{name}/test": 30_000,
   "GET /v2/services/{ref}/backups": 30_000,
   "GET /v2/services/{ref}/live": 30_000,
+  "GET /v2/services/{ref}/logs/search": 30_000,
   "GET /v2/server/postgres": 30_000,
 };
 
@@ -130,6 +135,20 @@ export function agentFor(s: ServerCredentials, actor = "dashboard"): AgentClient
     dispatchers.set(key, agent);
   }
   return new AgentClient(s, agent, actor, cache);
+}
+
+/**
+ * Runs `run` with a client made of exactly these credentials (the old or the new ones of a rotation, not what is cached):
+ * no ETag cache, and a connection pool of its own, closed after.
+ */
+export async function withAgent<T>(c: AgentConnection & Pick<ServerCredentials, "id" | "transport">, actor: string, run: (client: AgentClient) => Promise<T>): Promise<T> {
+  if (c.transport === "relay") return run(new AgentClient(c, { relayServerId: c.id }, actor));
+  const dispatcher = newDispatcher(c);
+  try {
+    return await run(new AgentClient(c, dispatcher, actor));
+  } finally {
+    await dispatcher.close();
+  }
 }
 
 /** Checks that an agent answers with these credentials, using a throwaway connection pool. Used before a server is saved. */
@@ -381,6 +400,19 @@ export class AgentClient {
       signal,
     });
     return (await res.json()) as ArtifactResult;
+  }
+
+  /** Streams a gzipped copy of this dashboard's data into the agent, which encrypts and stores it; the signed query says what it hashes to. */
+  async storeDashboardBackup(params: DashboardBackupParams, copy: Readable, signal?: AbortSignal): Promise<DashboardBackup> {
+    const res = await this.exchange({
+      method: "PUT",
+      uri: fill("PUT /v2/server/dashboard-backup", undefined) + queryString(params),
+      signed: true,
+      stream: copy,
+      contentType: endpoints["PUT /v2/server/dashboard-backup"].rawRequest,
+      signal,
+    });
+    return (await res.json()) as DashboardBackup;
   }
 
   /**

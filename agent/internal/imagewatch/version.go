@@ -39,6 +39,31 @@ func parseVersion(tag string) (version, bool) {
 	return v, true
 }
 
+// patchTag finds the latest tag that follows a tag within its minor version: the first two numbers stay. A tag of fewer
+// than three numbers has none, its own patches being rebuilds of it.
+func patchTag(current string, tags []string) string {
+	cur, ok := parseVersion(current)
+	if !ok || cur.main < 3 {
+		return ""
+	}
+	var found string
+	var best []uint64
+	for _, t := range tags {
+		v, ok := parseVersion(t)
+		if ok && v.shape == cur.shape && slices.Equal(v.nums[:2], cur.nums[:2]) && slices.Compare(v.nums[:v.main], cur.nums[:cur.main]) > 0 && slices.Compare(v.nums, best) > 0 {
+			found, best = t, v.nums
+		}
+	}
+	return found
+}
+
+// Older reports whether tag a is an earlier version than tag b of the same form; false for tags that do not compare.
+func Older(a, b string) bool {
+	x, okx := parseVersion(a)
+	y, oky := parseVersion(b)
+	return okx && oky && x.shape == y.shape && slices.Compare(x.nums[:x.main], y.nums[:y.main]) < 0
+}
+
 // newerTags finds, among the tags of a repository, the latest that follows a tag within its major version, and the latest of a
 // later major version. Either is empty when there is none.
 func newerTags(current string, tags []string) (newer, major string) {

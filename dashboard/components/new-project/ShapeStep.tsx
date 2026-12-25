@@ -32,7 +32,7 @@ function ServiceCard({ service: s, included, host, onInclude, onHost }: { servic
   return (
     <li data-service={s.name}>
       <Card className={cn("h-full transition-opacity", !included && "opacity-60")}>
-        <div className="flex items-start gap-3 px-5 pt-4 pb-3">
+        <div className="flex items-start gap-3 px-4 pt-4 pb-3">
           <Checkbox id={`keep-${s.name}`} checked={included} onCheckedChange={(on) => onInclude(on === true)} className="mt-1" aria-label={`Include ${s.name}`} />
           <div className="min-w-0 flex-1">
             <label htmlFor={`keep-${s.name}`} className="flex flex-wrap items-center gap-2">

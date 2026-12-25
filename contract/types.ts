@@ -80,6 +80,10 @@ export interface Approval {
   decided_by?: string;
   /** Decision is empty until somebody decides: DecisionApproved or DecisionRejected. */
   decision?: string;
+  /** Needed is how many people must approve, Approvals who did so far, in order. SelfApproval says whether the one who asked for the deployment may be one of them. */
+  needed: number;
+  approvals: Vote[];
+  self_approval: boolean;
 }
 
 /** ApprovalRequest is the body of approving or rejecting a deployment that waits behind a manual gate. */
@@ -197,6 +201,13 @@ export interface BackupRequest {
   note?: string;
 }
 
+/** BasicAuthView is who a protected route lets in: names only, never a password. */
+export interface BasicAuthView {
+  users: string[];
+  /** Except are the path prefixes left open. */
+  except: string[];
+}
+
 /** Build is the build capacity of the server and how busy it is. The queue is shared by the deployments that build and by the build steps of other pipelines. */
 export interface Build {
   /** Parallel is how many builds run at once (platform.builds.parallel). */
@@ -281,6 +292,13 @@ export type CapabilityState =
   | 'I'
   | 'R';
 
+/** CertificateExpiry is when the certificates the agent serves with end. */
+export interface CertificateExpiry {
+  server_not_after?: string;
+  /** CANotAfter is the end of the server's authority: nothing renews it, a new installation does. */
+  ca_not_after?: string;
+}
+
 /** ChannelResult is the outcome of a test notification on one channel. */
 export interface ChannelResult {
   /** Channel is the connection, "<type>/<name>". */
@@ -288,6 +306,30 @@ export interface ChannelResult {
   ok: boolean;
   /** Reason is set when OK is false. */
   reason?: ProbeFailure;
+}
+
+/** CleanupPlan is what a clean up would remove now, besides the build cache (BuildCache.Reclaimable). */
+export interface CleanupPlan {
+  /** Images are those Keelson built that no container uses and no service keeps to run or to roll back to. */
+  images: UnusedImage[];
+  image_bytes: number;
+}
+
+/** CleanupRequest is the body of POST /v2/system/cleanup: what to remove. */
+export interface CleanupRequest {
+  /** Images are ids from the plan that was shown; one that is needed again since then stays. */
+  images?: string[];
+  /** BuildCache removes the engine's build cache, also that of builds made by hand. */
+  build_cache?: boolean;
+}
+
+/** CleanupResult is what a clean up removed. */
+export interface CleanupResult {
+  images: number;
+  image_bytes: number;
+  build_cache_bytes: number;
+  /** Error says what could not be removed, when something else was. */
+  error?: string;
 }
 
 /** CloneRequest is the body of POST /v2/services/{ref}/clone: replace the data of this database (the target) with a copy of another database of the same engine, such as production's into staging. The target is overwritten; the agent takes a safety backup of it first. */
@@ -445,7 +487,7 @@ export interface ConnectionType {
   fields: ConnField[];
   /** Slots are the places of a file that accept this type: "notifications", "backup_destination", "registry", "service" (any service's uses), "route_dns", "source". */
   slots: string[];
-  /** Probe says the dashboard can test the connection (Telegram getMe...). */
+  /** Probe says the connection can be tested: the agent sends the test message through it. */
   probe: boolean;
   /** Free marks the type whose fields are the operator's own variables (variables, token). */
   free?: boolean;
@@ -477,6 +519,25 @@ export interface ContainersUsage {
   size: number;
 }
 
+/** DashboardBackup is a stored copy of a dashboard's data. */
+export interface DashboardBackup {
+  key: string;
+  size_bytes: number;
+  /** Destinations names where it is; OffServer is false when every one is on this machine. */
+  destinations: string[];
+  off_server: boolean;
+}
+
+/** DashboardBackupParams is the query of PUT /v2/server/dashboard-backup, whose raw body is the gzipped database of a dashboard (256 MiB at most). */
+export interface DashboardBackupParams {
+  /** Name tells the copies of one dashboard from those of another in the same destination. */
+  name: string;
+  /** SHA256 is the hex digest of the body. */
+  sha256: string;
+  /** Keep is how many copies of this dashboard stay: the oldest ones beyond it are deleted. */
+  keep: number;
+}
+
 /** DatabaseInfo is what a database service shows. It holds no password and no path to one. */
 export interface DatabaseInfo {
   engine: string;
@@ -487,9 +548,11 @@ export interface DatabaseInfo {
   database?: string;
   user?: string;
   version?: number;
-  /** Volume and Path are where a file-based database (sqlite) is: a project volume and the file in it, or an absolute path on the server. */
+  /** Volume and Path are where a file-based database is: for sqlite a project volume and the file in it, or an absolute path on the server; for a volume database the volume alone. */
   volume?: string;
   path?: string;
+  /** Services are the container services of the environment that mount the files of a sqlite or volume database: a restore over them stops those that run. */
+  services?: string[];
   /** HasPassword is true when the agent holds the password of the database. */
   has_password: boolean;
   /** Backups is absent when the database has no backup section. */
@@ -671,12 +734,23 @@ export interface DeploymentsQuery extends PageQuery {
   since?: string;
 }
 
+/** DiskForecast is when the disk will be full if it keeps filling as it did over the last week. */
+export interface DiskForecast {
+  full_at: string;
+  /** BytesPerDay is how fast it fills. */
+  bytes_per_day: number;
+  /** Free is what was free at the last reading. */
+  free: number;
+}
+
 /** DiskUsage is GET /v2/system/disk: the engine's accounting of the disk it uses, in bytes. */
 export interface DiskUsage {
   images: ImagesUsage;
   containers: ContainersUsage;
   volumes: VolumesUsage;
   build_cache: BuildCacheUsage;
+  /** Cleanup is what POST /v2/system/cleanup can remove; absent from an agent that cannot clean up. */
+  cleanup?: CleanupPlan;
 }
 
 /** EngineInfo describes the Docker engine. */
@@ -736,6 +810,9 @@ export interface Environment {
   max?: number;
   /** Gate is "manual" when a deployment to the environment waits for an approval. */
   gate?: string;
+  /** Approvals is how many people must approve when there is a gate, NoSelfApproval that the one who asked cannot be one. */
+  approvals?: number;
+  no_self_approval?: boolean;
   /** Template is the template an instance was generated from, Key what generated it (the pull request number). */
   template?: string;
   key?: string;
@@ -1008,7 +1085,7 @@ export type HistoryRange =
 
 /** HostCheck is one thing looked at on the machine. */
 export interface HostCheck {
-  /** ID is stable: docker-ports, open-services, amplification, open-ports, container-escape, images, updates, auto-updates, reboot, ssh, firewall, disk, memory. */
+  /** ID is stable: docker-ports, open-services, amplification, open-ports, container-escape, images, server-backup, updates, auto-updates, reboot, ssh, firewall, disk, memory. */
   id: string;
   category: HostCheckCategory;
   /** Title is what it is, in a few words. */
@@ -1066,6 +1143,8 @@ export interface HostHistory {
   step_seconds: number;
   /** Points are oldest first. */
   points: HostPoint[];
+  /** DiskForecast says when the disk is full if it keeps filling as it did over the last week; absent when it does not fill, when that is more than 90 days away, or before two days were measured. */
+  disk_forecast?: DiskForecast;
 }
 
 /** HostHistoryQuery is the query of the host's history. */
@@ -1110,6 +1189,58 @@ export interface HostPoint {
   disk_percent_max?: number;
 }
 
+/** ImagePolicy is what one service does with the updates of its image (on.image_update). */
+export interface ImagePolicy {
+  project: string;
+  service: string;
+  env: string;
+  /** Policy is digest, patch or minor; absent for a service that takes no update by itself and could. */
+  policy?: string;
+  /** Status says what the policy does next, or why it does nothing; absent without a policy. */
+  status?: ImagePolicyStatus;
+  /** Version is the image it is about: the one that is or was to be deployed, or the tag beyond the policy. */
+  version?: string;
+  /** At is when it takes it: the next opening of the window, once the update is old enough. */
+  at?: string;
+  /** DeploymentID is the deployment the status speaks of: the one that failed or waits, or the one a person went back with. */
+  deployment_id?: string;
+}
+
+/** ImagePolicyStatus is what a policy does next, or why it does nothing. */
+export type ImagePolicyStatus =
+  /** PolicyCurrent: nothing newer is within its reach. */
+  | 'current'
+  /** PolicyDue: Version is deployed at the next look, within a minute. */
+  | 'due'
+  /** PolicyScheduled: Version is deployed at At, when the window opens. */
+  | 'scheduled'
+  /** PolicyYoung: Version is younger than min_age; it is deployed at At. */
+  | 'young'
+  /** PolicyRetry: the deployment of Version (DeploymentID) ended before the image ran: it could not be fetched or checked, or an input was missing. It is tried again at At. */
+  | 'retry'
+  /** PolicyQueued: Version follows the update of another service: one runs at a time. */
+  | 'queued'
+  /** PolicyUpdating: the update DeploymentID runs. */
+  | 'updating'
+  /** PolicyApproval: a deployment of the service (DeploymentID) waits for an approval. */
+  | 'approval'
+  /** PolicyBusy: the service is being deployed, started or stopped. */
+  | 'busy'
+  /** PolicyFailed: Version was tried and failed (DeploymentID); it is not tried again, a later one is. */
+  | 'failed'
+  /** PolicyHeld: a person went back from, or past, Version (DeploymentID); it is not taken, a later one is. */
+  | 'held'
+  /** PolicyBeyond: what is out (Version, a tag) is further than the policy goes. */
+  | 'beyond'
+  /** PolicyStopped: the service is stopped or does not run. */
+  | 'stopped'
+  /** PolicyNotDeployed: nothing was deployed yet. */
+  | 'not_deployed'
+  /** PolicyPinned: what serves is no tag of the file's image to follow (a digest, another repository). */
+  | 'pinned'
+  /** PolicyUnchecked: the registry has not said what it has. */
+  | 'unchecked';
+
 /** ImageScan is one image that runs here, and how many known vulnerabilities its last scan found. */
 export interface ImageScan {
   /** ID is the image's digest without its "sha256:". */
@@ -1125,6 +1256,8 @@ export interface ImageScan {
   /** Found counts the vulnerabilities, Fixable those a newer version of the package fixes. */
   found: SeverityCounts;
   fixable: SeverityCounts;
+  /** AcceptedFixable counts those of Fixable that every service running the image accepts (run.vulnerabilities.ignore). */
+  accepted_fixable: SeverityCounts;
 }
 
 /** ImageScans is GET /v2/system/images. */
@@ -1168,6 +1301,8 @@ export interface ImageUpdate {
   /** Newer is the latest tag of the same form and major version, Major the latest of a later major version; absent when there is none. */
   newer?: string;
   major?: string;
+  /** Policies are the services that run the image and are pulled from a registry: what each does with its updates, or that it could (no policy). Absent from an agent that only reports. */
+  policies?: ImagePolicy[];
 }
 
 /** ImageUpdates is GET /v2/system/image-updates. */
@@ -1308,13 +1443,57 @@ export interface Live {
   server_version: string;
   size_bytes: number;
   client_image: string;
+  /** Files is how many files a volume database holds; a volume has no server version. */
+  files?: number;
 }
+
+/** LogHit is a line that a search found. */
+export interface LogHit extends LogLine {
+  level?: LogLevel;
+  /** Log is the past log it is in; absent for the container that serves. */
+  log?: string;
+}
+
+/** LogLevel is how serious a line of a log says it is. */
+export type LogLevel =
+  | 'debug'
+  | 'info'
+  | 'warn'
+  | 'error';
 
 /** LogLine is one line of a container's log. */
 export interface LogLine {
   time: string;
   stream: LogStream;
   line: string;
+  /** Replica is the container that wrote it, for a service that runs several. */
+  replica?: string;
+}
+
+/** LogSearch is GET /v2/services/{ref}/logs/search: what matches in the log of the container that serves and in every past log kept of the service. */
+export interface LogSearch {
+  /** Lines are newest first, and within 4 MiB of text. */
+  lines: LogHit[];
+  /** Logs is how many logs were read, Of how many there are. */
+  logs: number;
+  of: number;
+  /** More says that older lines may match: the limit was reached, or the time a search may take. */
+  more: boolean;
+}
+
+/** LogSearchQuery is the query of GET /v2/services/{ref}/logs/search. */
+export interface LogSearchQuery {
+  /** Q keeps the lines that contain it, whatever the case. */
+  q?: string;
+  /** Stream keeps one stream; both when absent. */
+  stream?: LogStream;
+  /** Level keeps the lines that say they are at least this serious. */
+  level?: LogLevel;
+  /** Since and Until keep the lines written from one to the other. */
+  since?: string;
+  until?: string;
+  /** Limit is how many lines to answer with at most, the newest that match; 500 when absent, at most 2000. */
+  limit?: number;
 }
 
 /** LogStream is the stream a log line was written to. */
@@ -1330,6 +1509,8 @@ export interface LogsQuery {
   since?: string;
   /** Stream keeps one stream; both when absent. */
   stream?: LogStream;
+  /** Replica keeps the lines of one container of a service that runs several; those of all of them when absent. */
+  replica?: string;
 }
 
 /** NotificationRecord is one notification the agent raised, with how its delivery ended: GET /v2/notifications/history, newest first. */
@@ -1463,6 +1644,14 @@ export interface PathRuleView {
   to: string[];
 }
 
+/** PendingRotation is new credentials that work next to the current ones until they are confirmed or they expire. */
+export interface PendingRotation {
+  id: string;
+  expires_at: string;
+  /** ClientCertPEM is the certificate the agent made of the key the rotation sent. It is not secret: the key never left the dashboard. */
+  client_cert_pem?: string;
+}
+
 /** Port is a port of a container. */
 export interface Port {
   ip?: string;
@@ -1521,6 +1710,12 @@ export interface ProjectDeleted {
   /** Volumes are the volumes of the project, with what was done to them in VolumePolicy. */
   volumes: string[];
   volume_policy: VolumePolicy;
+}
+
+/** ProjectReview is GET /v2/projects/{project}/review. */
+export interface ProjectReview {
+  /** Items are what a review of the file in force finds, the warnings first; empty when it finds nothing. */
+  items: ReviewItem[];
 }
 
 /** ProjectSummary is one line of the list of projects. */
@@ -1637,6 +1832,10 @@ export interface ProxyRoute {
   /** Running is false when the route is up but what it serves is not running. */
   running: boolean;
   updated_at?: string;
+  /** Protected is true when the route asks for a password (`access.basic_auth`). */
+  protected?: boolean;
+  /** Closed says why a protected route lets nobody in (a password without a value); absent when it serves. */
+  closed?: string;
 }
 
 /** ProxyStatus is GET /v2/server/proxy/status: whether this server can serve routes, and whether Keelson started the Caddy that does. It answers on a server that has no proxy yet, which GET /v2/server/proxy does not. */
@@ -1689,6 +1888,30 @@ export interface Ref {
   project: string;
   service: string;
   env: string;
+}
+
+/** ReplicaState says whether a replica serves. */
+export type ReplicaState =
+  | 'serving'
+  /** ReplicaFailing: it runs, and its health check or its probe fails. */
+  | 'failing'
+  | 'restarting'
+  | 'stopped'
+  | 'gone';
+
+/** ReplicaView is one container of a service that runs several. */
+export interface ReplicaView {
+  container: string;
+  state: ReplicaState;
+  /** ExitCode is the last one of a replica that is stopped or restarting. */
+  exit_code?: number;
+}
+
+/** ReplicasView is how many containers a service runs, and how each one is. */
+export interface ReplicasView {
+  /** Wanted is how many its file asks for: the next deployment makes that many. Items are those of the last one. */
+  wanted: number;
+  items: ReplicaView[];
 }
 
 /** RestoreRequest is the body of POST /v2/services/{ref}/restore. */
@@ -1752,6 +1975,21 @@ export interface RestoreTimes {
   seconds: number[];
 }
 
+/** RestoredProject is a project a backup of a server holds. */
+export interface RestoredProject {
+  name: string;
+  state: RestoredProjectState;
+}
+
+/** RestoredProjectState is what restoring does to a project's file. */
+export type RestoredProjectState =
+  /** RestoredNew: this server has no such project. */
+  | 'new'
+  /** RestoredReplaced: this server has the project, with another content, which is replaced. */
+  | 'replaced'
+  /** RestoredSame: this server has the very same file. */
+  | 'same';
+
 /** Retention is platform.retention with its defaults applied: nothing is kept forever. */
 export interface Retention {
   /** Deployments is how many deployments are kept per service of an environment. */
@@ -1759,7 +1997,39 @@ export interface Retention {
   logs_seconds: number;
   artifacts_seconds: number;
   stats_seconds: number;
+  /** BuildCacheBytes is the limit the build cache is pruned to; absent when nothing prunes it. */
+  build_cache_bytes?: number;
 }
+
+/** ReviewItem is something the file of a project allows and that production usually does not want. Unlike an Issue it is never wrong: the file is in force as it is. */
+export interface ReviewItem {
+  rule: ReviewRule;
+  severity: ReviewSeverity;
+  /** Service is empty for what is about the whole project. Envs are the environments it is so in. */
+  service?: string;
+  envs: string[];
+  title: string;
+  /** Detail says what may happen, Fix what to write in the file. */
+  detail: string;
+  fix: string;
+}
+
+/** ReviewRule names one thing a review looks at. */
+export type ReviewRule =
+  | 'open-port'
+  | 'host-access'
+  | 'no-health'
+  | 'no-memory-limit'
+  | 'no-backup'
+  | 'backup-on-this-server'
+  | 'volume-not-backed-up'
+  | 'nobody-told';
+
+/** ReviewSeverity is how much a ReviewItem matters. */
+export type ReviewSeverity =
+  /** ReviewWarning is what can lose data, opens the server or goes unseen. */
+  | 'warning'
+  | 'info';
 
 /** Rollout is how a container deployment puts its new version into service, as it happens: the container that served and the new one, where the visitors go, the health checks of the new container, the canary steps, the drain and the soak, and every transition with its time. The agent writes it at each transition while the deployment runs (and its progress every couple of seconds), so that a reader follows the roll out live; a deployment that never reached its activation, or that ran before the agent recorded roll outs, has none. */
 export interface Rollout {
@@ -1853,6 +2123,9 @@ export interface RolloutPlan {
   order?: string;
   /** Port is where the container listens: "3000", or "host 3000/3001 (PORT)" on the host network. */
   port?: string;
+  /** Replicas is how many containers a version runs, Balance how the visitors are shared between them (least_conn, round_robin, sticky); both absent for one. */
+  replicas?: number;
+  balance?: string;
   /** Health is the probe in a few words: "GET /api/health", "TCP 5432", "the image's HEALTHCHECK", "none". */
   health?: string;
   /** Soak and Drain are a switch's: how long the new version is watched, how long the old one keeps running after. */
@@ -1872,6 +2145,8 @@ export interface RolloutSlot {
   version: string;
   /** HostPort is where it listens on the host; absent while it is not known or for a container that publishes no port. */
   host_port?: number;
+  /** Replicas is how many containers the version runs, Container being the first; absent for one. */
+  replicas?: number;
   state: RolloutSlotState;
   /** Since is when it reached its state. */
   since: string;
@@ -1963,6 +2238,19 @@ export interface RotatePasswordResult {
   stale: Ref[];
 }
 
+/** RotationRequest is the body of POST /v2/server/credentials/rotation: the new credentials, which the dashboard made and already keeps. Sending the same one again is answered the same way. */
+export interface RotationRequest {
+  /** ID names the rotation: 16 to 64 hex digits, never used before. */
+  id: string;
+  /** Token and DeploySecret are 32 to 256 characters of base64url, different from each other and from the current ones. */
+  token: string;
+  deploy_secret: string;
+  /** RelayCredential replaces the relay credential of an agent that connects out. */
+  relay_credential?: string;
+  /** ClientPublicKeyPEM asks for a new client certificate of this key (ECDSA P-256), for an agent reached over mutual TLS. */
+  client_public_key_pem?: string;
+}
+
 /** RouteKind is what a route of the proxy serves. */
 export type RouteKind =
   /** RouteService proxies to a container service. */
@@ -1991,6 +2279,8 @@ export interface RouteView {
   certificate?: string;
   /** Allow restricts the route to these IP addresses or ranges. */
   allow: string[];
+  /** BasicAuth is set on a route that asks for a password. */
+  basic_auth?: BasicAuthView;
 }
 
 /** RowCount says how a number of rows was found. */
@@ -2047,6 +2337,69 @@ export interface SecretsResult {
   stale: Ref[];
 }
 
+/** ServedVersion is what a service ran when the backup was made. */
+export interface ServedVersion extends Ref {
+  kind: string;
+  version: string;
+}
+
+/** ServerBackup is one stored backup of a server. */
+export interface ServerBackup {
+  /** Key is the identifier to restore: pass it back unchanged. */
+  key: string;
+  /** Server is the name of the server it was made on. */
+  server: string;
+  created_at: string;
+  size_bytes: number;
+}
+
+/** ServerBackupRun is one backup of the server as it went. */
+export interface ServerBackupRun {
+  started_at: string;
+  ended_at: string;
+  ok: boolean;
+  /** Error says why it failed; Key and SizeBytes are what a good one stored. */
+  error?: string;
+  key?: string;
+  size_bytes?: number;
+  projects?: number;
+}
+
+/** ServerBackups is GET /v2/server/backups: the copies of what this server is made of (its file, its projects, its secrets), and how making them goes. */
+export interface ServerBackups {
+  /** Scheduled says the server file asks for them (platform.backups.server); Schedule, Timezone and Keep are what it says. */
+  scheduled: boolean;
+  schedule?: string;
+  timezone?: string;
+  keep: number;
+  /** Recipients is how many keys can open a backup: with none, none is made. */
+  recipients: number;
+  /** Destinations names where they go: "local:/dir" or a connection. OffServer is false when every one is on this machine, and lost with it. */
+  destinations: string[];
+  off_server: boolean;
+  next_run?: string;
+  running: boolean;
+  last_run?: ServerBackupRun;
+  last_success?: ServerBackupRun;
+  /** Items are the backups the destinations hold, newest first: those of this server and of the others that write there, so that a new machine can take the place of one that is gone. At most the 200 newest. */
+  items: ServerBackup[];
+  /** Unreachable names the destinations that could not be listed. */
+  unreachable?: string[];
+}
+
+/** ServerCredentials is GET /v2/server/credentials, and the answer of every step of a rotation: what a dashboard needs to know to rotate, or to finish one. It never carries a secret. */
+export interface ServerCredentials {
+  /** ClientCertificate is true when a rotation can replace the client certificate: the agent is reached directly, over mutual TLS. */
+  client_certificate: boolean;
+  /** RelayCredential is true when the agent connects out to a dashboard: a rotation can replace its relay credential. */
+  relay_credential: boolean;
+  /** RotationID and RotatedAt are of the last confirmed rotation. */
+  rotation_id?: string;
+  rotated_at?: string;
+  /** Pending is the rotation that waits for its confirmation. */
+  pending?: PendingRotation;
+}
+
 /** ServerEvent is one frame of GET /v2/events. Seq orders the stream and is the SSE id: a client resumes with Last-Event-ID. */
 export interface ServerEvent extends Ref {
   seq: number;
@@ -2076,6 +2429,57 @@ export interface ServerInfo {
   labels: Record<string, string>;
   /** LastEventSeq is the sequence number of the newest event of the stream: a client that read its snapshots now resumes from it. */
   last_event_seq: number;
+  /** Certificates is when the agent's TLS certificates end; absent for an agent that serves none (it connects out). */
+  certificates?: CertificateExpiry;
+}
+
+/** ServerReport is the body of POST /v2/notifications/server: another server stopped answering the dashboard, or answers again. The agent sends it on its own channels as server.unreachable or server.recovered. */
+export interface ServerReport {
+  /** Server is the name of that server. */
+  server: string;
+  state: ServerReportState;
+  /** Since is when it stopped answering. */
+  since: string;
+}
+
+/** ServerReportResult is the answer: the channels ("telegram/ops") the message goes to. None when this server's notifications leave the event out or have no channel: the caller asks another server. */
+export interface ServerReportResult {
+  channels: string[];
+}
+
+/** ServerReportState is what the dashboard sees of a server. */
+export type ServerReportState =
+  | 'unreachable'
+  | 'recovered';
+
+/** ServerRestore is what a backup of a server holds and what restoring it changes, or changed. */
+export interface ServerRestore {
+  server: string;
+  taken_at: string;
+  agent_version: string;
+  /** ServerFileChanges says the server file differs from the one here. */
+  server_file_changes: boolean;
+  projects: RestoredProject[];
+  /** Kept are the projects of this server the backup does not have: they stay. */
+  kept: string[];
+  /** Secrets counts the values the backup holds, Connections names the connections whose credentials it has. */
+  secrets: number;
+  connections: string[];
+  /** Serving is what ran then. The images and the data are not in the backup: a service is deployed again, a database restored from its own backups. */
+  serving: ServedVersion[];
+  /** Issues are what is wrong with the files next to those that stay; an error refuses the restore. */
+  issues: Issue[];
+  applied: boolean;
+  /** SafetyBackup is the backup of this server made before it was changed; absent when it had no project, or no key. */
+  safety_backup?: string;
+}
+
+/** ServerRestoreRequest is the body of POST /v2/server/backups/restore. Without Apply nothing is written: the answer says what the backup holds and what restoring it here would change. */
+export interface ServerRestoreRequest {
+  backup: string;
+  /** Identity is the age secret key that opens the backup. The agent holds it in memory for the request and never stores, logs, audits or echoes it. */
+  identity: string;
+  apply?: boolean;
 }
 
 /** ServiceKind is the kind of a service. */
@@ -2154,8 +2558,13 @@ export interface ServiceView extends Ref {
   stale: StaleReason[];
   /** Triggers say what deploys the service; a service without any is deployed on demand only. */
   triggers: TriggerSummary;
+  /** Replicas are the containers of a service that runs several; absent for one that runs one. */
+  replicas?: ReplicasView;
   /** Gate is "manual" when a deployment waits for an approval. */
   gate?: string;
+  /** Approvals is how many people must approve when there is a gate, NoSelfApproval that the one who asked cannot be one. */
+  approvals?: number;
+  no_self_approval?: boolean;
   /** BuildOn is the server that builds this service when it is not the one that answers (`build.on`): a deployment of a commit is built there, and the image is handed to this server. Empty when this server builds its own. */
   build_on?: string;
   /** BuildOnly is true on the server that builds a service it does not run: a deployment of it there builds the image and stops (nothing is activated), so that the image can be exported to the server that runs the service. */
@@ -2265,6 +2674,12 @@ export interface StatsSample {
   pids: number;
 }
 
+/** StatsStreamQuery is the query of GET /v2/services/{ref}/stats/stream. */
+export interface StatsStreamQuery {
+  /** Replica reads one container of a service that runs several; their sum when absent. */
+  replica?: string;
+}
+
 /** Step is one step of a deployment. */
 export interface Step {
   name: StepName;
@@ -2286,6 +2701,7 @@ export type StepName =
   | 'source'
   | 'before_build'
   | 'build'
+  | 'scan'
   | 'before_activate'
   | 'activate'
   | 'verify'
@@ -2474,6 +2890,8 @@ export interface TriggerSummary {
   workflow?: string;
   /** Watch is true when a change of the files in the project's source directory publishes them again. Absent from an agent that does not have the trigger. */
   watch?: boolean;
+  /** ImageUpdate is how far the agent updates the image by itself (digest, patch or minor); absent without. */
+  image_update?: string;
 }
 
 /** Unrouted is a service that is meant to be reached through the proxy and is not. */
@@ -2539,6 +2957,12 @@ export interface VolumesUsage {
   size: number;
 }
 
+/** Vote is one person's approval. */
+export interface Vote {
+  by: string;
+  at: string;
+}
+
 /** Vulnerability is one known vulnerability of one package of an image. */
 export interface Vulnerability {
   /** ID is its public name, such as CVE-2026-1234. */
@@ -2553,6 +2977,19 @@ export interface Vulnerability {
   path?: string;
   /** URL is a page about it. */
   url?: string;
+  /** Accepted says every service running the image accepts it; Acceptances are those that do. */
+  accepted?: boolean;
+  acceptances?: VulnerabilityAcceptance[];
+}
+
+/** VulnerabilityAcceptance is a service that accepts a vulnerability of its image in its project's file, and why. */
+export interface VulnerabilityAcceptance {
+  project: string;
+  service: string;
+  env: string;
+  reason: string;
+  /** Until is the last day it is accepted, as 2027-03-01; absent when it has no end. */
+  until?: string;
 }
 
 /** VulnerabilitySeverity is how bad a vulnerability is, as the image's distribution or the NVD rates it. */

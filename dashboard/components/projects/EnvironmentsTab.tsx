@@ -24,7 +24,7 @@ export function EnvironmentsTab({ placement, project, now, canDeploy }: { placem
   const previews = envs.filter((e) => e.env.kind === "instance");
   const templates = previewTemplates(placement);
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       <Section title="Environments" description={`The running copies of ${project.name} its file declares${project.placements.length > 1 ? `, as ${placement.server.name} holds them` : ""}.`}>
         {declared.length === 0 ? (
           <Card>
@@ -174,7 +174,7 @@ function EnvironmentCard({ e, project, placement, now }: { e: ProjectEnvironment
           <span className="ml-auto flex items-center gap-2">
             {e.env.gate === "manual" && (
               <Badge tone="outline">
-                <LockIcon aria-hidden /> Approval
+                <LockIcon aria-hidden /> {(e.env.approvals ?? 1) > 1 ? `${e.env.approvals} approvals` : "Approval"}
               </Badge>
             )}
             {!e.env.enabled && <Badge>Disabled</Badge>}

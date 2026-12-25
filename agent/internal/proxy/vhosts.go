@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // sortedVhosts returns the vhosts in the order their routes are tried. Caddy takes the first route that matches, so a
@@ -50,7 +52,15 @@ func vhostRoutes(p Platform, vhosts []Vhost) []any {
 		if len(v.Allow) > 0 {
 			handle = append(handle, allowOnly(v.Allow))
 		}
-		out = append(out, hostRoute(v.Hosts, append(handle, ruleHandlers(p, v.Rules)...)...))
+		switch {
+		case v.Auth == nil:
+			handle = append(handle, ruleHandlers(p, v.Tuning, v.Rules)...)
+		case v.Auth.closed():
+			handle = append(handle, closedRoute())
+		default:
+			handle = append(append(handle, authHandlers(v.Auth)...), ruleHandlers(p, v.Tuning, v.Rules)...)
+		}
+		out = append(out, hostRoute(v.Hosts, handle...))
 	}
 	return out
 }
@@ -106,14 +116,14 @@ func allowOnly(ranges []string) map[string]any {
 
 // ruleHandlers are the handlers that answer for the rules. A lone default rule is its handler as it is; otherwise a
 // subroute tries the rules in order, and answers 404 when none matches.
-func ruleHandlers(p Platform, rules []Rule) []any {
+func ruleHandlers(p Platform, t Tuning, rules []Rule) []any {
 	if len(rules) == 1 && rules[0].matchesAll() {
-		return handlers(p, rules[0].Handler)
+		return handlers(p, t, rules[0].Handler)
 	}
 	routes := make([]any, 0, len(rules)+1)
 	hasDefault := false
 	for _, r := range rules {
-		route := map[string]any{"handle": handlers(p, r.Handler), "terminal": true}
+		route := map[string]any{"handle": handlers(p, t, r.Handler), "terminal": true}
 		if r.matchesAll() {
 			hasDefault = true
 		} else {
@@ -137,17 +147,20 @@ func pathMatcher(prefix string) []any {
 }
 
 // handlers is the handler chain of one rule.
-func handlers(p Platform, h Handler) []any {
+func handlers(p Platform, t Tuning, h Handler) []any {
 	switch h := h.(type) {
 	case Upstream:
-		return []any{upstreamProxy(p, h)}
+		if h.Previous != "" {
+			return withPrevious(p, t, h)
+		}
+		return t.chain(upstreamProxy(p, h))
 	case Proxy:
 		dial, secure, _ := proxyDial(h.URL) // checked
 		rp := reverseProxy(p, dial)
 		if secure {
 			rp["transport"] = map[string]any{"protocol": "http", "tls": map[string]any{}}
 		}
-		return []any{rp}
+		return t.chain(rp)
 	case Down:
 		return []any{map[string]any{
 			"handler":     "static_response",
@@ -185,8 +198,14 @@ func redirectTarget(to string) string { return redirectReplacer.Replace(to) }
 // With several sources a request for a directory ("/docs/") is first offered to each source's index file. The file
 // matcher takes a directory that exists as a hit, so a source that has the directory but no index would answer 404
 // for one that has the index.
+//
+// What comes first is for every answer: the files are compressed, and a browser asks again before it shows one it has
+// kept, unless it is immutable.
 func filesHandler(f Files) map[string]any {
-	routes := []any{}
+	routes := []any{map[string]any{"handle": []any{
+		headerSet(map[string]string{"Cache-Control": RevalidateCacheControl}, false), compress(),
+	}}}
+	routes = append(routes, olderRoutes(f.Sources)...)
 	if len(f.Sources) > 1 {
 		for _, s := range f.Sources {
 			routes = append(routes, map[string]any{
@@ -209,10 +228,11 @@ func filesHandler(f Files) map[string]any {
 			"try_files":  tryFiles(s.tryFiles()),
 			"try_policy": "first_exist",
 		}
-		if len(s.Immutable) > 0 {
-			// Not terminal: the route that serves the file follows.
+		if globs := s.immutable(); len(globs) > 0 {
+			// Not terminal: the route that serves the file follows. Only the file itself is immutable: a site that answers an
+			// unknown path with its index would otherwise have browsers keep that page for a year under the path of a script.
 			routes = append(routes, map[string]any{
-				"match":  []any{map[string]any{"file": file, "path": s.Immutable}},
+				"match":  []any{map[string]any{"file": literalFile(s.Root), "path": globs}},
 				"handle": []any{responseHeaders(map[string]string{"Cache-Control": ImmutableCacheControl})},
 			})
 		}
@@ -242,12 +262,26 @@ func tryFiles(in []string) []any {
 	return out
 }
 
+// streamCloseDelay is how long a WebSocket (any upgraded connection) opened under a replaced configuration may go on.
+// Every change of any route replaces the whole configuration, and Caddy's default closes them all at once: the deployment
+// of one service would cut the live connections of every other. The connections to a container that goes away end with it.
+const streamCloseDelay = "24h"
+
+// While nothing listens at the address of a service, its requests wait for it, retryFor at most, instead of failing: a
+// container that restarts, or one replaced in place, comes back within seconds. Caddy sends again only what cannot have
+// been handled: a request that found no connection, or a GET.
+const (
+	retryFor   = "10s"
+	retryEvery = "250ms"
+)
+
 // reverseProxy sends the request to dial. Behind trusted proxies, X-Forwarded-For is set to the client address
 // Caddy worked out, whatever the request carried: an untrusted client cannot choose what the upstream sees.
 func reverseProxy(p Platform, dial string) map[string]any {
 	h := map[string]any{
-		"handler":   "reverse_proxy",
-		"upstreams": []any{map[string]any{"dial": dial}},
+		"handler":            "reverse_proxy",
+		"stream_close_delay": streamCloseDelay,
+		"upstreams":          []any{map[string]any{"dial": dial}},
 	}
 	if len(p.TrustedProxies) > 0 {
 		h["headers"] = map[string]any{"request": map[string]any{"set": map[string]any{"X-Forwarded-For": []any{"{http.vars.client_ip}"}}}}
@@ -258,17 +292,38 @@ func reverseProxy(p Platform, dial string) map[string]any {
 // canaryCookie names the cookie that keeps a browser on the version it was given.
 const canaryCookie = "keelson_canary"
 
-// upstreamProxy is the reverse proxy of a service: one upstream, or, during a canary, both versions. The visitors who
-// carry the cookie stay where it points; a visitor without one is given a version by the weights, and Caddy sets the
-// cookie. Both are Caddy's own selection policies.
+// replicaCookie names the cookie that keeps a browser on the replica it was given (run.balance: sticky).
+const replicaCookie = "keelson_replica"
+
+// A replica that refuses a connection or breaks it is left out for restAfterFailure, and its requests go to the others:
+// the agent, which looks at every replica, only does so every few seconds. It is less than retryFor, so that a request
+// that finds every replica resting still waits for one.
+const restAfterFailure = "3s"
+
+// upstreamProxy is the reverse proxy of a service: its replicas, or, during a canary, those of both versions. The visitors
+// who carry the cookie stay where it points; a visitor without one is given a version by the weights, and Caddy sets the
+// cookie. All are Caddy's own selection policies.
 func upstreamProxy(p Platform, u Upstream) map[string]any {
 	h := reverseProxy(p, u.Address)
+	balancing := map[string]any{"try_duration": retryFor, "try_interval": retryEvery}
+	h["load_balancing"] = balancing
+	if len(u.More) > 0 || u.Canary != nil && len(u.Canary.More) > 0 {
+		h["health_checks"] = map[string]any{"passive": map[string]any{"fail_duration": restAfterFailure, "max_fails": 1}}
+	}
 	if u.Canary == nil {
+		if len(u.More) > 0 {
+			upstreams := []any{}
+			for _, a := range u.addresses() {
+				upstreams = append(upstreams, map[string]any{"dial": a})
+			}
+			h["upstreams"] = upstreams
+			balancing["selection_policy"] = balancePolicy(u.Balance)
+		}
 		return h
 	}
-	upstreams, weights := canaryPool(u.Address, u.Canary.Upstream, u.Canary.Percent)
+	upstreams, weights := canaryPool(u.addresses(), u.Canary.addresses(), u.Canary.Percent)
 	h["upstreams"] = upstreams
-	h["load_balancing"] = map[string]any{"selection_policy": map[string]any{
+	balancing["selection_policy"] = map[string]any{
 		"policy": "cookie",
 		"name":   canaryCookie,
 		"secret": u.Canary.Key,
@@ -276,8 +331,20 @@ func upstreamProxy(p Platform, u Upstream) map[string]any {
 			"policy":  "weighted_round_robin",
 			"weights": weights,
 		},
-	}}
+	}
 	return h
+}
+
+// balancePolicy is how Caddy picks a replica.
+func balancePolicy(balance string) map[string]any {
+	least := map[string]any{"policy": "least_conn"}
+	switch balance {
+	case model.BalanceRoundRobin:
+		return map[string]any{"policy": "round_robin"}
+	case model.BalanceSticky:
+		return map[string]any{"policy": "cookie", "name": replicaCookie, "fallback": least}
+	}
+	return least
 }
 
 // canaryPool lists the upstreams, and their weights, that share the visitors between the serving version and the new
@@ -287,13 +354,17 @@ func upstreamProxy(p Platform, u Upstream) map[string]any {
 // that brings the running share over a whole number of percent (10%: nine stable, one new, ten times; 33%: a new one
 // every third draw or so), then runs of the same version are listed once with their length as weight. A version listed
 // several times is one upstream to Caddy: the cookie of a visitor points at its address, whichever entry it was drawn from.
-func canaryPool(stable, canary string, percent int) (upstreams, weights []any) {
+// The draws of a version go to its replicas in turn, over as many cycles as it takes for each to have had the same number.
+func canaryPool(stable, canary []string, percent int) (upstreams, weights []any) {
 	last := ""
-	for i := range 100 {
-		dial := stable
+	drawn := [2]int{}
+	for i := range 100 * cycles(100-percent, len(stable), percent, len(canary)) {
+		from, k := stable, 0
 		if (i+1)*percent/100 > i*percent/100 {
-			dial = canary
+			from, k = canary, 1
 		}
+		dial := from[drawn[k]%len(from)]
+		drawn[k]++
 		if dial == last {
 			weights[len(weights)-1] = weights[len(weights)-1].(int) + 1
 			continue
@@ -303,6 +374,18 @@ func canaryPool(stable, canary string, percent int) (upstreams, weights []any) {
 		last = dial
 	}
 	return upstreams, weights
+}
+
+// cycles is how many cycles of 100 draws share the draws of both versions evenly between their replicas, up to a bound:
+// beyond it the last replicas get one draw less than the others.
+func cycles(stable, stables, canary, canaries int) int {
+	const most = 5
+	for n := 1; n < most; n++ {
+		if stable*n%stables == 0 && canary*n%canaries == 0 {
+			return n
+		}
+	}
+	return most
 }
 
 // errorRoutes are what answers an error (a file that is not there, an upstream that does not answer) before Caddy's own plain

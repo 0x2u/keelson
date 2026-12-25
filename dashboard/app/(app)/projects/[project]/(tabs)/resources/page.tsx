@@ -11,6 +11,6 @@ export async function generateMetadata({ params }: { params: Promise<{ project: 
 }
 
 export default async function ProjectResourcesPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
+  await requireSession({ role: "read", project: (await params).project });
   return projectTabPage(params, searchParams, "resources", async ({ project, placement }) => <ResourcesTab project={project} placement={placement} secrets={await loadSecrets(placement.server.id, placement.project.name)} />);
 }

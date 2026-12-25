@@ -205,6 +205,8 @@ type RetentionPolicy struct {
 	Logs        time.Duration
 	Artifacts   time.Duration
 	Stats       time.Duration
+	// BuildCache is in bytes; zero: the build cache is not pruned.
+	BuildCache int64
 }
 
 // RetentionPolicy returns what the server keeps.
@@ -226,6 +228,9 @@ func (s *Server) RetentionPolicy() RetentionPolicy {
 	if r.Stats != nil {
 		out.Stats = r.Stats.Std()
 	}
+	if r.BuildCache != nil {
+		out.BuildCache = r.BuildCache.Bytes()
+	}
 	return out
 }
 
@@ -239,6 +244,14 @@ func (s *Server) ImageScanEvery() (time.Duration, bool) {
 		return DefaultImageScanEvery, true
 	}
 	return scan.Every.Std(), true
+}
+
+// BackupPlan is the keys and destinations of platform.backups, the zero value when the file has none.
+func (s *Server) BackupPlan() BackupDefaults {
+	if b := s.platform().Backups; b != nil {
+		return *b
+	}
+	return BackupDefaults{}
 }
 
 // ImageUpdatesEvery is how often updates of the images in use are looked for; false when the file does not ask for it.
@@ -257,9 +270,9 @@ func (s *Server) ImageUpdatesEvery() (time.Duration, bool) {
 // the success of every routine deployment.
 var defaultEvents = []string{
 	"deployment.failed", "deployment.rolled_back", "deployment.rollback_failed", "deployment.pending_approval",
-	"service.down", "service.recovered", "job.failed", "job.recovered",
+	"service.down", "service.degraded", "service.recovered", "job.failed", "job.recovered",
 	"certificate.expiring", "certificate.renewed", "proxy.drifted", "traffic.errors", "traffic.recovered",
-	"image.outdated",
+	"image.outdated", "image.vulnerable", "disk.filling", "server.unreachable", "server.recovered",
 }
 
 // DefaultEvents lists the events sent when none is chosen.

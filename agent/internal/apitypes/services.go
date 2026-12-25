@@ -81,8 +81,13 @@ type ServiceView struct {
 	Stale []StaleReason `json:"stale"`
 	// Triggers say what deploys the service; a service without any is deployed on demand only.
 	Triggers TriggerSummary `json:"triggers"`
+	// Replicas are the containers of a service that runs several; absent for one that runs one.
+	Replicas *ReplicasView `json:"replicas,omitempty"`
 	// Gate is "manual" when a deployment waits for an approval.
 	Gate string `json:"gate,omitempty"`
+	// Approvals is how many people must approve when there is a gate, NoSelfApproval that the one who asked cannot be one.
+	Approvals      int  `json:"approvals,omitempty"`
+	NoSelfApproval bool `json:"no_self_approval,omitempty"`
 	// BuildOn is the server that builds this service when it is not the one that answers (`build.on`): a deployment of a
 	// commit is built there, and the image is handed to this server. Empty when this server builds its own.
 	BuildOn string `json:"build_on,omitempty"`
@@ -98,6 +103,34 @@ type ServiceView struct {
 	// UpdatedAt is when what serves last changed.
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
+
+// ReplicasView is how many containers a service runs, and how each one is.
+type ReplicasView struct {
+	// Wanted is how many its file asks for: the next deployment makes that many. Items are those of the last one.
+	Wanted int           `json:"wanted"`
+	Items  []ReplicaView `json:"items"`
+}
+
+// ReplicaView is one container of a service that runs several.
+type ReplicaView struct {
+	Container string       `json:"container"`
+	State     ReplicaState `json:"state"`
+	// ExitCode is the last one of a replica that is stopped or restarting.
+	ExitCode int `json:"exit_code,omitempty"`
+}
+
+// ReplicaState says whether a replica serves.
+type ReplicaState string
+
+// The states of a replica. Only one that serves gets visitors, unless none does.
+const (
+	ReplicaServing ReplicaState = "serving"
+	// ReplicaFailing: it runs, and its health check or its probe fails.
+	ReplicaFailing    ReplicaState = "failing"
+	ReplicaRestarting ReplicaState = "restarting"
+	ReplicaStopped    ReplicaState = "stopped"
+	ReplicaGone       ReplicaState = "gone"
+)
 
 // ServicePlan is the pipeline of a service as its file writes it: what builds the version, the steps around it, how the
 // new version replaces the old one, where its files go. Lines are of the project's file, for a link to the place to edit.
@@ -160,6 +193,10 @@ type RolloutPlan struct {
 	Order    string `json:"order,omitempty"`
 	// Port is where the container listens: "3000", or "host 3000/3001 (PORT)" on the host network.
 	Port string `json:"port,omitempty"`
+	// Replicas is how many containers a version runs, Balance how the visitors are shared between them (least_conn,
+	// round_robin, sticky); both absent for one.
+	Replicas int    `json:"replicas,omitempty"`
+	Balance  string `json:"balance,omitempty"`
 	// Health is the probe in a few words: "GET /api/health", "TCP 5432", "the image's HEALTHCHECK", "none".
 	Health string `json:"health,omitempty"`
 	// Soak and Drain are a switch's: how long the new version is watched, how long the old one keeps running after.
@@ -218,6 +255,8 @@ type TriggerSummary struct {
 	// Watch is true when a change of the files in the project's source directory publishes them again. Absent from an
 	// agent that does not have the trigger.
 	Watch bool `json:"watch,omitempty"`
+	// ImageUpdate is how far the agent updates the image by itself (digest, patch or minor); absent without.
+	ImageUpdate string `json:"image_update,omitempty"`
 }
 
 // JobAction is what a job does.
@@ -253,10 +292,13 @@ type DatabaseInfo struct {
 	Database string `json:"database,omitempty"`
 	User     string `json:"user,omitempty"`
 	Version  int    `json:"version,omitempty"`
-	// Volume and Path are where a file-based database (sqlite) is: a project volume and the file in it, or an absolute
-	// path on the server.
+	// Volume and Path are where a file-based database is: for sqlite a project volume and the file in it, or an absolute
+	// path on the server; for a volume database the volume alone.
 	Volume string `json:"volume,omitempty"`
 	Path   string `json:"path,omitempty"`
+	// Services are the container services of the environment that mount the files of a sqlite or volume database: a restore
+	// over them stops those that run.
+	Services []string `json:"services,omitempty"`
 	// HasPassword is true when the agent holds the password of the database.
 	HasPassword bool `json:"has_password"`
 	// Backups is absent when the database has no backup section.
@@ -312,6 +354,14 @@ type LogsQuery struct {
 	Since *time.Time `json:"since,omitempty"`
 	// Stream keeps one stream; both when absent.
 	Stream LogStream `json:"stream,omitempty"`
+	// Replica keeps the lines of one container of a service that runs several; those of all of them when absent.
+	Replica string `json:"replica,omitempty"`
+}
+
+// StatsStreamQuery is the query of GET /v2/services/{ref}/stats/stream.
+type StatsStreamQuery struct {
+	// Replica reads one container of a service that runs several; their sum when absent.
+	Replica string `json:"replica,omitempty"`
 }
 
 // LogLine is one line of a container's log.
@@ -319,6 +369,8 @@ type LogLine struct {
 	Time   time.Time `json:"time"`
 	Stream LogStream `json:"stream"`
 	Line   string    `json:"line"`
+	// Replica is the container that wrote it, for a service that runs several.
+	Replica string `json:"replica,omitempty"`
 }
 
 // PastLog is the log of a container of the service that a deployment replaced: the agent copies it before the container,
@@ -364,6 +416,52 @@ type PastLogLines struct {
 	Lines []LogLine `json:"lines"`
 	// Matched is how many lines of the log match the query: more than Lines holds when the limit (or 4 MiB of text) cut it.
 	Matched int `json:"matched"`
+}
+
+// LogLevel is how serious a line of a log says it is.
+type LogLevel string
+
+// The levels of a line. A line that does not say its own, in a way the agent recognises, has none.
+const (
+	LogDebug LogLevel = "debug"
+	LogInfo  LogLevel = "info"
+	LogWarn  LogLevel = "warn"
+	LogError LogLevel = "error"
+)
+
+// LogSearchQuery is the query of GET /v2/services/{ref}/logs/search.
+type LogSearchQuery struct {
+	// Q keeps the lines that contain it, whatever the case.
+	Q string `json:"q,omitempty"`
+	// Stream keeps one stream; both when absent.
+	Stream LogStream `json:"stream,omitempty"`
+	// Level keeps the lines that say they are at least this serious.
+	Level LogLevel `json:"level,omitempty"`
+	// Since and Until keep the lines written from one to the other.
+	Since *time.Time `json:"since,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+	// Limit is how many lines to answer with at most, the newest that match; 500 when absent, at most 2000.
+	Limit int `json:"limit,omitempty"`
+}
+
+// LogHit is a line that a search found.
+type LogHit struct {
+	LogLine
+	Level LogLevel `json:"level,omitempty"`
+	// Log is the past log it is in; absent for the container that serves.
+	Log string `json:"log,omitempty"`
+}
+
+// LogSearch is GET /v2/services/{ref}/logs/search: what matches in the log of the container that serves and in every past
+// log kept of the service.
+type LogSearch struct {
+	// Lines are newest first, and within 4 MiB of text.
+	Lines []LogHit `json:"lines"`
+	// Logs is how many logs were read, Of how many there are.
+	Logs int `json:"logs"`
+	Of   int `json:"of"`
+	// More says that older lines may match: the limit was reached, or the time a search may take.
+	More bool `json:"more"`
 }
 
 // StatsQuery is the query of GET /v2/services/{ref}/stats.

@@ -62,10 +62,12 @@ func TestUsageOfTheExamples(t *testing.T) {
 	usage := Usage(loadExamples(t))
 	want := map[string][]model.Ref{
 		// The channels and the registries of the server.
-		"telegram/ops":  refs(""),
-		"webhook/pager": refs(""),
-		"heartbeat/hc":  refs(""),
-		"registry/ghcr": refs(""),
+		"telegram/ops":         refs(""),
+		"webhook/pager":        refs(""),
+		"heartbeat/hc":         refs(""),
+		"slack_webhook/alerts": refs(""),
+		"smtp/alerts":          refs(""),
+		"registry/ghcr":        refs(""),
 		// A service through `uses`; the staging and the previews of shop live on node-b, not on this server.
 		"telegram/shop-bot": refs("shop/web@production"),
 		// The notification channels of a project: a Ref with a project and no service.
@@ -73,7 +75,7 @@ func TestUsageOfTheExamples(t *testing.T) {
 		"variables/queue":      refs("orders-api/api@production", "orders-api/consumer@production"),
 		"discord/helper":       refs("helper-bot/gateway@production", "helper-bot/interactions@production"),
 		// Backup destinations.
-		"s3/backups": refs("orders-api/db@production", "shop/db@production"),
+		"s3/backups": refs("memos/data-files@production", "orders-api/db@production", "shop/db@production"),
 	}
 	for name, w := range want {
 		if got := usage[name]; !slices.Equal(got, w) {

@@ -1,5 +1,6 @@
-// Package imagescan looks for known vulnerabilities in the images that run on this server. It is off until the server file
-// says platform.image_scan, and it only reports: nothing it finds stops or changes a service.
+// Package imagescan looks for known vulnerabilities in the images that run on this server, when the server file says
+// platform.image_scan, and in an image about to be deployed, when its service says run.vulnerabilities.block. It only
+// reports: what a finding means for a deployment is the engine's to judge.
 //
 // The scanner (Trivy) is somebody else's program that is shown everything an image holds, so it is given as little as it can
 // work with. It is pinned by digest. It never gets the engine's socket: the agent hands it a copy of the image as a file. And
@@ -12,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -35,6 +37,9 @@ const (
 	// maxFindings is how many findings of one image are kept, the most severe first; the counts are of all of them.
 	maxFindings = 2000
 	maxTitle    = 300
+	// maxDatabaseAge is the oldest database a deployment is judged with when it cannot be updated: an older one misses
+	// what was published since.
+	maxDatabaseAge = 7 * 24 * time.Hour
 )
 
 // Severity of a vulnerability, as its distribution or the NVD rates it.
@@ -80,9 +85,11 @@ type Report struct {
 	Image string `json:"image"`
 	// ScannedAt is the last scan that worked, zero before; TriedAt the last one, and Error why it did not work.
 	ScannedAt time.Time `json:"scanned_at,omitzero"`
-	TriedAt   time.Time `json:"tried_at"`
-	Error     string    `json:"error,omitempty"`
-	OS        string    `json:"os,omitempty"`
+	// DatabaseAt is when the database of vulnerabilities of that scan was made.
+	DatabaseAt time.Time `json:"database_at,omitzero"`
+	TriedAt    time.Time `json:"tried_at"`
+	Error      string    `json:"error,omitempty"`
+	OS         string    `json:"os,omitempty"`
 	// Found counts the findings by severity, Fixable those a newer version of the package fixes.
 	Found     map[Severity]int `json:"found,omitempty"`
 	Fixable   map[Severity]int `json:"fixable,omitempty"`
@@ -114,30 +121,43 @@ type Engine interface {
 	ListContainers(ctx context.Context, all bool) ([]docker.Container, error)
 }
 
-// Scanner scans the images in use, each when it is first seen and then every so often.
+// Scanner scans the images in use, each when it is first seen and then every so often, and the images deployments ask
+// about.
 type Scanner struct {
 	eng Engine
 	dir string
 	// every is how often an image is scanned again; false when scanning is off.
 	every func() (time.Duration, bool)
+	// gated says a service refuses images by their vulnerabilities: the database and the recent reports are then kept
+	// even with the scan of the images in use off.
+	gated func() bool
 	log   *slog.Logger
 	now   func() time.Time
 	// free is the room left on the disk of dir.
 	free func() (uint64, error)
+
+	// turn is held by whoever runs the scanner or deletes its files: there is one scanner, one directory and one
+	// container name, so the periodic scan and the deployments take turns.
+	turn chan struct{}
+	// alerts tells of what is found; nil tells nobody.
+	alerts *Alerts
 
 	mu      sync.Mutex
 	inUse   map[string]*Report
 	problem string
 	// waitUntil is when a scanner that could not be made ready is tried again.
 	waitUntil time.Time
+	// telling says a message is on its way to the channels; quietUntil is when one that reached nobody is tried again.
+	telling    bool
+	quietUntil time.Time
 }
 
 // New returns a Scanner that keeps what it needs under dir.
-func New(eng Engine, dir string, every func() (time.Duration, bool), log *slog.Logger) *Scanner {
+func New(eng Engine, dir string, every func() (time.Duration, bool), gated func() bool, log *slog.Logger) *Scanner {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Scanner{eng: eng, dir: dir, every: every, log: log, now: time.Now, inUse: map[string]*Report{}, free: func() (uint64, error) {
+	return &Scanner{eng: eng, dir: dir, every: every, gated: gated, log: log, now: time.Now, inUse: map[string]*Report{}, turn: make(chan struct{}, 1), free: func() (uint64, error) {
 		var st syscall.Statfs_t
 		if err := syscall.Statfs(dir, &st); err != nil {
 			return 0, err
@@ -158,6 +178,66 @@ func (s *Scanner) Run(ctx context.Context) {
 		case <-time.After(lookEvery):
 		}
 	}
+}
+
+// take waits for the turn of the scanner, in the order it was asked for, as long as ctx lasts.
+func (s *Scanner) take(ctx context.Context) error {
+	select {
+	case s.turn <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *Scanner) give() { <-s.turn }
+
+// Check returns what the scanner finds in an image of the engine (its ID, "sha256:..."), for a deployment to be judged
+// by. A report made with a database no older than the scan period is the answer as it is; else the image is scanned,
+// after the scan under way. name is what the image is run by.
+func (s *Scanner) Check(ctx context.Context, image, name string) (Report, error) {
+	m := imageID.FindStringSubmatch(image)
+	if m == nil {
+		return Report{}, fmt.Errorf("%q is not the ID of an image", image)
+	}
+	id := m[1]
+	every, on := s.every()
+	if !on {
+		every = model.DefaultImageScanEvery
+	}
+	current := func(r *Report) bool {
+		return r.Error == "" && !r.ScannedAt.IsZero() && s.now().Sub(r.DatabaseAt) <= every
+	}
+	if r := s.known(id); current(r) {
+		return *r, nil
+	}
+	if err := s.take(ctx); err != nil {
+		return Report{}, err
+	}
+	defer s.give()
+	r := s.known(id) // the scan this waited for may have been of this image
+	if current(r) {
+		return *r, nil
+	}
+	if err := os.MkdirAll(s.reportsDir(), 0o700); err != nil {
+		return Report{}, err
+	}
+	if err := s.prepare(ctx); err != nil {
+		return Report{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Report{}, err
+	}
+	db := databaseTime(s.cacheDir())
+	if s.now().Sub(db) > maxDatabaseAge {
+		return Report{}, fmt.Errorf("the database of vulnerabilities is of %s and could not be updated", db.UTC().Format(time.DateOnly))
+	}
+	// The same database gives the same answer.
+	if r.Error == "" && !r.ScannedAt.IsZero() && r.DatabaseAt.Equal(db) {
+		return *r, nil
+	}
+	r.Image = name
+	return s.scan(ctx, *r)
 }
 
 // State returns what is known of the images in use, by name.
@@ -201,12 +281,21 @@ func (s *Scanner) cacheDir() string   { return filepath.Join(s.dir, "cache") }
 func (s *Scanner) look(ctx context.Context) error {
 	every, on := s.every()
 	if !on {
-		return s.clear()
+		return s.idle(ctx)
 	}
 	list, err := s.eng.ListContainers(ctx, false)
 	if err != nil {
 		return err
 	}
+	if s.take(ctx) != nil {
+		return nil
+	}
+	held := true
+	defer func() {
+		if held {
+			s.give()
+		}
+	}()
 	if err := os.MkdirAll(s.reportsDir(), 0o700); err != nil {
 		return err
 	}
@@ -220,21 +309,42 @@ func (s *Scanner) look(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		for _, r := range due {
-			if s.scan(ctx, r); ctx.Err() != nil {
+		for i, r := range due {
+			// A deployment that waits for the scanner goes between two images.
+			if i > 0 {
+				s.give()
+				if held = s.take(ctx) == nil; !held {
+					return nil
+				}
+				if s.known(r.ID).TriedAt.After(r.TriedAt) {
+					continue // that deployment scanned it
+				}
+			}
+			if _, err := s.scan(ctx, r); ctx.Err() != nil {
 				return nil
+			} else if err != nil {
+				s.log.Warn("could not scan an image", "image", r.Image, "err", err)
 			}
 		}
 	}
-	return s.dropUnused()
+	s.tell()
+	return s.dropUnused(every)
 }
 
-// clear forgets everything once scanning is off: the database alone takes two gigabytes.
-func (s *Scanner) clear() error {
+// idle is a look with the scan of the images in use off: nothing is listed, and only what deployments are judged with is
+// kept. The database alone takes two gigabytes.
+func (s *Scanner) idle(ctx context.Context) error {
+	if s.take(ctx) != nil {
+		return nil
+	}
+	defer s.give()
 	s.mu.Lock()
 	s.inUse, s.problem, s.waitUntil = map[string]*Report{}, "", time.Time{}
 	s.mu.Unlock()
-	return os.RemoveAll(s.dir)
+	if !s.gated() {
+		return os.RemoveAll(s.dir)
+	}
+	return s.dropUnused(model.DefaultImageScanEvery)
 }
 
 func (s *Scanner) setProblem(err error) {
@@ -321,28 +431,30 @@ func (s *Scanner) known(id string) *Report {
 func (s *Scanner) reportFile(id string) string { return filepath.Join(s.reportsDir(), id+".json") }
 
 // scan scans one image and keeps the result. A scan that fails keeps what the last one found, and says why it failed.
-func (s *Scanner) scan(ctx context.Context, r Report) {
+func (s *Scanner) scan(ctx context.Context, r Report) (Report, error) {
+	db := databaseTime(s.cacheDir())
 	found, err := s.scanImage(ctx, "sha256:"+r.ID)
-	if ctx.Err() != nil {
-		return
+	if cerr := ctx.Err(); cerr != nil {
+		return r, cerr
 	}
 	r.TriedAt, r.Error = s.now().UTC(), ""
 	if err != nil {
 		r.Error = err.Error()
-		s.log.Warn("could not scan an image", "image", r.Image, "err", err)
 	} else {
-		r.ScannedAt, r.OS = r.TriedAt, found.os
+		r.ScannedAt, r.DatabaseAt, r.OS = r.TriedAt, db, found.os
 		r.keep(found.findings)
 		s.log.Info("scanned an image", "image", r.Image, "critical", r.Found[Critical], "high", r.Found[High], "fixable_critical", r.Fixable[Critical])
 	}
 	s.mu.Lock()
 	if _, ok := s.inUse[r.ID]; ok {
-		s.inUse[r.ID] = &r
+		c := r
+		s.inUse[r.ID] = &c
 	}
 	s.mu.Unlock()
-	if err := s.save(r); err != nil {
-		s.log.Warn("could not keep the scan of an image", "image", r.Image, "err", err)
+	if serr := s.save(r); serr != nil {
+		s.log.Warn("could not keep the scan of an image", "image", r.Image, "err", serr)
 	}
+	return r, err
 }
 
 // keep sorts and counts the findings: the most severe first, those with a fix before those without.
@@ -377,20 +489,33 @@ func (s *Scanner) save(r Report) error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
+	// The file carries the time of the scan: it is what dropUnused ages it by.
+	if err := os.Chtimes(tmp, r.TriedAt, r.TriedAt); err != nil {
+		return err
+	}
 	return os.Rename(tmp, s.reportFile(r.ID))
 }
 
-// dropUnused deletes the reports of the images nothing runs any more.
-func (s *Scanner) dropUnused() error {
+// dropUnused deletes the reports of the images nothing runs any more. While a service is gated, one younger than the scan
+// period stays: an image that was refused is judged again without a new scan.
+func (s *Scanner) dropUnused(every time.Duration) error {
 	entries, err := os.ReadDir(s.reportsDir())
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
 		return err
 	}
+	gated := s.gated()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, e := range entries {
 		if _, ok := s.inUse[strings.TrimSuffix(e.Name(), ".json")]; ok {
 			continue
+		}
+		if gated {
+			if info, err := e.Info(); err == nil && s.now().Sub(info.ModTime()) < every {
+				continue
+			}
 		}
 		if err := os.Remove(filepath.Join(s.reportsDir(), e.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err

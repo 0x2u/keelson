@@ -22,6 +22,7 @@ func (s *Server) serviceRoutes(h map[string]http.HandlerFunc) {
 	h["GET /v2/projects/{project}/services"] = s.listServices
 	h["GET /v2/services/{ref}"] = s.getService
 	h["GET /v2/services/{ref}/logs"] = s.serviceLogs
+	h["GET /v2/services/{ref}/logs/search"] = s.searchLogs
 	h["GET /v2/services/{ref}/logs/past"] = s.pastLogs
 	h["GET /v2/services/{ref}/logs/past/{id}"] = s.pastLog
 	h["GET /v2/services/{ref}/stats"] = s.serviceStats
@@ -194,30 +195,6 @@ func (s *Server) containerOf(ctx context.Context, ref model.Ref) (string, error)
 	return det.ID, nil
 }
 
-// container resolves what a stream reads, answering the failure itself.
-func (s *Server) container(w http.ResponseWriter, r *http.Request) (string, bool) {
-	if s.d.Docker == nil {
-		unavailable(w, "the container engine")
-		return "", false
-	}
-	c, cancel := reqCtx(r)
-	defer cancel()
-	in, ok := s.serviceOf(w, r, c)
-	if !ok {
-		return "", false
-	}
-	id, err := s.containerOf(c, in.Ref)
-	switch {
-	case errors.Is(err, errNoContainer):
-		writeError(w, apitypes.CodeConflict, err.Error())
-		return "", false
-	case err != nil:
-		s.fail(w, r, err)
-		return "", false
-	}
-	return id, true
-}
-
 func (s *Server) serviceLogs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	tail := defaultLogTail
@@ -243,7 +220,7 @@ func (s *Server) serviceLogs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, apitypes.CodeInvalid, "stream must be stdout or stderr")
 		return
 	}
-	id, ok := s.container(w, r)
+	list, ok := s.containers(w, r)
 	if !ok {
 		return
 	}
@@ -255,17 +232,23 @@ func (s *Server) serviceLogs(w http.ResponseWriter, r *http.Request) {
 
 	sse := newSSE(w)
 	defer sse.keepAlive(r.Context(), apitypes.SSEKeepAlive)()
-	err := s.d.Docker.Logs(r.Context(), id, opt, func(l docker.LogLine) error {
-		if only != "" && l.Stream != string(only) {
+	keep := func(l docker.LogLine) bool { return only == "" || l.Stream == string(only) }
+	send := func(l line) error { return sse.send("log", l.view()) }
+	if len(list) > 1 {
+		s.endStream(sse, r, s.followAll(r.Context(), list, opt, tail, keep, send))
+		return
+	}
+	err := s.d.Docker.Logs(r.Context(), list[0].id, opt, func(l docker.LogLine) error {
+		if !keep(l) {
 			return nil
 		}
-		return sse.send("log", apitypes.LogLine{Time: l.Time.UTC(), Stream: apitypes.LogStream(l.Stream), Line: l.Line})
+		return send(line{l, list[0].replica})
 	})
 	s.endStream(sse, r, err)
 }
 
 func (s *Server) serviceStatsStream(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.container(w, r)
+	list, ok := s.containers(w, r)
 	if !ok {
 		return
 	}
@@ -276,8 +259,12 @@ func (s *Server) serviceStatsStream(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	sse := newSSE(w)
 	defer sse.keepAlive(r.Context(), apitypes.SSEKeepAlive)()
-	err := s.d.Docker.Stats(r.Context(), id, func(st docker.Stats) error { return sse.send("stats", statsOf(st)) })
-	s.endStream(sse, r, err)
+	send := func(st docker.Stats) error { return sse.send("stats", statsOf(st)) }
+	if len(list) > 1 {
+		s.endStream(sse, r, s.sumStats(r.Context(), list, send))
+		return
+	}
+	s.endStream(sse, r, s.d.Docker.Stats(r.Context(), list[0].id, send))
 }
 
 // endStream closes an SSE stream: "end" on a clean finish, "error" when the engine stream broke. Nothing is sent when the

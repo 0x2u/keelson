@@ -26,7 +26,11 @@ func Usage(cfg *model.Config) map[string][]model.Ref {
 			users[connection] = append(users[connection], who)
 		}
 	}
+	var backups []model.Destination // where a database backs up when its section names nowhere
 	if srv := cfg.Server; srv != nil {
+		if srv.Platform != nil && srv.Platform.Backups != nil {
+			backups = srv.Platform.Backups.Destinations
+		}
 		if srv.Notifications != nil {
 			for _, c := range srv.Notifications.Channels {
 				use(c, model.Ref{})
@@ -59,7 +63,11 @@ func Usage(cfg *model.Config) map[string][]model.Ref {
 			publishers(sp.Publish, ref, use)
 		case *model.Database:
 			if sp.Backups != nil {
-				for _, d := range sp.Backups.Destinations {
+				dests := sp.Backups.Destinations
+				if len(dests) == 0 {
+					dests = backups
+				}
+				for _, d := range dests {
 					use(d.Connection, ref)
 				}
 			}

@@ -38,7 +38,7 @@ describe("the table", () => {
     }
   });
 
-  it("leaves out, by name, what is not an API of the dashboard: endless streams, the metrics text, archives and the agent's own binary, the library of connections, and the rows of a database and the start of the proxy (the session's only)", () => {
+  it("leaves out, by name, what is not an API of the dashboard: endless streams, the metrics text, archives and the agent's own binary, the library of connections, and the rows of a database, the start of the proxy, the clean-up of a disk, the backup of a server and the rotation of credentials (the session's only)", () => {
     const left = Object.entries(endpoints)
       .filter(([, spec]) => !ALL.some((r) => r.method === spec.method && r.pattern === patternOf(spec.path)))
       .map(([key]) => key)
@@ -46,6 +46,7 @@ describe("the table", () => {
     expect(left).toEqual(
       [
         "DELETE /v2/connections/{type}/{name}",
+        "DELETE /v2/server/credentials/rotation/{id}",
         "GET /v2/events",
         "GET /v2/health",
         "GET /v2/metrics",
@@ -53,10 +54,17 @@ describe("the table", () => {
         "POST /v2/artifacts/export",
         "POST /v2/connections/{type}/{name}/test",
         "POST /v2/enroll",
+        "POST /v2/notifications/server",
+        "POST /v2/server/backups",
+        "POST /v2/server/backups/restore",
+        "POST /v2/server/credentials/rotation",
+        "POST /v2/server/credentials/rotation/{id}/confirm",
         "POST /v2/server/proxy/enable",
         "POST /v2/services/{ref}/explore/rows",
+        "POST /v2/system/cleanup",
         "PUT /v2/artifacts/import",
         "PUT /v2/connections/{type}/{name}",
+        "PUT /v2/server/dashboard-backup",
         "PUT /v2/server/update",
       ].sort(),
     );

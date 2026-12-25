@@ -50,7 +50,7 @@ function Row({ target, version, currentContent, baseHash, canEdit }: { target: V
   );
 
   return (
-    <li className="grid gap-1 px-5 py-3" data-version={version.id}>
+    <li className="grid gap-1 px-4 py-3" data-version={version.id}>
       <div className="flex items-center gap-2">
         <span className="font-mono text-[13px] font-semibold text-fg tabular">v{version.id}</span>
         {version.current && <Badge tone="success">In force</Badge>}
@@ -83,7 +83,7 @@ function Row({ target, version, currentContent, baseHash, canEdit }: { target: V
             )
           }
         >
-          <div className="p-5">
+          <div className="p-4">
             {text.state === "loading" && <Spinner label="Reading the version…" />}
             {text.state === "error" && <ActionError error={text.message} />}
             {text.state === "ready" && <DiffView before={currentContent} after={text.content} identical="This version is the file as it is now." />}

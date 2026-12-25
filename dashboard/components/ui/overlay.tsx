@@ -5,7 +5,7 @@ import { Dialog as SheetPrimitive, DropdownMenu as MenuPrimitive, Popover as Pop
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const POP = "z-50 rounded-xl bg-overlay text-fg shadow-pop outline-none glass data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out";
+const POP = "z-50 rounded-lg bg-overlay text-fg shadow-pop outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out";
 
 // --- Sheet: a panel that slides in from the right (details, long forms, the notifications). -------------------------------
 
@@ -16,16 +16,16 @@ export const SheetClose = SheetPrimitive.Close;
 export function SheetContent({ className, children, title, description, actions, width = "max-w-md", ...props }: ComponentProps<typeof SheetPrimitive.Content> & { title: ReactNode; description?: ReactNode; actions?: ReactNode; width?: string }) {
   return (
     <SheetPrimitive.Portal>
-      <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-black/25 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out dark:bg-black/40" />
+      <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-black/20 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out dark:bg-black/50" />
       <SheetPrimitive.Content
         className={cn(
-          "fixed inset-y-2.5 right-2.5 z-50 flex w-[calc(100%-20px)] flex-col overflow-hidden rounded-xl bg-overlay shadow-pop outline-none glass data-[state=open]:animate-slide-in-right data-[state=closed]:animate-slide-out-right",
+          "fixed inset-y-0 right-0 z-50 flex w-full flex-col overflow-hidden bg-overlay shadow-pop outline-none data-[state=open]:animate-slide-in-right data-[state=closed]:animate-slide-out-right",
           width,
           className,
         )}
         {...props}
       >
-        <div className="flex items-start gap-3 border-b px-5 py-4">
+        <div className="flex items-start gap-3 border-b px-4 py-4">
           <div className="min-w-0 flex-1">
             <SheetPrimitive.Title className="text-base font-semibold">{title}</SheetPrimitive.Title>
             <SheetPrimitive.Description className={cn("mt-0.5 text-[13px] text-muted", !description && "sr-only")}>{description ?? (typeof title === "string" ? title : "Panel")}</SheetPrimitive.Description>
@@ -52,13 +52,13 @@ export const MenuSub = MenuPrimitive.Sub;
 export function MenuContent({ className, sideOffset = 6, align = "end", ...props }: ComponentProps<typeof MenuPrimitive.Content>) {
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.Content sideOffset={sideOffset} align={align} className={cn(POP, "max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 overflow-y-auto p-1.5", className)} {...props} />
+      <MenuPrimitive.Content sideOffset={sideOffset} align={align} className={cn(POP, "max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 overflow-y-auto p-1", className)} {...props} />
     </MenuPrimitive.Portal>
   );
 }
 
 const ITEM =
-  "relative flex cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[highlighted]:bg-raised-strong [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-faint data-[highlighted]:[&_svg]:text-fg";
+  "relative flex cursor-default items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[highlighted]:bg-raised [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-faint data-[highlighted]:[&_svg]:text-fg";
 
 export function MenuItem({ className, tone, ...props }: ComponentProps<typeof MenuPrimitive.Item> & { tone?: "danger" }) {
   return <MenuPrimitive.Item className={cn(ITEM, tone === "danger" && "text-danger-text data-[highlighted]:bg-danger-soft [&_svg]:text-danger-text", className)} {...props} />;
@@ -87,11 +87,11 @@ export function MenuCheckboxItem({ className, children, ...props }: ComponentPro
 }
 
 export function MenuLabel({ className, ...props }: ComponentProps<typeof MenuPrimitive.Label>) {
-  return <MenuPrimitive.Label className={cn("px-2.5 pt-2 pb-1 text-xs font-medium text-faint", className)} {...props} />;
+  return <MenuPrimitive.Label className={cn("px-2 pt-1.5 pb-1 text-xs font-medium text-faint", className)} {...props} />;
 }
 
 export function MenuSeparator({ className, ...props }: ComponentProps<typeof MenuPrimitive.Separator>) {
-  return <MenuPrimitive.Separator className={cn("-mx-1.5 my-1.5 h-px bg-line", className)} {...props} />;
+  return <MenuPrimitive.Separator className={cn("-mx-1 my-1 h-px bg-line", className)} {...props} />;
 }
 
 export function MenuSubTrigger({ className, children, ...props }: ComponentProps<typeof MenuPrimitive.SubTrigger>) {
@@ -106,7 +106,7 @@ export function MenuSubTrigger({ className, children, ...props }: ComponentProps
 export function MenuSubContent({ className, ...props }: ComponentProps<typeof MenuPrimitive.SubContent>) {
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.SubContent className={cn(POP, "min-w-44 p-1.5", className)} {...props} />
+      <MenuPrimitive.SubContent className={cn(POP, "min-w-44 p-1", className)} {...props} />
     </MenuPrimitive.Portal>
   );
 }
@@ -146,7 +146,7 @@ export function Tooltip({ content, children, side = "top", align = "center", del
           side={side}
           align={align}
           sideOffset={6}
-          className="z-[60] max-w-xs rounded-md bg-fg px-2.5 py-1.5 text-xs leading-5 text-canvas shadow-pop data-[state=closed]:animate-fade-out data-[state=delayed-open]:animate-pop-in"
+          className="z-[60] max-w-xs rounded-md bg-fg px-2 py-1 text-xs leading-4.5 text-canvas shadow-pop data-[state=closed]:animate-fade-out data-[state=delayed-open]:animate-pop-in"
         >
           {content}
         </TooltipPrimitive.Content>

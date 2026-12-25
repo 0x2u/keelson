@@ -10,7 +10,7 @@ export function TemplateGrid({ server }: { server?: string }) {
     <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="templates">
       {TEMPLATES.map((t) => (
         <li key={t.id} className="flex" data-template={t.id}>
-          <Card interactive className="flex flex-1 flex-col gap-3 p-5">
+          <Card interactive className="flex flex-1 flex-col gap-3 p-4">
             <div className="grid gap-1.5">
               <h2 className="text-base font-semibold">
                 <RowLink href={templateHref({ template: t.id, ...(server ? { server } : {}) })}>{t.name}</RowLink>

@@ -23,7 +23,7 @@ import { servicePipeline, type ServicePipeline } from "@/lib/project-pipeline-co
 import { environmentColumns } from "@/lib/project-view-core";
 import type { FleetProject, Placement } from "@/lib/projects-core";
 import { serviceStats } from "@/lib/server-data";
-import { declaredSecrets, serviceNames, serviceVariables } from "@/lib/service-edit-core";
+import { declaredSecrets, serviceNames, serviceVariables, type BackupTarget } from "@/lib/service-edit-core";
 import { serviceSource } from "@/lib/stage-edit-core";
 
 /**
@@ -31,7 +31,7 @@ import { serviceSource } from "@/lib/stage-edit-core";
  * each with its container's log and controls and opening on its pipeline, its jobs and its databases. With the file at hand and the right to deploy, a job, the backups
  * of a database and a new service are edited here too (`connections`: the server's, for a backup's destination).
  */
-export function ServicesTab({ project, placement, last, canDeploy, file, connections }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; canDeploy: boolean; file?: ProjectDocument; connections: readonly ConnectionView[] }) {
+export function ServicesTab({ project, placement, last, canDeploy, file, connections, imageUpdates, backupTarget }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; canDeploy: boolean; file?: ProjectDocument; connections: readonly ConnectionView[]; imageUpdates?: boolean; backupTarget?: BackupTarget }) {
   const p = placement.project;
   const server = placement.server;
   const stale = p.services.filter((s) => s.stale.length > 0);
@@ -61,7 +61,7 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
     return (
       <>
         {s.state !== "stopped" && s.version !== undefined && (
-          <span className="text-xs text-muted max-lg:hidden">
+          <span className="w-36 text-right text-xs text-muted max-lg:hidden">
             <Suspense>
               <ContainerUsage history={serviceStats(server.id, refKey(s))} />
             </Suspense>
@@ -80,7 +80,10 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
           serverId: server.id,
           project: p.name,
           baseHash: file.hash,
-          sourceOf: (sp: ServicePipeline) => serviceSource(file.doc, sp.service, sp.env, sp.kind, sp.routed),
+          sourceOf: (sp: ServicePipeline) => {
+            const source = serviceSource(file.doc, sp.service, sp.env, sp.kind, sp.routed);
+            return source && { ...source, imageUpdates };
+          },
         }
       : undefined;
   // So do the forms of a job, of a database's backups and of a new service.
@@ -96,12 +99,12 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
     ),
   };
   const s3 = connections.filter((c) => c.type === "s3" && c.defined).map((c) => c.name);
-  const newService = edit && <NewServiceButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} existing={serviceNames(doc)} environments={envs} context={context} />;
+  const newService = edit && <NewServiceButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} existing={serviceNames(doc)} environments={envs} context={context} backupTarget={backupTarget} />;
   // The button goes in the head of the first section shown: the one at the top of the page.
   const newIn = pipelines.length > 0 ? "pipelines" : jobs.length > 0 ? "jobs" : "databases";
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       {(p.error || p.issues.length > 0 || stale.length > 0 || runner) && (
         <div className="space-y-3">
           {p.error && (
@@ -150,6 +153,7 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
           <JobsTable
             serverId={server.id}
             rows={jobs}
+            inProject
             canDeploy={canDeploy}
             edit={(row) => {
               const source = edit && serviceSource(doc, row.ref.service, row.ref.env, "job", false);
@@ -163,6 +167,7 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
           <DatabasesTable
             serverId={server.id}
             rows={databases}
+            inProject
             canDeploy={canDeploy}
             tests={false}
             edit={(row) => {

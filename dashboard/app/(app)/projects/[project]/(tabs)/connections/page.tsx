@@ -12,7 +12,7 @@ export async function generateMetadata({ params }: { params: Promise<{ project: 
 }
 
 export default async function ProjectConnectionsPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
+  await requireSession({ role: "read", project: (await params).project });
   return projectTabPage(params, searchParams, "connections", ({ project, placement, snapshot }) => (
     <UsedConnections
       items={connectionsUsed(placement, snapshot.connections)}

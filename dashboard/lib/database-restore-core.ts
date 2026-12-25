@@ -1,4 +1,4 @@
-import type { Backup, BackupKind, RestoreRequest } from "@/contract/types";
+import type { Backup, BackupKind, DatabaseInfo, RestoreRequest } from "@/contract/types";
 import { formatBytes } from "@/lib/format";
 
 // The form of a restore and the key every backup action asks for. Pure: the dialogs lay it out. Nothing here keeps a secret
@@ -78,6 +78,21 @@ export function restoreRequest(draft: RestoreDraft, database: string): RestoreRe
   if (draft.overwrite) return { backup: draft.backup, identity, target: database, overwrite: true, confirm: draft.confirm };
   return { backup: draft.backup, identity, target: draft.target };
 }
+
+/** What a restore over the files of a sqlite or volume database replaces. */
+export const filesLabel = (db: Pick<DatabaseInfo, "engine" | "volume" | "path">): string => (db.engine === "volume" ? `the files of the volume ${db.volume}` : `the file ${db.path}`);
+
+/** What happens to the services that mount the files while they are replaced. */
+export function stopText(services: readonly string[]): string {
+  if (services.length === 0) return "No service of the project mounts them, so nothing is stopped.";
+  return `${services.join(", ")} ${services.length === 1 ? "is" : "are"} stopped while they are replaced, then started again.`;
+}
+
+export const fileOverwriteConfirmation = (what: string, services: readonly string[]): string =>
+  `Replaces ${what} with the backup. What was written since the backup is lost. ${stopText(services)} A safety backup of what is there now is taken first (kind pre-restore); if it fails, nothing is replaced.`;
+
+/** The request of a restore over files: there is nowhere else to restore them, and `name` (the database's reference) confirms it. */
+export const fileRestoreRequest = (draft: RestoreDraft, name: string): RestoreRequest => ({ backup: draft.backup, identity: extractIdentity(draft.identity), overwrite: true, confirm: draft.confirm === name ? name : "" });
 
 /**
  * What an overwrite does, as the agent does it (agent/internal/databases/restore.go): over the live database a safety backup

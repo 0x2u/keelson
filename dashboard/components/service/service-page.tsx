@@ -32,6 +32,7 @@ export interface ServiceContext {
   view: ServiceView;
   ref: Ref;
   canDeploy: boolean;
+  canEdit: boolean;
   /** The environments of the service across the project: the ones the switch offers. */
   having: ProjectEnvironment[];
   chosen: ProjectEnvironment;
@@ -60,7 +61,10 @@ export async function servicePage(
   const { fleet, project: fp } = lookup;
 
   // The same service has one page per environment, `?env=`; production is the one that opens when none is named.
-  const having = fp.environments.filter((e) => e.services.some((s) => s.service === service));
+  // A server that only builds it is no place it runs: its page opens by its address, and is not offered beside the others.
+  const all = fp.environments.filter((e) => e.services.some((s) => s.service === service));
+  const running = all.filter((e) => e.services.some((s) => s.service === service && !s.build_only));
+  const having = running.length > 0 ? running : all;
   const wanted = first(query.env);
   const chosen = wanted ? findEnvironment(fp, wanted, server) : (having.find((e) => e.env.name === DEFAULT_ENVIRONMENT) ?? having[0]);
   const view = chosen?.services.find((s) => s.service === service);
@@ -72,7 +76,7 @@ export async function servicePage(
   if (!snapshot || !placement) notFound();
   const ref = { project, service, env: view.env };
 
-  const ctx: ServiceContext = { query, generatedAt, serverId, snapshot, placement, view, ref, canDeploy: snapshot.server.canDeploy, having, chosen };
+  const ctx: ServiceContext = { query, generatedAt, serverId, snapshot, placement, view, ref, canDeploy: snapshot.server.canDeploy, canEdit: snapshot.server.canDeploy && lookup.canEditFiles, having, chosen };
   const { actions, children } = await render(ctx);
 
   const status = serviceStatus(view.state);
@@ -121,7 +125,7 @@ export async function servicePage(
                 <VersionTag image={view.version} serving={view.state === "live"} />
               </span>
             )}
-            {!snapshot.server.canDeploy && <Badge tone="muted">Read-only server</Badge>}
+            {!snapshot.server.canDeploy && <Badge tone="muted">Read-only</Badge>}
           </>
         }
         actions={actions}

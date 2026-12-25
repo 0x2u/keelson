@@ -1,5 +1,6 @@
-import type { ImageScan, ImageScans, Op, Vulnerability } from "@/contract/types";
+import type { ImageScan, ImageScans, ImageUser, Op, Vulnerability } from "@/contract/types";
 import { serverTabHref } from "@/lib/nav-core";
+import { isMap, type Path, type Raw } from "@/lib/stage-edit-core";
 import { IMAGE_SCANS, type StatusView } from "@/lib/status-core";
 
 // The known vulnerabilities of the images a server runs. Pure: the page reads the agent, this decides what it says.
@@ -38,12 +39,19 @@ export function imageHref(serverId: string, s: ImageSelection): string {
   return `${serverTabHref(serverId, "images")}${text ? `?${text}` : ""}`;
 }
 
+/** Of the vulnerabilities an update fixes, those the services that run the image accept; an agent from before them says nothing. */
+export const acceptedCount = (scan: ImageScan, severity: "critical" | "high"): number => scan.accepted_fixable?.[severity] ?? 0;
+
+/** Those an update fixes and nobody has accepted: what there is to do. */
+const toFix = (scan: ImageScan, severity: "critical" | "high"): number => scan.fixable[severity] - acceptedCount(scan, severity);
+
 /** What the scan of an image asks for. Counts from before a scan that failed still count: what they say has not been undone. */
 export function imageStatus(scan: ImageScan): StatusView {
-  if (scan.scanned_at && scan.fixable.critical > 0) return IMAGE_SCANS.update;
+  if (scan.scanned_at && toFix(scan, "critical") > 0) return IMAGE_SCANS.update;
   if (scan.error) return IMAGE_SCANS.failed;
   if (!scan.scanned_at) return IMAGE_SCANS.waiting;
-  return scan.found.critical > 0 ? IMAGE_SCANS.unfixed : IMAGE_SCANS.ok;
+  if (scan.found.critical > scan.fixable.critical) return IMAGE_SCANS.unfixed;
+  return scan.fixable.critical > 0 ? IMAGE_SCANS.accepted : IMAGE_SCANS.ok;
 }
 
 /** The short digest of an image that has lost its tag (it moved to a newer image): the engine then names it by its whole digest. */
@@ -53,7 +61,7 @@ export function untaggedDigest(image: string): string | undefined {
 
 /** The images to update first, then the ones with the most critical and high vulnerabilities, then by name. */
 export function sortedImages(items: readonly ImageScan[]): ImageScan[] {
-  return [...items].sort((a, b) => b.fixable.critical - a.fixable.critical || b.found.critical - a.found.critical || b.fixable.high - a.fixable.high || b.found.high - a.found.high || a.image.localeCompare(b.image));
+  return [...items].sort((a, b) => toFix(b, "critical") - toFix(a, "critical") || b.found.critical - a.found.critical || toFix(b, "high") - toFix(a, "high") || b.found.high - a.found.high || a.image.localeCompare(b.image));
 }
 
 export function viewFindings(items: readonly Vulnerability[], view: FindingsView): Vulnerability[] {
@@ -99,4 +107,79 @@ export function scansDescription(s: ImageScans): string {
 /** The edit of the server's file that turns the scan on, or off. */
 export function imageScanOps(on: boolean): Op[] {
   return on ? [{ op: "set", path: ["platform", "image_scan", "every"], value: "24h" }] : [{ op: "delete", path: ["platform", "image_scan"] }];
+}
+
+// --- Accepting a vulnerability -----------------------------------------------------------------------------------------------
+
+/** A service that runs an image: where an acceptance is written. */
+export interface AcceptTarget {
+  project: string;
+  service: string;
+  env: string;
+}
+
+export interface Acceptance {
+  id: string;
+  reason: string;
+  /** The last day it is accepted, as 2027-03-01; empty: no end. */
+  until: string;
+}
+
+/** The services that run the image and do not accept the vulnerability yet, each once however many containers it has. */
+export function acceptTargets(users: readonly ImageUser[], v: Vulnerability): AcceptTarget[] {
+  const accepted = new Set(v.acceptances?.map((a) => `${a.project}/${a.service}@${a.env}`));
+  const out = new Map<string, AcceptTarget>();
+  for (const { project, service, env } of users) {
+    if (project && service && env && !accepted.has(`${project}/${service}@${env}`) && !out.has(`${project}/${service}`)) out.set(`${project}/${service}`, { project, service, env });
+  }
+  return [...out.values()];
+}
+
+/** What is wrong with an acceptance, before it is written; `today` is a day as 2027-03-01. */
+export function acceptanceProblems(a: Acceptance, today: string): Partial<Record<"reason" | "until", string>> {
+  const out: Partial<Record<"reason" | "until", string>> = {};
+  if (!a.reason.trim()) out.reason = "Say why it is accepted: whoever reads the file next needs to know.";
+  if (a.until && !/^\d{4}-\d{2}-\d{2}$/.test(a.until)) out.until = "A date, such as 2027-03-01.";
+  else if (a.until && a.until < today) out.until = "That day has passed.";
+  return out;
+}
+
+const at = (v: unknown, ...keys: string[]): unknown => keys.reduce<unknown>((o, k) => (isMap(o) ? o[k] : undefined), v);
+
+/**
+ * The edit of a project's file that accepts a vulnerability for a service. A list an environment sets replaces the
+ * service's, so the entry goes where the list that applies is: the environment (or the one it copies) that sets one,
+ * else the service. An entry with the same id (an expired one) is replaced. `undefined` when the file has no such service.
+ */
+export function acceptOps(doc: unknown, target: AcceptTarget, a: Acceptance): Op[] | undefined {
+  const environments = at(doc, "environments");
+  let base: Path | undefined;
+  let raw: unknown;
+  const seen = new Set<string>();
+  // The preview of a pull request takes its settings from `previews`.
+  const first = /^pr-\d+$/.test(target.env) ? "previews" : target.env;
+  for (let env: unknown = first; typeof env === "string" && !seen.has(env); env = at(environments, env, "from")) {
+    seen.add(env);
+    const patch = at(environments, env, "services", target.service);
+    if (Array.isArray(at(patch, "run", "vulnerabilities", "ignore"))) {
+      base = ["environments", env, "services", target.service];
+      raw = patch;
+      break;
+    }
+  }
+  if (!base) {
+    raw = at(doc, "services", target.service);
+    base = ["services", target.service];
+    if (!isMap(raw)) {
+      raw = at(environments, target.env, "services", target.service);
+      base = ["environments", target.env, "services", target.service];
+    }
+  }
+  if (!isMap(raw)) return undefined;
+  const path = [...base, "run", "vulnerabilities", "ignore"];
+  const entry: Raw = { id: a.id, reason: a.reason.trim(), ...(a.until ? { until: a.until } : {}) };
+  const list = at(raw, "run", "vulnerabilities", "ignore");
+  if (!Array.isArray(list)) return [{ op: "set", path, value: [entry] }];
+  const i = list.findIndex((x) => String(at(x, "id")).toLowerCase() === a.id.toLowerCase());
+  return [i < 0 ? { op: "insert", path, value: entry } : { op: "set", path: [...path, i], value: entry }];
 }

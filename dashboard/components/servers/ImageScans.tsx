@@ -1,14 +1,15 @@
 import Link from "next/link";
+import { AcceptVulnerability } from "@/components/servers/AcceptVulnerability";
 import { ImageRef } from "@/components/kit/version";
-import { StatusBadge, StatusText } from "@/components/ui/badge";
+import { Badge, StatusBadge, StatusText } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Callout, EmptyState } from "@/components/ui/feedback";
 import { Section } from "@/components/ui/page";
 import { RowLink, Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { PillLinks } from "@/components/ui/tabs";
 import { RelativeTime } from "@/components/ui/time";
-import type { ImageScan, ImageUser, ImageVulnerabilities } from "@/contract/types";
-import { FINDINGS_SHOWN, FINDINGS_VIEWS, findingHref, findingsSummary, imageHref, imageStatus, sortedImages, untaggedDigest, viewFindings, type ImageSelection } from "@/lib/image-scan-core";
+import type { ImageScan, ImageUser, ImageVulnerabilities, Vulnerability } from "@/contract/types";
+import { FINDINGS_SHOWN, FINDINGS_VIEWS, acceptedCount, acceptTargets, findingHref, findingsSummary, imageHref, imageStatus, sortedImages, untaggedDigest, viewFindings, type ImageSelection } from "@/lib/image-scan-core";
 import { serviceHref } from "@/lib/nav-core";
 import { SEVERITIES } from "@/lib/status-core";
 
@@ -52,7 +53,10 @@ function Count({ scan, severity }: { scan: ImageScan; severity: "critical" | "hi
   return (
     <>
       <span className="text-fg">{found.toLocaleString("en-US")}</span>
-      <span className="text-muted"> ({scan.fixable[severity].toLocaleString("en-US")} with a fix)</span>
+      <span className="text-muted">
+        {" "}
+        ({scan.fixable[severity].toLocaleString("en-US")} with a fix{acceptedCount(scan, severity) > 0 && `, ${acceptedCount(scan, severity).toLocaleString("en-US")} accepted`})
+      </span>
     </>
   );
 }
@@ -101,9 +105,33 @@ export function ImageScanList({ serverId, items, open }: { serverId: string; ite
   );
 }
 
+/** Which services accept a vulnerability, and why; "Accepted" only when every one that runs the image does. */
+function Acceptances({ v }: { v: Vulnerability }) {
+  if (!v.acceptances?.length) return null;
+  return (
+    <ul className="mt-1 grid gap-0.5 text-[13px] text-muted">
+      {v.accepted && (
+        <li>
+          <Badge tone="muted">Accepted</Badge>
+        </li>
+      )}
+      {v.acceptances.map((a) => (
+        <li key={`${a.project}/${a.service}@${a.env}`} className="[overflow-wrap:anywhere]">
+          {!v.accepted && "Accepted by "}
+          {a.project}/{a.service}
+          {a.env === "production" ? "" : `@${a.env}`}
+          {a.until && ` until ${a.until}`}: {a.reason}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** What the scan of one image found: by default what an update of the image would fix. */
-export function ImageFindings({ serverId, result, selection }: { serverId: string; result: ImageVulnerabilities; selection: ImageSelection }) {
+export function ImageFindings({ serverId, result, selection, canDeploy }: { serverId: string; result: ImageVulnerabilities; selection: ImageSelection; canDeploy: boolean }) {
   const { image } = result;
+  // An agent that counts no accepted vulnerabilities is too old to read them in a project's file.
+  const canAccept = image.accepted_fixable !== undefined && image.used_by.some((u) => u.project);
   const matching = viewFindings(result.items, selection.view);
   return (
     <Section
@@ -132,11 +160,13 @@ export function ImageFindings({ serverId, result, selection }: { serverId: strin
                     <TH>Package</TH>
                     <TH>Installed</TH>
                     <TH>Fixed in</TH>
+                    {canAccept && <TH aria-label="Actions" />}
                   </TR>
                 </THead>
                 <TBody>
                   {matching.slice(0, FINDINGS_SHOWN).map((v) => {
                     const href = findingHref(v);
+                    const targets = canAccept ? acceptTargets(image.used_by, v) : [];
                     return (
                       <TR key={`${v.id} ${v.package} ${v.installed} ${v.path ?? ""}`}>
                         <TD className="align-top">
@@ -151,6 +181,7 @@ export function ImageFindings({ serverId, result, selection }: { serverId: strin
                             <span className="font-mono text-xs">{v.id}</span>
                           )}
                           {v.title && <div className="mt-0.5 text-[13px] text-muted [overflow-wrap:anywhere]">{v.title}</div>}
+                          <Acceptances v={v} />
                         </TD>
                         <TD className="align-top font-mono text-xs">
                           {v.package}
@@ -158,6 +189,7 @@ export function ImageFindings({ serverId, result, selection }: { serverId: strin
                         </TD>
                         <TD className="align-top font-mono text-xs [overflow-wrap:anywhere]">{v.installed}</TD>
                         <TD className="align-top font-mono text-xs [overflow-wrap:anywhere]">{v.fixed ?? <span className="font-sans text-faint">No fix yet</span>}</TD>
+                        {canAccept && <TD className="text-right align-top">{targets.length > 0 && <AcceptVulnerability serverId={serverId} id={v.id} targets={targets} canDeploy={canDeploy} />}</TD>}
                       </TR>
                     );
                   })}

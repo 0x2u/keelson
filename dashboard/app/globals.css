@@ -1,210 +1,138 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter/opsz.css";
-@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/ibm-plex-sans/standard.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
 
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Keelson design tokens (docs/design.md): Graphite, a neutral desktop under a soft light. Dark is the reference; light mirrors it.
- *
- * Layers, from back to front: the backdrop < canvas < surface (cards) < overlay (menus, dialogs: glass). What sits on a layer
- * is a tint of white or black, never a fixed grey, so it reads the same on any of them: raised (fills, hover), knob (what is
- * chosen in a group), sunken (inputs, code). Edges are a hairline of light. One accent, which the operator picks
- * (data-accent); state colours are for state only, each with a solid, a soft fill and a text shade that passes WCAG AA.
+ * Keelson design tokens (docs/design.md). A control room: grey equipment, and colour only where something is not normal or is
+ * moving. Light and dark have the same layers: chassis (the rail, the status line) < canvas (the page) < surface (panes) <
+ * overlay (menus, dialogs). Fills are tints of black or white, so they read the same on any layer: raised (fills, hover),
+ * raised-strong (what is chosen), sunken (inputs, code, logs). Blue is what the operator holds: the selection, the focus, a
+ * link; the main action is the text colour inverted. State colours are for state only, each with a solid, a soft fill and a
+ * text shade that passes WCAG AA, and each with a shape of its own (components/ui/badge).
  */
 :root {
-  --canvas: #f0f1f4;
-  --surface: #fcfcfd;
-  --card: rgb(252 252 253 / 0.74);
-  --raised: rgb(27 28 32 / 0.055);
-  --raised-strong: rgb(27 28 32 / 0.1);
+  --chassis: #dde1e2;
+  --canvas: #e8ebec;
+  --surface: #f8f9f9;
+  --raised: rgb(16 28 32 / 0.05);
+  --raised-strong: rgb(16 28 32 / 0.1);
   --knob: #ffffff;
-  --sunken: rgb(27 28 32 / 0.045);
-  --overlay: rgb(250 250 252 / 0.86);
-  --glass: rgb(252 252 253 / 0.72);
-  --line: rgb(27 28 32 / 0.09);
-  --line-strong: rgb(27 28 32 / 0.16);
+  --sunken: rgb(16 28 32 / 0.035);
+  --overlay: #ffffff;
+  --line: rgb(16 28 32 / 0.13);
+  --line-strong: rgb(16 28 32 / 0.24);
 
-  --fg: #1b1c20;
-  --muted: #4f535e;
-  --faint: #646976;
+  --fg: #14191b;
+  --muted: #434c50;
+  --faint: #4d575b;
 
-  --accent: #2566d8;
-  --accent-hover: #1d57bd;
+  --accent: #1d62c9;
   --on-accent: #ffffff;
-  --accent-text: #1f59c0;
+  --accent-text:#174fa3;
 
-  --success: #2ba35f;
-  --success-text: #17693a;
-  --warning: #d08a1c;
-  --warning-text: #855000;
-  --danger: #d8403b;
-  --danger-text: #b32722;
-  --info: #1c99a5;
-  --info-text: #0b6670;
-  --neutral: #8f94a0;
+  --success: #3c8f5c;
+  --success-text: #1a5f36;
+  --warning: #d98a00;
+  --warning-text: #7a4800;
+  --danger: #cf2a31;
+  --danger-text: #a31c23;
+  --info: #1d62c9;
+  --info-text: #174fa3;
+  --neutral: #858e92;
 
-  /* A tile: the squircle that stands for an application. */
-  --tile-top: #ffffff;
-  --tile-bottom: #dfe2e8;
-  --tile-fg: #33363d;
-
-  /* The backdrop's ribbons: the colour of their light and how much of it shows. */
-  --ribbon: #ffffff;
-  --ribbon-edge: 0.7;
-  --ribbon-fill: 0.8;
-
-  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(27 28 32 / 0.04), 0 14px 32px -20px rgb(27 28 32 / 0.22);
-  --shadow-pop: 0 0 0 1px var(--line-strong), 0 24px 60px -16px rgb(27 28 32 / 0.34);
-  --shadow-knob: 0 0 0 0.5px rgb(27 28 32 / 0.1), 0 1px 3px rgb(27 28 32 / 0.16);
-
-  --r-sm: 6px;
-  --r-md: 9px;
-  --r-lg: 12px;
-  --r-xl: 18px;
-  --r-2xl: 22px;
+  --shadow-card: 0 0 0 1px var(--line);
+  --shadow-pop: 0 0 0 1px var(--line), 0 12px 28px -8px rgb(16 28 32 / 0.28);
+  --shadow-knob: 0 0 0 1px var(--line), 0 1px 1px rgb(16 28 32 / 0.1);
+  --shadow-key: inset 0 0 0 1px var(--line-strong), 0 1px 0 rgb(16 28 32 / 0.14);
   color-scheme: light;
+
+  /* Logs are a pane like the others, a little deeper: this is not a shell. */
+  --term: #f1f3f3;
+  --term-line: var(--line);
+  --term-fg: #242b2e;
+  --term-faint: #566065;
+  --term-warning: #7a4800;
+  --term-danger: #ab1f26;
+  --term-mark: rgb(29 98 201 / 0.22);
+  --term-hover: rgb(16 28 32 / 0.05);
 }
 
 .dark {
-  --canvas: #101114;
-  --surface: #1b1c20;
-  --card: rgb(27 28 32 / 0.72);
-  --raised: rgb(255 255 255 / 0.065);
-  --raised-strong: rgb(255 255 255 / 0.11);
-  --knob: rgb(255 255 255 / 0.14);
-  --sunken: rgb(0 0 0 / 0.24);
-  --overlay: rgb(38 40 46 / 0.82);
-  --glass: rgb(27 28 32 / 0.66);
-  --line: rgb(255 255 255 / 0.08);
-  --line-strong: rgb(255 255 255 / 0.15);
+  --chassis: #111315;
+  --canvas: #17191c;
+  --surface: #1e2124;
+  --raised: rgb(226 240 245 / 0.06);
+  --raised-strong: rgb(226 240 245 / 0.11);
+  --knob: rgb(226 240 245 / 0.15);
+  --sunken: rgb(0 0 0 / 0.16);
+  --overlay: #282c30;
+  --line: rgb(226 240 245 / 0.1);
+  --line-strong: rgb(226 240 245 / 0.2);
 
-  --fg: #f1f2f5;
-  --muted: #a9adb7;
-  --faint: #9296a2;
+  --fg: #e8ecee;
+  --muted: #b0b9bc;
+  --faint: #a0a9ad;
 
-  --accent: #7fb0ff;
-  --accent-hover: #97bfff;
-  --on-accent: #0b1830;
-  --accent-text: #a5c8ff;
+  --accent: #62a0f5;
+  --on-accent: #04152c;
+  --accent-text: #8ebcfb;
 
-  --success: #7fd39a;
-  --success-text: #9ce3b3;
-  --warning: #e8b56b;
-  --warning-text: #f3d398;
-  --danger: #ff6f6b;
-  --danger-text: #ff9a95;
-  --info: #74cfd6;
-  --info-text: #97e1e6;
-  --neutral: #7b808c;
+  --success: #5aa877;
+  --success-text: #8fcfa6;
+  --warning: #f0a93b;
+  --warning-text: #f5c26b;
+  --danger: #f4585c;
+  --danger-text: #ff9d9a;
+  --info: #62a0f5;
+  --info-text: #8ebcfb;
+  --neutral: #7b868a;
 
-  --tile-top: #474a54;
-  --tile-bottom: #26282e;
-  --tile-fg: #f1f2f5;
-
-  --ribbon: #c3cadb;
-  --ribbon-edge: 0.13;
-  --ribbon-fill: 0.2;
-
-  --shadow-card: 0 0 0 1px var(--line), inset 0 1px 0 rgb(255 255 255 / 0.045), 0 18px 40px -22px rgb(0 0 0 / 0.75);
-  --shadow-pop: 0 0 0 1px var(--line-strong), inset 0 1px 0 rgb(255 255 255 / 0.06), 0 28px 70px -14px rgb(0 0 0 / 0.72);
-  --shadow-knob: inset 0 0.5px 0 rgb(255 255 255 / 0.12), 0 1px 3px rgb(0 0 0 / 0.35);
+  --shadow-card: 0 0 0 1px var(--line);
+  --shadow-pop: 0 0 0 1px var(--line-strong), 0 16px 40px -8px rgb(0 0 0 / 0.65);
+  --shadow-knob: 0 0 0 0 transparent;
+  --shadow-key: inset 0 0 0 1px var(--line-strong), 0 1px 0 rgb(0 0 0 / 0.4);
   color-scheme: dark;
-}
 
-/* The other accents. Blue is the default, above; none of them is a state colour. */
-[data-accent="purple"] {
-  --accent: #8a45c4;
-  --accent-hover: #7638ab;
-  --accent-text: #7a3bb0;
-}
-.dark[data-accent="purple"] {
-  --accent: #c79bf2;
-  --accent-hover: #d5b1f7;
-  --on-accent: #241036;
-  --accent-text: #dab8fa;
-}
-[data-accent="pink"] {
-  --accent: #c2347f;
-  --accent-hover: #a72a6c;
-  --accent-text: #ad2d71;
-}
-.dark[data-accent="pink"] {
-  --accent: #f59ac6;
-  --accent-hover: #f9b2d4;
-  --on-accent: #380f24;
-  --accent-text: #fab6d6;
-}
-[data-accent="graphite"] {
-  --accent: #4a4d57;
-  --accent-hover: #3a3d45;
-  --accent-text: #3f424b;
-}
-.dark[data-accent="graphite"] {
-  --accent: #c3c8d4;
-  --accent-hover: #d6dae3;
-  --on-accent: #1b1c20;
-  --accent-text: #d6dae3;
+  --term: #141619;
+  --term-fg: #d6dcde;
+  --term-faint: #8d979b;
+  --term-warning: #f5c26b;
+  --term-danger: #ff9d9a;
+  --term-mark: rgb(98 160 245 / 0.34);
+  --term-hover: rgb(226 240 245 / 0.05);
 }
 
 :root {
-  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
-  --success-soft: color-mix(in srgb, var(--success) 15%, transparent);
-  --warning-soft: color-mix(in srgb, var(--warning) 16%, transparent);
-  --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
-  --info-soft: color-mix(in srgb, var(--info) 15%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 13%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 14%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 13%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 13%, transparent);
   --neutral-soft: var(--raised);
   --neutral-text: var(--muted);
-
-  /* A terminal is dark in both themes. */
-  --term: #131417;
-  --term-line: rgb(255 255 255 / 0.08);
-  --term-fg: #dcdfe6;
-  --term-faint: #868b97;
-  --term-warning: #f3d398;
-  --term-danger: #ff9a95;
-  --term-mark: rgb(127 176 255 / 0.38);
-}
-
-/*
- * Continuous corners, the curve of a window rather than an arc of a circle, where the browser draws them (elsewhere they are
- * plain rounded corners). The same radius looks tighter on that curve, hence the larger ones.
- */
-@supports (corner-shape: superellipse(1.7)) {
-  :root {
-    --r-md: 11px;
-    --r-lg: 15px;
-    --r-xl: 24px;
-    --r-2xl: 29px;
-  }
-  .rounded-md,
-  .rounded-lg,
-  .rounded-xl,
-  .rounded-2xl {
-    corner-shape: superellipse(1.7);
-  }
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", monospace;
+  --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
 
+  --color-chassis: var(--chassis);
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
-  --color-card: var(--card);
   --color-raised: var(--raised);
   --color-raised-strong: var(--raised-strong);
   --color-knob: var(--knob);
   --color-sunken: var(--sunken);
   --color-overlay: var(--overlay);
-  --color-glass: var(--glass);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
   --color-faint: var(--faint);
   --color-accent: var(--accent);
-  --color-accent-hover: var(--accent-hover);
   --color-on-accent: var(--on-accent);
   --color-accent-soft: var(--accent-soft);
   --color-accent-text: var(--accent-text);
@@ -230,24 +158,25 @@
   --color-term-warning: var(--term-warning);
   --color-term-danger: var(--term-danger);
   --color-term-mark: var(--term-mark);
+  --color-term-hover: var(--term-hover);
 
   --shadow-card: var(--shadow-card);
   --shadow-pop: var(--shadow-pop);
   --shadow-knob: var(--shadow-knob);
+  --shadow-key: var(--shadow-key);
 
-  --radius-sm: var(--r-sm);
-  --radius-md: var(--r-md);
-  --radius-lg: var(--r-lg);
-  --radius-xl: var(--r-xl);
-  --radius-2xl: var(--r-2xl);
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 5px;
+  --radius-xl: 5px;
 
   --ease-glide: cubic-bezier(0.23, 1, 0.32, 1);
 
-  --animate-pop-in: pop-in 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-pop-in: pop-in 140ms cubic-bezier(0.23, 1, 0.32, 1);
   --animate-pop-out: pop-out 110ms ease-in forwards;
   --animate-fade-in: fade-in 160ms ease-out;
   --animate-fade-out: fade-out 120ms ease-in forwards;
-  --animate-slide-in-right: slide-in-right 320ms cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-slide-in-right: slide-in-right 240ms cubic-bezier(0.23, 1, 0.32, 1);
   --animate-slide-out-right: slide-out-right 180ms ease-in forwards;
   --animate-shimmer: shimmer 1.6s linear infinite;
   --animate-ping-soft: ping-soft 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
@@ -256,13 +185,13 @@
   @keyframes pop-in {
     from {
       opacity: 0;
-      transform: scale(0.94);
+      transform: scale(0.98);
     }
   }
   @keyframes pop-out {
     to {
       opacity: 0;
-      transform: scale(0.97);
+      transform: scale(0.98);
     }
   }
   @keyframes fade-in {
@@ -322,17 +251,13 @@
   body {
     color: var(--fg);
     font-family: var(--font-sans);
-    font-optical-sizing: auto;
-    letter-spacing: -0.006em;
+    letter-spacing: 0;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
   h1 {
-    letter-spacing: -0.025em;
-  }
-  h2 {
-    letter-spacing: -0.012em;
+    letter-spacing: -0.01em;
   }
   ::selection {
     background: color-mix(in srgb, var(--accent) 32%, transparent);
@@ -347,7 +272,6 @@
   pre,
   samp {
     font-family: var(--font-mono);
-    font-feature-settings: "calt" 0;
     letter-spacing: -0.01em;
   }
   button:not(:disabled),
@@ -367,25 +291,16 @@
       transition-duration: 1ms !important;
     }
   }
-  /* Glass becomes a plain surface for who asks for less of it. */
-  @media (prefers-reduced-transparency: reduce) {
-    :root,
-    .dark {
-      --overlay: var(--surface);
-      --glass: var(--surface);
-      --card: var(--surface);
-    }
-  }
-}
-
-/* What floats over the page: blurred, a little more saturated than what is under it. */
-@utility glass {
-  backdrop-filter: blur(28px) saturate(1.5);
 }
 
 /* Numbers that line up in columns and do not jump while they change. */
 @utility tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* The narrow cut of the typeface, for what labels an instrument: column heads, units, the line under a control. */
+@utility narrow {
+  font-stretch: 85%;
 }
 
 /* A skeleton block. */

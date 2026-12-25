@@ -39,7 +39,7 @@ function RunItem({ run, marked, startOpen }: { run: JobRun; marked: boolean; sta
       data-highlighted={marked || undefined}
       className={cn("scroll-mt-32 transition-colors target:bg-accent-soft", marked && "bg-accent-soft/60 shadow-[inset_3px_0_0_var(--accent)]")}
     >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-5 py-3 text-[13px]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3 text-[13px]">
         <JobBadge status={run.status} />
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted">
           <RelativeTime at={run.started_at} className="text-fg" />

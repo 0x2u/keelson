@@ -30,7 +30,7 @@ export const STALE_AFTER_DAYS = { dashboardBackup: 30 } as const;
 export interface DashboardReadinessInput {
   totp: boolean;
   passkeys: number;
-  /** When a copy of the dashboard's state was last downloaded (ms), or null when none ever was. */
+  /** When a copy of the dashboard's state was last made (ms), or null when none ever was. */
   lastBackupAt: number | null;
 }
 
@@ -54,8 +54,8 @@ export function dashboardBackupItem(lastBackupAt: number | null, now: number): R
     return {
       ...base,
       state: "todo",
-      detail: "No copy of the dashboard's state has been downloaded: its servers, tokens and settings live in one file on one machine.",
-      action: { label: "Download a copy", href: "/settings/backup" },
+      detail: "No copy of the dashboard's state was ever made: its servers, tokens and settings live in one file on one machine.",
+      action: { label: "Back it up", href: "/settings/backup" },
     };
   }
   const since = new Date(lastBackupAt).toISOString();
@@ -64,9 +64,9 @@ export function dashboardBackupItem(lastBackupAt: number | null, now: number): R
   return {
     ...base,
     state: stale ? "warning" : "ok",
-    detail: stale ? `The last copy was downloaded ${ago}: servers and tokens added since are not in it.` : `The last copy was downloaded ${ago}.`,
+    detail: stale ? `The last copy was made ${ago}: servers and tokens added since are not in it.` : `The last copy was made ${ago}.`,
     since,
-    action: { label: stale ? "Download a copy" : "Open backup", href: "/settings/backup" },
+    action: { label: stale ? "Back it up" : "Open backup", href: "/settings/backup" },
   };
 }
 

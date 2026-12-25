@@ -1,6 +1,7 @@
 import { TriangleAlertIcon } from "lucide-react";
 import Link from "next/link";
 import type { DiskUsage, HostHistory } from "@/contract/types";
+import { CleanUp } from "@/components/servers/CleanUp";
 import { Fold } from "@/components/servers/parts";
 import { Meter, Sparkline, Stat, STAT_GROUP } from "@/components/ui/data";
 import { Callout } from "@/components/ui/feedback";
@@ -9,6 +10,7 @@ import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import type { Loaded } from "@/lib/data";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { formatBytes } from "@/lib/format";
+import { cleanupView } from "@/lib/cleanup-core";
 import { assess, formatUptime, loadTone, usageTone } from "@/lib/health-core";
 import type { Tone } from "@/lib/status-core";
 
@@ -77,7 +79,7 @@ export function ResourcesSection({ snapshot, history }: { snapshot: Pick<ServerS
               ? `${formatBytes(memUsed)} of ${formatBytes(host.memory.total)}, ${formatBytes(host.memory.available)} available${host.memory.swap_total > 0 ? `, swap ${formatBytes(swapUsed)} of ${formatBytes(host.memory.swap_total)}` : ""}`
               : "Not available"
           }
-          chart={chart(memSeries, memT, "Memory used", 100) ?? (host.memory ? <div className="px-4 pb-4"><Meter value={pct(memUsed, host.memory.total)} tone={memT} label="Memory used" /></div> : undefined)}
+          chart={chart(memSeries, memT, "Memory used", 100) ?? (host.memory ? <div className="px-4 pb-4"><Meter value={pct(memUsed, host.memory.total)} tone={memT} limit={85} label="Memory used" /></div> : undefined)}
         />
         <Stat
           label="Disk"
@@ -93,7 +95,7 @@ export function ResourcesSection({ snapshot, history }: { snapshot: Pick<ServerS
               "Not available"
             )
           }
-          chart={chart(diskSeries, diskT, "Disk used", 100) ?? (host.disk ? <div className="px-4 pb-4"><Meter value={pct(diskUsed, host.disk.total)} tone={diskT} label="Disk used" /></div> : undefined)}
+          chart={chart(diskSeries, diskT, "Disk used", 100) ?? (host.disk ? <div className="px-4 pb-4"><Meter value={pct(diskUsed, host.disk.total)} tone={diskT} limit={85} label="Disk used" /></div> : undefined)}
         />
         <Stat
           label="Engine"
@@ -123,7 +125,7 @@ function age(created: string, now: number): string {
 }
 
 /** What Docker keeps on disk, and what could go: the engine's own accounting, so it is slow to load. Folded away. */
-export async function DockerDisk({ disk }: { disk: Promise<Loaded<DiskUsage>> }) {
+export async function DockerDisk({ serverId, canDeploy, disk }: { serverId: string; canDeploy: boolean; disk: Promise<Loaded<DiskUsage>> }) {
   const result = await disk;
   if (result.error !== undefined) {
     return (
@@ -144,18 +146,25 @@ export async function DockerDisk({ disk }: { disk: Promise<Loaded<DiskUsage>> })
     },
     { label: "Containers", size: u.containers.size, detail: `${u.containers.count}, writable layers only` },
     { label: "Volumes", size: u.volumes.size, detail: `${u.volumes.count}${u.volumes.unused > 0 ? ` (${u.volumes.unused} unused)` : ""}` },
-    { label: "Build cache", size: u.build_cache.size, detail: `${u.build_cache.count} entries, ${formatBytes(u.build_cache.reclaimable)} not in use` },
+    { label: "Build cache", size: u.build_cache.size, detail: `${u.build_cache.count} ${u.build_cache.count === 1 ? "entry" : "entries"}, ${formatBytes(u.build_cache.reclaimable)} not in use` },
   ];
   const total = rows.reduce((sum, r) => sum + r.size, 0);
   const reclaimable = u.images.reclaimable + u.build_cache.reclaimable;
+  const cleanup = cleanupView(u);
 
   return (
     <Fold testId="docker-disk" title="Docker disk usage" summary={`${formatBytes(total)}${reclaimable > 0 ? ` · at least ${formatBytes(reclaimable)} could be freed` : ""}`}>
-      <p className="max-w-prose px-5 pt-4 pb-2 text-[13px] text-muted">
+      <p className="max-w-prose px-4 pt-4 pb-2 text-[13px] text-muted">
         Container logs are not counted: the agent does not read the engine&apos;s data directory. They are rotated by default. The agent already removes a service&apos;s old images after each deployment (
         <code className="font-mono text-xs">keep_images</code>).
       </p>
-      <div className="grid gap-x-4 gap-y-3 px-5 py-3 sm:grid-cols-4">
+      {cleanup && (
+        <div className="flex flex-wrap items-center gap-3 px-4 py-1">
+          <CleanUp serverId={serverId} canDeploy={canDeploy} view={cleanup} />
+          <span className="text-xs text-muted">Build cache and unused images Keelson built: at least {formatBytes(cleanup.bytes)}.</span>
+        </div>
+      )}
+      <div className="grid gap-x-4 gap-y-3 px-4 py-3 sm:grid-cols-4">
         {rows.map((r) => (
           <div key={r.label} className="min-w-0">
             <div className="flex items-baseline justify-between gap-2 text-xs">
@@ -169,7 +178,7 @@ export async function DockerDisk({ disk }: { disk: Promise<Loaded<DiskUsage>> })
       </div>
       {u.images.largest.length > 0 && (
         <div className="border-t pt-3">
-          <h3 className="px-5 text-[13px] font-medium text-fg">
+          <h3 className="px-4 text-[13px] font-medium text-fg">
             Unused images
             {u.images.unused > u.images.largest.length && <span className="ml-2 font-normal text-muted">the {u.images.largest.length} largest of {u.images.unused}</span>}
           </h3>

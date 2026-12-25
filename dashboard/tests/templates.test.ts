@@ -54,6 +54,15 @@ describe("the templates", () => {
     for (const t of TEMPLATES) for (const k of Object.keys({ ...t.env, ...t.hostEnv })) expect(k, t.id).toMatch(/^[A-Z][A-Z0-9_]*$/);
   });
 
+  it("save the volume every night with the key and destinations given, and declare no database without them", () => {
+    const memos = templateOf("memos")!;
+    const recipient = `age1${"q".repeat(58)}`;
+    const file = parse(renderTemplate(memos, { name: "demo", host: "", backup: { recipients: [recipient], destinations: [{ connection: "s3/offsite" }] } })) as { services: Record<string, unknown> };
+    expect(file.services["data-files"]).toEqual({ kind: "database", engine: "volume", volume: "data", backups: { schedule: "0 3 * * *", recipients: [recipient], destinations: [{ connection: "s3/offsite" }] } });
+    const bare = parse(renderTemplate(memos, { name: "demo", host: "" })) as Parsed;
+    expect(Object.keys(bare.services)).toEqual(["memos"]);
+  });
+
   it("name the project after the template when no name is given", () => {
     expect(parse(renderTemplate(TEMPLATES[0]!, { name: "", host: "" })).project).toBe(TEMPLATES[0]!.id);
   });

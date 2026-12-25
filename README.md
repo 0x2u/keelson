@@ -14,17 +14,17 @@
   <a href="https://0x2u.github.io/keelson/"><img src="https://img.shields.io/badge/docs-online-informational" alt="Documentation"></a>
 </p>
 
-<p align="center"><img src="docs/images/home.webp" alt="The Keelson home: what needs attention, then every project and every server in a line, and the last 24 hours in a fold." width="860"></p>
+<p align="center"><img src="docs/images/home.webp" alt="The Keelson console: every service by server, the controls and the log of the one that is down, the alarms." width="860"></p>
 
 Keelson runs your Docker apps on your own Linux servers. You press **Deploy** or push to GitHub, and the new version only takes traffic once it passes its health check. A small agent on each server does the work, so your sites keep running even when the dashboard is down.
 
 - **Safe deploys.** Health check first, then a watch period, then automatic rollback.
 - **Push to deploy.** Connect GitHub and every push is built on your server. No registry.
-- **Backups you can trust.** PostgreSQL and SQLite, encrypted, read back, restore-tested.
+- **Backups you can trust.** PostgreSQL, SQLite and volumes, encrypted, read back, restore-tested.
 - **Everything in one dashboard.** Servers, projects, domains, secrets, logs, updates.
 - **Plain files.** A project is one YAML file you can edit by hand.
 
-> Pre-1.0, built by one maintainer. [Status](#status) says what is verified.
+> Built by one maintainer. [Status](#status) says what is verified, [Stability](docs/stability.md) what a release may change.
 
 ## Install
 
@@ -61,7 +61,7 @@ services:
     kind: database
     engine: postgres
     managed: true
-    backups: {schedule: "0 3 * * *", keep: 30}
+    backups: {schedule: "0 3 * * *", keep: 30}   # encrypted to your key
 
 routes:
   - {host: shop.example.com, to: web}
@@ -71,7 +71,7 @@ Services can also be static sites, scheduled jobs and versioned files. More in [
 
 ## Is it for you?
 
-Keelson fits one operator running Docker hosts who wants each server to own its deploys, rollbacks and backups. If you want one-click app catalogues, Docker Compose or several users, look at Coolify, Dokploy or CapRover. If you want deploys over SSH with nothing left on the server, look at Kamal.
+Keelson fits a person or a small team running Docker hosts who want each server to own its deploys, rollbacks and backups. If you want one-click app catalogues or Docker Compose, look at Coolify, Dokploy or CapRover. If you want deploys over SSH with nothing left on the server, look at Kamal.
 
 ## Where it is going
 
@@ -79,7 +79,7 @@ Deploying is the part that works today. The aim is wider: to run a whole infrast
 
 ## Status
 
-Pre-1.0, used on its author's own servers. The agent, the dashboard and the install and update paths have automated tests, including against a real Docker engine. Not yet verified on a real server: Linux distributions other than Debian, certificate renewal by ACME, GitHub Enterprise Server, S3 backups beyond MinIO, previews from a real pull request. [Known limits](docs/limitations.md) has the full list.
+Used on its author's own servers. The agent, the dashboard and the install and update paths have automated tests, including against a real Docker engine. Not yet verified on a real server: Linux distributions other than Debian, certificate renewal by ACME, GitHub Enterprise Server, S3 backups beyond MinIO, previews from a real pull request. [Known limits](docs/limitations.md) has the full list.
 
 ## Documentation
 

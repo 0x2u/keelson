@@ -94,6 +94,9 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 	if b == nil {
 		return fmt.Errorf("database %s has no backup section", db.Ref)
 	}
+	if len(b.Recipients) == 0 {
+		return errors.New(model.NoBackupKey)
+	}
 	started := s.now()
 
 	dests, err := s.newDests(b)
@@ -124,14 +127,15 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 	if err := s.requireSpace(dir, b, known); err != nil {
 		return err
 	}
+	if db.Engine == engineVolume && len(known) == 0 {
+		if err := s.requireVolumeSpace(ctx, db, dir); err != nil {
+			return err
+		}
+	}
 
 	// The dump is dir/dump, read back and checked before anything is stored; content says what it holds.
 	var content string
-	if db.Engine == engineSQLite {
-		content, err = s.snapshotSQLite(ctx, db, image, dir, out)
-	} else {
-		content, err = s.dumpPostgres(ctx, db, image, dir, out)
-	}
+	content, err = s.dump(ctx, db, image, dir, out)
 	if err != nil {
 		return err
 	}
@@ -151,7 +155,8 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 		return fmt.Errorf("remove the plaintext dump: %w", err)
 	}
 
-	key, err := putNew(ctx, dests, db.Name, kind, suffixOf(db.Engine), started, encrypted, out)
+	keyAt := func(t time.Time) string { return backupKey(db.Name, kind, suffixOf(db.Engine), t) }
+	key, err := putNew(ctx, dests, keyAt, started, encrypted, out)
 	if err != nil {
 		return fmt.Errorf("upload %s: %w", key, err)
 	}
@@ -169,6 +174,18 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 	out(fmt.Sprintf("backup %s: %s, %s plain, %s encrypted; dump %s, upload %s, upload verified; %s",
 		key, content, size(info.Size()), size(encSize), dumped.Sub(started).Round(time.Second), uploaded.Sub(dumped).Round(time.Second), strings.Join(retention, "; ")))
 	return nil
+}
+
+// dump writes the database into dir/dump, a pg_dump, a copy of the file or an archive of the volume, and reads it back.
+// It says what the dump holds.
+func (s *Service) dump(ctx context.Context, db resolved, image, dir string, out func(string)) (string, error) {
+	switch db.Engine {
+	case engineSQLite:
+		return s.snapshotSQLite(ctx, db, image, dir, out)
+	case engineVolume:
+		return s.snapshotVolume(ctx, db, image, dir, out)
+	}
+	return s.dumpPostgres(ctx, db, image, dir, out)
 }
 
 // dumpPostgres runs pg_dump into dir/dump and reads the dump back (verifyDump). It says how many objects the dump holds.
@@ -252,18 +269,17 @@ type namedDest struct {
 	name string
 }
 
-// putNew stores the file under the key of a backup of the given kind taken at t, in every destination, and returns the key
-// it used. A backup never replaces an object (Put refuses with ErrExists), and a taken key is rare: the clock was set back,
+// putNew stores the file under the key of a backup taken at t, in every destination, and returns the key it used. A backup never replaces an object (Put refuses with ErrExists), and a taken key is rare: the clock was set back,
 // or someone copied a file in. Then the next second is tried, up to maxKeyAttempts keys, and the run fails if they are all
 // taken. The key stays in the naming scheme, so listing, restore and retention treat it like any other backup.
 //
 // The same key is used everywhere. When a later destination fails, the copies already stored are removed again: a backup
 // that is not where it was promised to be is not a backup of record.
-func putNew(ctx context.Context, dests []namedDest, database, kind, suffix string, t time.Time, src string, out func(string)) (string, error) {
+func putNew(ctx context.Context, dests []namedDest, keyAt func(time.Time) string, t time.Time, src string, out func(string)) (string, error) {
 	var key string
 	stored := false
 	for i := range maxKeyAttempts {
-		key = backupKey(database, kind, suffix, t.Add(time.Duration(i)*time.Second))
+		key = keyAt(t.Add(time.Duration(i) * time.Second))
 		err := dests[0].dest.Put(ctx, key, src)
 		if errors.Is(err, ErrExists) {
 			out(fmt.Sprintf("%s already exists and is kept: trying the next second", key))

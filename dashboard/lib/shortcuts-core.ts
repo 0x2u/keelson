@@ -4,7 +4,7 @@
 
 /** The pages "g" goes to, by the letter that follows. */
 export const GO_SHORTCUTS: { key: string; label: string; href: string }[] = [
-  { key: "h", label: "Overview", href: "/" },
+  { key: "h", label: "Console", href: "/" },
   { key: "p", label: "Projects", href: "/projects" },
   { key: "e", label: "Environments", href: "/environments" },
   { key: "s", label: "Servers", href: "/servers" },
@@ -22,6 +22,22 @@ export const SHORTCUT_SHEET: { title: string; items: { keys: string[]; label: st
     items: [
       { keys: ["⌘", "K"], label: "Open the command palette (Ctrl K on Windows and Linux)" },
       { keys: ["?"], label: "Show this list" },
+    ],
+  },
+  {
+    title: "On the console",
+    items: [
+      { keys: ["j"], label: "Next line, or ↓" },
+      { keys: ["k"], label: "Previous line, or ↑" },
+      { keys: ["/"], label: "Filter the services" },
+      { keys: ["x"], label: "Pick the line, to act on several" },
+      { keys: ["o"], label: "Open the page of what is picked" },
+      { keys: ["d"], label: "Deploy" },
+      { keys: ["l"], label: "Deploy the latest commit" },
+      { keys: ["b"], label: "Roll back" },
+      { keys: ["r"], label: "Restart" },
+      { keys: ["s"], label: "Stop, or start" },
+      { keys: ["p"], label: "Promote" },
     ],
   },
   { title: "Go to", items: GO_SHORTCUTS.map((g) => ({ keys: ["g", g.key], label: g.label })) },

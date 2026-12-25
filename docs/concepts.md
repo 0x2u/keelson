@@ -6,7 +6,7 @@ Keelson has a small vocabulary. Every page of the documentation, every key of th
 |---|---|
 | **Server** | A machine with Docker and a Keelson agent. It has one file, `server.yaml`, for what belongs to the machine. |
 | **Agent** | The `keelson-agent` binary on a server: deploys, health-gates, rolls back, runs jobs and backups, drives the proxy, sends alerts. |
-| **Dashboard** | The web application that edits the agents' files and shows what they report. One operator signs in. |
+| **Dashboard** | The web application that edits the agents' files and shows what they report. You sign in alone, or with [others](./accounts.md) who each have a role. |
 | **Project** | What you own: its services, routes, secrets and environments, in one file. |
 | **Service** | One thing of a project, with a *kind*: `container`, `static`, `files`, `job` or `database`. |
 | **Environment** | A copy of the project: `production`, `staging`, one preview per pull request. |

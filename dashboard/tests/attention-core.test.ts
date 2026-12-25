@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { attentionItems, cantTell, failureIsCurrent, firstLine, itemsOf, spanText, summarize } from "@/lib/attention-core";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
-import { HOUR, MIN, NOW, ago, deployment, project, service, snapshot, system } from "./fixtures";
+import { HOUR, MIN, NOW, ago, deployment, info, iso, meta, project, service, snapshot, system } from "./fixtures";
 
 const items = (...snaps: ServerSnapshot[]) => attentionItems(snaps, NOW);
 const withService = (over: Parameters<typeof service>[0], extra: Partial<ServerSnapshot> = {}) => snapshot({ projects: [project({ services: [service(over)] })], ...extra });
@@ -150,7 +150,7 @@ describe("approvals", () => {
 });
 
 describe("connections", () => {
-  const conn = (over: Partial<ServerSnapshot["connections"][number]>) => ({ name: "ops", type: "telegram", defined: true, fields: {}, secrets_set: [], missing: [], used_by: [{ project: "shop", service: "web", env: "production" }], ...over });
+  const conn = (over: Partial<ServerSnapshot["connections"][number]>) => ({ name: "telegram/ops", type: "telegram", defined: true, fields: {}, secrets_set: [], missing: [], used_by: [{ project: "shop", service: "web", env: "production" }], ...over });
 
   it("flags a used connection whose secret is missing, or that is not declared", () => {
     expect(items(snapshot({ connections: [conn({ missing: ["token"] })] }))[0]).toMatchObject({ kind: "connection", severity: "warning", message: "The connection telegram/ops is missing for shop/web: its token is not set" });
@@ -184,6 +184,8 @@ describe("proxy and host", () => {
   it("flags a proxy out of sync and one that cannot be read", () => {
     const proxy = { type: "caddy", admin: "", generated: "", routes: [], unrouted: [] };
     expect(items(snapshot({ proxy: { ...proxy, in_sync: false } }))[0]).toMatchObject({ kind: "proxy", message: "The proxy's live configuration differs from what Keelson generates", actions: [{ label: "Proxy", href: "/servers/s1/proxy" }] });
+    const closed = { kind: "service" as const, hosts: ["staging.example"], target: "", running: true, protected: true, closed: "the secret PW of user alice has no value" };
+    expect(items(snapshot({ proxy: { ...proxy, routes: [closed, closed] } })).map((i) => i.message)).toEqual([expect.stringMatching(/^staging\.example lets nobody in.*secret PW/)]);
     expect(items(snapshot({ proxy: { ...proxy, live_error: "connection refused" } }))[0].message).toBe("The proxy's live configuration cannot be read: connection refused");
     expect(items(snapshot({ proxy: { ...proxy, in_sync: true } }))).toEqual([]);
   });
@@ -258,5 +260,31 @@ describe("helpers", () => {
     expect([spanText(40_000), spanText(12 * MIN), spanText(3 * HOUR), spanText(60 * HOUR)]).toEqual(["40 s", "12 min", "3 h", "2 d"]);
     expect(firstLine("\n  first\nsecond")).toBe("first");
     expect(firstLine("x".repeat(300), 10)).toBe(`${"x".repeat(9)}…`);
+  });
+});
+
+describe("certificates that end soon", () => {
+  const DAY = 24 * HOUR;
+  const serverEnds = (at: number) => snapshot({ info: info({ certificates: { server_not_after: iso(at) } }) });
+
+  it("says nothing 61 days before, and warns from 60 days on", () => {
+    expect(items(serverEnds(NOW + 60 * DAY + 1))).toEqual([]);
+    expect(items(serverEnds(NOW + 60 * DAY))).toMatchObject([{ kind: "certificate", severity: "warning", subject: "server certificate" }]);
+  });
+
+  it("is critical once it has ended", () => {
+    expect(items(serverEnds(NOW + 1000))[0].severity).toBe("warning");
+    expect(items(serverEnds(NOW))[0].severity).toBe("critical");
+    expect(items(serverEnds(NOW - 3 * DAY))[0]).toMatchObject({ severity: "critical", message: expect.stringContaining("ended 3 d ago") });
+  });
+
+  it("covers the authority and the dashboard's own certificate, also for a server that stopped answering", () => {
+    const snap = snapshot({ server: meta({ clientCertExpires: NOW - DAY }), reach: "down", info: info({ certificates: { ca_not_after: iso(NOW + 10 * DAY) } }) });
+    expect(items(snap).filter((i) => i.kind === "certificate").map((i) => i.subject).sort()).toEqual(["certificate authority", "dashboard's client certificate"]);
+  });
+
+  it("warns of nothing it does not know, and not for a machine that connects out", () => {
+    expect(items(snapshot({ info: info({ certificates: {} }) }))).toEqual([]);
+    expect(items(snapshot({ server: meta({ transport: "relay" }), info: info({ certificates: { server_not_after: iso(NOW) } }) }))).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
 import type { Deployment, DeploymentSummary, Event, Step, StepName } from "@/contract/types";
+import { approvalRefusal, neededOf, votesOf } from "@/lib/approval-core";
 import { duration } from "@/lib/format";
 import { READ_ONLY_REASON } from "@/lib/gate-core";
 import { triggerLabel } from "@/lib/labels-core";
@@ -50,7 +51,7 @@ export interface DeploymentFacts {
   finishedAt?: string;
   took?: string;
   error?: string;
-  approval?: { requestedAt: string; decidedAt?: string; decidedBy?: string; decision?: string };
+  approval?: { requestedAt: string; decidedAt?: string; decidedBy?: string; decision?: string; needed: number; votes: { by: string; at: string }[]; selfApproval: boolean };
 }
 
 export function deploymentFacts(d: Deployment, now: number): DeploymentFacts {
@@ -68,7 +69,7 @@ export function deploymentFacts(d: Deployment, now: number): DeploymentFacts {
     ...(d.finished_at ? { finishedAt: d.finished_at } : {}),
     ...(d.started_at ? { took: duration(d.started_at, d.finished_at, now) } : {}),
     ...(d.error ? { error: d.error } : {}),
-    ...(d.approval ? { approval: { requestedAt: d.approval.requested_at, ...(d.approval.decided_at ? { decidedAt: d.approval.decided_at } : {}), ...(d.approval.decided_by ? { decidedBy: d.approval.decided_by } : {}), ...(d.approval.decision ? { decision: d.approval.decision } : {}) } } : {}),
+    ...(d.approval ? { approval: { requestedAt: d.approval.requested_at, ...(d.approval.decided_at ? { decidedAt: d.approval.decided_at } : {}), ...(d.approval.decided_by ? { decidedBy: d.approval.decided_by } : {}), ...(d.approval.decision ? { decision: d.approval.decision } : {}), needed: neededOf(d.approval), votes: votesOf(d.approval), selfApproval: d.approval.self_approval !== false } } : {}),
   };
 }
 
@@ -110,16 +111,19 @@ const FINISHED = new Set<Deployment["status"]>(["succeeded", "failed", "rolled_b
 
 /**
  * What can be done to a deployment. Rolling back and promoting are of the service, not of one attempt: they are offered on the
- * deployment that is the service's latest, the one whose version they speak about.
+ * deployment that is the service's latest, the one whose version they speak about. `me` is who is signed in, as the agent
+ * names them.
  */
-export function deploymentActions(d: Deployment, ctx: { canDeploy: boolean; latest: boolean; previousVersion?: string; otherEnvironments: readonly string[] }): DeploymentAction[] {
+export function deploymentActions(d: Deployment, ctx: { canDeploy: boolean; me: string; latest: boolean; previousVersion?: string; otherEnvironments: readonly string[] }): DeploymentAction[] {
   const live = d.status === "pending" || d.status === "running";
   const deciding = d.status === "pending" && d.waiting_for === "approval" && d.approval !== undefined && !d.approval.decision;
   const no = (note: string) => ({ enabled: false, note });
   const list: DeploymentAction[] = [];
   if (live) list.push({ id: "cancel", label: "Cancel", enabled: true });
   if (deciding) {
-    list.push({ id: "approve", label: "Approve", enabled: true });
+    const refusal = approvalRefusal(d, ctx.me);
+    const left = d.approval ? neededOf(d.approval) - votesOf(d.approval).length - 1 : 0;
+    list.push({ id: "approve", label: "Approve", ...(refusal !== null ? no(refusal) : { enabled: true, ...(left > 0 ? { note: `It starts once ${left === 1 ? "one more person has" : `${left} more people have`} approved it.` } : {}) }) });
     list.push({ id: "reject", label: "Reject", enabled: true });
   }
   if (FINISHED.has(d.status)) list.push({ id: "retry", label: "Retry", enabled: true, note: `Deploys ${d.version} again as a new deployment.` });

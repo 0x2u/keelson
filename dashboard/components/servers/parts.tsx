@@ -25,7 +25,7 @@ export function Version({ value, serving, className }: { value: string | undefin
 export function Fold({ title, summary, children, className, testId, defaultOpen }: { title: ReactNode; summary?: ReactNode; children: ReactNode; className?: string; testId?: string; defaultOpen?: boolean }) {
   return (
     <details data-testid={testId} open={defaultOpen} className={cn("group rounded-xl bg-surface shadow-card", className)}>
-      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl px-5 py-3 outline-none select-none focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3 outline-none select-none focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
           <span className="text-[14px] font-semibold text-fg">{title}</span>
           {summary && <span className="text-[13px] text-muted tabular">{summary}</span>}

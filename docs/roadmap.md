@@ -24,6 +24,30 @@ How the Operate layer acts on a machine, so that no layer needs a shell:
 - **Read first.** A host check only reports. Every action that changes a host is off until it is turned on for that server, can be gated and windowed, writes an audit entry, and says how it is undone.
 - **No remote terminal.** If a task still needs one, that is a gap to fill with an action, not a feature to add.
 
+## 1.0
+
+The first release with a [compatibility promise](./stability.md): files, API and command line written for it keep working in every 1.x. It closes what kept the *Run* layer from being trusted alone in production: data (volumes backed up, restores and clones without a shell, one backup key per server), updates (images that update themselves, a gate on vulnerable ones), access (credentials rotated and revoked from the dashboard, a password in front of a site) and alerts (Telegram, Slack, mail, items put aside, a disk about to fill, a server that is gone). A server can be rebuilt on another machine from its own backup, its logs are searched together, and what runs has a public status page.
+
+It also has accounts with roles and single sign-on, and replicas of a service on its server. Other databases, log shipping and other runtimes are for 1.x.
+
+## Running a server from the console
+
+The aim: what the console says about a server can be acted on there. *Restart needed* is reported today with the command to type; it should be a button. In this order, each step useful alone:
+
+| Step | What it does |
+|---|---|
+| 1. Restart now | A *Restart the server* button beside *Restart needed* and on the server's page. It says first what stops and for how long, refuses while a deployment, a backup or a restore runs, then follows the machine until the agent answers and every service that was up is up again. One that does not come back is an alarm |
+| 2. Install the updates, at a chosen time | The pending updates from the console, all or security only. A maintenance window per server (days, hours, time zone) for the updates and the restart they ask for, one server at a time, announced in the channels beforehand, with a way to skip one |
+| 3. Empty the server first | Before the restart, its services are started on another server, checked, and given the traffic; afterwards they come back. The console says before starting which services can move and which will be cut |
+
+What step 3 depends on, and has to be settled first:
+
+- **Traffic.** A name points at one server. Moving a service needs a DNS change (slow, and cached by visitors), or a proxy in front that knows both servers.
+- **Data.** A service with a volume or a database on the server cannot be started elsewhere without copying it or replicating it. The first version moves only services that keep nothing on disk, and says so for the others.
+- **Room.** The other server needs the memory, the ports, the secrets and the image before anything moves.
+
+Restarting and updating a machine need root: they go through the root helper and the closed list of host actions described above, off until turned on for that server, for an administrator who confirms with a password, with an audit entry. A server that hosts the dashboard restarts it too: the page has to say so and come back by itself.
+
 ## Simple first, detailed on request
 
 Every setup has two doors. The first door is one click or one command: Keelson talks to the provider's API, asks for the one approval it needs and fills the fields itself. The second door, folded under *Advanced*, is the manual form for whoever wants to control each field. No flow starts with a form of credentials.
@@ -36,8 +60,8 @@ Every setup has two doors. The first door is one click or one command: Keelson t
 | Public name of the dashboard | Type a domain: Keelson creates the DNS record (through the Cloudflare connection), adds the route, sets `KEELSON_PUBLIC_URL` and checks the certificate | planned |
 | AI assistant (MCP) and API tokens | *Connect an assistant*: pick the tool, get a scoped token and the ready-to-paste configuration, with a copy button | planned |
 | Two-factor and passkeys | One guided screen: scan the code or tap the key, save the recovery codes, done | planned |
-| Telegram | Paste the bot token, press *Start* on the bot in Telegram: the chat id is read from the first message | planned |
-| Slack and other channels | An incoming-webhook link with a test message; no field except the URL | planned |
+| Telegram | Paste the bot token, press *Start* on the bot in Telegram, choose the chat: a test message arrives and the connection is added | done |
+| Slack and other channels | An incoming-webhook link with a test message, no field except the URL; mail through an SMTP relay | done |
 | S3 backups | Presets for AWS, Cloudflare R2, Backblaze and Scaleway with the endpoint filled in, and a *Test and create the bucket* button | planned |
 | Servers | One command or an SSH wizard (done); *Import* from a previous Keelson | done in part |
 
@@ -57,7 +81,7 @@ Still to do, in order of weight:
 
 ## Interface redesign
 
-Done: the Graphite interface (one sidebar for all the navigation, a phone layout with a dock, light and dark themes and four accents checked for contrast, application tiles). [UI guidelines](./design.md) has its rules. Still to do: a first-run path that gets from install to a first deployment without leaving the dashboard.
+Done: a flat, neutral interface built on tables, a sidebar that follows the project or server you are in, a phone layout, light and dark themes checked for contrast. [UI guidelines](./design.md) has its rules. Still to do: a first-run path that gets from install to a first deployment without leaving the dashboard.
 
 ## What exists as a base
 
@@ -66,63 +90,64 @@ Done: the Graphite interface (one sidebar for all the navigation, a phone layout
 | Metrics | `GET /v2/metrics` (Prometheus text), requests, errors and latency per host, CPU and memory per service, tested alert rules, DORA numbers |
 | Gates | `run.analysis` against a Prometheus-compatible API, canary, soak, rollback |
 | Audit | Local audit trail of the dashboard and of each server |
-| Alerts | Events, Telegram and Slack channels, thresholds, heartbeat |
-| Backups | Encrypted PostgreSQL backups, S3, restore tests |
+| Alerts | Events, Telegram, Slack and mail channels, thresholds, heartbeat, a server that is gone told by another one, a new critical vulnerability, items put aside with an end |
+| Backups | Encrypted backups of PostgreSQL, SQLite, volumes, the server's own files and the dashboard's own data, one key per server, S3, restore tests, restore and clone from the dashboard |
 | Updates | One-click dashboard update (pinned version), agent update by command |
 
 ## 1. Logs and observability
 
-Gaps today: no search across the logs of a service, nor by level; no network and restart metrics per container, no histograms of the agent's own work; no disk trend.
+Gaps today: logs stay on the server that wrote them; fields inside a line are not read, only its level.
 
 | Item | Detail |
 |---|---|
-| Persistent logs | *Shipped*: the log of every container a deployment replaces is kept, with size and age retention, and searched from the *Past logs* tab. Still to do: search across the logs of a service and filter by level |
+| Persistent logs | *Shipped*: the log of every container a deployment replaces is kept, with size and age retention, and searched together with the current one, by text, level and period. Still to do: search across services |
 | Log shipping | Forward to Loki, OTLP, syslog or a file, per service or per server, with labels `project`, `environment`, `service`, `server`, `version` |
 | Structured fields | Parse JSON lines, show fields, link a line to the deployment that was serving |
 | Proxy metrics | *Shipped*: `keelson_http_*` in `/v2/metrics`, requests, errors and latency histograms per host, from Caddy's access log (which Caddy rotates), with alert rules |
-| Container metrics | *Shipped*: CPU and memory per service. Still to do: network and restarts; latency histograms for the agent's own work (deployments, builds, backups) |
-| Grafana | Ready dashboards (JSON, provisioned) for a server, a project and delivery; a documented Alertmanager setup beside the existing rules |
+| Container metrics | *Shipped*: CPU, memory, network and restarts per service, a histogram of deployment durations, the duration of the last backup. Still to do: a histogram of build durations |
+| Grafana | *Shipped*: provisioned dashboards for servers and for delivery. Still to do: a documented Alertmanager setup beside the existing rules |
 | OpenTelemetry | Metrics and traces export of the agent, deployment steps as spans |
-| Trends | Disk time-to-full, memory and CPU trends in the dashboard; SLOs per service (availability and latency objective, error budget, burn-rate alerts) |
-| Status | A read-only status page per project |
+| Trends | *Shipped*: when the disk will be full, with an alert a week ahead. Still to do: memory and CPU trends; SLOs per service (availability and latency objective, error budget, burn-rate alerts) |
+| Status | *Shipped*: public status pages of chosen services. Still to do: incidents written by hand, a feed to subscribe to |
 
 ## 2. Security audits
 
-Gaps today: the audit trail stays on the server; images are scanned only once they run; no scanning of certificates; no revoke-all or credential rotation.
+Gaps today: the audit trail stays on the server; no scanning of certificates as a visitor sees them.
 
 | Item | Detail |
 |---|---|
-| Image scanning | *Shipped*: the images that run are scanned for known vulnerabilities when first seen and on a schedule, on the server's *Images* tab. Still to do: scan before the switch, an SBOM, Java archives, and a policy such as "block a deployment with a critical fixable CVE" as a gate |
+| Image scanning | *Shipped*: the images that run are scanned for known vulnerabilities when first seen and on a schedule, on the server's *Images* tab, and a service can have its deployments refuse an image with a fixable critical or high one (`run.vulnerabilities`). Still to do: an SBOM and Java archives |
 | Secrets scan | Look for secrets in the repository checkout, build arguments and image layers |
 | Host audit | Docker daemon and host checks in the spirit of CIS Docker Benchmark: exposed ports, host-network services, docker socket mounts, privileged containers, SSH and firewall settings, rootless gaps |
 | Config audit | Services running as root, no healthcheck, no resource limits, no backup on a database, backups only on the same disk, secrets stale for long |
 | TLS and exposure | Certificate expiry and chain as a visitor sees it, security headers per route, open ports compared to what the file declares |
-| Findings | One page of findings with severity, first seen, owner, acknowledge with a reason and an expiry, mute; new findings raise a notification; export as JSON and SARIF |
+| Findings | *Shipped*: a vulnerability is accepted with a reason and an end date, and an item of *Needs attention* is put aside until it changes or for a time. Still to do: one page of findings with first seen and owner; new findings raise a notification; export as JSON and SARIF |
 | Supply chain | Verify image signatures (cosign) and digests; pin by digest |
-| Audit trail | Ship it (syslog, S3, webhook), hash-chain it so a gap is detectable; a command to revoke all tokens and sessions and rotate agent credentials, and renewal of the agent's CA and client certificates |
+| Audit trail | Ship it (syslog, S3, webhook), hash-chain it so a gap is detectable |
+| Credentials | *Shipped*: revoke every session and token at once, rotate a server's credentials from the dashboard, the agent renews its server certificate. Still to do: renewal of the agent's certificate authority |
 
 ## 3. Updates
 
-Gaps today: updates of images are told, not taken; no watching of the base images of a build; updating an agent is a command; no maintenance windows (`window` is reserved); no report on the host's operating system.
+Gaps today: no watching of the base images of a build; updating an agent is a command; no maintenance windows beyond image updates.
 
 | Item | Detail |
 |---|---|
-| Image update watch | *Shipped*: a new digest for a tag and a later tag of the same form, on the server's *Images* tab, with a notification. Still to do: a policy per service (`patch`, `minor`, `digest`), and show what changed |
-| Automatic updates | Per service policy: notify only, deploy to staging, or deploy to production through the existing canary, metric gate and automatic rollback, inside a maintenance window |
+| Image update watch | *Shipped*: a new digest for a tag and a later tag of the same form, on the server's *Images* tab, with a notification. A policy per service (`digest`, `patch`, `minor`) too. Still to do: show what changed |
+| Automatic updates | *Shipped* for containers run from a registry image: per-service policy, window, minimum age, canary, metric gate and automatic rollback. Still to do: staging first, then production |
 | Security-driven updates | When a scan finds a fixable CVE and a patched image exists, propose or run the update |
 | Source updates | Pull requests that bump the base image or the preset's runtime in a repository |
 | Agent fleet | Update the agents of all servers from the dashboard, one at a time, with a health check and rollback; version skew shown |
-| Host updates | Report pending operating system updates and reboot-required; optional unattended security updates with a window; never reboots without a rule |
+| Host updates | *Shipped*: pending operating system updates and reboot-required are reported. Still to do: installing them and restarting from the console, now or in a window ([Running a server from the console](#running-a-server-from-the-console)); never reboots without a rule |
 | Managed databases | Minor upgrades with a backup and a restore test first; assisted major upgrades |
 
 ## 4. Teams and operations
 
 | Item | Detail |
 |---|---|
-| Access | Accounts, roles, per-service and per-environment token scopes, single sign-on (OIDC), enforced two-factor |
-| Approvals | Gates that ask for N approvers, with notification and expiry |
+| Access | *Shipped*: accounts, roles, projects, single sign-on (OIDC), enforced two-factor. Still to do: per-service and per-environment scopes |
+| Approvals | *Shipped*: gates that ask for several people, or for somebody other than who asked. Still to do: expiry |
 | Change history | Who changed what in the files, with diff and a required comment; configuration as code from a Git repository |
-| On-call | Notification routing by severity and schedule, PagerDuty, Opsgenie, email through SMTP as a channel, acknowledge and mute for "Needs attention" |
+| On-call | *Shipped*: mail through SMTP as a channel, putting items of *Needs attention* aside. Still to do: notification routing by severity and schedule, PagerDuty, Opsgenie |
 | Incidents | A timeline of one incident across deployments, alerts and log lines |
 | API | A stable, versioned API and Terraform provider |
 
@@ -130,18 +155,19 @@ Gaps today: updates of images are told, not taken; no watching of the base image
 
 | Item | Detail |
 |---|---|
-| Databases | MySQL, MariaDB, Redis, MongoDB; multipart S3 upload; backups of volumes and of `/etc/keelson`; database per preview; clone |
-| Replicas and balancing | `replicas`, health-based balancing, zero-downtime on more than one container |
+| Databases | MySQL, MariaDB, Redis, MongoDB; multipart S3 upload; backups of `/etc/keelson`; database per preview; clone across servers |
+| Replicas and balancing | *Shipped*: `replicas` on one server, balancing by health, deployments and restarts without a cut. Still to do: several servers, scaling with the load |
 | Sources | GitLab, Gitea, Forgejo, polled Git |
 | Runtimes | Kubernetes and Nomad drivers; Docker Compose import |
-| Builds | **Build on another machine (`build.on`), end to end: the dashboard asks the builder to build, the image moves to the serving server, the build runs where its database tunnel and secrets are (first, it blocks migrating projects that build against a database)**; BuildKit, build secrets, cache pruning, enforced build limits |
-| Proxy | Other drivers, TCP routes, OIDC and basic auth in front of a route |
+| Builds | **Build on another machine (`build.on`), end to end: the dashboard asks the builder to build, the image moves to the serving server, the build runs where its database tunnel and secrets are (first, it blocks migrating projects that build against a database)**; BuildKit, build secrets, enforced build limits (cache pruning is *shipped*) |
+| Proxy | *Shipped*: a password in front of a route, timeouts and upload limits. Still to do: other drivers, TCP routes, OIDC in front of a route |
 
 ## Suggested order
 
-0. A read-only health page per server: disk, pending operating system updates and reboot-required, SSH and firewall settings, unused images, certificates. It is the Host audit and Host updates reports below, and it comes with the image findings of the next step, because both answer the same question: what needs attention on this machine.
+0. *Shipped*: a read-only health page per server (disk, pending operating system updates and reboot-required, SSH and firewall settings, exposed ports, images).
 1. *Shipped*: persistent logs and the proxy RED metrics, because every later feature (SLOs, canary decisions, incident timelines) reads them.
-2. Image scanning (*shipped*), then a findings page with acknowledge and mute, then the deployment policy gate.
-3. Image update watch with notify-only (*shipped*), then automatic updates inside a window using the existing canary and rollback.
-4. Audit trail shipping, roles and single sign-on.
-5. Everything in section 5, driven by demand.
+2. *Shipped*: image scanning, accepting a finding, and the deployment gate. A page of all findings comes next.
+3. Image update watch with notify-only (*shipped*), then automatic updates inside a window using the existing canary and rollback (*shipped*).
+4. Audit trail shipping. Roles and single sign-on are *shipped*.
+5. Restarting and updating a server from the console, then in a window, then emptied first.
+6. Everything in section 5, driven by demand.

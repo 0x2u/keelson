@@ -103,83 +103,86 @@ func (e *Engine) waitStable(ctx context.Context, h *model.Health, name string, l
 	}
 }
 
-// probe runs the health probe of the service against the new container until it passes or the health timeout ends. The
-// container-level checks (alive, stable, the image's HEALTHCHECK) have passed already; this is the probe the file asks
-// for: an HTTP request, a TCP connection, a command in the container. A probe of another kind has nothing more to ask.
-// With `retries`, that many failures in a row end the wait before the timeout.
-func (e *Engine) probe(ctx context.Context, r *Run, t target) error {
-	h := r.Container().Run.HealthSpec()
-	p := h.Probe()
-	var attempt func(context.Context) error
-	var what string
-	switch p.Kind {
-	case model.ProbeHTTP:
+// probeOf is the health probe the file asks of a container: what it asks, in words, and the way to ask it once. The
+// container-level checks (alive, stable, the image's HEALTHCHECK) are waitStable's; this is an HTTP request, a TCP
+// connection, a command in the container. ask is nil for a probe of another kind, which has nothing more to ask.
+func (e *Engine) probeOf(run *model.Run, t target) (what string, ask func(context.Context) error, err error) {
+	p := run.HealthSpec().Probe()
+	if p.Kind == model.ProbeHTTP || p.Kind == model.ProbeTCP {
 		port := t.hostPortOf(p.Port)
 		if port == 0 {
-			return fmt.Errorf("the health probe asks port %d, which the container does not publish", p.Port)
+			return "", nil, fmt.Errorf("the health probe asks port %d, which the container does not publish", p.Port)
 		}
-		url := fmt.Sprintf("http://127.0.0.1:%d%s", port, p.Path)
-		what = url
-		attempt = func(ctx context.Context) error { return e.httpCheck(ctx, url, p.Status) }
-	case model.ProbeTCP:
-		port := t.hostPortOf(p.Port)
-		if port == 0 {
-			return fmt.Errorf("the health probe asks port %d, which the container does not publish", p.Port)
+		if p.Kind == model.ProbeHTTP {
+			url := fmt.Sprintf("http://127.0.0.1:%d%s", port, p.Path)
+			return url, func(ctx context.Context) error { return e.httpCheck(ctx, url, p.Status) }, nil
 		}
 		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
-		what = "tcp " + addr
-		attempt = func(ctx context.Context) error {
+		return "tcp " + addr, func(ctx context.Context) error {
 			d := net.Dialer{Timeout: probeTimeout}
 			conn, err := d.DialContext(ctx, "tcp", addr)
 			if err != nil {
 				return err
 			}
 			return conn.Close()
-		}
-	case model.ProbeExec:
-		what = fmt.Sprintf("%v in the container", p.Command)
-		attempt = func(ctx context.Context) error {
-			code, out, err := e.eng.Exec(ctx, t.name, p.Command)
-			switch {
-			case err != nil:
-				return err
-			case code != 0:
-				if out != "" {
-					return fmt.Errorf("exit code %d: %s", code, out)
-				}
-				return fmt.Errorf("exit code %d", code)
-			}
-			return nil
-		}
-	default:
-		return nil
+		}, nil
 	}
+	if p.Kind != model.ProbeExec {
+		return "", nil, nil
+	}
+	return fmt.Sprintf("%v in the container", p.Command), func(ctx context.Context) error {
+		code, out, err := e.eng.Exec(ctx, t.name, p.Command)
+		switch {
+		case err != nil:
+			return err
+		case code != 0:
+			if out != "" {
+				return fmt.Errorf("exit code %d: %s", code, out)
+			}
+			return fmt.Errorf("exit code %d", code)
+		}
+		return nil
+	}, nil
+}
 
-	// The probe is the last check of the new container's health (startNew planned it); it is named once its address is known.
-	checks := r.Detail.Rollout.Health.Checks
-	c := &checks[len(checks)-1]
+// probe runs the health probe of the service against the new container until it passes or the health timeout ends.
+func (e *Engine) probe(ctx context.Context, r *Run, t target, checks []apitypes.RolloutCheck) error {
+	run := r.Container().Run
+	what, ask, err := e.probeOf(run, t)
+	if err != nil || ask == nil {
+		return err
+	}
+	c := &checks[1] // startNew planned it after the container; it is named once its address is known
 	c.Name, c.Status = what, apitypes.RolloutRunning
+	err = e.probeUntil(ctx, run.HealthSpec(), what, ask, func(err error) {
+		r.looked(c, apitypes.RolloutRunning, err.Error())
+		r.rolloutProgress()
+	})
+	if err != nil {
+		return err
+	}
+	r.looked(c, apitypes.RolloutPassed, "passes")
+	r.Log.Info("health check %s passes", what)
+	return nil
+}
+
+// probeUntil asks until the probe passes or the health timeout ends; failed is told each failure. With `retries`, that
+// many failures in a row end the wait before the timeout.
+func (e *Engine) probeUntil(ctx context.Context, h *model.Health, what string, ask func(context.Context) error, failed func(error)) error {
 	deadline := e.now().Add(h.Wait())
-	failures := 0
-	var last error
-	for {
+	for failures := 1; ; failures++ {
 		actx, cancel := context.WithTimeout(ctx, probeTimeout)
-		err := attempt(actx)
+		err := ask(actx)
 		cancel()
 		if err == nil {
-			r.looked(c, apitypes.RolloutPassed, "passes")
-			r.Log.Info("health check %s passes", what)
 			return nil
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		r.looked(c, apitypes.RolloutRunning, err.Error())
-		r.rolloutProgress()
-		last = err
-		failures++
+		failed(err)
 		if (h != nil && h.Retries != nil && failures >= *h.Retries) || !e.now().Before(deadline) {
-			return fmt.Errorf("health check %s: %w", what, last)
+			return fmt.Errorf("health check %s: %w", what, err)
 		}
 		select {
 		case <-ctx.Done():

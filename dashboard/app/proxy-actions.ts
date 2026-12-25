@@ -3,14 +3,14 @@
 import { revalidatePath } from "next/cache";
 import type { ErrorReason, ProxyEnableResult } from "@/contract/types";
 import { agentFor } from "@/lib/agent";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { refreshServer } from "@/lib/fleet-cache";
 import { canRunServices } from "@/lib/machine-core";
 import { serverTabHref } from "@/lib/nav-core";
 import { describeFailure, dnsTarget, noProxy } from "@/lib/proxy-enable-core";
 import { readProxyStatus } from "@/lib/proxy-enable";
 import { getCredentials } from "@/lib/servers";
-import { clientInfo, requireSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
 
@@ -39,7 +39,7 @@ export async function enableProxyAction(serverId: string): Promise<EnableResult>
   } catch (err) {
     return { ok: false, ...describeFailure(err) };
   }
-  audit("proxy_enable_requested", `${server.name}: ${result.outcome}`, (await clientInfo()).ip);
+  await record("proxy_enable_requested", `${server.name}: ${result.outcome}`);
   // The pages read what the agent has now, not the snapshot from before: the proxy and the server's file changed.
   await refreshServer(serverId, [{ kind: "all" }]);
   revalidatePath(serverTabHref(serverId, "proxy"), "layout");

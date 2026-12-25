@@ -18,7 +18,7 @@ import { serverConfig, serverImage, serverImages, serverImageUpdates, serverSnap
 import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
-  await requireSession();
+  await requireSession({ role: "read" });
   const { id } = await params;
   const { server } = await serverSnapshot(id);
   return entityMetadata("Images", server.name);
@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * server's file asks for it; this page turns that on, and says what to update.
  */
 export default async function ServerImagesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
+  await requireSession({ role: "read" });
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const snapshot = await serverSnapshot(id);
   if (!canRunServices(snapshot.server)) redirect(serverHref(id));
@@ -71,15 +71,19 @@ export default async function ServerImagesPage({ params, searchParams }: { param
       {updates.error === undefined ? (
         <Section title="Updates" description={updates.data.enabled ? updatesDescription(updates.data) : undefined} actions={updates.data.enabled && baseHash && <StopImageUpdates serverId={id} baseHash={baseHash} canDeploy={canDeploy} />}>
           {updates.data.enabled ? (
-            <ImageUpdateList items={updates.data.items} />
+            <ImageUpdateList items={updates.data.items} serverId={id} canDeploy={canDeploy} />
           ) : (
-            <Card>
-              <EmptyState
-                title="Updates are not looked for"
-                description="Keelson can ask the registries of the images that run here, once a day, whether a tag was built again or a later version is out. It only tells you: nothing is pulled and no service changes."
-                actions={baseHash ? <StartImageUpdates serverId={id} baseHash={baseHash} canDeploy={canDeploy} /> : unreadable}
-              />
-            </Card>
+            <div className="grid gap-4">
+              {/* The images of the services that update themselves are looked at all the same. */}
+              {updates.data.items.length > 0 && <ImageUpdateList items={updates.data.items} serverId={id} canDeploy={canDeploy} />}
+              <Card>
+                <EmptyState
+                  title="Updates are not looked for"
+                  description="Keelson can ask the registries of the images that run here, once a day, whether a tag was built again or a later version is out. It only tells you: a service changes by itself only if you turn that on for it."
+                  actions={baseHash ? <StartImageUpdates serverId={id} baseHash={baseHash} canDeploy={canDeploy} /> : unreadable}
+                />
+              </Card>
+            </div>
           )}
         </Section>
       ) : (
@@ -128,7 +132,7 @@ export default async function ServerImagesPage({ params, searchParams }: { param
             {open.error === "not found" ? "No container runs it any more." : open.error}
           </Callout>
         ) : (
-          <ImageFindings serverId={id} result={open.data} selection={selection} />
+          <ImageFindings serverId={id} result={open.data} selection={selection} canDeploy={canDeploy} />
         ))}
     </PageBody>
   );

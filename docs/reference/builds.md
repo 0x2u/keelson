@@ -77,8 +77,24 @@ The `source` block (`provider`, `repo`, `branch`, `dir`, `hosts`) describes the 
 - Builds go through the Docker engine's API, with the engine's own builder (not BuildKit): `RUN --mount` and `# syntax=` are not available, and base images are pulled anonymously unless the server has a [registry](./connections.md) for them. The agent needs no Docker CLI, except for `platform`.
 - The build's containers are not privileged, see no host path and no Docker socket, and run on the default bridge network unless `network` says otherwise. `memory` and `cpus` cap them. A step that runs past `timeout` is abandoned and the engine removes its containers.
 - A build runs the repository's Dockerfile on this server: enable it only for repositories you trust to the level of the server's Docker engine. Fork pull requests never build.
-- Disk: the engine keeps the layer cache of builds. It speeds up the next build and slowly fills the disk, so run `docker builder prune` or `docker image prune` now and then. The agent only removes the tagged images of the services it deploys.
+- Disk: see [Disk and cache](#disk-and-cache).
 - A [preview](./previews.md) inherits the service's `build:` block and is built the same way.
+
+### Disk and cache
+
+Builds take room in two places, and Keelson bounds each:
+
+- **Images.** With the engine's own builder the layer cache is made of images. A deployment removes the service's old tagged images (`run.keep_images`). Of the untagged images of a multi-stage build, those of each service's latest build stay (its cache) and earlier ones are removed.
+- **BuildKit's cache**, what `docker system df` calls *Build Cache*: builds with `platform:` and builds made by hand. Nothing removes it unless you set a limit in the server file:
+
+  ```yaml
+  platform:
+    retention: {build_cache: 10GiB}
+  ```
+
+  The agent then prunes it, least recently used first, after builds and once a day, never while a build of its own runs. Each prune that frees something is in the audit log (`system.prune_build_cache`). Without the key nothing is pruned.
+
+*Clean up*, under the server's *System* tab in *Docker disk usage*, removes on demand what is left over: all build cache not in use, and the images Keelson built that nothing needs (those of a service that is gone or no longer built here, for example). It shows what will go before asking to confirm. An image is offered only if Keelson built it, no container was made from it, it is over an hour old and no service keeps it to run or roll back to. Pulled images, images built or tagged by hand and volumes are never touched. Images built before the agent labelled what it builds are recognised only for services that still build. A clean up is refused while a build runs.
 
 ### Steps around the build
 

@@ -26,7 +26,7 @@ const ICON: Record<DeploymentActionId, ReactNode> = {
 };
 
 /** Approve or reject: the operator may say why; the comment stays with the approval and in the audit log. */
-function DecisionDialog({ kind, open, onOpenChange, pending, error, onDecide }: { kind: "approve" | "reject"; open: boolean; onOpenChange: (open: boolean) => void; pending: boolean; error: string | null; onDecide: (comment: string) => void }) {
+export function DecisionDialog({ kind, note, open, onOpenChange, pending, error, onDecide }: { kind: "approve" | "reject"; /** What happens then, when it is not that it goes out. */ note?: string; open: boolean; onOpenChange: (open: boolean) => void; pending: boolean; error: string | null; onDecide: (comment: string) => void }) {
   const [comment, setComment] = useState("");
   const approving = kind === "approve";
   return (
@@ -41,7 +41,7 @@ function DecisionDialog({ kind, open, onOpenChange, pending, error, onDecide }: 
         >
           <DialogHeader
             title={approving ? "Approve this deployment?" : "Reject this deployment?"}
-            description={approving ? "It goes out now: the new version is started, checked healthy, and takes traffic." : "It is cancelled and nothing changes in the environment."}
+            description={approving ? note ?? "It goes out now: the new version is started, checked healthy, and takes traffic." : "It is cancelled and nothing changes in the environment."}
           />
           <DialogBody className="grid gap-4">
             <TextAreaField id="decision-comment" label="Comment" optional hint="Kept with the approval and in the audit log." value={comment} maxLength={500} onChange={(e) => setComment(e.target.value)} />
@@ -169,7 +169,7 @@ export function DeploymentActions({ serverId, deploymentId, service: ref, versio
           )
         }
       />
-      <DecisionDialog kind="approve" open={open === "approve"} onOpenChange={(o) => !o && close()} pending={op.pending} error={op.error} onDecide={(c) => op.run(() => approveAction(serverId, ref.project, deploymentId, c || undefined), done("Deployment approved"))} />
+      <DecisionDialog kind="approve" note={actions.find((a) => a.id === "approve")?.note} open={open === "approve"} onOpenChange={(o) => !o && close()} pending={op.pending} error={op.error} onDecide={(c) => op.run(() => approveAction(serverId, ref.project, deploymentId, c || undefined), done("Deployment approved"))} />
       <DecisionDialog kind="reject" open={open === "reject"} onOpenChange={(o) => !o && close()} pending={op.pending} error={op.error} onDecide={(c) => op.run(() => rejectAction(serverId, ref.project, deploymentId, c || undefined), done("Deployment rejected"))} />
       {open === "promote" && <PromoteDialog serverId={serverId} source={ref} version={version} targets={targets} open onOpenChange={(o) => !o && close()} />}
     </>

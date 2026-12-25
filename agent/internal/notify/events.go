@@ -9,6 +9,7 @@ const (
 	EventDeploymentPendingApproval = "deployment.pending_approval"
 	EventServiceDown               = "service.down"
 	EventServiceRecovered          = "service.recovered"
+	EventServiceDegraded           = "service.degraded"
 	EventJobFailed                 = "job.failed"
 	EventJobRecovered              = "job.recovered"
 	EventJobMissed                 = "job.missed"
@@ -19,6 +20,7 @@ const (
 	EventEngineRecovered           = "engine.recovered"
 	EventDiskHigh                  = "disk.high"
 	EventDiskRecovered             = "disk.recovered"
+	EventDiskFilling               = "disk.filling"
 	EventMemoryLow                 = "memory.low"
 	EventAgentStarted              = "agent.started"
 	EventDashboardUnreachable      = "dashboard.unreachable"
@@ -26,4 +28,7 @@ const (
 	EventTrafficErrors             = "traffic.errors"
 	EventTrafficRecovered          = "traffic.recovered"
 	EventImageOutdated             = "image.outdated"
+	EventImageVulnerable           = "image.vulnerable"
+	EventServerUnreachable         = "server.unreachable"
+	EventServerRecovered           = "server.recovered"
 )

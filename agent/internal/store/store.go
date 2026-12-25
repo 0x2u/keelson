@@ -408,6 +408,30 @@ CREATE TABLE traffic_cursor (
   inode  INTEGER NOT NULL,
   pos    INTEGER NOT NULL
 );
+`, `
+-- The disk of the host once an hour, kept 30 days whatever platform.retention says of the stats: when it will be full is
+-- worked out from days, and the stats are kept for one by default.
+CREATE TABLE host_disk (
+  ts    INTEGER PRIMARY KEY,
+  total INTEGER NOT NULL,
+  free  INTEGER NOT NULL
+);
+INSERT INTO host_disk SELECT (ts / 3600000) * 3600000 AS hour, disk_total, disk_free FROM host_stats WHERE disk_total > 0 GROUP BY hour HAVING ts = MIN(ts);
+`, `
+-- A gate may ask for several people, and not for the one who asked for the deployment. approval_votes has who approved so
+-- far: the last one needed is the decision.
+ALTER TABLE approvals ADD COLUMN needed INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE approvals ADD COLUMN self_approval INTEGER NOT NULL DEFAULT 1;
+CREATE TABLE approval_votes (
+  deployment_id TEXT NOT NULL REFERENCES approvals (deployment_id) ON DELETE CASCADE,
+  who           TEXT NOT NULL,
+  at            INTEGER NOT NULL,
+  PRIMARY KEY (deployment_id, who)
+);
+INSERT INTO approval_votes SELECT deployment_id, decided_by, decided_at FROM approvals WHERE decision = 'approved' AND decided_at IS NOT NULL;
+`, `
+-- The other containers of a service that runs several replicas, as JSON: [{"container", "host_port"}].
+ALTER TABLE service_state ADD COLUMN others TEXT NOT NULL DEFAULT '';
 `}
 
 // Open opens (creating if needed) the database at path.

@@ -14,7 +14,7 @@ export type JobKey = "build" | "transfer" | "rollout";
 
 /** The steps of a deployment that make the version, and those that put it in service. */
 export const BUILD_STEPS: readonly StepName[] = ["source", "before_build", "build"];
-export const ROLLOUT_STEPS: readonly StepName[] = ["before_activate", "activate", "verify", "after_activate", "live"];
+export const ROLLOUT_STEPS: readonly StepName[] = ["scan", "before_activate", "activate", "verify", "after_activate", "live"];
 
 /** A deployment as one server answered it. */
 export interface Located {
@@ -176,6 +176,7 @@ function transferJob(h: HandoffRow, events: readonly HandoffEvent[], builder: Lo
   const end = h.status === "transferring" ? undefined : moved.length > 0 ? iso(moved[moved.length - 1].at) : serving?.deployment.created_at;
   let view: StatusView;
   switch (h.status) {
+    case "waiting":
     case "building":
       view = WAITING;
       break;
@@ -196,7 +197,7 @@ function transferJob(h: HandoffRow, events: readonly HandoffEvent[], builder: Lo
     label: "Transfer",
     where: `${h.builderServerName} → ${h.servingServerName}`,
     view,
-    reached: h.status !== "building",
+    reached: h.status !== "building" && h.status !== "waiting",
     ...(start && (end || h.status === "transferring") ? { took: duration(start, end, now) } : {}),
     steps: [],
     log: {
@@ -240,6 +241,7 @@ export function pipelineOf(input: PipelineInput, now: number): Pipeline {
   if (serving) view = deploymentStatus(serving.deployment.status, { waitingFor: serving.deployment.waiting_for, trigger: serving.deployment.trigger, version: serving.deployment.version });
   else if (h!.status === "failed") view = FAILED;
   else if (h!.status === "cancelled") view = CANCELLED;
+  else if (h!.status === "waiting") view = { tone: "muted", label: "Next to build", live: true };
   else view = { tone: "info", label: h!.status === "building" ? "Building" : "Transferring", live: true };
   const live = view.live === true || (h !== undefined && isInFlight(h.status) && !serving);
 

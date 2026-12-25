@@ -87,7 +87,7 @@ func (c *containerActivator) EnforceStopped(ctx context.Context, in Instance) er
 	if err != nil && !isNotFound(err) {
 		return err
 	}
-	if err == nil && st.Container != "" && !slices.Contains(names, st.Container) {
+	if err == nil && st.Container != "" && !slices.Contains(names, st.Container) { // an adopted one has no replicas
 		det, err := c.e.eng.Inspect(ctx, st.Container)
 		if err != nil && !docker.IsNotFound(err) {
 			return err

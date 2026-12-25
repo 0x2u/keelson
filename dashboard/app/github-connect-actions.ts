@@ -1,13 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { confirmPassword } from "@/lib/auth/confirm";
 import { invalidateInstalledRepos } from "@/lib/github-app";
 import { connectBase, createConnectState } from "@/lib/github-connect";
 import { buildManifest, defaultAppName, isOrgLogin, manifestFormAction, validAppName } from "@/lib/github-connect-core";
 import { githubAppSummary } from "@/lib/integrations";
-import { clientInfo, currentSession, requireSession } from "@/lib/session";
+import { currentSession, requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import { githubApp } from "@/lib/step-up-core";
 
@@ -53,7 +53,7 @@ export async function startGithubConnectAction(_prev: ConnectState, form: FormDa
   }
 
   const state = createConnectState(session.id);
-  audit("github_app_connect_started", `${org === null ? "personal account" : `organization ${org}`}, name "${name}"${replacing ? ", replacing the current App" : ""}`, (await clientInfo()).ip);
+  await record("github_app_connect_started", `${org === null ? "personal account" : `organization ${org}`}, name "${name}"${replacing ? ", replacing the current App" : ""}`);
   return { start: { action: manifestFormAction(org, state), manifest: JSON.stringify(buildManifest(base.origin, name)) } };
 }
 

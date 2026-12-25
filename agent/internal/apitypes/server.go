@@ -52,6 +52,8 @@ type ServerInfo struct {
 	// LastEventSeq is the sequence number of the newest event of the stream: a client that read its snapshots now resumes
 	// from it.
 	LastEventSeq int64 `json:"last_event_seq"`
+	// Certificates is when the agent's TLS certificates end; absent for an agent that serves none (it connects out).
+	Certificates *CertificateExpiry `json:"certificates,omitempty"`
 }
 
 // System is GET /v2/system: the machine, the engine, the build capacity and what the agent keeps. A part the agent could
@@ -129,6 +131,8 @@ type Retention struct {
 	LogsSeconds      int64 `json:"logs_seconds"`
 	ArtifactsSeconds int64 `json:"artifacts_seconds"`
 	StatsSeconds     int64 `json:"stats_seconds"`
+	// BuildCacheBytes is the limit the build cache is pruned to; absent when nothing prunes it.
+	BuildCacheBytes int64 `json:"build_cache_bytes,omitempty"`
 }
 
 // DiskUsage is GET /v2/system/disk: the engine's accounting of the disk it uses, in bytes.
@@ -137,6 +141,32 @@ type DiskUsage struct {
 	Containers ContainersUsage `json:"containers"`
 	Volumes    VolumesUsage    `json:"volumes"`
 	BuildCache BuildCacheUsage `json:"build_cache"`
+	// Cleanup is what POST /v2/system/cleanup can remove; absent from an agent that cannot clean up.
+	Cleanup *CleanupPlan `json:"cleanup,omitempty"`
+}
+
+// CleanupPlan is what a clean up would remove now, besides the build cache (BuildCache.Reclaimable).
+type CleanupPlan struct {
+	// Images are those Keelson built that no container uses and no service keeps to run or to roll back to.
+	Images     []UnusedImage `json:"images"`
+	ImageBytes int64         `json:"image_bytes"`
+}
+
+// CleanupRequest is the body of POST /v2/system/cleanup: what to remove.
+type CleanupRequest struct {
+	// Images are ids from the plan that was shown; one that is needed again since then stays.
+	Images []string `json:"images,omitempty"`
+	// BuildCache removes the engine's build cache, also that of builds made by hand.
+	BuildCache bool `json:"build_cache,omitempty"`
+}
+
+// CleanupResult is what a clean up removed.
+type CleanupResult struct {
+	Images          int   `json:"images"`
+	ImageBytes      int64 `json:"image_bytes"`
+	BuildCacheBytes int64 `json:"build_cache_bytes"`
+	// Error says what could not be removed, when something else was.
+	Error string `json:"error,omitempty"`
 }
 
 // ImagesUsage is the room images take.
@@ -205,6 +235,9 @@ type HostHistory struct {
 	StepSeconds int64 `json:"step_seconds"`
 	// Points are oldest first.
 	Points []store.HostPoint `json:"points"`
+	// DiskForecast says when the disk is full if it keeps filling as it did over the last week; absent when it does not
+	// fill, when that is more than 90 days away, or before two days were measured.
+	DiskForecast *store.DiskForecast `json:"disk_forecast,omitempty"`
 }
 
 // Capabilities is GET /v2/capabilities: everything the model can express and what the agent runs today. The dashboard builds
