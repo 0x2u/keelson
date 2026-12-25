@@ -211,6 +211,7 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 | `GET /v2/projects/{project}/services?env=&kind=` | read | The services of a project, one per environment. |
 | `GET /v2/services/{ref}` | read | One service of an environment: computed state, what serves, what is stale, its last deployment. |
 | `GET /v2/services/{ref}/logs` | read | The container's log (SSE). |
+| `GET /v2/services/{ref}/logs/search?q=&level=&stream=&since=&until=&limit=` | read | The lines that match in the log of the container that serves and in every past one, newest first: `{lines: [{time, stream, line, level, log}], logs, of, more}`. `level` (`debug`, `info`, `warn`, `error`) keeps the lines that say they are at least that serious; `log` is the id of the past log a line is in. `limit` is 500 by default, 2000 at most; `more` says that older lines may match. |
 | `GET /v2/services/{ref}/logs/past` | read | The logs of the containers that are gone, newest first: `{id, container, version, deployment_id, ended_at, from, to, lines, bytes, truncated}`. |
 | `GET /v2/services/{ref}/logs/past/{id}?q=&stream=&limit=` | read | The newest lines of one past log that contain `q` (whatever the case), oldest first, with `matched`, how many do in all. `limit` is 1000 by default, 5000 at most. |
 | `GET /v2/services/{ref}/stats?range=` | read | The recorded resource history. |

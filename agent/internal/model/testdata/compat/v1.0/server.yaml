@@ -23,6 +23,7 @@ platform:
   backups:                               # for every database whose own backups name no key or destination
     recipients: [age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p]   # yours, from age-keygen
     destinations: [{connection: s3/backups}]
+    server: {schedule: "0 4 * * *", keep: 14}   # and this server itself: its files and its secrets
 
 connections:                        # the non-secret half; the secret half is write-only on this server
   telegram/ops:   {type: telegram, chat_id: "-1001234567890"}

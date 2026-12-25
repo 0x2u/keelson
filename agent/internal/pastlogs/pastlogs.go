@@ -318,15 +318,65 @@ func readMeta(dir, id string) (Log, error) {
 	return l, nil
 }
 
-// Query selects lines of a kept log.
+// Query selects lines of a log.
 type Query struct {
 	// Text keeps the lines that contain it, whatever the case; empty for every line.
 	Text string
 	// Stream keeps one stream (stdout or stderr); both when empty.
 	Stream string
+	// Level keeps the lines that say they are at least this serious; LevelNone keeps all.
+	Level Level
+	// Since and Until keep the lines written from one to the other, both included; zero for no bound.
+	Since, Until time.Time
 	// Limit is how many lines are returned at most, the newest; MaxBytes bounds their text.
 	Limit, MaxBytes int
 }
+
+// Newest keeps the newest lines a query selects of the lines it is given, oldest first.
+type Newest struct {
+	q     Query
+	lines []docker.LogLine
+	first int // lines[first:] are the ones kept so far
+	size  int
+	// Matched is how many lines the query selected in all.
+	Matched int
+}
+
+// NewNewest returns a Newest for q.
+func NewNewest(q Query) *Newest {
+	q.Text = strings.ToLower(q.Text)
+	return &Newest{q: q}
+}
+
+func (q *Query) selects(l docker.LogLine) bool {
+	return (q.Stream == "" || l.Stream == q.Stream) &&
+		(q.Since.IsZero() || !l.Time.Before(q.Since)) &&
+		(q.Until.IsZero() || !l.Time.After(q.Until)) &&
+		(q.Text == "" || strings.Contains(strings.ToLower(l.Line), q.Text)) &&
+		(q.Level == LevelNone || LevelOf(l.Line) >= q.Level)
+}
+
+// Add looks at one line.
+func (n *Newest) Add(l docker.LogLine) {
+	if !n.q.selects(l) {
+		return
+	}
+	n.Matched++
+	n.lines = append(n.lines, l)
+	n.size += len(l.Line)
+	for len(n.lines)-n.first > n.q.Limit || (n.size > n.q.MaxBytes && len(n.lines)-n.first > 1) {
+		n.size -= len(n.lines[n.first].Line)
+		n.lines[n.first] = docker.LogLine{}
+		n.first++
+	}
+	if n.first > n.q.Limit { // what was dropped takes as much room as what is kept: moved down, not grown for ever
+		n.lines = append(n.lines[:0], n.lines[n.first:]...)
+		n.first = 0
+	}
+}
+
+// Lines are the lines kept, oldest first.
+func (n *Newest) Lines() []docker.LogLine { return n.lines[n.first:] }
 
 // Read returns the newest lines q selects of one log, oldest first, and how many lines match in all.
 func (s *Store) Read(ctx context.Context, ref model.Ref, id string, q Query) (l Log, lines []docker.LogLine, matched int, err error) {
@@ -351,30 +401,16 @@ func (s *Store) Read(ctx context.Context, ref model.Ref, id string, q Query) (l 
 	}
 	sc := bufio.NewScanner(zr)
 	sc.Buffer(make([]byte, 64<<10), 4*maxLineBytes)
-	text := strings.ToLower(q.Text)
-	size, first := 0, 0 // lines[first:] are the ones kept so far
+	kept := NewNewest(q)
 	for n := 0; sc.Scan(); n++ {
 		if n%4096 == 0 && ctx.Err() != nil {
 			return l, nil, 0, ctx.Err()
 		}
-		line, ok := parseLine(sc.Text())
-		if !ok || (q.Stream != "" && line.Stream != q.Stream) || (text != "" && !strings.Contains(strings.ToLower(line.Line), text)) {
-			continue
-		}
-		matched++
-		lines = append(lines, line)
-		size += len(line.Line)
-		for len(lines)-first > q.Limit || (size > q.MaxBytes && len(lines)-first > 1) {
-			size -= len(lines[first].Line)
-			lines[first] = docker.LogLine{}
-			first++
-		}
-		if first > q.Limit { // what was dropped takes as much room as what is kept: moved down, not grown for ever
-			lines = append(lines[:0], lines[first:]...)
-			first = 0
+		if line, ok := parseLine(sc.Text()); ok {
+			kept.Add(line)
 		}
 	}
-	return l, lines[first:], matched, sc.Err()
+	return l, kept.Lines(), kept.Matched, sc.Err()
 }
 
 // Forget deletes every log of a service: its environment is gone and nothing would show them.

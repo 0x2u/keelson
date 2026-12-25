@@ -36,6 +36,7 @@ const TIMEOUT_MS: Partial<Record<EndpointKey, number>> = {
   "POST /v2/connections/{type}/{name}/test": 30_000,
   "GET /v2/services/{ref}/backups": 30_000,
   "GET /v2/services/{ref}/live": 30_000,
+  "GET /v2/services/{ref}/logs/search": 30_000,
   "GET /v2/server/postgres": 30_000,
 };
 

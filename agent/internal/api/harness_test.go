@@ -283,7 +283,11 @@ func (f *fakeEngine) ImportVersion(_ context.Context, ref model.Ref, version str
 	return err
 }
 
-type fakeDocker struct{ block bool }
+type fakeDocker struct {
+	block bool
+	// logLines is what a container wrote; two lines when nil.
+	logLines []docker.LogLine
+}
 
 func (f *fakeDocker) Info(context.Context) (*docker.EngineInfo, error) {
 	return &docker.EngineInfo{Name: "docker", Version: "27", OSType: "linux", Arch: "amd64", RootDir: "/var/lib/docker", Running: 1}, nil
@@ -309,7 +313,11 @@ func (f *fakeDocker) Inspect(_ context.Context, id string) (*docker.Detail, erro
 		Mounts: []docker.Mount{{Type: "volume", Name: "data", Destination: "/data"}}}, nil
 }
 func (f *fakeDocker) Logs(ctx context.Context, id string, opt docker.LogOptions, fn func(docker.LogLine) error) error {
-	for _, l := range []docker.LogLine{{Time: time.Now(), Stream: "stdout", Line: "hello"}, {Time: time.Now(), Stream: "stderr", Line: "oops"}} {
+	lines := f.logLines
+	if lines == nil {
+		lines = []docker.LogLine{{Time: time.Now(), Stream: "stdout", Line: "hello"}, {Time: time.Now(), Stream: "stderr", Line: "oops"}}
+	}
+	for _, l := range lines {
 		if err := fn(l); err != nil {
 			return err
 		}

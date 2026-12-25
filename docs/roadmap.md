@@ -26,9 +26,9 @@ How the Operate layer acts on a machine, so that no layer needs a shell:
 
 ## 1.0
 
-The first release with a [compatibility promise](./stability.md): files, API and command line written for it keep working in every 1.x. It closes what kept the *Run* layer from being trusted alone in production: data (volumes backed up, restores and clones without a shell, one backup key per server), updates (images that update themselves, a gate on vulnerable ones), access (credentials rotated and revoked from the dashboard, a password in front of a site) and alerts (Telegram, Slack, mail, items put aside).
+The first release with a [compatibility promise](./stability.md): files, API and command line written for it keep working in every 1.x. It closes what kept the *Run* layer from being trusted alone in production: data (volumes backed up, restores and clones without a shell, one backup key per server), updates (images that update themselves, a gate on vulnerable ones), access (credentials rotated and revoked from the dashboard, a password in front of a site) and alerts (Telegram, Slack, mail, items put aside, a disk about to fill). A server can be rebuilt on another machine from its own backup, its logs are searched together, and what runs has a public status page.
 
-Accounts and single sign-on, other databases, log shipping, status pages and other runtimes are for 1.x.
+Accounts and single sign-on, other databases, log shipping and other runtimes are for 1.x.
 
 ## Simple first, detailed on request
 
@@ -73,24 +73,24 @@ Done: the Graphite interface (one sidebar for all the navigation, a phone layout
 | Gates | `run.analysis` against a Prometheus-compatible API, canary, soak, rollback |
 | Audit | Local audit trail of the dashboard and of each server |
 | Alerts | Events, Telegram, Slack and mail channels, thresholds, heartbeat, items put aside with an end |
-| Backups | Encrypted backups of PostgreSQL, SQLite and volumes, one key per server, S3, restore tests, restore and clone from the dashboard |
+| Backups | Encrypted backups of PostgreSQL, SQLite, volumes and the server's own files, one key per server, S3, restore tests, restore and clone from the dashboard |
 | Updates | One-click dashboard update (pinned version), agent update by command |
 
 ## 1. Logs and observability
 
-Gaps today: no search across the logs of a service, nor by level; no disk trend.
+Gaps today: logs stay on the server that wrote them; fields inside a line are not read, only its level.
 
 | Item | Detail |
 |---|---|
-| Persistent logs | *Shipped*: the log of every container a deployment replaces is kept, with size and age retention, and searched from the *Past logs* tab. Still to do: search across the logs of a service and filter by level |
+| Persistent logs | *Shipped*: the log of every container a deployment replaces is kept, with size and age retention, and searched together with the current one, by text, level and period. Still to do: search across services |
 | Log shipping | Forward to Loki, OTLP, syslog or a file, per service or per server, with labels `project`, `environment`, `service`, `server`, `version` |
 | Structured fields | Parse JSON lines, show fields, link a line to the deployment that was serving |
 | Proxy metrics | *Shipped*: `keelson_http_*` in `/v2/metrics`, requests, errors and latency histograms per host, from Caddy's access log (which Caddy rotates), with alert rules |
 | Container metrics | *Shipped*: CPU, memory, network and restarts per service, a histogram of deployment durations, the duration of the last backup. Still to do: a histogram of build durations |
 | Grafana | *Shipped*: provisioned dashboards for servers and for delivery. Still to do: a documented Alertmanager setup beside the existing rules |
 | OpenTelemetry | Metrics and traces export of the agent, deployment steps as spans |
-| Trends | Disk time-to-full, memory and CPU trends in the dashboard; SLOs per service (availability and latency objective, error budget, burn-rate alerts) |
-| Status | A read-only status page per project |
+| Trends | *Shipped*: when the disk will be full, with an alert a week ahead. Still to do: memory and CPU trends; SLOs per service (availability and latency objective, error budget, burn-rate alerts) |
+| Status | *Shipped*: public status pages of chosen services. Still to do: incidents written by hand, a feed to subscribe to |
 
 ## 2. Security audits
 

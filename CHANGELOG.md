@@ -26,6 +26,10 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 - **Network, restarts and deployment durations in Prometheus.** `GET /v2/metrics` now has bytes received and sent and restarts per service, a histogram of deployment durations and how long the last backup took.
 - **Grafana dashboards.** Two provisionable dashboards, for servers and delivery, in `docs/examples/grafana`.
 - **The build cache can be limited, and the disk cleaned up.** `platform.retention.build_cache` keeps the cache under a size; *Clean up* removes unused cache and images Keelson built, never volumes.
+- **A backup of the server itself.** Its configuration files, project files and secrets are kept encrypted in the same places as the backups of its databases, nightly or at the press of *Back up now* on its *Settings* tab, and restored on another machine from the dashboard, which lists what is left to do ([how](docs/reference/databases.md#the-server-itself)).
+- **Know when the disk will be full.** From how the disk filled over the last week, the *System* tab says in how many days it is full, *Needs attention* and the `disk.filling` event warn a week ahead, and `keelson_host_disk_full_timestamp_seconds` gives it to Prometheus. A server that has a channel for alerts gets this one without changing its file.
+- **Public status pages.** *Settings, Status pages* publishes at `/status/<name>` the services you choose, under the names you give them: up or down, 30 days, the incidents and a message of yours. Nothing else is shown, not the server nor the project, and it is served by the dashboard, so it still answers when the server does not ([how](docs/dashboard.md#status-pages)).
+- **Search every log of a service.** The *Logs* tab searches the container that serves and every past one at once, by text, level and period. The API has it as `GET /v2/services/{ref}/logs/search` and assistants as `keelson_search_logs`.
 
 ### Changed
 - *Add a connection* starts at Telegram where a bot fits, rather than at the first type of the alphabet.
@@ -39,6 +43,7 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 - A restore no longer counts as the database's last successful backup in the metrics.
 - The backups form no longer says that backups without a key are stored unencrypted, nor that 7 are kept by default: they fail, and 14 are.
 - *Needs attention* and the search name a connection once (`s3/offsite`, not `s3/s3/offsite`).
+- The live log and the live readings follow the service to its new container after a deployment, instead of stopping with the old one.
 - On a phone, the *Images* tab no longer runs past the edge of the screen.
 - The health check about vulnerable images names an image deployed by digest by its tag.
 - The example `prometheus.yml` keeps the `job` label of scheduled jobs.

@@ -331,6 +331,35 @@ export const TOOLS: Tool[] = [
     },
   }),
   defineTool({
+    name: "keelson_search_logs",
+    title: "Search logs",
+    description:
+      "Search every log of a service at once: the container that serves and the containers that deployments replaced, the newest lines that match, oldest first. Use it to find when an error began, or what a version that is gone wrote. Each line says its time, its level when it states one, and the past log it is in. `more` true means older lines may match." +
+      untrustedNote(),
+    input: z
+      .object({
+        ...serviceShape,
+        text: z.string().min(1).max(200).optional().describe("Only the lines that contain it, whatever the case."),
+        level: z.enum(["debug", "info", "warn", "error"]).optional().describe("Only the lines that say they are at least this serious. A line that does not state its level is left out."),
+        stream: z.enum(["stdout", "stderr"]).optional().describe("One stream only; both when absent."),
+        since: timestamp.optional().describe("Only the lines written at or after this time."),
+        until: timestamp.optional().describe("Only the lines written at or before this time."),
+        limit: z.number().int().min(1).max(1000).default(200).describe("How many lines at most, the newest, 1 to 1000 (default 200)."),
+      })
+      .strict(),
+    run: async (a, client) => {
+      const body = await client.get(servicePath(a, "/logs/search"), { q: a.text, level: a.level, stream: a.stream, since: a.since, until: a.until, limit: a.limit });
+      if (!isRecord(body) || !Array.isArray(body.lines)) throw unexpected("no log lines");
+      // Oldest first in the text, so that a cut keeps the newest.
+      const text = body.lines
+        .filter(isRecord)
+        .reverse()
+        .map((l) => sanitize(`${l.time} ${l.log ? `[past log ${l.log}] ` : ""}${l.level ? `${l.level} ` : ""}${l.line}`))
+        .join("\n");
+      return shape({ service: `${a.project}/${a.service}@${a.env}`, line_count: body.lines.length, logs_read: body.logs, logs_kept: body.of, more: body.more === true, logs: text }, { maxString: 60_000 });
+    },
+  }),
+  defineTool({
     name: "keelson_list_jobs",
     title: "List jobs",
     description:

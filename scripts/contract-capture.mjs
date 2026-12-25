@@ -162,6 +162,7 @@ const reads = [
   ["server-config-versions", "/v2/server/config/versions", renumber],
   ["service-web", `/v2/services/${web}`],
   ["service-web-availability", `/v2/services/${web}/availability`],
+  ["service-web-logs-search", `/v2/services/${web}/logs/search`],
   ["service-web-logs-past", `/v2/services/${web}/logs/past`],
   ["service-web-stats", `/v2/services/${web}/stats?range=24h`],
   ["service-reindex", `/v2/services/${ref("blog", "reindex")}`],

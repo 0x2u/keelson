@@ -12,16 +12,9 @@ import { RowLink, Table, TBody, TD, TH, THead, TR } from "@/components/ui/table"
 import { RelativeTime } from "@/components/ui/time";
 import type { DeploymentSummary, PastLog, PastLogLines } from "@/contract/types";
 import { formatBytes } from "@/lib/format";
-import { splitRef } from "@/lib/image-ref-core";
 import { deploymentHref } from "@/lib/nav-core";
-import { pastLogHref, pastRows, pastSummary, type PastLogSelection } from "@/lib/past-logs-core";
+import { pastLogHref, pastRows, pastSummary, versionLabel, type PastLogSelection } from "@/lib/past-logs-core";
 import { deploymentStatus, type StatusView } from "@/lib/status-core";
-
-function versionLabel(log: PastLog): string {
-  if (!log.version) return log.container;
-  const { tag, digest } = splitRef(log.version);
-  return tag ?? (digest ? `@${digest}` : log.version);
-}
 
 /** How the deployment that started the container ended; one that is no longer listed still opens. */
 function DeploymentLabel({ view }: { view?: StatusView }) {

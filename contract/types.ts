@@ -1421,11 +1421,51 @@ export interface Live {
   files?: number;
 }
 
+/** LogHit is a line that a search found. */
+export interface LogHit extends LogLine {
+  level?: LogLevel;
+  /** Log is the past log it is in; absent for the container that serves. */
+  log?: string;
+}
+
+/** LogLevel is how serious a line of a log says it is. */
+export type LogLevel =
+  | 'debug'
+  | 'info'
+  | 'warn'
+  | 'error';
+
 /** LogLine is one line of a container's log. */
 export interface LogLine {
   time: string;
   stream: LogStream;
   line: string;
+}
+
+/** LogSearch is GET /v2/services/{ref}/logs/search: what matches in the log of the container that serves and in every past log kept of the service. */
+export interface LogSearch {
+  /** Lines are newest first, and within 4 MiB of text. */
+  lines: LogHit[];
+  /** Logs is how many logs were read, Of how many there are. */
+  logs: number;
+  of: number;
+  /** More says that older lines may match: the limit was reached, or the time a search may take. */
+  more: boolean;
+}
+
+/** LogSearchQuery is the query of GET /v2/services/{ref}/logs/search. */
+export interface LogSearchQuery {
+  /** Q keeps the lines that contain it, whatever the case. */
+  q?: string;
+  /** Stream keeps one stream; both when absent. */
+  stream?: LogStream;
+  /** Level keeps the lines that say they are at least this serious. */
+  level?: LogLevel;
+  /** Since and Until keep the lines written from one to the other. */
+  since?: string;
+  until?: string;
+  /** Limit is how many lines to answer with at most, the newest that match; 500 when absent, at most 2000. */
+  limit?: number;
 }
 
 /** LogStream is the stream a log line was written to. */

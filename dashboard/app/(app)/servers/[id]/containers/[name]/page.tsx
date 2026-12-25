@@ -145,7 +145,7 @@ export default async function ContainerPage({ params }: { params: Params }) {
         </Section>
         {keeps ? (
           <Section title="Live" description="CPU, memory and network over the last minute, and the container's log as it is written.">
-            <ServiceLive serverId={id} service={refKey(s)} running={s.state !== "stopped" && s.version !== undefined} />
+            <ServiceLive key={s.updated_at} serverId={id} service={refKey(s)} running={s.state !== "stopped" && s.version !== undefined} />
           </Section>
         ) : (
           <Callout tone="muted" title="No container of its own">

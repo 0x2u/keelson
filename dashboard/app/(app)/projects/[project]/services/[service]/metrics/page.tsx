@@ -35,7 +35,7 @@ export default function ServiceMetricsPage({ params, searchParams }: { params: P
         <PageBody>
           {view.kind === "container" && (
             <Section title="Now">
-              <ServiceLive serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} show="stats" />
+              <ServiceLive key={view.updated_at} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} show="stats" />
             </Section>
           )}
           {view.hosts.length > 0 && (

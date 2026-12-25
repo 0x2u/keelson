@@ -371,6 +371,52 @@ type PastLogLines struct {
 	Matched int `json:"matched"`
 }
 
+// LogLevel is how serious a line of a log says it is.
+type LogLevel string
+
+// The levels of a line. A line that does not say its own, in a way the agent recognises, has none.
+const (
+	LogDebug LogLevel = "debug"
+	LogInfo  LogLevel = "info"
+	LogWarn  LogLevel = "warn"
+	LogError LogLevel = "error"
+)
+
+// LogSearchQuery is the query of GET /v2/services/{ref}/logs/search.
+type LogSearchQuery struct {
+	// Q keeps the lines that contain it, whatever the case.
+	Q string `json:"q,omitempty"`
+	// Stream keeps one stream; both when absent.
+	Stream LogStream `json:"stream,omitempty"`
+	// Level keeps the lines that say they are at least this serious.
+	Level LogLevel `json:"level,omitempty"`
+	// Since and Until keep the lines written from one to the other.
+	Since *time.Time `json:"since,omitempty"`
+	Until *time.Time `json:"until,omitempty"`
+	// Limit is how many lines to answer with at most, the newest that match; 500 when absent, at most 2000.
+	Limit int `json:"limit,omitempty"`
+}
+
+// LogHit is a line that a search found.
+type LogHit struct {
+	LogLine
+	Level LogLevel `json:"level,omitempty"`
+	// Log is the past log it is in; absent for the container that serves.
+	Log string `json:"log,omitempty"`
+}
+
+// LogSearch is GET /v2/services/{ref}/logs/search: what matches in the log of the container that serves and in every past
+// log kept of the service.
+type LogSearch struct {
+	// Lines are newest first, and within 4 MiB of text.
+	Lines []LogHit `json:"lines"`
+	// Logs is how many logs were read, Of how many there are.
+	Logs int `json:"logs"`
+	Of   int `json:"of"`
+	// More says that older lines may match: the limit was reached, or the time a search may take.
+	More bool `json:"more"`
+}
+
 // StatsQuery is the query of GET /v2/services/{ref}/stats.
 type StatsQuery struct {
 	// Range is how far back to look; 24h when absent.

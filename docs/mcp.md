@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server (`mcp/`) that lets an AI assistant (Claude Code, Claude Desktop, any MCP client) look at your servers and, if you allow it, deploy and change configuration. It is a thin client of the dashboard's operator API (`/api/v1`). It holds no agent credential, deploy secret or certificate. It knows the dashboard's address and one API token, and can do only what that token can do.
 
-- 22 read tools and 13 write tools, all named `keelson_*`.
+- 23 read tools and 13 write tools, all named `keelson_*`.
 - Stdio transport, no listening port.
 - Configured through two environment variables.
 - Node 24+, TypeScript, [`@modelcontextprotocol/sdk`](https://github.com/modelcontextprotocol/typescript-sdk) pinned.
@@ -92,6 +92,7 @@ Reads (`readOnlyHint: true`, `idempotentHint: true`). Paths are under `/api/v1`;
 | `keelson_list_deployments` | `GET /deployments` or `GET …/deployments` | Latest deployments, newest first, filtered by project, service, environment and status. With `server` it is that server's list and pages with `cursor`. |
 | `keelson_get_deployment` | `GET …/deployments/{id}` and `…/events` | One deployment with its steps and approval, and its first 500 events as one block of text. |
 | `keelson_service_logs` | `GET …/services/{ref}/logs` | Last lines of a service's container log (tail 1 to 1000, default 200; `stream`, `since`; no streaming). |
+| `keelson_search_logs` | `GET …/services/{ref}/logs/search` | The newest lines that match in every log of a service, past ones included: `text`, `level` (at least), `stream`, `since`, `until`, `limit` (1 to 1000, default 200). |
 | `keelson_list_jobs` | `GET /servers/{server}` | The job services of a server (or one project): schedule, paused, next and last run. |
 | `keelson_job_runs` | `GET …/services/{ref}/runs` | Recent runs of a job, or the backups and restores of a database (limit, cursor). |
 | `keelson_list_databases` | `GET /servers/{server}` | The database services of a server (or one project): engine, backup state. No credentials. |

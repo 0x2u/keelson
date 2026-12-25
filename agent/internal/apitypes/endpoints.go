@@ -160,6 +160,7 @@ var Endpoints = []Endpoint{
 	list[ServiceView, ServicesQuery]("/projects/{project}/services", "The services of a project, one per environment."),
 	get("/services/{ref}", "One service of an environment: computed state, what serves, what is stale, its last deployment.", of[ServiceView]()),
 	get("/services/{ref}/logs", "The container's log: the tail, then the new lines.", of[LogLine]()).query(of[LogsQuery]()).stream(),
+	get("/services/{ref}/logs/search", "Lines of the current log and of every past one, searched together, newest first.", of[LogSearch]()).query(of[LogSearchQuery]()),
 	get("/services/{ref}/logs/past", "The logs of the containers that deployments replaced, newest first.", of[PastLogs]()),
 	get("/services/{ref}/logs/past/{id}", "Lines of one past log, searched.", of[PastLogLines]()).query(of[PastLogQuery]()),
 	get("/services/{ref}/stats", "The recorded resource history of the service.", of[StatsHistory]()).query(of[StatsQuery]()),

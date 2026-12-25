@@ -348,6 +348,13 @@ export const endpoints = {
     stream: true,
     summary: 'The container\'s log: the tail, then the new lines.',
   },
+  'GET /v2/services/{ref}/logs/search': {
+    method: 'GET',
+    path: '/v2/services/{ref}/logs/search',
+    auth: 'read',
+    stream: false,
+    summary: 'Lines of the current log and of every past one, searched together, newest first.',
+  },
   'GET /v2/services/{ref}/logs/past': {
     method: 'GET',
     path: '/v2/services/{ref}/logs/past',
@@ -782,6 +789,7 @@ export interface EndpointTypes {
   'GET /v2/projects/{project}/services': { query: T.ServicesQuery; request: undefined; response: T.Page<T.ServiceView> };
   'GET /v2/services/{ref}': { query: undefined; request: undefined; response: T.ServiceView };
   'GET /v2/services/{ref}/logs': { query: T.LogsQuery; request: undefined; response: T.LogLine };
+  'GET /v2/services/{ref}/logs/search': { query: T.LogSearchQuery; request: undefined; response: T.LogSearch };
   'GET /v2/services/{ref}/logs/past': { query: undefined; request: undefined; response: T.PastLogs };
   'GET /v2/services/{ref}/logs/past/{id}': { query: T.PastLogQuery; request: undefined; response: T.PastLogLines };
   'GET /v2/services/{ref}/stats': { query: T.StatsQuery; request: undefined; response: T.StatsHistory };

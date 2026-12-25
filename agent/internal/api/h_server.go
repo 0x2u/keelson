@@ -365,7 +365,7 @@ func (s *Server) systemHealth(w http.ResponseWriter, r *http.Request) {
 // diskForecastCheck says when the disk is full if it keeps filling as it does: a warning when that is close.
 func diskForecastCheck(f *store.DiskForecast, now time.Time) apitypes.HostCheck {
 	c := apitypes.HostCheck{ID: "disk-forecast", Category: apitypes.HostCategoryResources, Title: "Disk space ahead", Status: apitypes.HostCheckInfo,
-		Detail: fmt.Sprintf("The disk of the agent's data fills by %.1f GiB a day and will be full %s.", float64(f.BytesPerDay)/(1<<30), f.In(now))}
+		Detail: fmt.Sprintf("The disk that holds the agent's data fills by %.1f GiB a day and will be full %s.", float64(f.BytesPerDay)/(1<<30), f.In(now))}
 	if f.FullAt.Sub(now) <= notify.FillingDays*24*time.Hour {
 		c.Status, c.Fix = apitypes.HostCheckWarn, "Clean the disk up, look for what grows (logs, volumes, backups kept here), or add disk."
 	}

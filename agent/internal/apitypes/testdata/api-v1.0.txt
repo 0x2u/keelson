@@ -805,6 +805,38 @@ GET /v2/secrets > query cursor? string
 GET /v2/secrets > query limit? number
 GET /v2/secrets > query scope? string
 GET /v2/secrets [read]
+GET /v2/server/backups < destinations[] string
+GET /v2/server/backups < items[] object
+GET /v2/server/backups < items[].created_at string
+GET /v2/server/backups < items[].key string
+GET /v2/server/backups < items[].server string
+GET /v2/server/backups < items[].size_bytes number
+GET /v2/server/backups < keep number
+GET /v2/server/backups < last_run.ended_at? string
+GET /v2/server/backups < last_run.error? string
+GET /v2/server/backups < last_run.key? string
+GET /v2/server/backups < last_run.ok? bool
+GET /v2/server/backups < last_run.projects? number
+GET /v2/server/backups < last_run.size_bytes? number
+GET /v2/server/backups < last_run.started_at? string
+GET /v2/server/backups < last_run? object
+GET /v2/server/backups < last_success.ended_at? string
+GET /v2/server/backups < last_success.error? string
+GET /v2/server/backups < last_success.key? string
+GET /v2/server/backups < last_success.ok? bool
+GET /v2/server/backups < last_success.projects? number
+GET /v2/server/backups < last_success.size_bytes? number
+GET /v2/server/backups < last_success.started_at? string
+GET /v2/server/backups < last_success? object
+GET /v2/server/backups < next_run? string
+GET /v2/server/backups < off_server bool
+GET /v2/server/backups < recipients number
+GET /v2/server/backups < running bool
+GET /v2/server/backups < schedule? string
+GET /v2/server/backups < scheduled bool
+GET /v2/server/backups < timezone? string
+GET /v2/server/backups < unreachable[]? string
+GET /v2/server/backups [read]
 GET /v2/server/config < applied_hash string
 GET /v2/server/config < content string
 GET /v2/server/config < error? string
@@ -1174,6 +1206,22 @@ GET /v2/services/{ref}/logs/past/{id} > query limit? number
 GET /v2/services/{ref}/logs/past/{id} > query q? string
 GET /v2/services/{ref}/logs/past/{id} > query stream? string
 GET /v2/services/{ref}/logs/past/{id} [read]
+GET /v2/services/{ref}/logs/search < lines[] object
+GET /v2/services/{ref}/logs/search < lines[].level? string
+GET /v2/services/{ref}/logs/search < lines[].line string
+GET /v2/services/{ref}/logs/search < lines[].log? string
+GET /v2/services/{ref}/logs/search < lines[].stream string
+GET /v2/services/{ref}/logs/search < lines[].time string
+GET /v2/services/{ref}/logs/search < logs number
+GET /v2/services/{ref}/logs/search < more bool
+GET /v2/services/{ref}/logs/search < of number
+GET /v2/services/{ref}/logs/search > query level? string
+GET /v2/services/{ref}/logs/search > query limit? number
+GET /v2/services/{ref}/logs/search > query q? string
+GET /v2/services/{ref}/logs/search > query since? string
+GET /v2/services/{ref}/logs/search > query stream? string
+GET /v2/services/{ref}/logs/search > query until? string
+GET /v2/services/{ref}/logs/search [read]
 GET /v2/services/{ref}/restore-tests < items[] object
 GET /v2/services/{ref}/restore-tests < items[].- string
 GET /v2/services/{ref}/restore-tests < items[].backup string
@@ -1329,6 +1377,10 @@ GET /v2/system/health < checks[].status string
 GET /v2/system/health < checks[].title string
 GET /v2/system/health [read]
 GET /v2/system/history < cpus number
+GET /v2/system/history < disk_forecast.bytes_per_day? number
+GET /v2/system/history < disk_forecast.free? number
+GET /v2/system/history < disk_forecast.full_at? string
+GET /v2/system/history < disk_forecast? object
 GET /v2/system/history < points[] object
 GET /v2/system/history < points[].disk_percent? number
 GET /v2/system/history < points[].disk_percent_max? number
@@ -2031,6 +2083,43 @@ POST /v2/projects/{project}/config/versions/{id}/restore > body base_hash string
 POST /v2/projects/{project}/config/versions/{id}/restore > body comment? string
 POST /v2/projects/{project}/config/versions/{id}/restore > body force? bool
 POST /v2/projects/{project}/config/versions/{id}/restore [signed]
+POST /v2/server/backups < ended_at string
+POST /v2/server/backups < error? string
+POST /v2/server/backups < key? string
+POST /v2/server/backups < ok bool
+POST /v2/server/backups < projects? number
+POST /v2/server/backups < size_bytes? number
+POST /v2/server/backups < started_at string
+POST /v2/server/backups [signed]
+POST /v2/server/backups/restore < agent_version string
+POST /v2/server/backups/restore < applied bool
+POST /v2/server/backups/restore < connections[] string
+POST /v2/server/backups/restore < issues[] object
+POST /v2/server/backups/restore < issues[].code? string
+POST /v2/server/backups/restore < issues[].file? string
+POST /v2/server/backups/restore < issues[].line? number
+POST /v2/server/backups/restore < issues[].message string
+POST /v2/server/backups/restore < issues[].path string
+POST /v2/server/backups/restore < issues[].severity string
+POST /v2/server/backups/restore < kept[] string
+POST /v2/server/backups/restore < projects[] object
+POST /v2/server/backups/restore < projects[].name string
+POST /v2/server/backups/restore < projects[].state string
+POST /v2/server/backups/restore < safety_backup? string
+POST /v2/server/backups/restore < secrets number
+POST /v2/server/backups/restore < server string
+POST /v2/server/backups/restore < server_file_changes bool
+POST /v2/server/backups/restore < serving[] object
+POST /v2/server/backups/restore < serving[].env string
+POST /v2/server/backups/restore < serving[].kind string
+POST /v2/server/backups/restore < serving[].project string
+POST /v2/server/backups/restore < serving[].service string
+POST /v2/server/backups/restore < serving[].version string
+POST /v2/server/backups/restore < taken_at string
+POST /v2/server/backups/restore > body apply? bool
+POST /v2/server/backups/restore > body backup string
+POST /v2/server/backups/restore > body identity string
+POST /v2/server/backups/restore [signed]
 POST /v2/server/config/validate < hash string
 POST /v2/server/config/validate < issues[] object
 POST /v2/server/config/validate < issues[].code? string
