@@ -96,8 +96,7 @@
       "project": "blog",
       "service": "db",
       "stale": [],
-      "state": "unknown",
-      "state_reason": "never deployed",
+      "state": "live",
       "triggers": {
         "manual": true,
         "pull_request": false,

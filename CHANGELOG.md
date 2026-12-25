@@ -4,6 +4,46 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+What is meant to become 1.0: project and server files, the HTTP API and the command line now have a compatibility promise ([Stability](docs/stability.md)). Update the agents along with the dashboard: most of what follows needs both.
+
+### Added
+- **A backup key for the whole server.** `platform.backups`, or *Backups* on a server's *Settings* tab, gives the age key and the destinations of every database whose own `backups` name none. The forms that add a database ask for a key when the server has none, and a file whose backups have no key gets a warning ([how](docs/reference/databases.md#encryption)).
+- **Backups of application volumes.** A `database` service of engine `volume` saves the files of a named volume like any database: scheduled, encrypted, verified, restore-tested. A container whose volume nothing backs up says so and adds it in one action, and templates with data include it when the server already has a backup key ([how](docs/reference/databases.md#volumes)).
+- **Restore a SQLite file or a volume from the dashboard or the API.** A safety backup is taken, the services that use the files are stopped, the files are swapped, and the services start again, also when it fails.
+- **Clone a database.** Replace a PostgreSQL, SQLite or volume database with a copy of another of the same engine on the server.
+- **Image updates that take themselves.** A container run from an image of a registry takes new builds, patch or minor versions on its own with `on.image_update`, inside a time window and after a minimum age if you say so, never a later major version. Each is an ordinary deployment with its health gate and automatic rollback; an update that failed or that you went back from is not tried again. Turn it on from the *Images* tab or the service's settings ([how](docs/reference/deployments.md#automatic-image-updates)).
+- **A vulnerable image can be refused at deployment.** With `run.vulnerabilities.block` (`critical` or `high`), also in the service's rollout settings, the agent scans the image before anything starts and fails the deployment if it has a vulnerability that a newer package fixes; the version that serves keeps serving. Rollbacks are never refused. What does not apply can be accepted with a reason and an end date, in the file or with *Accept* on the *Images* tab. It needs 5 GiB of free disk ([how](docs/reference/security.md#refusing-vulnerable-images)).
+- **Rotate a server's credentials from the dashboard.** *Rotate credentials*, on a server's *Settings* tab, gives it a new token, deploy secret and client certificate or connection credential, without a login on the server. The old ones stop working only once the new ones are proven, and an interrupted rotation is finished or undone.
+- **Revoke all access after a suspected leak.** *Settings, Security* signs every other session out, revokes every API token, drops pending sign-ins and unused enrolment codes, then rotates the servers one by one. `scripts/revoke-access.ts` does the first part from the command line.
+- **The agent renews its server certificate**, 90 days before it ends, and *Needs attention* warns 60 days before a certificate between the dashboard and a server ends.
+- **A password in front of a site.** A route takes `access.basic_auth`: user names, each with a project secret that holds its password, and path prefixes left open for health checks and webhooks. *Password protection* in the route form of a project's *Routes* tab sets it up. A route whose password has no value is closed, never open, and a changed password is served within seconds with no deployment. It needs Caddy 2.8 or later ([how](docs/reference/proxy.md#password-protection)).
+- **Timeouts, flushing and upload limits per route.** `proxy: {dial_timeout, read_timeout, write_timeout, flush_interval, max_body}` on a route tunes how the proxy talks to what answers it ([how](docs/reference/proxy.md#proxy-tuning)).
+- **A Telegram bot is added from its token alone.** Paste it, press *Start* on the bot (or write in the group or topic), choose the chat: it gets a test message and the connection is added. The fields by hand are under *Advanced*.
+- **Alerts by mail.** An `smtp` connection with `to` is a notification channel: plain text, over STARTTLS or TLS with the certificate verified.
+- **Alerts to Slack with one address.** A `slack_webhook` connection takes an incoming webhook's URL and nothing else.
+- **Put an item of *Needs attention* aside** until it changes, or for a day, a week or 30 days. It comes back if it gets worse.
+- **Pending updates and restarts of a server.** The *System* tab says which package updates wait (security ones apart where the distribution tells) and whether a restart is needed, on Debian, Ubuntu, Fedora, RHEL, Arch and Alpine, with the command to run.
+- **Network, restarts and deployment durations in Prometheus.** `GET /v2/metrics` now has bytes received and sent and restarts per service, a histogram of deployment durations and how long the last backup took.
+- **Grafana dashboards.** Two provisionable dashboards, for servers and delivery, in `docs/examples/grafana`.
+- **The build cache can be limited, and the disk cleaned up.** `platform.retention.build_cache` keeps the cache under a size; *Clean up* removes unused cache and images Keelson built, never volumes.
+
+### Changed
+- Testing a `telegram`, `slack_webhook` or `smtp` connection sends a message.
+- A notification refused for good (HTTP 4xx, SMTP 5xx) is no longer tried three times.
+- Rolling back a service whose image tag was rebuilt goes back to the image that served, by digest.
+
+### Fixed
+- **New databases were given nightly backups that could only fail.** *New service*, a project made from a repository and the examples wrote backups without a key, and a backup is only kept encrypted. If a database of yours has never been backed up, give its server a key.
+- A database the agent does not create (external, SQLite) no longer stays in *Needs attention* as never deployed.
+- A restore no longer counts as the database's last successful backup in the metrics.
+- The backups form no longer says that backups without a key are stored unencrypted, nor that 7 are kept by default: they fail, and 14 are.
+- *Needs attention* and the search name a connection once (`s3/offsite`, not `s3/s3/offsite`).
+- The example `prometheus.yml` keeps the `job` label of scheduled jobs.
+- The dashboard's image no longer carries its source files and tests.
+
+### Security
+- The live streams of a revoked session now end instead of running until the page is closed.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added

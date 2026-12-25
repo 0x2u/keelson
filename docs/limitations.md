@@ -1,13 +1,13 @@
 # Limitations
 
-Keelson is pre-1.0 and has one maintainer. This page lists what it does not do, what is reserved in the schema but not run, what has not been tested on real servers, and the rough edges that are known.
+Keelson has one maintainer. This page lists what it does not do, what is reserved in the schema but not run, what has not been tested on real servers, and the rough edges that are known. What a release may change is on [Stability](./stability.md).
 
 ## What Keelson does not do
 
 - It manages Docker hosts only. There is no Kubernetes, Nomad or Swarm support, and one agent manages one Docker host.
 - There is no catalogue of one-click applications, and Docker Compose files are not accepted as input.
 - There is one operator. No accounts or roles.
-- Backups, restores and probes are implemented for PostgreSQL only.
+- Databases are PostgreSQL and SQLite; the files of any volume can be backed up too. There is no driver for MySQL, MongoDB or Redis, and copying the files of a running database server is not a backup of it.
 - Build presets exist for Next.js, Node.js, Vite and static sites. Any other stack needs a Dockerfile.
 - Business notifications (a new order, a new review) are the application's job, not Keelson's.
 - The reverse proxy is Caddy. There is no other driver.
@@ -32,8 +32,8 @@ The schema keeps the names of what is planned, so a file written today does not 
 
 ## Implemented in part
 
-- **SQLite databases.** A `database` service of engine `sqlite` is backed up (a consistent copy, encrypted, verified, kept like a PostgreSQL dump), probed and restore-tested, but a restore over the file is not implemented: it answers an error and is done by hand ([Databases](./reference/databases.md#restoring-a-sqlite-file)).
-- **Cloning a database.** `POST /v2/services/{ref}/clone` is in the API table, and this agent answers `unavailable` to it.
+- **SQLite files and volumes.** A `database` service of engine `sqlite` or `volume` is restored over its own files only, with the services that mount them stopped; a scheduled job that starts during the restore is not held back. Only SQLite files inside a volume are copied consistently ([Databases](./reference/databases.md#volumes)).
+- **Cloning a database.** Same server and same engine only; roles and grants are not copied.
 - **SMTP.** An `smtp` connection is a notification channel only with `to`. Mail is plain text, one refused recipient fails the whole delivery, and the only authentication is `PLAIN` or `LOGIN`.
 - **Remote builds (`build.on`) have rules.** They apply to **commits** only: a tag, a digest, a version, a rollback or a promotion goes to the server that runs the service. The builder must hold the same project file as the server that runs the service, and its build variables (scope `build:project/service@env`) in its own secret store; the dashboard needs a deploy secret for both servers. A server that runs a service refuses to build its commits itself when `build.on` names another server, and so does an agent called directly (`409`): without the dashboard's handoff, nothing is built. Pull-request previews of such a service are not handed off and are refused for the same reason. A builder keeps the newest `platform.build_limits.keep_images` images it built, and a build that is cancelled in the dashboard is stopped on the builder, but an image already moved stays on the serving server until pruned. See [Building on another machine](./build-on.md).
 - **Build ceilings are enforced on the builder only.** A build-only deployment (`build.on` naming this server) is checked against `platform.build_limits` before anything is downloaded and refused with the ceiling named. A build of a service that runs on the same server is not checked against them: its author owns the machine.
@@ -85,18 +85,19 @@ Not tested on real servers:
 - A stopped service (`enabled: false`) is not special to what calls it: its scheduled jobs that call it fail like any job whose target is down, and its domains answer `503`. There is no timed stop and no automatic start, and a stopped service is not counted in the availability record as an outage.
 - Tabs that stay open across a switch do not get the previous version's static assets.
 - Past logs are copied when the agent removes a container. The log of one removed by hand (`docker rm`), or that the engine had already rotated away (`run.log`), is not kept. A search looks in one past log at a time.
+- Automatic image updates have run against a test registry and their version lookup against Docker Hub, GHCR and Quay, not on a real server. A promotion deploys by digest: a target service with `on.image_update` stops updating until a tag is deployed there.
 - A deployment of an image without a `HEALTHCHECK` waits the `stable_after` delay (about 10 s) at the switch step.
 - The agent's schema upgrade only goes forward. The database is copied first, and an older agent refuses a newer schema.
 
 ## Databases and backups
 
-- Only PostgreSQL (16 is the version tested).
+- PostgreSQL 16 is the version tested on real servers.
 - S3 is tested against MinIO, not against AWS, R2, Scaleway or Backblaze. An upload above 5 GiB is refused (no multipart upload).
 - Roles and their grants are not part of a dump. A restore over a live database drops table grants and holds locks while it runs.
 - The restore test compares row counts, not content. A dump that needs roles or extensions the target does not have is not checked.
 - The managed PostgreSQL runs one instance per server, has no automatic major upgrade, has a memory cap but no CPU cap, and a managed database writes backups to the same disk by default. Add an S3 destination.
 - Removing a database service from its file does not drop its role and database from the managed instance.
-- Backups do not cover application volumes, host-mounted data, `/etc/keelson`, the dashboard's data (apart from a manual download) or the agent's own database (beyond its daily copies).
+- Backups cover an application volume only when a `database` service of engine `volume` names it. They do not cover host-mounted data, `/etc/keelson`, the dashboard's data (apart from a manual download) or the agent's own database (beyond its daily copies).
 
 ## Alerts and monitoring
 

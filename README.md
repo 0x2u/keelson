@@ -20,11 +20,11 @@ Keelson runs your Docker apps on your own Linux servers. You press **Deploy** or
 
 - **Safe deploys.** Health check first, then a watch period, then automatic rollback.
 - **Push to deploy.** Connect GitHub and every push is built on your server. No registry.
-- **Backups you can trust.** PostgreSQL and SQLite, encrypted, read back, restore-tested.
+- **Backups you can trust.** PostgreSQL, SQLite and volumes, encrypted, read back, restore-tested.
 - **Everything in one dashboard.** Servers, projects, domains, secrets, logs, updates.
 - **Plain files.** A project is one YAML file you can edit by hand.
 
-> Pre-1.0, built by one maintainer. [Status](#status) says what is verified.
+> Built by one maintainer. [Status](#status) says what is verified, [Stability](docs/stability.md) what a release may change.
 
 ## Install
 
@@ -79,7 +79,7 @@ Deploying is the part that works today. The aim is wider: to run a whole infrast
 
 ## Status
 
-Pre-1.0, used on its author's own servers. The agent, the dashboard and the install and update paths have automated tests, including against a real Docker engine. Not yet verified on a real server: Linux distributions other than Debian, certificate renewal by ACME, GitHub Enterprise Server, S3 backups beyond MinIO, previews from a real pull request. [Known limits](docs/limitations.md) has the full list.
+Used on its author's own servers. The agent, the dashboard and the install and update paths have automated tests, including against a real Docker engine. Not yet verified on a real server: Linux distributions other than Debian, certificate renewal by ACME, GitHub Enterprise Server, S3 backups beyond MinIO, previews from a real pull request. [Known limits](docs/limitations.md) has the full list.
 
 ## Documentation
 

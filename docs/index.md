@@ -6,7 +6,7 @@ titleTemplate: Documentation
 hero:
   name: Keelson
   text: Deploy apps to your own servers, with the safety nets of a platform
-  tagline: One command installs the dashboard, one click makes your machine a server, and a deployment that goes bad rolls back by itself. Pre-1.0 software with one maintainer.
+  tagline: One command installs the dashboard, one click makes your machine a server, and a deployment that goes bad rolls back by itself. Open source, with one maintainer.
   image:
     light: /brand/keelson-mark-light.svg
     dark: /brand/keelson-mark-dark.svg

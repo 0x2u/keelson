@@ -24,6 +24,12 @@ How the Operate layer acts on a machine, so that no layer needs a shell:
 - **Read first.** A host check only reports. Every action that changes a host is off until it is turned on for that server, can be gated and windowed, writes an audit entry, and says how it is undone.
 - **No remote terminal.** If a task still needs one, that is a gap to fill with an action, not a feature to add.
 
+## 1.0
+
+The first release with a [compatibility promise](./stability.md): files, API and command line written for it keep working in every 1.x. It closes what kept the *Run* layer from being trusted alone in production: data (volumes backed up, restores and clones without a shell, one backup key per server), updates (images that update themselves, a gate on vulnerable ones), access (credentials rotated and revoked from the dashboard, a password in front of a site) and alerts (Telegram, Slack, mail, items put aside).
+
+Accounts and single sign-on, other databases, log shipping, status pages and other runtimes are for 1.x.
+
 ## Simple first, detailed on request
 
 Every setup has two doors. The first door is one click or one command: Keelson talks to the provider's API, asks for the one approval it needs and fills the fields itself. The second door, folded under *Advanced*, is the manual form for whoever wants to control each field. No flow starts with a form of credentials.
@@ -67,7 +73,7 @@ Done: the Graphite interface (one sidebar for all the navigation, a phone layout
 | Gates | `run.analysis` against a Prometheus-compatible API, canary, soak, rollback |
 | Audit | Local audit trail of the dashboard and of each server |
 | Alerts | Events, Telegram, Slack and mail channels, thresholds, heartbeat, items put aside with an end |
-| Backups | Encrypted PostgreSQL backups, S3, restore tests |
+| Backups | Encrypted backups of PostgreSQL, SQLite and volumes, one key per server, S3, restore tests, restore and clone from the dashboard |
 | Updates | One-click dashboard update (pinned version), agent update by command |
 
 ## 1. Logs and observability
@@ -104,12 +110,12 @@ Gaps today: the audit trail stays on the server; no scanning of certificates as 
 
 ## 3. Updates
 
-Gaps today: updates of images are told, not taken; no watching of the base images of a build; updating an agent is a command; no maintenance windows (`window` is reserved); no report on the host's operating system.
+Gaps today: no watching of the base images of a build; updating an agent is a command; no maintenance windows beyond image updates.
 
 | Item | Detail |
 |---|---|
-| Image update watch | *Shipped*: a new digest for a tag and a later tag of the same form, on the server's *Images* tab, with a notification. Still to do: a policy per service (`patch`, `minor`, `digest`), and show what changed |
-| Automatic updates | Per service policy: notify only, deploy to staging, or deploy to production through the existing canary, metric gate and automatic rollback, inside a maintenance window |
+| Image update watch | *Shipped*: a new digest for a tag and a later tag of the same form, on the server's *Images* tab, with a notification. A policy per service (`digest`, `patch`, `minor`) too. Still to do: show what changed |
+| Automatic updates | *Shipped* for containers run from a registry image: per-service policy, window, minimum age, canary, metric gate and automatic rollback. Still to do: staging first, then production |
 | Security-driven updates | When a scan finds a fixable CVE and a patched image exists, propose or run the update |
 | Source updates | Pull requests that bump the base image or the preset's runtime in a repository |
 | Agent fleet | Update the agents of all servers from the dashboard, one at a time, with a health check and rollback; version skew shown |
@@ -131,11 +137,11 @@ Gaps today: updates of images are told, not taken; no watching of the base image
 
 | Item | Detail |
 |---|---|
-| Databases | MySQL, MariaDB, Redis, MongoDB; multipart S3 upload; backups of volumes and of `/etc/keelson`; database per preview; clone |
+| Databases | MySQL, MariaDB, Redis, MongoDB; multipart S3 upload; backups of `/etc/keelson`; database per preview; clone across servers |
 | Replicas and balancing | `replicas`, health-based balancing, zero-downtime on more than one container |
 | Sources | GitLab, Gitea, Forgejo, polled Git |
 | Runtimes | Kubernetes and Nomad drivers; Docker Compose import |
-| Builds | **Build on another machine (`build.on`), end to end: the dashboard asks the builder to build, the image moves to the serving server, the build runs where its database tunnel and secrets are (first, it blocks migrating projects that build against a database)**; BuildKit, build secrets, cache pruning, enforced build limits |
+| Builds | **Build on another machine (`build.on`), end to end: the dashboard asks the builder to build, the image moves to the serving server, the build runs where its database tunnel and secrets are (first, it blocks migrating projects that build against a database)**; BuildKit, build secrets, enforced build limits (cache pruning is *shipped*) |
 | Proxy | *Shipped*: a password in front of a route, timeouts and upload limits. Still to do: other drivers, TCP routes, OIDC in front of a route |
 
 ## Suggested order
@@ -143,6 +149,6 @@ Gaps today: updates of images are told, not taken; no watching of the base image
 0. *Shipped*: a read-only health page per server (disk, pending operating system updates and reboot-required, SSH and firewall settings, exposed ports, images).
 1. *Shipped*: persistent logs and the proxy RED metrics, because every later feature (SLOs, canary decisions, incident timelines) reads them.
 2. *Shipped*: image scanning, accepting a finding, and the deployment gate. A page of all findings comes next.
-3. Image update watch with notify-only (*shipped*), then automatic updates inside a window using the existing canary and rollback.
+3. Image update watch with notify-only (*shipped*), then automatic updates inside a window using the existing canary and rollback (*shipped*).
 4. Audit trail shipping, roles and single sign-on.
 5. Everything in section 5, driven by demand.
