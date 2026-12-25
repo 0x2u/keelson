@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { StatusDot } from "@/components/ui/badge";
+import type { FleetStatus } from "@/lib/fleet";
 import type { FleetChange } from "@/lib/fleet-cache-core";
 import { Coalescer, changeMatches, type RefreshFilter } from "@/lib/live-refresh-core";
 import type { ProjectDotStatus } from "@/lib/project-dot-core";
@@ -118,11 +119,13 @@ export interface FleetHealth {
   /** By server id. */
   servers: Record<string, ServerDotStatus>;
   projects: ProjectDotStatus[];
+  alarms: FleetStatus["alarms"];
+  operations: FleetStatus["operations"];
   /** False until the first answer. */
   loaded: boolean;
 }
 
-const NO_HEALTH: FleetHealth = { servers: {}, projects: [], loaded: false };
+const NO_HEALTH: FleetHealth = { servers: {}, projects: [], alarms: { critical: 0, warning: 0 }, operations: [], loaded: false };
 
 /**
  * Where each server and project stands (the attention verdict, the worst environment), read from /api/fleet/health when the
@@ -137,8 +140,8 @@ export function useFleetHealth(): FleetHealth {
       try {
         const res = await fetch("/api/fleet/health", { cache: "no-store" });
         if (!res.ok) throw new Error(String(res.status));
-        const body: { servers: ServerDotStatus[]; projects: ProjectDotStatus[] } = await res.json();
-        if (!cancelled) setHealth({ servers: Object.fromEntries(body.servers.map((s) => [s.id, s])), projects: body.projects, loaded: true });
+        const { servers, ...rest }: FleetStatus = await res.json();
+        if (!cancelled) setHealth({ servers: Object.fromEntries(servers.map((s) => [s.id, s])), ...rest, loaded: true });
       } catch {
         if (!cancelled) setHealth(NO_HEALTH);
       }

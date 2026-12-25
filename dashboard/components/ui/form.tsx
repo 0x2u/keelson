@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, ChevronDownIcon, KeyRoundIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, KeyRoundIcon, MinusIcon } from "lucide-react";
 import { Checkbox as CheckboxPrimitive, Select as SelectPrimitive, Switch as SwitchPrimitive } from "radix-ui";
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -287,7 +287,7 @@ export function Checkbox({ className, ...props }: ComponentProps<typeof Checkbox
       {...props}
     >
       <CheckboxPrimitive.Indicator>
-        <CheckIcon className="size-3 text-on-accent" strokeWidth={3} />
+        {props.checked === "indeterminate" ? <MinusIcon className="size-3 text-on-accent" strokeWidth={3} /> : <CheckIcon className="size-3 text-on-accent" strokeWidth={3} />}
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );

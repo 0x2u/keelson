@@ -34,8 +34,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             authenticator={totpEnabled(account.id)}
             stepUp={stepUpEnabled()}
           />
-          <div className="lg:pl-66">
-            <main id="main" className="mx-auto w-full max-w-[1240px] px-4 pt-5 pb-24 md:px-8 lg:pt-7 lg:pb-16">
+          <div className="lg:pl-56">
+            {/* The console is edge to edge; the other pages have a margin, and stop where a line gets too long to follow. */}
+            <main id="main" className="w-full px-4 pb-24 has-[[data-console]]:p-0! max-lg:has-[[data-console]]:pb-14! md:px-6 lg:pb-14 [&>*:not([data-slot=page-header],[data-console])]:max-w-[1440px]">
               {children}
             </main>
           </div>

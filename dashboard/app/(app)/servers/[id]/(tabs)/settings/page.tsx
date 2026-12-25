@@ -136,7 +136,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ id: s
         )}
       </div>
       <aside className="min-w-0">
-        <Card className="shadow-[0_0_0_1px_color-mix(in_oklab,var(--danger)_35%,transparent)] lg:sticky lg:top-9">
+        <Card className="shadow-[0_0_0_1px_color-mix(in_oklab,var(--danger)_35%,transparent)] lg:sticky lg:top-20">
           <CardHeader title="Danger zone" description={`Remove ${server.name} from the dashboard.`} />
           <CardBody className="grid gap-4">
             <p className="text-[13px] leading-5 text-muted">

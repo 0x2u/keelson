@@ -9,6 +9,7 @@ import { useFleetHealth, type FleetHealth } from "@/components/kit/live";
 import { SETTINGS_ICONS } from "@/components/settings/icons";
 import { AccountMenu } from "@/components/shell/account";
 import { LiveIndicator } from "@/components/shell/live-indicator";
+import { StatusLine } from "@/components/shell/status-line";
 import { Notifications } from "@/components/shell/notifications";
 import { usePalette } from "@/components/shell/palette";
 import { useScopeState, type TabBadges } from "@/components/shell/scope";
@@ -74,8 +75,8 @@ const PAGES = FLEET_TABS.filter((t) => !["/projects", "/servers", "/settings"].i
 type Page = TabLink & { group?: string };
 type Entry = { key: string; label: string; href: string; tone: Tone; hint: string };
 
-const ROW = "relative flex h-8 w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset";
-const rowTone = (on: boolean) => (on ? "bg-raised-strong font-medium text-fg" : "text-muted hover:bg-raised hover:text-fg");
+const ROW = "relative flex h-7 w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset";
+const rowTone = (on: boolean) => (on ? "bg-raised-strong font-medium text-fg shadow-[inset_2px_0_0_var(--fg)]" : "text-muted hover:bg-raised hover:text-fg");
 
 /**
  * The navigation, a column at the left of every page. It follows where you are: the pages of the fleet with its projects and
@@ -106,21 +107,23 @@ export function Sidebar({ servers, version, update, authenticator, stepUp }: Sid
       <aside
         aria-label="Navigation"
         className={cn(
-          "z-40 flex bg-canvas",
+          "z-40 flex bg-chassis",
           "sticky top-0 flex-wrap items-center gap-x-2 px-4 pt-2 max-lg:shadow-[0_1px_0_var(--line)]",
           pages.length === 0 && "max-lg:pb-2",
-          "lg:fixed lg:inset-y-0 lg:left-0 lg:w-66 lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-0 lg:border-r lg:p-3",
+          "lg:fixed lg:top-0 lg:bottom-7 lg:left-0 lg:w-56 lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-0 lg:border-r lg:p-2.5",
         )}
       >
         <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 lg:flex-none lg:pl-2">
-          <Link href="/" aria-label="Keelson, overview" className="flex min-w-0 items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent">
+          <Link href="/" aria-label="Keelson, console" className="flex min-w-0 items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent">
             <KeelsonMark className="size-4.5" />
             <span className="truncate text-sm font-semibold text-fg">
               <span className="lg:hidden">{here}</span>
               <span className="max-lg:hidden">Keelson</span>
             </span>
           </Link>
-          <LiveIndicator />
+          <div className="lg:hidden">
+            <LiveIndicator />
+          </div>
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
             <button type="button" onClick={palette.open} aria-label="Search" className="flex size-8 items-center justify-center rounded-md text-muted outline-none hover:bg-raised hover:text-fg focus-visible:ring-2 focus-visible:ring-accent lg:hidden">
               <SearchIcon className="size-4" aria-hidden />
@@ -141,7 +144,7 @@ export function Sidebar({ servers, version, update, authenticator, stepUp }: Sid
           className="mt-3 hidden h-8.5 shrink-0 items-center gap-2 rounded-md bg-surface px-2 text-[13px] text-faint shadow-[inset_0_0_0_1px_var(--line)] transition-shadow outline-none hover:shadow-[inset_0_0_0_1px_var(--line-strong)] focus-visible:ring-2 focus-visible:ring-accent lg:flex"
         >
           <SearchIcon className="size-3.5" aria-hidden />
-          <span>Search</span>
+          <span>Go to or do</span>
           <Kbd className="ml-auto">⌘K</Kbd>
         </button>
 
@@ -164,7 +167,7 @@ export function Sidebar({ servers, version, update, authenticator, stepUp }: Sid
             <>
               <Link href={may("/") ? "/" : "/projects"} className={cn(ROW, "text-muted hover:bg-raised hover:text-fg")}>
                 <ArrowLeftIcon className="size-4 shrink-0 text-faint" aria-hidden />
-                {may("/") ? "Overview" : "Projects"}
+                {may("/") ? "Console" : "Projects"}
               </Link>
               <div className="mt-2 mb-3">
                 {scope.kind === "project" && !inSettings ? (
@@ -187,6 +190,7 @@ export function Sidebar({ servers, version, update, authenticator, stepUp }: Sid
           <AccountMenu version={version} update={update} openShortcuts={palette.openShortcuts} />
         </div>
       </aside>
+      <StatusLine health={health} openPalette={palette.open} openShortcuts={palette.openShortcuts} />
       <BottomBar active={scope.kind === "project" ? "/projects" : scope.kind === "server" ? "/servers" : fleet} />
     </>
   );
@@ -227,7 +231,7 @@ function Group({ title, href, on, add, items, loading = false, empty }: { title:
         {loading && shown.length === 0 && [0, 1, 2].map((i) => <li key={i} aria-hidden className="skeleton mx-2 my-2.5 h-3" />)}
         {shown.map((m) => (
           <li key={m.key}>
-            <Link href={m.href} className={cn(ROW, "h-7", rowTone(false))}>
+            <Link href={m.href} className={cn(ROW, rowTone(false))}>
               <span className="min-w-0 flex-1 truncate">{m.label}</span>
               <Dot tone={m.tone} hint={m.hint} />
             </Link>
@@ -235,14 +239,14 @@ function Group({ title, href, on, add, items, loading = false, empty }: { title:
         ))}
         {empty && add && (
           <li>
-            <Link href={add.href} className={cn(ROW, "h-7 text-accent-text hover:bg-raised")}>
+            <Link href={add.href} className={cn(ROW, "text-accent-text hover:bg-raised")}>
               {add.label}
             </Link>
           </li>
         )}
         {hidden > 0 && (
           <li>
-            <Link href={href} className={cn(ROW, "h-7 text-faint hover:bg-raised hover:text-fg")}>
+            <Link href={href} className={cn(ROW, "text-faint hover:bg-raised hover:text-fg")}>
               {hidden} more
             </Link>
           </li>
@@ -257,7 +261,7 @@ function Switcher({ name, icon, items, current, all, add }: { name: string; icon
   return (
     <Menu>
       <MenuTrigger asChild>
-        <button type="button" aria-label={`${name}, switch`} className={cn(ROW, "h-9 bg-surface font-medium text-fg shadow-[inset_0_0_0_1px_var(--line)] hover:shadow-[inset_0_0_0_1px_var(--line-strong)]")}>
+        <button type="button" aria-label={`${name}, switch`} className={cn(ROW, "h-8 bg-surface font-medium text-fg shadow-[inset_0_0_0_1px_var(--line)] hover:shadow-[inset_0_0_0_1px_var(--line-strong)]")}>
           <span className="flex size-4.5 shrink-0 items-center justify-center">{icon}</span>
           <span className="min-w-0 flex-1 truncate text-left">{name}</span>
           <ChevronsUpDownIcon className="size-3.5 shrink-0 text-faint" aria-hidden />
@@ -311,7 +315,7 @@ function ScopePages({ pages, label }: { pages: readonly Page[]; label: string })
 function BottomBar({ active }: { active: string | null }) {
   const access = useAccess();
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex border-t bg-canvas pb-[env(safe-area-inset-bottom)] lg:hidden">
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex border-t bg-chassis pb-[env(safe-area-inset-bottom)] lg:hidden">
       {FLEET_TABS.filter((t) => reachable(access, t.href)).map((t) => {
         const Icon = FLEET_ICONS[t.href];
         const on = t.href === active;

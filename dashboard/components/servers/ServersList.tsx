@@ -1,7 +1,7 @@
 import { PlusIcon } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { Allowed } from "@/components/kit/access";
+import { levelsOf } from "@/components/console/pane";
 import { ServerStatusBadge } from "@/components/kit/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,6 @@ import { EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
 import { RowLink, Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/time";
-import { formatBytes } from "@/lib/format";
 import { serverHref } from "@/lib/nav-core";
 import type { ServerRow } from "@/lib/servers-view-core";
 
@@ -20,12 +19,14 @@ function CantTell() {
   return <span className="text-faint">Can&apos;t tell</span>;
 }
 
-/** One measure of the machine: the figure and a bar in the tone of the level; the detail on hover. */
-function Gauge({ label, value, detail, ratio, tone }: { label: string; value: ReactNode; detail: string; ratio: number; tone: ServerRow["verdict"]["tone"] }) {
+/** One level of the machine: a bar with a mark where normal ends, and the figure; the detail on hover. */
+function Gauge({ row, id }: { row: ServerRow; id: "load" | "memory" | "disk" }) {
+  const level = levelsOf(row).find((l) => l.id === id);
+  if (!level) return <CantTell />;
   return (
-    <div className="flex items-center gap-2.5" title={detail}>
-      <Meter value={Math.round(ratio * 100)} tone={tone} size="sm" label={`${label}: ${detail}`} className="w-14 shrink-0" />
-      <span className="text-muted tabular">{value}</span>
+    <div className="flex items-center gap-2.5" title={level.detail}>
+      <Meter value={Math.round(level.percent)} tone={level.tone} limit={level.limit} size="sm" label={`${level.label}: ${level.detail}`} className="w-14 shrink-0" />
+      <span className="text-muted tabular">{level.figure}</span>
     </div>
   );
 }
@@ -70,8 +71,6 @@ function AgentVersion({ row }: { row: ServerRow }) {
 }
 
 function Row({ row }: { row: ServerRow }) {
-  const { disk, memory, load } = row;
-  const diskUsed = disk ? disk.total - disk.free : 0;
   return (
     <TR data-server={row.id}>
       <TD className="max-w-64">
@@ -87,9 +86,9 @@ function Row({ row }: { row: ServerRow }) {
         <ServerStatusBadge reach={row.reach} machine={row.machine} attention={row.reach === "up" ? row.verdict : undefined} />
         <StateLine row={row} />
       </TD>
-      <TD className="max-lg:hidden">{load ? <Gauge label="Load" value={load.one.toFixed(2)} detail={`${load.one.toFixed(2)} on ${load.cpus} CPU${load.cpus === 1 ? "" : "s"}`} ratio={Math.min(1, load.perCpu / 2)} tone={load.tone} /> : <CantTell />}</TD>
-      <TD className="max-sm:hidden">{memory ? <Gauge label="Memory" value={`${memory.percent}%`} detail={`${formatBytes(memory.used)} of ${formatBytes(memory.total)}`} ratio={memory.percent / 100} tone={memory.tone} /> : <CantTell />}</TD>
-      <TD className="max-sm:hidden">{disk ? <Gauge label="Disk" value={`${Math.round((diskUsed / Math.max(1, disk.total)) * 100)}%`} detail={`${formatBytes(disk.free)} free of ${formatBytes(disk.total)}`} ratio={diskUsed / Math.max(1, disk.total)} tone={disk.tone} /> : <CantTell />}</TD>
+      <TD className="max-lg:hidden"><Gauge row={row} id="load" /></TD>
+      <TD className="max-sm:hidden"><Gauge row={row} id="memory" /></TD>
+      <TD className="max-sm:hidden"><Gauge row={row} id="disk" /></TD>
       <TD className="text-muted tabular max-md:hidden" data-services>
         {row.machine ? <span className="text-faint">–</span> : row.services === undefined ? <CantTell /> : row.services}
       </TD>

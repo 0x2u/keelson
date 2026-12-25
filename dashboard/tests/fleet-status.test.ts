@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
-import { NOW, project, service, snapshot } from "./fixtures";
+import { deployment, NOW, project, service, snapshot } from "./fixtures";
 
 const dir = mkdtempSync(path.join(tmpdir(), "keelson-fleet-status-"));
 process.env.KEELSON_DASHBOARD_DATA_DIR = dir;
@@ -32,6 +32,8 @@ describe("what the sidebar's dots show", () => {
         { name: "blog", tone: "danger", label: "Down" },
         { name: "shop", tone: "success", label: "Live" },
       ],
+      alarms: { critical: 1, warning: 0 },
+      operations: [],
     });
   });
 
@@ -54,8 +56,13 @@ describe("what the sidebar's dots show", () => {
     expect(status.projects[0]).toEqual({ name: "shop", tone: "muted", label: "Status unknown" });
   });
 
+  it("says what is under way, in a line that opens it", async () => {
+    snapshots = [snapshot({ deployments: [deployment({ id: "d7", status: "running", finished_at: undefined }), deployment({ id: "d6" })] })];
+    expect((await fleetStatus(NOW)).operations).toMatchObject([{ text: "Deploying shop/web", server: "vps-1", href: expect.stringContaining("/deployments/d7") }]);
+  });
+
   it("is empty for a fleet without servers", async () => {
     snapshots = [];
-    expect(await fleetStatus(NOW)).toEqual({ servers: [], projects: [] });
+    expect(await fleetStatus(NOW)).toEqual({ servers: [], projects: [], alarms: { critical: 0, warning: 0 }, operations: [] });
   });
 });

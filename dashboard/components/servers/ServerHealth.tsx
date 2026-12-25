@@ -79,7 +79,7 @@ export function ResourcesSection({ snapshot, history }: { snapshot: Pick<ServerS
               ? `${formatBytes(memUsed)} of ${formatBytes(host.memory.total)}, ${formatBytes(host.memory.available)} available${host.memory.swap_total > 0 ? `, swap ${formatBytes(swapUsed)} of ${formatBytes(host.memory.swap_total)}` : ""}`
               : "Not available"
           }
-          chart={chart(memSeries, memT, "Memory used", 100) ?? (host.memory ? <div className="px-4 pb-4"><Meter value={pct(memUsed, host.memory.total)} tone={memT} label="Memory used" /></div> : undefined)}
+          chart={chart(memSeries, memT, "Memory used", 100) ?? (host.memory ? <div className="px-4 pb-4"><Meter value={pct(memUsed, host.memory.total)} tone={memT} limit={85} label="Memory used" /></div> : undefined)}
         />
         <Stat
           label="Disk"
@@ -95,7 +95,7 @@ export function ResourcesSection({ snapshot, history }: { snapshot: Pick<ServerS
               "Not available"
             )
           }
-          chart={chart(diskSeries, diskT, "Disk used", 100) ?? (host.disk ? <div className="px-4 pb-4"><Meter value={pct(diskUsed, host.disk.total)} tone={diskT} label="Disk used" /></div> : undefined)}
+          chart={chart(diskSeries, diskT, "Disk used", 100) ?? (host.disk ? <div className="px-4 pb-4"><Meter value={pct(diskUsed, host.disk.total)} tone={diskT} limit={85} label="Disk used" /></div> : undefined)}
         />
         <Stat
           label="Engine"

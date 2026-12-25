@@ -27,11 +27,11 @@ import {
 } from "@/lib/nav-core";
 
 describe("the fleet tabs", () => {
-  it("lists Overview, Projects, Servers, Environments, Activity, Delivery and Settings", () => {
-    expect(FLEET_TABS.map((n) => n.label)).toEqual(["Overview", "Projects", "Servers", "Environments", "Activity", "Delivery", "Settings"]);
+  it("lists Console, Projects, Servers, Environments, Activity, Delivery and Settings", () => {
+    expect(FLEET_TABS.map((n) => n.label)).toEqual(["Console", "Projects", "Servers", "Environments", "Activity", "Delivery", "Settings"]);
   });
 
-  it("lights Overview only on its own page, and a tab for every route nested under it", () => {
+  it("lights Console only on its own page, and a tab for every route nested under it", () => {
     expect(activeFleetTab("/")).toBe("/");
     expect(activeFleetTab("/nope")).toBeNull();
     expect(activeFleetTab("/projects/new")).toBe("/projects");

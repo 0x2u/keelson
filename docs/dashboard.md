@@ -4,30 +4,35 @@ The dashboard is a web application (Next.js, React, TypeScript) to control and o
 
 ## Layout
 
-All the navigation is in the sidebar, and it follows where you are. At the top: the Keelson mark (back to the Overview), an indicator that says whether the pages follow the servers live (*Live*, *Reconnecting…*, or *Stale since* a time), when `KEELSON_STEP_UP=on` a padlock that unlocks sensitive changes, the notifications, and the search box, which opens the command palette.
+All the navigation is in the sidebar, and it follows where you are. At the top: the Keelson mark (back to the Console), when `KEELSON_STEP_UP=on` a padlock that unlocks sensitive changes, the notifications, and the search box, which opens the command palette.
 
-On the pages of the fleet (Overview, Environments, Activity, Delivery) it lists your projects and your servers, with a dot for the ones that are not fine; *Projects* and *Servers* open the page of all of them, and the `+` beside each adds one. Inside a project, a server or the settings it shows the pages of that one thing instead: *Overview* goes back, and the name at the top switches to another project or server. At the bottom are the settings and the account menu (theme, appearance, shortcuts, the documentation, the dashboard's version with *Update available* when a newer release is known, sign out).
+On the pages of the fleet (Console, Environments, Activity, Delivery) it lists your projects and your servers, with a dot for the ones that are not fine; *Projects* and *Servers* open the page of all of them, and the `+` beside each adds one. Inside a project, a server or the settings it shows the pages of that one thing instead: *Console* goes back, and the name at the top switches to another project or server. At the bottom are the settings and the account menu (theme, appearance, shortcuts, the documentation, the dashboard's version with *Update available* when a newer release is known, sign out).
+
+The line at the foot of every page says whether the pages follow the servers (*Live*, *Reconnecting…*, or *Stale since* a time), how many servers answer, the alarms, and what is under way with a link to it.
 
 On a phone the sidebar becomes a bar at the top, with the pages of the project or the server you are in as tabs under it, and a bar at the bottom for the pages of the fleet.
 
-- `Ctrl+K` or `⌘K` opens the command palette. It jumps to any page, project (and each of its tabs), service, environment, server, connection, host or deployment waiting for approval. It also opens the dialog of an action (deploy, roll back, promote) with the service already chosen, but never acts by itself.
-- `g` then `h`, `p`, `e`, `s`, `a` or `c` goes to the Overview, Projects, Environments, Servers, Activity or Connections. `?` lists the shortcuts.
+- `Ctrl+K` or `⌘K` opens the command palette. It jumps to any page, project (and each of its tabs), service, environment, server, connection, host or deployment waiting for approval. It also opens the dialog of an action (deploy, roll back, promote, restart, stop) with the service already chosen, but never acts by itself.
+- `g` then `h`, `p`, `e`, `s`, `a` or `c` goes to the Console, Projects, Environments, Servers, Activity or Connections. `?` lists the shortcuts.
 - *Settings, Appearance* has the theme: the system's by default, light or dark. It is kept in your browser.
 
 The pages refresh themselves when a server reports a change. A server that does not answer is said so where its data would be (*Not answering*, *Can't tell*), never shown as an empty list.
 
-## Home
+## Console
 
-The Overview. Under its title, how the fleet is in one line (*Everything is fine*, or how many things need attention) with the number of projects and servers.
+The first page is where the fleet is run from: pick a service, press what it should do, and see the effect in the same place. Nothing on it leaves the page.
 
-- **Needs attention**: what is not fine, most urgent first, with why and the page to act from: services, deployments, approvals, connections, the proxy, a certificate between the dashboard and a server that ends within 60 days, the machine's resources and what its own checks found (see *System* below). It is not there when everything is fine. The bell at the end of a line puts it aside: until it changes (it happens again, or it ended and comes back), or for a day, a week or 30 days. It then counts nowhere, in that line, on the server or in the sidebar, and is in the *put aside* fold of the same card, with *Show again*. One that gets worse shows again at once. This only quiets the dashboard: the alerts of the agents go on ([Notifications](./reference/notifications.md) chooses those), and the page of the thing itself still says what is wrong.
-- **Last 24 hours**: five figures with their hours: requests, server errors (5xx), p95, deployments and services live (with several proxies, the p95 is the slowest one's). A server whose proxy keeps no access log is named instead of being counted as quiet.
-- **Projects**: a line each: its state, its environments, its last deployment and its server, the ones that need a look first. Beside them, **Recent activity** has the last deployments and failed job runs of the day.
-- **Servers**: a line each: its state, its load, memory and disk, how many services it runs and the version of its agent.
+- **The board** has every service, a line each, under its server (or its project, with *By project*): its environment, its state, the version it serves and when it changed. The line of a server has its load, memory and disk, each with a mark where normal ends. The lines never move when a state changes; what is not fine is marked at the edge of its line. *Needs a look*, *Under way* and *Stopped* show only those, and the filter takes any word of a name, a host, a server or a version.
+- **The panel**, at the right, is the one that is picked: its state and why, **its controls** (deploy, roll back, promote, restart, stop or start; run now or back up now for a job or a database), each with what it will do or the reason it cannot, the deployment that is under way with its steps and *Cancel*, *Approve* or *Reject*, the facts, and its log, live. Every control asks before it acts, as it does on the service's page. A server has its levels, its alarms and the way to its containers, images, databases, jobs, proxy and system.
+- **Several at once.** Tick the services, or a whole server, and restart, start or stop them together: one after the other, with what each one answered.
+- **Alarms**, under the board: what is not fine, most urgent first, with why: services, deployments, approvals, connections, the proxy, a certificate between the dashboard and a server that ends within 60 days, the machine's resources and what its own checks found (see *System* below). A line picks the service it is about. The bell at the end of a line puts it aside: until it changes (it happens again, or it ended and comes back), or for a day, a week or 30 days. It then counts nowhere, on the console, on the server or in the sidebar, and is in the *put aside* fold of the same list, with *Show again*. One that gets worse shows again at once. This only quiets the dashboard: the alerts of the agents go on ([Notifications](./reference/notifications.md) chooses those), and the page of the thing itself still says what is wrong.
+- **Operations**, beside the alarms: the deployments, job runs and backups under way, then the ones that ended over the last day.
 
-*New project* is in the header. The traffic of an application is on the *Metrics* tab of its service. A new installation gets a checklist of first steps instead.
+It works from the keyboard: `j` and `k` (or the arrows) go through the lines, `/` filters, `x` ticks, `o` opens the page of what is picked, and `d`, `l`, `b`, `p`, `r` and `s` press deploy, deploy the latest commit, roll back, promote, restart, and stop or start. The address follows what is picked, so it can be sent to somebody.
 
-![The Overview: what needs attention, the last 24 hours in five figures, the projects beside the recent activity.](./images/home.webp)
+*New project* is at the top. The figures of the day (requests, errors, response time, deployments) are on *Delivery*, and those of one service on its *Metrics* tab. A new installation gets a checklist of first steps instead.
+
+![The console: every service by server, the controls and the log of the one that is down, the alarms.](./images/home.webp)
 
 ## Projects
 

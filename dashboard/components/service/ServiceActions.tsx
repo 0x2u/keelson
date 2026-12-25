@@ -1,7 +1,7 @@
 "use client";
 
 import { EllipsisIcon, GitBranchIcon, PlayIcon, RotateCwIcon, SquareIcon, type LucideIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { recentCommitsAction } from "@/app/commit-actions";
 import { deployAction, deployLatestAction, rollbackAction } from "@/app/deployment-actions";
@@ -114,34 +114,22 @@ function DeployDialog({ serverId, service, recent, builds, note, open, onOpenCha
   );
 }
 
-/** A line under a menu item: what it changes, or why it cannot be used now. */
-function MenuEntry({ action, icon: Icon, effect, tone, onSelect }: { action: ServiceAction; icon: LucideIcon; effect: string; tone?: "danger"; onSelect: () => void }) {
-  return (
-    <MenuItem disabled={!action.enabled} onSelect={onSelect} data-action={action.id} tone={action.enabled ? tone : undefined} className="items-start py-2">
-      <Icon className="mt-0.5" />
-      <span className="grid min-w-0 gap-0.5">
-        <span className="font-medium">{action.label}</span>
-        <span className="text-xs leading-4 whitespace-normal text-muted">{action.enabled ? effect : (action.note ?? "Not available")}</span>
-      </span>
-    </MenuItem>
-  );
+/** One thing that can be done to a service now: its name, what it changes, or why it cannot be used. */
+export interface Control {
+  id: ServiceActionId | "latest";
+  label: string;
+  icon: LucideIcon;
+  /** What it changes, in a line. */
+  effect: string;
+  enabled: boolean;
+  /** Why it is off, or what to know before using it. */
+  note?: string;
+  tone?: "danger";
+  /** Opens the dialog that asks; Start alone starts at once. */
+  press: () => void;
 }
 
-/**
- * The actions of a service: deploy (the primary), and in the menu roll back, promote, then the container's start, restart and
- * stop. What cannot be done now is disabled with its reason. `?deploy=1`, `?rollback=1` and `?promote=1` (the palette's links)
- * open the dialog already, and only open it: the operator confirms.
- */
-export function ServiceActions({
-  serverId,
-  service,
-  actions,
-  recent,
-  builds = false,
-  targets,
-  intent,
-  latest,
-}: {
+export interface ServiceControlsProps {
   serverId: string;
   service: ActionService;
   actions: ServiceAction[];
@@ -152,19 +140,92 @@ export function ServiceActions({
   intent: ActionIntent;
   /** The offer to deploy the newest commit of the project's branch, with the sentence that says why a push does not; absent when it does not apply. */
   latest?: (LatestDeploy & { note: string }) | null;
-}) {
+}
+
+/** A line under a menu item: what it changes, or why it cannot be used now. */
+function MenuEntry({ control: c }: { control: Control }) {
+  return (
+    <MenuItem disabled={!c.enabled} onSelect={c.press} data-action={c.id} tone={c.enabled ? c.tone : undefined} className="items-start py-2">
+      <c.icon className="mt-0.5" />
+      <span className="grid min-w-0 gap-0.5">
+        <span className="font-medium">{c.label}</span>
+        <span className="text-xs leading-4 whitespace-normal text-muted">{c.enabled ? c.effect : (c.note ?? "Not available")}</span>
+      </span>
+    </MenuItem>
+  );
+}
+
+const MOVEMENTS: Partial<Record<Control["id"], true>> = { start: true, restart: true, stop: true };
+
+/**
+ * The actions of a service: deploy (the primary), and in the menu roll back, promote, then the container's start, restart and
+ * stop. What cannot be done now is disabled with its reason.
+ */
+export function ServiceActions(props: ServiceControlsProps) {
+  const { controls, dialogs, pending } = useServiceControls(props);
+  const latest = controls.find((c) => c.id === "latest");
+  const deploy = controls.find((c) => c.id === "deploy");
+  const more = controls.filter((c) => c.id !== "latest" && c.id !== "deploy");
+  const movements = more.filter((c) => MOVEMENTS[c.id]);
+
+  const deployButton = (
+    <Button variant="primary" disabled={!deploy?.enabled} onClick={deploy?.press} data-action="deploy">
+      <ICONS.deploy />
+      Deploy
+    </Button>
+  );
+
+  return (
+    <>
+      <div className="flex items-center gap-2" role="group" aria-label={`Actions of ${props.service.service}`}>
+        {latest && (
+          <Button variant="secondary" onClick={latest.press} data-action="deploy-latest">
+            <GitBranchIcon />
+            {latest.label}
+          </Button>
+        )}
+        {deploy && (deploy.enabled ? deployButton : <DisabledWithReason reason={deploy.note ?? "Not available"}>{deployButton}</DisabledWithReason>)}
+        <Menu>
+          <MenuTrigger asChild>
+            <Button variant="secondary" size="icon" aria-label="More actions" data-action="more" disabled={pending}>
+              <EllipsisIcon />
+            </Button>
+          </MenuTrigger>
+          <MenuContent className="w-72">
+            {more.filter((c) => !MOVEMENTS[c.id]).map((c) => (
+              <MenuEntry key={c.id} control={c} />
+            ))}
+            {movements.length > 0 && <MenuSeparator />}
+            {movements.map((c) => (
+              <MenuEntry key={c.id} control={c} />
+            ))}
+          </MenuContent>
+        </Menu>
+      </div>
+      {dialogs}
+    </>
+  );
+}
+
+/**
+ * What can be done to a service now, each with what it changes or why it is off, and the dialogs they open (to render once).
+ * The menu of a service's page and the keys of the console are drawn from it, so they cannot differ. `?deploy=1`,
+ * `?rollback=1`, `?promote=1`, `?restart=1` and `?stop=1` (the palette's links) open the dialog already, and only open it: the
+ * operator confirms.
+ */
+export function useServiceControls({ serverId, service, actions, recent, builds = false, targets, intent, latest }: ServiceControlsProps): { controls: Control[]; dialogs: ReactNode; pending: boolean } {
   const [deployOpen, setDeployOpen] = useIntentDialog(intent.deploy, "deploy");
   const [rollbackOpen, setRollbackOpen] = useIntentDialog(intent.rollback, "rollback");
   const [promoteOpen, setPromoteOpen] = useIntentDialog(intent.promote, "promote");
-  const [confirming, setConfirming] = useState<"stop" | "restart" | "latest" | null>(null);
+  const [restartOpen, setRestartOpen] = useIntentDialog(intent.restart, "restart");
+  const [stopOpen, setStopOpen] = useIntentDialog(intent.stop, "stop");
+  const [latestOpen, setLatestOpen] = useState(false);
   const op = useOpAction();
   const start = useOpAction();
   const openOutcome = useOpenOutcome();
   const by = (id: ServiceActionId) => actions.find((a) => a.id === id);
   const deploy = by("deploy");
   const rollback = by("rollback");
-  const promote = by("promote");
-  const movements = (["start", "restart", "stop"] as const).map(by).filter((a): a is ServiceAction => a !== undefined);
   const from = service.version ? shortRef(service.version) : undefined;
 
   // Start has no dialog: its refusal is told in a toast (with Unlock for a step-up refusal).
@@ -176,58 +237,41 @@ export function ServiceActions({
     ctl.run(
       () => serviceAction(serverId, service, action),
       () => {
-        setConfirming(null);
+        if (action === "restart") setRestartOpen(false);
+        if (action === "stop") setStopOpen(false);
         toast.success(`${service.service} ${DONE[action]}`);
       },
     );
   }
 
-  const deployButton = (
-    <Button variant="primary" disabled={!deploy?.enabled} onClick={() => setDeployOpen(true)} data-action="deploy">
-      <ICONS.deploy />
-      Deploy
-    </Button>
-  );
+  const close = (set: (open: boolean) => void) => (next: boolean) => {
+    if (next) return;
+    set(false);
+    op.clear();
+  };
 
-  return (
+  const LOOK: Record<ServiceActionId, Pick<Control, "icon" | "effect" | "tone" | "press">> = {
+    deploy: { icon: ICONS.deploy, effect: builds ? "A commit or a version, checked before it serves." : "A version, checked before it serves.", press: () => setDeployOpen(true) },
+    rollback: { icon: ICONS.rollback, effect: `Back to ${service.previous_version ? shortRef(service.previous_version) : "the version before"}, as a new deployment.`, press: () => setRollbackOpen(true) },
+    promote: { icon: ICONS.promote, effect: `${from ?? "What serves"} to another environment, as it is.`, press: () => setPromoteOpen(true) },
+    start: { icon: PlayIcon, effect: `Starts the container in ${service.env}.`, press: () => move("start", start) },
+    restart: { icon: RotateCwIcon, effect: "Stops and starts it: a few seconds down.", press: () => setRestartOpen(true) },
+    stop: { icon: SquareIcon, effect: "Its routes answer 503 until it is started.", tone: "danger", press: () => setStopOpen(true) },
+  };
+  const controls: Control[] = [
+    ...(latest && deploy?.enabled ? [{ id: "latest" as const, label: latest.label, icon: GitBranchIcon, effect: "Builds the newest commit and puts it in service.", enabled: true, press: () => setLatestOpen(true) }] : []),
+    ...(["deploy", "rollback", "promote", "start", "restart", "stop"] as const).flatMap((id) => {
+      const a = by(id);
+      return a ? [{ id, label: a.label, enabled: a.enabled, ...(a.note ? { note: a.note } : {}), ...LOOK[id] }] : [];
+    }),
+  ];
+
+  const dialogs = (
     <>
-      <div className="flex items-center gap-2" role="group" aria-label={`Actions of ${service.service}`}>
-        {latest && deploy?.enabled && (
-          <Button variant="secondary" onClick={() => setConfirming("latest")} data-action="deploy-latest">
-            <GitBranchIcon />
-            {latest.label}
-          </Button>
-        )}
-        {deploy && (deploy.enabled ? deployButton : <DisabledWithReason reason={deploy.note ?? "Not available"}>{deployButton}</DisabledWithReason>)}
-        <Menu>
-          <MenuTrigger asChild>
-            <Button variant="secondary" size="icon" aria-label="More actions" data-action="more" disabled={start.pending}>
-              <EllipsisIcon />
-            </Button>
-          </MenuTrigger>
-          <MenuContent className="w-72">
-            {rollback && <MenuEntry action={rollback} icon={ICONS.rollback} effect={`Back to ${service.previous_version ? shortRef(service.previous_version) : "the version before"}, as a new deployment.`} onSelect={() => setRollbackOpen(true)} />}
-            {promote && <MenuEntry action={promote} icon={ICONS.promote} effect={`${from ?? "What serves"} to another environment, as it is.`} onSelect={() => setPromoteOpen(true)} />}
-            {movements.length > 0 && <MenuSeparator />}
-            {movements.map((a) =>
-              a.id === "start" ? (
-                <MenuEntry key={a.id} action={a} icon={PlayIcon} effect={`Starts the container in ${service.env}.`} onSelect={() => move("start", start)} />
-              ) : a.id === "restart" ? (
-                <MenuEntry key={a.id} action={a} icon={RotateCwIcon} effect="Stops and starts it: a few seconds down." onSelect={() => setConfirming("restart")} />
-              ) : (
-                <MenuEntry key={a.id} action={a} icon={SquareIcon} tone="danger" effect="Its routes answer 503 until it is started." onSelect={() => setConfirming("stop")} />
-              ),
-            )}
-          </MenuContent>
-        </Menu>
-      </div>
       {deployOpen && <DeployDialog serverId={serverId} service={service} recent={recent} builds={builds} note={deploy?.note} open={deployOpen} onOpenChange={setDeployOpen} />}
       <ConfirmDialog
         open={rollbackOpen}
-        onOpenChange={(next) => {
-          setRollbackOpen(next);
-          if (!next) op.clear();
-        }}
+        onOpenChange={close(setRollbackOpen)}
         title={`Roll back ${service.service}?`}
         description={`${service.service} goes back from ${from ?? "its current version"} to ${service.previous_version ? shortRef(service.previous_version) : "the version before"} in ${service.env}, as a new deployment you can follow.`}
         confirmLabel="Roll back"
@@ -251,13 +295,8 @@ export function ServiceActions({
       </ConfirmDialog>
       {latest && (
         <ConfirmDialog
-          open={confirming === "latest"}
-          onOpenChange={(next) => {
-            if (!next) {
-              setConfirming(null);
-              op.clear();
-            }
-          }}
+          open={latestOpen}
+          onOpenChange={close(setLatestOpen)}
           title={`${latest.label}?`}
           description={`${service.service} is built from the newest commit of ${latest.branch ?? "the default branch"} on GitHub and put in service in ${service.env}: it is checked healthy before traffic moves, and rolled back if it is not.`}
           confirmLabel="Deploy"
@@ -267,7 +306,7 @@ export function ServiceActions({
             op.run(
               () => deployLatestAction(serverId, service),
               (d) => {
-                setConfirming(null);
+                setLatestOpen(false);
                 openOutcome(isHandoff(d) ? handoffToast(d) : deploymentToast("deploy", { deploymentId: d.id, service: service.service, from, to: shortRef(d.version) }));
               },
             )
@@ -282,13 +321,8 @@ export function ServiceActions({
         </ConfirmDialog>
       )}
       <ConfirmDialog
-        open={confirming === "stop"}
-        onOpenChange={(next) => {
-          if (!next) {
-            setConfirming(null);
-            op.clear();
-          }
-        }}
+        open={stopOpen}
+        onOpenChange={close(setStopOpen)}
         title={`Stop ${service.service}?`}
         description={`${service.service} stops serving in ${service.env}: its routes answer 503 until it is started. Its data is kept.`}
         confirmLabel="Stop"
@@ -298,13 +332,8 @@ export function ServiceActions({
         onConfirm={() => move("stop", op)}
       />
       <ConfirmDialog
-        open={confirming === "restart"}
-        onOpenChange={(next) => {
-          if (!next) {
-            setConfirming(null);
-            op.clear();
-          }
-        }}
+        open={restartOpen}
+        onOpenChange={close(setRestartOpen)}
         title={`Restart ${service.service}?`}
         description={`${service.service} is stopped and started again in ${service.env}: it is unavailable for a few seconds.`}
         confirmLabel="Restart"
@@ -315,4 +344,6 @@ export function ServiceActions({
       {promoteOpen && service.version && <PromoteDialog serverId={serverId} source={service} version={service.version} targets={targets} open={promoteOpen} onOpenChange={setPromoteOpen} />}
     </>
   );
+
+  return { controls, dialogs, pending: start.pending };
 }

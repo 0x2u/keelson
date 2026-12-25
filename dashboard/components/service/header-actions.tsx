@@ -18,7 +18,7 @@ export function HeaderActions({ ctx, deployments }: { ctx: ServiceContext; deplo
   return (
     <Allowed role="deploy">
       <ServiceActions
-        key={`${intent.deploy}-${intent.rollback}-${intent.promote}`}
+        key={`${Object.values(intent).join()}`}
         serverId={serverId}
         service={view}
         actions={serviceActions(view, { canDeploy, otherEnvironments: targets.map((t) => t.env) })}

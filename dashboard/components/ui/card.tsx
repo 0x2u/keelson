@@ -33,9 +33,9 @@ export function CardHeader({
   id?: string;
 }) {
   return (
-    <div data-slot="card-header" className={cn("flex items-start gap-3 px-4 pt-3.5 pb-3", className)}>
+    <div data-slot="card-header" className={cn("flex items-start gap-3 px-4 pt-3 pb-2.5", className)}>
       <div className="min-w-0 flex-1">
-        <Title id={id} className="text-sm leading-6 font-semibold text-fg">
+        <Title id={id} className="text-[13px] leading-6 font-semibold text-fg">
           {title}
         </Title>
         {description && <div className="text-[13px] leading-5 text-muted">{description}</div>}

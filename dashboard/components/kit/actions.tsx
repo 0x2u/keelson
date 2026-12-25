@@ -2,7 +2,7 @@
 
 import { LockOpenIcon, TriangleAlertIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useId, useMemo, useState, useTransition, type ComponentProps, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useId, useMemo, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useCan } from "@/components/kit/access";
 import { Button } from "@/components/ui/button";
@@ -225,14 +225,22 @@ export function showOutcomeToast(spec: OutcomeToast, push: (href: string) => voi
   toast.success(spec.title, { description: spec.description, duration: spec.duration, action: { label: spec.action.label, onClick: () => push(spec.action.href) } });
 }
 
-/** Shows the toast and opens what it links to: a deployment goes to its page at once, the toast stays to link back. */
+const Stay = createContext(false);
+
+/** Around a page that shows by itself what an action started (the console): nothing in it opens another page. */
+export function StayHere({ children }: { children: ReactNode }) {
+  return <Stay.Provider value>{children}</Stay.Provider>;
+}
+
+/** Shows the toast and opens what it links to: a deployment goes to its page at once, the toast stays to link back. Under `StayHere`, the toast alone. */
 export function useOpenOutcome(): (spec: OutcomeToast) => void {
   const router = useRouter();
+  const stay = useContext(Stay);
   return useCallback(
     (spec) => {
       showOutcomeToast(spec, (href) => router.push(href));
-      router.push(spec.action.href);
+      if (!stay) router.push(spec.action.href);
     },
-    [router],
+    [router, stay],
   );
 }

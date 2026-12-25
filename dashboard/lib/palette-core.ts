@@ -73,11 +73,13 @@ export const ACTION_HREFS = {
   deploy: (s: { project: string; service: string; env: string }) => `${serviceHref(s)}&deploy=1`,
   rollback: (s: { project: string; service: string; env: string }) => `${serviceHref(s)}&rollback=1`,
   promote: (s: { project: string; service: string; env: string }) => `${serviceHref(s)}&promote=1`,
+  restart: (s: { project: string; service: string; env: string }) => `${serviceHref(s)}&restart=1`,
+  stop: (s: { project: string; service: string; env: string }) => `${serviceHref(s)}&stop=1`,
 } as const;
 
 /** The pages every operator goes to, with the shortcut that goes there from anywhere. */
 export const GO_TO: { id: string; label: string; href: string; keywords: string }[] = [
-  { id: "home", label: "Overview", href: "/", keywords: "home dashboard attention" },
+  { id: "home", label: "Console", href: "/", keywords: "home overview dashboard attention alarms operations" },
   { id: "projects", label: "Projects", href: "/projects", keywords: "services environments production staging" },
   { id: "environments", label: "Environments", href: environmentsHref(), keywords: "versions production staging promote previews drift" },
   { id: "servers", label: "Servers", href: "/servers", keywords: "agents hosts machines builds storage observed" },
@@ -192,6 +194,10 @@ export function buildRegistry(index: PaletteIndex): PaletteEntry[] {
     out.push({ id: `action:deploy:${s.server.id}:${s.project}/${s.service}@${s.env}`, group: "Actions", label: `Deploy ${name}…`, hint: s.server.name, keywords: "release ship version tag", href: ACTION_HREFS.deploy(s), scope });
     if (s.canRollback) out.push({ id: `action:rollback:${s.server.id}:${s.project}/${s.service}@${s.env}`, group: "Actions", label: `Roll back ${name}…`, hint: s.server.name, keywords: "rollback previous undo revert", href: ACTION_HREFS.rollback(s), scope });
     if (s.version !== undefined) out.push({ id: `action:promote:${s.server.id}:${s.project}/${s.service}@${s.env}`, group: "Actions", label: `Promote ${name}…`, hint: s.server.name, keywords: "promote staging production release", href: ACTION_HREFS.promote(s), scope });
+    if (s.kind === "container" && s.version !== undefined && s.state !== "stopped") {
+      out.push({ id: `action:restart:${s.server.id}:${s.project}/${s.service}@${s.env}`, group: "Actions", label: `Restart ${name}…`, hint: s.server.name, keywords: "reboot container", href: ACTION_HREFS.restart(s), scope });
+      out.push({ id: `action:stop:${s.server.id}:${s.project}/${s.service}@${s.env}`, group: "Actions", label: `Stop ${name}…`, hint: s.server.name, keywords: "halt shut down container", href: ACTION_HREFS.stop(s), scope });
+    }
   }
   for (const s of index.services) {
     for (const host of s.hosts) out.push({ id: `domain:${s.server.id}:${host}`, group: "Domains", label: host, hint: `${s.project}/${label(s)} · ${s.server.name}`, keywords: "proxy route hostname dns", href: serviceHref(s), scope: { server: s.server.id, project: s.project, service: s.service, env: s.env } });

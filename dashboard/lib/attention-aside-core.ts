@@ -39,7 +39,12 @@ export interface Attention {
   /** What needs a look: what the verdicts count. */
   items: AttentionItem[];
   /** What was put aside and is still so, with when it comes back (null = when it changes). */
-  aside: { item: AttentionItem; until: number | null }[];
+  aside: AsideItem[];
+}
+
+export interface AsideItem {
+  item: AttentionItem;
+  until: number | null;
 }
 
 /** Splits the items on the marks, keeping their order. */

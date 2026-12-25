@@ -31,7 +31,7 @@ export const plainText = (row: LogRow): string => `${row.time ? `${row.time} ` :
 export const LogRowLine = memo(function LogRowLine({ row, pattern, wrap, timestamps, dated = false }: { row: LogRow; pattern: RegExp | null; wrap: boolean; timestamps: boolean; dated?: boolean }) {
   const parts = pattern ? row.text.split(pattern) : [row.text];
   return (
-    <div className={cn("flex gap-3 rounded-sm px-1 hover:bg-white/[0.04]", !wrap && "w-max min-w-full", row.stderr && "bg-[#e8b56b]/[0.07]")}>
+    <div className={cn("flex gap-3 rounded-sm px-1 hover:bg-term-hover", !wrap && "w-max min-w-full", row.stderr && "bg-warning-soft/40")}>
       {timestamps && (
         <span className="shrink-0 text-term-faint select-none" title={row.time}>
           {row.time ? (dated ? row.time.slice(5, 19).replace("T", " ") : row.time.slice(11, 23)) : "\u00a0".repeat(dated ? 14 : 12)}
@@ -47,7 +47,7 @@ export const LogRowLine = memo(function LogRowLine({ row, pattern, wrap, timesta
         {row.stderr && <span className="sr-only">stderr: </span>}
         {parts.map((part, i) =>
           i % 2 === 1 ? (
-            <mark key={i} className="rounded-[3px] bg-term-mark px-px text-white">
+            <mark key={i} className="rounded-sm bg-term-mark px-px text-fg">
               {part}
             </mark>
           ) : (

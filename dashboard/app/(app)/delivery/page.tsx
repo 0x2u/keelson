@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { DeliveryMeasures, OutcomeBar } from "@/components/delivery/DeliveryMeasures";
 import { DeliveryScope } from "@/components/delivery/DeliveryScope";
+import { FleetPulse, FleetPulseView } from "@/components/home/FleetPulse";
+import { overviewStats } from "@/components/home/overview-core";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Callout, EmptyState } from "@/components/ui/feedback";
@@ -11,14 +14,38 @@ import { RowLink, TBody, TD, TH, THead, TR, Table } from "@/components/ui/table"
 import { PillLinks } from "@/components/ui/tabs";
 import { loadDelivery } from "@/lib/delivery";
 import { RANGES, deliveryHref, duration, frequency, isRange, parseScope, percent, type Range } from "@/lib/delivery-core";
+import type { ServerTraffic } from "@/lib/home-overview-core";
+import { canRunServices } from "@/lib/machine-core";
 import { serverHref } from "@/lib/nav-core";
+import { serverTraffic } from "@/lib/server-data";
 import { listServers } from "@/lib/servers";
 import { requireSession } from "@/lib/session";
+import { visibleSnapshots } from "@/lib/visible";
 
 export const metadata: Metadata = { title: "Delivery" };
 export const dynamic = "force-dynamic";
 
 const RANGE_LABEL: Record<Range, string> = { "1d": "24 hours", "7d": "7 days", "30d": "30 days" };
+
+/** The day of the whole fleet: what visitors asked, what failed them, what was shipped, what serves. */
+async function Today() {
+  const snapshots = await visibleSnapshots();
+  const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
+  const stats = overviewStats(snapshots, now);
+  // One read of the proxy per server; it streams in behind the page, so a slow one never holds it.
+  const traffic: Promise<ServerTraffic[]> = Promise.all(
+    snapshots
+      .filter((s) => s.reach === "up" && canRunServices(s.server))
+      .map(async (s) => ({ server: { id: s.server.id, name: s.server.name }, traffic: (await serverTraffic(s.server.id, "24h")).data })),
+  );
+  return (
+    <Section id="day" title="The fleet over the last 24 hours">
+      <Suspense fallback={<FleetPulseView stats={stats} fleet={undefined} />}>
+        <FleetPulse stats={stats} traffic={traffic} now={now} />
+      </Suspense>
+    </Section>
+  );
+}
 
 export default async function DeliveryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireSession({ role: "read" });
@@ -72,6 +99,8 @@ export default async function DeliveryPage({ searchParams }: { searchParams: Pro
           <Section title={`Over the last ${RANGE_LABEL[range]}`} description={scope.project ? `${scope.project}${scope.service ? ` / ${scope.service}` : ""}, on every server that holds it.` : "Every project, on every server that answered."}>
             <DeliveryMeasures fleet={feed.fleet} />
           </Section>
+
+          {scope.project === undefined && <Today />}
 
           <Card>
             <CardHeader title="Outcomes" description={`${feed.fleet.deployments.total} finished deployment${feed.fleet.deployments.total === 1 ? "" : "s"}. Running, cancelled and blocked ones changed nothing and are not counted.`} />

@@ -3,5 +3,5 @@
 import { RouteError } from "@/components/kit/errors";
 
 export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  return <RouteError error={error} reset={reset} back={{ href: "/", label: "Overview" }} />;
+  return <RouteError error={error} reset={reset} back={{ href: "/", label: "Console" }} />;
 }

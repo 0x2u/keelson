@@ -16,7 +16,7 @@ export interface NavEntry {
 
 /** The tabs of the fleet scope (the header's second row on every page that is not a project's or a server's), in order. */
 export const FLEET_TABS: NavEntry[] = [
-  { href: "/", label: "Overview" },
+  { href: "/", label: "Console" },
   { href: "/projects", label: "Projects" },
   { href: "/servers", label: "Servers" },
   { href: "/environments", label: "Environments" },

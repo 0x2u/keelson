@@ -69,15 +69,19 @@ export function Stat({ label, value, unit, hint, tone, chart, className }: { lab
   );
 }
 
-/** How full something is (disk, memory): a bar in the tone of the level. `label` is read by screen readers. */
-export function Meter({ value, max = 100, tone, label, className, size = "md" }: { value: number; max?: number; tone?: Tone; label: string; className?: string; size?: "sm" | "md" }) {
+/**
+ * How full something is (disk, memory): a gauge, grey while the level is normal and in the tone of its state when it is not.
+ * `limit` marks where normal ends, so that a level is read against its range. `label` is read by screen readers.
+ */
+export function Meter({ value, max = 100, tone, limit, label, className, size = "md" }: { value: number; max?: number; tone?: Tone; limit?: number; label: string; className?: string; size?: "sm" | "md" }) {
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   const t: Tone = tone ?? (ratio >= 0.9 ? "danger" : ratio >= 0.75 ? "warning" : "success");
-  // A level that is fine is only a level: the accent, not a green light.
-  const fill = t === "success" ? "bg-accent" : FILL[t];
+  // A level that is fine is only a level: grey, not a green light.
+  const fill = t === "success" ? "bg-muted/70" : FILL[t];
   return (
-    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} className={cn("w-full overflow-hidden rounded-full bg-raised-strong", size === "sm" ? "h-1" : "h-1.5", className)}>
-      <div className={cn("h-full rounded-full transition-[width] duration-500", fill)} style={{ width: `${ratio * 100}%` }} />
+    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} className={cn("relative w-full bg-raised-strong", size === "sm" ? "h-1.5" : "h-2", className)}>
+      <div className={cn("h-full transition-[width] duration-500", fill)} style={{ width: `${ratio * 100}%` }} />
+      {limit !== undefined && max > 0 && <span aria-hidden className="absolute -inset-y-0.5 w-px bg-fg/45" style={{ left: `${Math.min(1, limit / max) * 100}%` }} />}
     </div>
   );
 }

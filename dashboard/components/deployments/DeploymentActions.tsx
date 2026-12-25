@@ -26,7 +26,7 @@ const ICON: Record<DeploymentActionId, ReactNode> = {
 };
 
 /** Approve or reject: the operator may say why; the comment stays with the approval and in the audit log. */
-function DecisionDialog({ kind, note, open, onOpenChange, pending, error, onDecide }: { kind: "approve" | "reject"; /** What happens then, when it is not that it goes out. */ note?: string; open: boolean; onOpenChange: (open: boolean) => void; pending: boolean; error: string | null; onDecide: (comment: string) => void }) {
+export function DecisionDialog({ kind, note, open, onOpenChange, pending, error, onDecide }: { kind: "approve" | "reject"; /** What happens then, when it is not that it goes out. */ note?: string; open: boolean; onOpenChange: (open: boolean) => void; pending: boolean; error: string | null; onDecide: (comment: string) => void }) {
   const [comment, setComment] = useState("");
   const approving = kind === "approve";
   return (

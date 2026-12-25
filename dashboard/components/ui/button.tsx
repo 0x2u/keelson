@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 export const buttonVariants = cva(
   [
     "relative inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap select-none",
-    "transition-colors duration-100",
+    "transition-[color,background-color,transform] duration-75 active:translate-y-px",
     "outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
     "disabled:pointer-events-none disabled:opacity-45 aria-disabled:pointer-events-none aria-disabled:opacity-45",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -19,7 +19,7 @@ export const buttonVariants = cva(
         primary:
           "bg-fg text-canvas hover:bg-fg/85",
         /** Every other action. */
-        secondary: "bg-surface text-fg shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-raised",
+        secondary: "bg-surface text-fg shadow-key hover:bg-overlay active:bg-raised active:shadow-[inset_0_0_0_1px_var(--line-strong)]",
         /** Quiet actions in toolbars and rows. */
         ghost: "text-muted hover:bg-raised hover:text-fg",
         /** Irreversible: removes, stops, overwrites. */
@@ -31,9 +31,9 @@ export const buttonVariants = cva(
       size: {
         xs: "h-7 rounded-md px-2 text-xs [&_svg:not([class*='size-'])]:size-3.5",
         sm: "h-8 px-2.5 text-[13px]",
-        md: "h-9 px-3 text-[13px]",
+        md: "h-8 px-3 text-[13px]",
         lg: "h-10 px-4 text-sm",
-        icon: "size-9",
+        icon: "size-8",
         "icon-sm": "size-8",
         "icon-xs": "size-7 [&_svg:not([class*='size-'])]:size-3.5",
       },

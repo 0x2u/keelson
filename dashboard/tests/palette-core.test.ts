@@ -204,7 +204,7 @@ describe("contextOf and contextActions", () => {
   it("offers on a service's page the actions for that service, on a project's page the project's, on a server's the server's", () => {
     const entries = registry();
     const onService = contextActions(entries, contextOf("/projects/shop/services/web", "env=staging")).map((e) => e.id);
-    expect(onService.sort()).toEqual(["action:approve:d9", "action:deploy:s1:shop/web@staging", "action:promote:s1:shop/web@staging"]);
+    expect(onService.sort()).toEqual(["action:approve:d9", "action:deploy:s1:shop/web@staging", "action:promote:s1:shop/web@staging", "action:restart:s1:shop/web@staging", "action:stop:s1:shop/web@staging"]);
     // blog lives only on a server that cannot deploy: nothing to offer there
     expect(contextActions(entries, contextOf("/projects/blog"))).toEqual([]);
     expect(contextActions(entries, contextOf("/servers/s1"), 3)).toHaveLength(3);

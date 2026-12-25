@@ -24,11 +24,11 @@ export function TR({ className, ...props }: ComponentProps<"tr">) {
 }
 
 export function TH({ className, ...props }: ComponentProps<"th">) {
-  return <th scope="col" className={cn("h-8 px-3 text-left align-middle text-xs font-medium whitespace-nowrap text-muted first:pl-4 last:pr-4", className)} {...props} />;
+  return <th scope="col" className={cn("narrow h-7 px-3 text-left align-middle text-xs font-normal whitespace-nowrap text-faint first:pl-4 last:pr-4", className)} {...props} />;
 }
 
 export function TD({ className, ...props }: ComponentProps<"td">) {
-  return <td className={cn("px-3 py-2.5 align-middle first:pl-4 last:pr-4", className)} {...props} />;
+  return <td className={cn("px-3 py-2 align-middle first:pl-4 last:pr-4", className)} {...props} />;
 }
 
 /** The link of a whole row (or card): put it on the row's main text; its hit area covers the nearest `relative` parent. */

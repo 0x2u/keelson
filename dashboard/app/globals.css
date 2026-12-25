@@ -1,84 +1,108 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter/opsz.css";
-@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/ibm-plex-sans/standard.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
 
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Keelson design tokens (docs/design.md). Neutral greys, flat surfaces, hairlines. Light and dark have the same layers:
- * canvas (the page and the sidebar) < surface (cards) < overlay (menus, dialogs). Fills are tints of black or white, so they
- * read the same on any layer: raised (fills, hover), raised-strong (what is chosen), sunken (inputs, code). Blue is for what
- * leads somewhere or is in focus, and for charts; the main action is the text colour inverted. State colours are for state
- * only, each with a solid, a soft fill and a text shade that passes WCAG AA.
+ * Keelson design tokens (docs/design.md). A control room: grey equipment, and colour only where something is not normal or is
+ * moving. Light and dark have the same layers: chassis (the rail, the status line) < canvas (the page) < surface (panes) <
+ * overlay (menus, dialogs). Fills are tints of black or white, so they read the same on any layer: raised (fills, hover),
+ * raised-strong (what is chosen), sunken (inputs, code, logs). Blue is what the operator holds: the selection, the focus, a
+ * link; the main action is the text colour inverted. State colours are for state only, each with a solid, a soft fill and a
+ * text shade that passes WCAG AA, and each with a shape of its own (components/ui/badge).
  */
 :root {
-  --canvas: #fafafa;
-  --surface: #ffffff;
-  --raised: rgb(0 0 0 / 0.045);
-  --raised-strong: rgb(0 0 0 / 0.08);
+  --chassis: #dde1e2;
+  --canvas: #e8ebec;
+  --surface: #f8f9f9;
+  --raised: rgb(16 28 32 / 0.05);
+  --raised-strong: rgb(16 28 32 / 0.1);
   --knob: #ffffff;
-  --sunken: rgb(0 0 0 / 0.02);
+  --sunken: rgb(16 28 32 / 0.035);
   --overlay: #ffffff;
-  --line: rgb(0 0 0 / 0.09);
-  --line-strong: rgb(0 0 0 / 0.16);
+  --line: rgb(16 28 32 / 0.13);
+  --line-strong: rgb(16 28 32 / 0.24);
 
-  --fg: #171717;
-  --muted: #525252;
-  --faint: #6b6b6b;
+  --fg: #14191b;
+  --muted: #434c50;
+  --faint: #4d575b;
 
-  --accent: #0067d6;
+  --accent: #1d62c9;
   --on-accent: #ffffff;
-  --accent-text: #005fc7;
+  --accent-text:#174fa3;
 
-  --success: #28a055;
-  --success-text: #17703a;
-  --warning: #d9920a;
-  --warning-text: #875100;
-  --danger: #d32f36;
-  --danger-text: #b9262b;
-  --info: #0067d6;
-  --info-text: #005bbd;
-  --neutral: #8f8f8f;
+  --success: #3c8f5c;
+  --success-text: #1a5f36;
+  --warning: #d98a00;
+  --warning-text: #7a4800;
+  --danger: #cf2a31;
+  --danger-text: #a31c23;
+  --info: #1d62c9;
+  --info-text: #174fa3;
+  --neutral: #858e92;
 
-  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.03);
-  --shadow-pop: 0 0 0 1px var(--line), 0 4px 8px -2px rgb(0 0 0 / 0.06), 0 16px 32px -8px rgb(0 0 0 / 0.14);
-  --shadow-knob: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.06);
+  --shadow-card: 0 0 0 1px var(--line);
+  --shadow-pop: 0 0 0 1px var(--line), 0 12px 28px -8px rgb(16 28 32 / 0.28);
+  --shadow-knob: 0 0 0 1px var(--line), 0 1px 1px rgb(16 28 32 / 0.1);
+  --shadow-key: inset 0 0 0 1px var(--line-strong), 0 1px 0 rgb(16 28 32 / 0.14);
   color-scheme: light;
+
+  /* Logs are a pane like the others, a little deeper: this is not a shell. */
+  --term: #f1f3f3;
+  --term-line: var(--line);
+  --term-fg: #242b2e;
+  --term-faint: #566065;
+  --term-warning: #7a4800;
+  --term-danger: #ab1f26;
+  --term-mark: rgb(29 98 201 / 0.22);
+  --term-hover: rgb(16 28 32 / 0.05);
 }
 
 .dark {
-  --canvas: #0a0a0a;
-  --surface: #111111;
-  --raised: rgb(255 255 255 / 0.06);
-  --raised-strong: rgb(255 255 255 / 0.1);
-  --knob: rgb(255 255 255 / 0.13);
-  --sunken: rgb(255 255 255 / 0.025);
-  --overlay: #171717;
-  --line: rgb(255 255 255 / 0.1);
-  --line-strong: rgb(255 255 255 / 0.17);
+  --chassis: #111315;
+  --canvas: #17191c;
+  --surface: #1e2124;
+  --raised: rgb(226 240 245 / 0.06);
+  --raised-strong: rgb(226 240 245 / 0.11);
+  --knob: rgb(226 240 245 / 0.15);
+  --sunken: rgb(0 0 0 / 0.16);
+  --overlay: #282c30;
+  --line: rgb(226 240 245 / 0.1);
+  --line-strong: rgb(226 240 245 / 0.2);
 
-  --fg: #ededed;
-  --muted: #a3a3a3;
-  --faint: #8c8c8c;
+  --fg: #e8ecee;
+  --muted: #b0b9bc;
+  --faint: #a0a9ad;
 
-  --accent: #3291ff;
-  --on-accent: #00152e;
-  --accent-text: #6bb1ff;
+  --accent: #62a0f5;
+  --on-accent: #04152c;
+  --accent-text: #8ebcfb;
 
-  --success: #45b364;
-  --success-text: #74d08c;
+  --success: #5aa877;
+  --success-text: #8fcfa6;
   --warning: #f0a93b;
   --warning-text: #f5c26b;
-  --danger: #f2555a;
-  --danger-text: #ff9592;
-  --info: #3291ff;
-  --info-text: #7cbcff;
-  --neutral: #707070;
+  --danger: #f4585c;
+  --danger-text: #ff9d9a;
+  --info: #62a0f5;
+  --info-text: #8ebcfb;
+  --neutral: #7b868a;
 
   --shadow-card: 0 0 0 1px var(--line);
-  --shadow-pop: 0 0 0 1px var(--line-strong), 0 16px 40px -8px rgb(0 0 0 / 0.6);
+  --shadow-pop: 0 0 0 1px var(--line-strong), 0 16px 40px -8px rgb(0 0 0 / 0.65);
   --shadow-knob: 0 0 0 0 transparent;
+  --shadow-key: inset 0 0 0 1px var(--line-strong), 0 1px 0 rgb(0 0 0 / 0.4);
   color-scheme: dark;
+
+  --term: #141619;
+  --term-fg: #d6dcde;
+  --term-faint: #8d979b;
+  --term-warning: #f5c26b;
+  --term-danger: #ff9d9a;
+  --term-mark: rgb(98 160 245 / 0.34);
+  --term-hover: rgb(226 240 245 / 0.05);
 }
 
 :root {
@@ -89,21 +113,13 @@
   --info-soft: color-mix(in srgb, var(--info) 13%, transparent);
   --neutral-soft: var(--raised);
   --neutral-text: var(--muted);
-
-  /* A terminal is dark in both themes. */
-  --term: #0d0d0d;
-  --term-line: rgb(255 255 255 / 0.1);
-  --term-fg: #e0e0e0;
-  --term-faint: #8c8c8c;
-  --term-warning: #f5c26b;
-  --term-danger: #ff9592;
-  --term-mark: rgb(50 145 255 / 0.38);
 }
 
 @theme inline {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", monospace;
+  --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
 
+  --color-chassis: var(--chassis);
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-raised: var(--raised);
@@ -142,15 +158,17 @@
   --color-term-warning: var(--term-warning);
   --color-term-danger: var(--term-danger);
   --color-term-mark: var(--term-mark);
+  --color-term-hover: var(--term-hover);
 
   --shadow-card: var(--shadow-card);
   --shadow-pop: var(--shadow-pop);
   --shadow-knob: var(--shadow-knob);
+  --shadow-key: var(--shadow-key);
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 5px;
+  --radius-xl: 5px;
 
   --ease-glide: cubic-bezier(0.23, 1, 0.32, 1);
 
@@ -233,17 +251,13 @@
   body {
     color: var(--fg);
     font-family: var(--font-sans);
-    font-optical-sizing: auto;
-    letter-spacing: -0.006em;
+    letter-spacing: 0;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
   h1 {
-    letter-spacing: -0.02em;
-  }
-  h2 {
-    letter-spacing: -0.012em;
+    letter-spacing: -0.01em;
   }
   ::selection {
     background: color-mix(in srgb, var(--accent) 32%, transparent);
@@ -258,7 +272,6 @@
   pre,
   samp {
     font-family: var(--font-mono);
-    font-feature-settings: "calt" 0;
     letter-spacing: -0.01em;
   }
   button:not(:disabled),
@@ -283,6 +296,11 @@
 /* Numbers that line up in columns and do not jump while they change. */
 @utility tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* The narrow cut of the typeface, for what labels an instrument: column heads, units, the line under a control. */
+@utility narrow {
+  font-stretch: 85%;
 }
 
 /* A skeleton block. */
