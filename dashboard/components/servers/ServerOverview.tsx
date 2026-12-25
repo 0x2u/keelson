@@ -13,7 +13,7 @@ import { refKey } from "@/lib/agent-core";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { canRunServices } from "@/lib/machine-core";
 import { serverHref, serverTabHref, serviceHref } from "@/lib/nav-core";
-import { syncView } from "@/lib/proxy-view-core";
+import { routesClosed, routesDown, syncView } from "@/lib/proxy-view-core";
 import { serverServices, serviceTitle } from "@/lib/server-containers-core";
 
 // The sections of a server's overview, each reading the fleet cache's snapshot: nothing here asks an agent.
@@ -123,13 +123,14 @@ export function ServicesSection({ snapshot }: { snapshot: ServerSnapshot }) {
   );
 }
 
-/** The proxy in one line, only when it does not serve what the agent generates or a route leads nowhere. The Proxy tab has the rest. */
+/** The proxy in one line, only when it does not serve what the agent generates or a route leads nowhere or is closed. The Proxy tab has the rest. */
 export function ProxySection({ snapshot }: { snapshot: ServerSnapshot }) {
   const proxy = snapshot.proxy;
   if (!proxy) return null;
   const sync = syncView(proxy);
-  const down = proxy.routes.filter((r) => !r.running).length;
-  if (sync.status?.tone === "success" && down === 0 && proxy.unrouted.length === 0) return null;
+  const down = routesDown(proxy);
+  const closed = routesClosed(proxy);
+  if (sync.status?.tone === "success" && down === 0 && closed === 0 && proxy.unrouted.length === 0) return null;
   return (
     <Section title="Proxy">
       <Card interactive>
@@ -140,6 +141,7 @@ export function ProxySection({ snapshot }: { snapshot: ServerSnapshot }) {
           <span className="text-[13px] text-muted tabular">
             {proxy.routes.length} {proxy.routes.length === 1 ? "route" : "routes"}
             {down > 0 && <span className="text-danger-text">, {down} not running</span>}
+            {closed > 0 && <span className="text-danger-text">, {closed} closed</span>}
             {proxy.unrouted.length > 0 && <span className="text-warning-text">, {proxy.unrouted.length} service{proxy.unrouted.length === 1 ? "" : "s"} without a route</span>}
           </span>
           <Link href={serverTabHref(snapshot.server.id, "proxy")} className="ml-auto inline-flex items-center gap-1 text-[13px] font-medium text-accent-text outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:underline">

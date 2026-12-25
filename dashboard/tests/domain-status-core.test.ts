@@ -160,6 +160,17 @@ describe("the DNS check", () => {
   });
 });
 
+describe("a route behind a password", () => {
+  it("answers 401 to the probe, which is reachable", () => {
+    expect(https({ get: { kind: "status", status: 401 } })).toMatchObject({ state: "ok", detail: expect.stringContaining("answered 401") });
+  });
+
+  it("is a failed proxy check while nobody can pass", () => {
+    const closed = route({ protected: true, closed: "the secret PW of user alice has no value" });
+    expect(evaluateProxy(HOST, { state: "ok", view: view({ routes: [closed] }) })).toMatchObject({ state: "failed", detail: expect.stringContaining("secret PW") });
+  });
+});
+
 describe("the proxy check", () => {
   it("is OK when the proxy routes the name to a running service", () => {
     expect(evaluateProxy(HOST, { state: "ok", view: view() })).toEqual({ state: "ok", detail: "Caddy routes app.example.com to service shop." });

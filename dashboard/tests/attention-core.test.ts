@@ -184,6 +184,8 @@ describe("proxy and host", () => {
   it("flags a proxy out of sync and one that cannot be read", () => {
     const proxy = { type: "caddy", admin: "", generated: "", routes: [], unrouted: [] };
     expect(items(snapshot({ proxy: { ...proxy, in_sync: false } }))[0]).toMatchObject({ kind: "proxy", message: "The proxy's live configuration differs from what Keelson generates", actions: [{ label: "Proxy", href: "/servers/s1/proxy" }] });
+    const closed = { kind: "service" as const, hosts: ["staging.example"], target: "", running: true, protected: true, closed: "the secret PW of user alice has no value" };
+    expect(items(snapshot({ proxy: { ...proxy, routes: [closed, closed] } })).map((i) => i.message)).toEqual([expect.stringMatching(/^staging\.example lets nobody in.*secret PW/)]);
     expect(items(snapshot({ proxy: { ...proxy, live_error: "connection refused" } }))[0].message).toBe("The proxy's live configuration cannot be read: connection refused");
     expect(items(snapshot({ proxy: { ...proxy, in_sync: true } }))).toEqual([]);
   });

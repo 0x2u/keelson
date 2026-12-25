@@ -5,7 +5,8 @@ import { isMap, keyOps, list, same, text, type Path, type Raw } from "@/lib/stag
 // of files services, a redirect, an address that is not a service), its headers, its certificate and who may reach it. A
 // route is edited where the file writes it (`routes.<i>`, or `environments.<env>.routes.<i>` for an environment that has
 // its own routes, which replace the project's there), key by key: what the form does not show is kept as written, and
-// only what the operator changed is sent. Pure.
+// only what the operator changed is sent. A password typed for `access.basic_auth` is never part of these edits: the file
+// gets the name of the secret that holds it, and the value goes to the agent's write-only secrets. Pure.
 
 /** A list of routes of the file: the project's, or the one an environment writes to replace it. */
 export interface RouteList {
@@ -41,11 +42,15 @@ export function listOfEnv(doc: unknown, env: string, seen: ReadonlySet<string> =
 const hostsOf = (raw: Raw): string[] => [...(text(raw.host) ? [text(raw.host)] : []), ...list(raw.hosts)];
 const toList = (v: unknown): string[] => (Array.isArray(v) ? list(v) : text(v) ? [text(v)] : []);
 
+/** `access.basic_auth` of a route as written, when it has one. */
+const basicAuthOf = (raw: Raw): Raw | undefined => (isMap(raw.access) && isMap(raw.access.basic_auth) ? raw.access.basic_auth : undefined);
+
 /** A route of the file as the agent shows one: for a route no environment of this server serves. */
 export function viewOfRaw(raw: Raw, env: string): RouteView {
   const redirect = isMap(raw.redirect) ? raw.redirect : undefined;
   const headers = isMap(raw.headers) ? Object.fromEntries(Object.entries(raw.headers).map(([k, v]) => [k, text(v)])) : {};
   const certificate = isMap(raw.tls) ? text(raw.tls.certificate) : "";
+  const basic = basicAuthOf(raw);
   return {
     env,
     hosts: hostsOf(raw),
@@ -56,6 +61,7 @@ export function viewOfRaw(raw: Raw, env: string): RouteView {
     headers,
     ...(certificate ? { certificate } : {}),
     allow: isMap(raw.access) ? list(raw.access.allow) : [],
+    ...(basic ? { basic_auth: { users: isMap(basic.users) ? Object.keys(basic.users).sort() : [], except: list(basic.except) } } : {}),
   };
 }
 
@@ -111,6 +117,14 @@ export interface PathDraft {
   to: string;
 }
 
+export interface UserDraft {
+  name: string;
+  /** The secret that holds the password; empty for a user the form adds, until `nameSecrets` gives it one. */
+  secret: string;
+  /** A password typed in the form; empty keeps the current one. It is never filled from anywhere. */
+  password: string;
+}
+
 export interface RouteDraft {
   hosts: string[];
   target: TargetKind;
@@ -126,10 +140,13 @@ export interface RouteDraft {
   certificate: string;
   /** IP addresses or ranges; empty: anyone. */
   allow: string[];
+  /** Who is asked for a password; empty: nobody is. */
+  users: UserDraft[];
 }
 
 export function routeDraft(raw: Raw): RouteDraft {
   const v = viewOfRaw(raw, "");
+  const users = basicAuthOf(raw)?.users;
   const redirect = isMap(raw.redirect) ? raw.redirect : undefined;
   return {
     hosts: v.hosts,
@@ -142,13 +159,61 @@ export function routeDraft(raw: Raw): RouteDraft {
     headers: Object.entries(v.headers).map(([key, value]) => ({ key, value })),
     certificate: v.certificate ?? "",
     allow: v.allow,
+    users: isMap(users) ? Object.entries(users).map(([name, secret]) => ({ name, secret: text(secret), password: "" })) : [],
   };
 }
 
 /** A new route: to `service` when given (the Live stage of its pipeline opens the form for it). */
-export const newRouteDraft = (service?: string): RouteDraft => ({ hosts: [""], target: "to", to: service ? [service] : [], paths: [], redirectTo: "", redirectCode: "", upstream: "", headers: [], certificate: "", allow: [] });
+export const newRouteDraft = (service?: string): RouteDraft => ({ hosts: [""], target: "to", to: service ? [service] : [], paths: [], redirectTo: "", redirectCode: "", upstream: "", headers: [], certificate: "", allow: [], users: [] });
 
-export type RouteErrors = Partial<Record<"hosts" | "to" | "paths" | "redirect" | "upstream" | "headers", string>>;
+/** The rows of the form that are a user: an added row left wholly empty is none. */
+const realUsers = (d: RouteDraft): UserDraft[] => d.users.filter((u) => u.name.trim() !== "" || u.secret !== "" || u.password !== "");
+
+/** As the agent accepts one. */
+const USER_NAME = /^[A-Za-z0-9._@+-]{1,64}$/;
+/** The longest password bcrypt takes, in bytes. */
+const PASSWORD_MAX_BYTES = 72;
+
+const slug = (v: string): string => v.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+
+/**
+ * The draft with a secret name for every user that has none yet, built from the route's first host and the user's name,
+ * and unlike any the project declares (`declared`): a new password never overwrites the value of another secret.
+ */
+export function nameSecrets(d: RouteDraft, declared: readonly string[]): RouteDraft {
+  const taken = new Set([...declared, ...d.users.map((u) => u.secret)]);
+  const host = slug(d.hosts.find((h) => h.trim()) ?? "");
+  const users = realUsers(d).map((u) => {
+    if (u.secret) return u;
+    const base = ["PASSWORD", host, slug(u.name)].filter(Boolean).join("_").slice(0, 120);
+    let secret = base;
+    for (let n = 2; taken.has(secret); n++) secret = `${base}_${n}`;
+    taken.add(secret);
+    return { ...u, secret };
+  });
+  return { ...d, users };
+}
+
+export interface PasswordWrite {
+  secret: string;
+  value: string;
+}
+
+/** The secrets to write, from a draft whose users are named (`nameSecrets`): those a password was typed for. */
+export function passwordWrites(d: RouteDraft): PasswordWrite[] {
+  return [...new Map(realUsers(d).filter((u) => u.secret && u.password).map((u) => [u.secret, { secret: u.secret, value: u.password }])).values()];
+}
+
+/**
+ * The scopes a typed password is written to: the project's, and every environment or preview scope of the project that
+ * already holds this secret, since a value there would win over the project's and the old password would stay in force.
+ */
+export function passwordScopes(project: string, secret: string, held: readonly { name: string; scope: string }[]): string[] {
+  const narrower = held.filter((h) => h.name === secret && (h.scope.startsWith(`env:${project}/`) || h.scope.startsWith(`preview:${project}/`))).map((h) => h.scope);
+  return [`project:${project}`, ...narrower];
+}
+
+export type RouteErrors = Partial<Record<"hosts" | "to" | "paths" | "redirect" | "upstream" | "headers" | "users", string>>;
 
 const splitNames = (v: string): string[] =>
   v
@@ -174,8 +239,28 @@ export function routeErrors(d: RouteDraft): RouteErrors {
   if (d.headers.some((h) => !h.key.trim() && h.value !== "")) e.headers = "Give each header a name.";
   else if (names.some((n) => /[\s:]/.test(n))) e.headers = "A header name has no space and no colon.";
   else if (new Set(names).size < names.length) e.headers = "A header is listed twice.";
+  const users = userError(realUsers(d));
+  if (users) e.users = users;
   return e;
 }
+
+function userError(users: readonly UserDraft[]): string | undefined {
+  if (users.some((u) => !USER_NAME.test(u.name.trim()))) return "A user name has letters, digits, dots, dashes, _, @ or +, and no space.";
+  if (new Set(users.map((u) => u.name.trim())).size < users.length) return "A user is listed twice.";
+  if (users.some((u) => !u.secret && !u.password)) return "Give each new user a password.";
+  if (users.some((u) => new TextEncoder().encode(u.password).length > PASSWORD_MAX_BYTES)) return `A password is at most ${PASSWORD_MAX_BYTES} bytes.`;
+  if (users.some((u) => /\p{Cc}/u.test(u.password))) return "A password has no line break or tab.";
+  const typed = new Map<string, string>();
+  for (const u of users) {
+    if (!u.secret || !u.password) continue;
+    if ((typed.get(u.secret) ?? u.password) !== u.password) return `Users who share the secret ${u.secret} have the same password.`;
+    typed.set(u.secret, u.password);
+  }
+  return undefined;
+}
+
+/** `users` as the file writes them: name to the secret that holds the password. */
+const usersValue = (d: RouteDraft): Record<string, string> => Object.fromEntries(realUsers(d).map((u) => [u.name.trim(), u.secret]));
 
 /** A list as the file writes a `to`: a string for one name, a list for more; what the file has when it says the same. */
 function toValue(old: unknown, names: string[]): unknown {
@@ -208,7 +293,9 @@ export function routeValue(d: RouteDraft): Raw {
   if (Object.keys(headers).length > 0) out.headers = headers;
   if (d.certificate.trim()) out.tls = { certificate: d.certificate.trim() };
   const allow = d.allow.map((a) => a.trim()).filter(Boolean);
-  if (allow.length > 0) out.access = { allow };
+  const users = usersValue(d);
+  const access = { ...(allow.length > 0 ? { allow } : {}), ...(Object.keys(users).length > 0 ? { basic_auth: { users } } : {}) };
+  if (Object.keys(access).length > 0) out.access = access;
   return out;
 }
 
@@ -227,7 +314,35 @@ function targetKeys(raw: Raw, d: RouteDraft): Record<string, unknown> {
   }
 }
 
-/** Edits of a mapping of the route whose one key the form owns (`tls.certificate`, `access.allow`): its other keys stay. */
+/**
+ * Edits of `access`: the form owns `allow` and `basic_auth.users`; the realm, the open paths and any other key stay. With
+ * no user left, `basic_auth` goes as a whole: the agent refuses it without one.
+ */
+function accessOps(base: Path, raw: Raw, allow: string[] | undefined, users: Record<string, string>): Op[] {
+  const old = raw.access;
+  const none = Object.keys(users).length === 0;
+  if (!isMap(old)) {
+    const next = { ...(allow ? { allow } : {}), ...(none ? {} : { basic_auth: { users } }) };
+    return Object.keys(next).length > 0 ? [{ op: "set", path: [...base, "access"], value: next }] : [];
+  }
+  if (!allow && none && Object.keys(old).every((k) => k === "allow" || k === "basic_auth")) return [{ op: "delete", path: [...base, "access"] }];
+  const at: Path = [...base, "access"];
+  const ops = keyOps(at, old, { allow });
+  const basic = basicAuthOf(raw);
+  if (none) {
+    if (old.basic_auth !== undefined) ops.push({ op: "delete", path: [...at, "basic_auth"] });
+  } else if (!basic) {
+    ops.push({ op: "set", path: [...at, "basic_auth"], value: { users } });
+  } else if (!isMap(basic.users)) {
+    ops.push({ op: "set", path: [...at, "basic_auth", "users"], value: users });
+  } else {
+    const next = { ...Object.fromEntries(Object.keys(basic.users).map((k) => [k, undefined])), ...users };
+    ops.push(...keyOps([...at, "basic_auth", "users"], basic.users, next));
+  }
+  return ops;
+}
+
+/** Edits of a mapping of the route whose one key the form owns (`tls.certificate`): its other keys stay. */
 function blockOps(base: Path, raw: Raw, key: string, field: string, next: unknown): Op[] {
   const old = raw[key];
   if (next === undefined) {
@@ -269,7 +384,7 @@ export function routeOps(at: { list: Path; index?: number }, raw: Raw | undefine
   const certificate = d.certificate.trim();
   ops.push(...blockOps(base, raw, "tls", "certificate", certificate || undefined));
   const allow = d.allow.map((a) => a.trim()).filter(Boolean);
-  ops.push(...blockOps(base, raw, "access", "allow", allow.length > 0 ? allow : undefined));
+  ops.push(...accessOps(base, raw, allow.length > 0 ? allow : undefined, usersValue(d)));
   return ops;
 }
 
@@ -285,7 +400,14 @@ export function describeRouteOps(ops: readonly Op[], list: Path): string[] {
     const where = rel.join(".");
     if (o.op === "delete") return `Remove ${where}`;
     const v = o.value;
-    const shown = Array.isArray(v) ? (v.every((x) => typeof x !== "object") ? v.join(", ") : `${v.length} rule${v.length === 1 ? "" : "s"}`) : isMap(v) ? Object.entries(v).map(([k, x]) => `${k}: ${Array.isArray(x) ? x.join(", ") : String(x)}`).join(", ") : String(v);
+    const shown = Array.isArray(v) ? (v.every((x) => typeof x !== "object") ? v.join(", ") : `${v.length} rule${v.length === 1 ? "" : "s"}`) : isMap(v) ? Object.entries(v).map(([k, x]) => `${k}: ${entryShown(x)}`).join(", ") : String(v);
     return `Set ${where} to ${shown}`;
   });
+}
+
+/** One entry of a mapping in words; `basic_auth` and `users` by the names of the users. */
+function entryShown(x: unknown): string {
+  if (Array.isArray(x)) return x.join(", ");
+  if (isMap(x)) return Object.keys(isMap(x.users) ? x.users : x).join(", ");
+  return String(x);
 }

@@ -275,7 +275,9 @@ function proxyItems(s: ServerSnapshot): AttentionItem[] {
   const base = { server: s.server, subject: p.type, kind: "proxy" as const, severity: "warning" as const, since: null, actions };
   if (p.live_error) return [{ ...base, id: `${s.server.id}:proxy`, message: withCause("The proxy's live configuration cannot be read", p.live_error) }];
   if (p.in_sync === false) return [{ ...base, id: `${s.server.id}:proxy`, message: "The proxy's live configuration differs from what Keelson generates" }];
-  return [];
+  // One per route: its path rules are several entries of the same hosts.
+  const closed = new Map(p.routes.flatMap((r) => (r.closed ? [[r.hosts.join(", "), r.closed] as const] : [])));
+  return [...closed].map(([hosts, why]) => ({ ...base, id: `${s.server.id}:proxy:${hosts}`, message: withCause(`${hosts} lets nobody in`, why) }));
 }
 
 function hostItems(s: ServerSnapshot): AttentionItem[] {

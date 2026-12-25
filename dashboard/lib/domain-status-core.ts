@@ -223,6 +223,9 @@ export function evaluateProxy(hostname: string, proxy: ProxyFacts): Check {
     return { state: "failed", detail: `${hostname} is not declared by any service of this server.`, next: "Add it to the service's routes in its project's file." };
   }
   const what = route.service ? `service ${route.service.service}` : `the ${route.kind} route`;
+  if (route.closed) {
+    return { state: "failed", detail: `Caddy closes ${hostname} to everyone: ${route.closed}.`, next: "Type the password in the route's Password protection, or set that secret of the project." };
+  }
   if (route.kind === "service" && !route.running) {
     return { state: "failed", detail: `Caddy routes ${hostname} to ${what}, but it is not running.`, next: "Look at the service's page and its logs, or deploy it again." };
   }
