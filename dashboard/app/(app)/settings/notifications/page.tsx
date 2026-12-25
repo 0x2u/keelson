@@ -6,11 +6,13 @@ import { StatusDot } from "@/components/ui/badge";
 import { MetaItem, PageHeader } from "@/components/ui/page";
 import { loadNotificationsPage } from "@/lib/notifications-load";
 import { needsAssignment } from "@/lib/notifications-core";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Notifications" };
 export const dynamic = "force-dynamic";
 
 export default async function NotificationsSettingsPage() {
+  await requireSession();
   const cards = await loadNotificationsPage();
   const channels = new Set(cards.flatMap((c) => c.channels.map((ch) => ch.ref))).size;
   const look = cards.filter((c) => c.reach !== "up" || c.channels.some(needsAssignment) || c.overrides.some((o) => o.channels.some(needsAssignment))).length;

@@ -12,11 +12,13 @@ import { ICONS } from "@/components/ui/icons";
 import { PageBody, PageHeader } from "@/components/ui/page";
 import { newProjectHref } from "@/lib/nav-core";
 import { loadFleet } from "@/lib/project-data";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Projects" };
 export const dynamic = "force-dynamic";
 
 export default async function ProjectsPage() {
+  await requireSession();
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
   const { projects, unanswered, snapshots } = await loadFleet();
   const cards = projectCards(projects, now);

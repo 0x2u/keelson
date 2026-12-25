@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
 ### Added
 - **A new interface, Graphite.** All the navigation is in one sidebar: the pages of the fleet, your servers and your projects with their state, and under the one you are in, its own pages. Every page starts simple and goes deeper on demand: Home says what needs you, then your projects and servers in a line each, with the figures of the day in a fold; a service has its essentials on *Overview* and the rest on *Metrics* and *Logs*; a project lists its services, each with what its container takes, its logs and restart or stop at hand, and opens on its pipeline; pages used less often are under *More*. On a phone the pages are in a dock at the bottom. *Settings, Appearance* has the theme, the accent (blue, purple, pink or graphite) and the backdrop. No address changed.
 - **Updates of the images a server runs.** *Look for updates*, on the *Images* tab of a server, turns on `platform.image_updates`: once a day the agent asks the registry of every image that runs whether its tag was built again or a later version has a tag of the same form (`1.29-alpine`, then `1.31-alpine`), and lists a later major version apart. It tells you with the new event `image.outdated`, at most once a week for an image, and changes nothing. Private registries use the login the server already has. `GET /v2/system/image-updates` is the API, `keelson_image_outdated` the metric. It needs an updated agent ([how](docs/reference/servers.md#image-updates)).
@@ -19,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The SSH check of the machine's health no longer answers *Cannot tell* because one file of `sshd_config.d` is readable by root only (cloud images and hardening files often are). A value found in a file the agent can read stands; what only an unreadable file could decide is said as not known.
 
 ### Security
+- **A session that was signed out or revoked can no longer read pages.** Its cookie was refused when a page was loaded, but not when moving between two pages inside the dashboard, so whoever held a copy of the cookie could go on reading until it expired, up to 30 days. Changes were always refused. The same gap let a session that still owes a second factor (`KEELSON_REQUIRE_2FA`) read pages, and download a copy of the dashboard's data.
 - The agent is built with Go 1.27.5, which fixes four vulnerabilities of the standard library the agent calls (among them GO-2026-7038, memory use of `encoding/json`).
 
 ## [0.8.0] - 2026-12-06
@@ -210,7 +213,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/0x2u/keelson/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/0x2u/keelson/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/0x2u/keelson/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/0x2u/keelson/compare/v0.6.0...v0.7.0

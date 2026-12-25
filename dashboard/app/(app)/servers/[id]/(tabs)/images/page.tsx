@@ -15,8 +15,10 @@ import { canRunServices } from "@/lib/machine-core";
 import { entityMetadata } from "@/lib/metadata";
 import { serverHref } from "@/lib/nav-core";
 import { serverConfig, serverImage, serverImages, serverImageUpdates, serverSnapshot } from "@/lib/server-data";
+import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  await requireSession();
   const { id } = await params;
   const { server } = await serverSnapshot(id);
   return entityMetadata("Images", server.name);
@@ -27,6 +29,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * server's file asks for it; this page turns that on, and says what to update.
  */
 export default async function ServerImagesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const snapshot = await serverSnapshot(id);
   if (!canRunServices(snapshot.server)) redirect(serverHref(id));

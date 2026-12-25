@@ -13,6 +13,7 @@ import { loadDelivery } from "@/lib/delivery";
 import { RANGES, deliveryHref, duration, frequency, isRange, parseScope, percent, type Range } from "@/lib/delivery-core";
 import { serverHref } from "@/lib/nav-core";
 import { listServers } from "@/lib/servers";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Delivery" };
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export const dynamic = "force-dynamic";
 const RANGE_LABEL: Record<Range, string> = { "1d": "24 hours", "7d": "7 days", "30d": "30 days" };
 
 export default async function DeliveryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   const params = await searchParams;
   const raw = params.range;
   const asked = Array.isArray(raw) ? raw[0] : raw;

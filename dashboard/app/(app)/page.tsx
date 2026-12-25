@@ -8,6 +8,7 @@ import { connectAvailable, connectState } from "@/lib/connect-machine";
 import { lastBackupAt } from "@/lib/dashboard-backup";
 import { fleetSnapshots } from "@/lib/fleet-cache";
 import { githubAppSummary, githubConnection } from "@/lib/integrations";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Overview" };
 export const dynamic = "force-dynamic";
@@ -26,7 +27,8 @@ async function Overview() {
 }
 
 /** The shared loading shape of the app is generic; the Overview streams in behind its own (tiles, attention, project cards). */
-export default function OverviewPage() {
+export default async function OverviewPage() {
+  await requireSession();
   return (
     <Suspense fallback={<OverviewSkeleton />}>
       <Overview />

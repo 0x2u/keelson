@@ -24,6 +24,7 @@ import { rolloutView } from "@/lib/rollout-view-core";
 import { messageOf } from "@/lib/handoff-core";
 import { serviceCrumbs } from "@/lib/nav-core";
 import { loadFleet } from "@/lib/project-data";
+import { requireSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * of its handoff.
  */
 export default async function DeploymentPage({ params, searchParams }: { params: Params; searchParams: Search }) {
+  await requireSession();
   const { id } = await params;
   const search = await searchParams;
   const hint = first(search.server);

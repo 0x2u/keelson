@@ -4,11 +4,13 @@ import { PageBody, PageHeader } from "@/components/ui/page";
 import { addressAvailable, addressState, machineAddress } from "@/lib/dashboard-address";
 import { addressBusy, addressKind } from "@/lib/dashboard-address-core";
 import { publicUrl } from "@/lib/env";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Address" };
 export const dynamic = "force-dynamic";
 
-export default function AddressSettingsPage() {
+export default async function AddressSettingsPage() {
+  await requireSession();
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
   const url = publicUrl();
   const payload = addressState(now);

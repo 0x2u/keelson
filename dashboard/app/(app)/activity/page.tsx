@@ -11,6 +11,7 @@ import { PageBody, PageHeader } from "@/components/ui/page";
 import { loadActivity } from "@/lib/activity";
 import { PAGE_SIZE, filterHref, parseFilter, type ActivityEvent } from "@/lib/activity-core";
 import { listServers } from "@/lib/servers";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Activity" };
 export const dynamic = "force-dynamic";
@@ -30,6 +31,7 @@ function byDay(events: ActivityEvent[]): { day: string; label: string; events: A
 }
 
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   const filter = parseFilter(await searchParams);
   const serverCount = listServers().length;
   const feed = await loadActivity(filter);
