@@ -144,10 +144,20 @@ The bell in the top bar counts what is new and lists it for the last seven days:
 - **API tokens**: scoped, expiring tokens for scripts, CI and the [MCP server](./mcp.md) ([Hosting](./hosting.md#api-tokens-rest-api-and-mcp)).
 - **Connections**: the library above.
 - **Notifications**: one place for where each server reports deployments, services going down and failing jobs. The channels are connections from the library, and a server's file names the ones it uses ([Notifications](./reference/notifications.md)).
+- **Status pages**: public pages that say whether services are up ([below](#status-pages)).
 - **Retention**: for each server, how many deployments and how long logs, artifacts and stats are kept, and the form that changes it in the server's file.
 - **Capabilities**: what the model can express and what the agent runs today, from the agents themselves. The dashboard builds its menus and forms from this list.
 - **Backup**: downloads a consistent copy of the dashboard's own database, and says when the last one was taken ([Hosting](./hosting.md#what-to-back-up)).
 - **Integrations** (`/settings/integrations`): connecting the GitHub App and Cloudflare, described in [Hosting](./hosting.md#github).
+
+## Status pages
+
+A status page is a public address of this dashboard (`/status/<name>`) that says whether the services you choose are up, how they did over the last 30 days, day by day, and their incidents. *Settings → Status pages* makes one: a title, the services with the name visitors see, in any project and on any server, and an optional message for a planned maintenance or an incident. It is off until you publish one, and deleting it closes its address.
+
+- **What visitors see**: the title, the message, those names, up or down, percentages, and the times of the incidents. Never a server, a project, a version or the reason of a failure. They do see the address of this dashboard: put it on a page only if that is fine with you.
+- **Where the figures come from**: the same record as *Availability* on a service. A service counts as down after three failed checks in a row, 15 seconds apart, and only services that run in containers are watched. One you stopped is shown as down. The check is made on the server itself, so a DNS or network problem between a visitor and the server does not show.
+- **When a server does not answer**, its services are *Not known*, with the past they had: the page never says that all is well without having asked.
+- Servers are asked at most once a minute for a page, however many visitors it has. `KEELSON_ALLOWED_IPS` applies to status pages like to everything else.
 
 ## Versions
 

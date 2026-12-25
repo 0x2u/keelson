@@ -28,6 +28,7 @@ Two components hold power. An agent with access to the Docker socket is root-equ
 - **Audit log.** It records sign-ins, failures, security changes and revocations, and what an API token did or was refused. The Security page shows it.
 - **Response hardening.** A nonce-based content security policy, `X-Frame-Options: DENY`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, HSTS over https, and an optional IP allowlist (`KEELSON_ALLOWED_IPS`).
 - **Every entry point checks the session itself**: pages, server actions and stream endpoints. The proxy that redirects to the login page is a convenience, not the only check.
+- **Little is public.** Without a session the dashboard answers the sign-in, what checks its own credential (the API, webhooks, machines that connect) and the [status pages](../dashboard.md#status-pages) you published, which show the names you typed and nothing of what is behind them.
 - **Changes are signed** with the server's deploy secret exactly as the agent expects ([API](./api.md#signed-requests)). The dashboard has no other way to change a server.
 - **API tokens are narrow.** A token has a scope (`read`, `deploy`, or `config`, each including the one before), an expiry and optionally a list of servers. Only a hash of it is stored. The REST API and the MCP server never read a secret value and cannot manage tokens ([API](./api.md#the-dashboards-operator-api), [Hosting](../hosting.md)).
 

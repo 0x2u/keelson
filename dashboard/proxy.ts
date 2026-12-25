@@ -4,6 +4,7 @@ import { GITHUB_FORM_PAGES, contentSecurityPolicy, newNonce } from "@/lib/csp";
 import { allowedIpsSpec, secureCookies, setupRequired } from "@/lib/env";
 import { parseAllowlist, type Allowlist } from "@/lib/ip-allow";
 import { HOP_HEADERS, hopHtml, hopTarget, hopped } from "@/lib/same-site-hop";
+import { isStatusPath } from "@/lib/status-page-core";
 import { SESSION_COOKIE, isValidSessionToken } from "@/lib/session-token";
 
 // Parsed once per process: a malformed KEELSON_ALLOWED_IPS fails loudly on the first request.
@@ -25,12 +26,12 @@ const RELAY_ROUTES = /^\/api\/relay\/(enrol|connect|binary|response\/[0-9a-f]{1,
  * webhook (it carries its own HMAC signature), the REST API (every route under /api/v1 checks its own bearer token), the
  * routes machines that connect out to the dashboard use (each checks an enrolment code or the machine's credential), the
  * install script a server fetches before it has any credential (it holds no secret: the code is an argument the operator
- * types) and the return from GitHub's App creation. That last one is only let through here because the session cookie is
+ * types), the status pages the operator published and the return from GitHub's App creation. That last one is only let through here because the session cookie is
  * SameSite=Strict and does not accompany a navigation from github.com: its handler requires the session itself, after one
  * same-site hop.
  */
 export function isPublic(pathname: string): boolean {
-  return pathname === "/login" || pathname === "/login/verify" || pathname === "/setup" || pathname === "/install" || pathname === "/api/webhooks/github" || pathname === "/api/github/app/callback" || pathname.startsWith("/api/auth/passkey/login/") || isApiV1(pathname) || RELAY_ROUTES.test(pathname);
+  return pathname === "/login" || pathname === "/login/verify" || pathname === "/setup" || pathname === "/install" || pathname === "/api/webhooks/github" || pathname === "/api/github/app/callback" || pathname.startsWith("/api/auth/passkey/login/") || isStatusPath(pathname) || isApiV1(pathname) || RELAY_ROUTES.test(pathname);
 }
 
 /** The page GitHub returns to after the App is installed (the manifest's setup URL). */

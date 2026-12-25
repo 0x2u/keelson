@@ -122,6 +122,11 @@ export function liveRestore(): StepUp {
   return need("Restoring over the live database replaces its data.");
 }
 
+/** A status page published or changed: anyone reads it. */
+export function statusPageChange(): StepUp {
+  return need("A status page is public: what it says is shown to anyone with its address.");
+}
+
 /** A backup of a server put back: its file, its projects and its secrets decide what runs. */
 export function serverRestore(): StepUp {
   return need("Restoring a server replaces its configuration and its secrets.");

@@ -18,6 +18,7 @@ import { cloudflareSummary, githubAppSummary, githubConnection } from "@/lib/int
 import { dashboardBackupItem } from "@/lib/readiness-core";
 import { getCredentials, listServers } from "@/lib/servers";
 import { notificationState, settingsCards, type NotificationState } from "@/lib/settings-core";
+import { listStatusPages } from "@/lib/status-pages";
 
 export const metadata: Metadata = { title: "Settings" };
 export const dynamic = "force-dynamic";
@@ -41,6 +42,7 @@ export default async function SettingsPage() {
     githubAccount: githubConnection()?.account ?? null,
     cloudflare: cloudflare ? { expiresOn: cloudflare.expiresOn } : null,
     backup: dashboardBackupItem(lastBackupAt(), now),
+    statusPages: listStatusPages().length,
     retentions: snapshots.flatMap((s) => (s.system ? [s.system.storage.retention] : [])),
     capabilities: capabilities ? capabilityCounts(familyGroups(capabilities)) : null,
     now,

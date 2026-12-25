@@ -11,6 +11,7 @@ export const SETTINGS_ICONS: Record<SettingsTabId, LucideIcon> = {
   connections: ICONS.connection,
   integrations: BlocksIcon,
   notifications: ICONS.notification,
+  "status-pages": ICONS.activity,
   retention: TimerResetIcon,
   capabilities: ListChecksIcon,
   address: GlobeIcon,

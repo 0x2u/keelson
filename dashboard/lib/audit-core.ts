@@ -359,6 +359,8 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   ...operation("connection_test", "Connection tested", "change", "Tested connection", "Could not test connection", { mirrored: false, onServer: false }),
 
   attention_aside: event("Put aside", "muted", "change", withDetail("Put aside in Needs attention")),
+  status_page_saved: event("Status page saved", "info", "change", withDetail("Published a status page")),
+  status_page_deleted: event("Status page deleted", "info", "change", withDetail("Deleted a status page")),
   attention_back: event("Shown again", "muted", "change", "Showed again an item put aside in Needs attention", false),
   server_enrol: event("Server added", "info", "change", (d) => (d === "" ? "Added a server" : `Added server ${d}`)),
   relay_enrol: event("Build machine connected", "info", "change", (d) => (d === "" ? "A machine connected to this dashboard" : `Machine ${d} connected to this dashboard`)),

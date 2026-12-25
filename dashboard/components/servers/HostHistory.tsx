@@ -51,7 +51,7 @@ export async function HostHistory({ serverId, range, history }: { serverId: stri
       <>
         <CoverageNote coverage={coverage(points, from, to, step)} />
         {forecast && forecastTone(forecast, to) !== undefined && (
-          <Callout tone={forecastTone(forecast, to)} title={forecastTitle(forecast, to)}>
+          <Callout tone={forecastTone(forecast, to)} title={forecastTitle(forecast, to)} className="mb-4">
             It fills by {formatBytes(forecast.bytes_per_day)} a day, and {formatBytes(forecast.free)} are free.
           </Callout>
         )}

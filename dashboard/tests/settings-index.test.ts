@@ -11,7 +11,8 @@ const NOW = Date.parse("2026-11-02T12:00:00Z");
 const backupItem = (lastBackupAt: number | null) => dashboardBackupItem(lastBackupAt, NOW);
 const DAY = 86_400;
 const retention = (over: Partial<Retention> = {}): Retention => ({ deployments: 200, logs_seconds: 30 * DAY, artifacts_seconds: 14 * DAY, stats_seconds: DAY, ...over });
-const input = (over: Partial<SettingsInput> = {}): SettingsInput => ({ totp: true, passkeys: 2, tokens: ["active", "active", "expired", "revoked"], githubApp: { label: "keelson-acme" }, githubAccount: null, cloudflare: { expiresOn: "2027-01-01T00:00:00Z" }, backup: backupItem(NOW - 3 * 86_400_000), retentions: [retention()], capabilities: { active: 30, planned: 12 }, now: NOW, ...over });
+const input = (over: Partial<SettingsInput> = {}): SettingsInput => ({ totp: true, passkeys: 2, tokens: ["active", "active", "expired", "revoked"], githubApp: { label: "keelson-acme" }, githubAccount: null, cloudflare: { expiresOn: "2027-01-01T00:00:00Z" }, backup: backupItem(NOW - 3 * 86_400_000), statusPages: 1,
+  retentions: [retention()], capabilities: { active: 30, planned: 12 }, now: NOW, ...over });
 
 const doc = (content: string, over: Partial<ConfigDocument> = {}): ConfigDocument => ({ content, hash: "h", applied_hash: "h", modified_at: "", issues: [], ...over });
 
@@ -67,6 +68,7 @@ describe("the one-line status of each settings section", () => {
       ["api-tokens", "/settings/api-tokens"],
       ["github", "/settings/connections"],
       ["cloudflare", "/settings/connections"],
+      ["status-pages", "/settings/status-pages"],
       ["retention", "/settings/retention"],
       ["capabilities", "/settings/capabilities"],
     ]);

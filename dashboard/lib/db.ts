@@ -321,6 +321,17 @@ const migrations: string[] = [
     relay_credential_hash TEXT UNIQUE
   );
   `,
+  `
+  -- The public status pages (lib/status-page-core.ts): the address, what the operator wrote, and the services shown, a JSON
+  -- list of {server, project, service, env, label} of which visitors only ever see the label.
+  CREATE TABLE status_pages (
+    slug       TEXT PRIMARY KEY,
+    title      TEXT NOT NULL,
+    message    TEXT NOT NULL,
+    components TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */

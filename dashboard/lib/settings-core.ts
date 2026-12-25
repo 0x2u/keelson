@@ -16,7 +16,7 @@ export interface SettingsStatus {
 }
 
 export interface SettingsCard {
-  id: "security" | "backup" | "api-tokens" | "github" | "cloudflare" | "retention" | "capabilities";
+  id: "security" | "backup" | "api-tokens" | "github" | "cloudflare" | "status-pages" | "retention" | "capabilities";
   title: string;
   href: string;
   description: string;
@@ -34,6 +34,8 @@ export interface SettingsInput {
   cloudflare: { expiresOn: string | null } | null;
   /** The readiness item of the dashboard's own backup (see lib/readiness-core): the settings card says what the checklist says. */
   backup: ReadinessItem;
+  /** How many status pages are public. */
+  statusPages: number;
   /** The retention each server reports (System.storage), for servers that answered. */
   retentions: Retention[];
   /** How many entries of the capabilities registry are active and planned; null when no server answered it. */
@@ -126,6 +128,13 @@ export function settingsCards(input: SettingsInput): SettingsCard[] {
       href: "/settings/connections",
       description: "DNS records for the domains of new projects, and live domain checks.",
       status: cloudflareStatus(input.cloudflare),
+    },
+    {
+      id: "status-pages",
+      title: "Status pages",
+      href: "/settings/status-pages",
+      description: "Public pages that say whether your services are up, their last 30 days and their incidents.",
+      status: input.statusPages === 0 ? { tone: "muted", label: "None published" } : { tone: "success", label: `${plural(input.statusPages, "page")} published` },
     },
     {
       id: "retention",
