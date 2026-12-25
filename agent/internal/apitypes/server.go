@@ -129,6 +129,8 @@ type Retention struct {
 	LogsSeconds      int64 `json:"logs_seconds"`
 	ArtifactsSeconds int64 `json:"artifacts_seconds"`
 	StatsSeconds     int64 `json:"stats_seconds"`
+	// BuildCacheBytes is the limit the build cache is pruned to; absent when nothing prunes it.
+	BuildCacheBytes int64 `json:"build_cache_bytes,omitempty"`
 }
 
 // DiskUsage is GET /v2/system/disk: the engine's accounting of the disk it uses, in bytes.
@@ -137,6 +139,32 @@ type DiskUsage struct {
 	Containers ContainersUsage `json:"containers"`
 	Volumes    VolumesUsage    `json:"volumes"`
 	BuildCache BuildCacheUsage `json:"build_cache"`
+	// Cleanup is what POST /v2/system/cleanup can remove; absent from an agent that cannot clean up.
+	Cleanup *CleanupPlan `json:"cleanup,omitempty"`
+}
+
+// CleanupPlan is what a clean up would remove now, besides the build cache (BuildCache.Reclaimable).
+type CleanupPlan struct {
+	// Images are those Keelson built that no container uses and no service keeps to run or to roll back to.
+	Images     []UnusedImage `json:"images"`
+	ImageBytes int64         `json:"image_bytes"`
+}
+
+// CleanupRequest is the body of POST /v2/system/cleanup: what to remove.
+type CleanupRequest struct {
+	// Images are ids from the plan that was shown; one that is needed again since then stays.
+	Images []string `json:"images,omitempty"`
+	// BuildCache removes the engine's build cache, also that of builds made by hand.
+	BuildCache bool `json:"build_cache,omitempty"`
+}
+
+// CleanupResult is what a clean up removed.
+type CleanupResult struct {
+	Images          int   `json:"images"`
+	ImageBytes      int64 `json:"image_bytes"`
+	BuildCacheBytes int64 `json:"build_cache_bytes"`
+	// Error says what could not be removed, when something else was.
+	Error string `json:"error,omitempty"`
 }
 
 // ImagesUsage is the room images take.

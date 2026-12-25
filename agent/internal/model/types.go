@@ -139,6 +139,8 @@ type Retention struct {
 	Logs        *Duration `yaml:"logs"`
 	Artifacts   *Duration `yaml:"artifacts"`
 	Stats       *Duration `yaml:"stats"`
+	// BuildCache is how much build cache the engine keeps; absent: all of it, the agent prunes nothing.
+	BuildCache *Size `yaml:"build_cache"`
 }
 
 // ConnectionDef is the non-secret half of a connection: its type and its fields. The fields a type declares secret never

@@ -11,6 +11,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/history"
 	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/imagescan"
 	"github.com/0x2u/keelson/agent/internal/imagewatch"
@@ -83,8 +84,17 @@ type Deps struct {
 	ProxySetup ProxySetup
 	// Notifier gives the history of notifications and sends the test (*notify.Service); nil for none.
 	Notifier Notifier
-	// Builds reports the build queue (*build.Builder); nil when the agent cannot build.
-	Builds interface{ QueueLength() int }
+	// Builds reports the build queue and holds builds back while the build cache is pruned (*build.Builder); nil when the
+	// agent cannot build.
+	Builds interface {
+		QueueLength() int
+		Idle(func()) bool
+	}
+	// Counters are what each service's containers counted since the agent started (*history.Recorder); nil leaves their
+	// metrics out.
+	Counters interface {
+		Counters(after time.Time) []history.ServiceCounters
+	}
 	// Traffic says whether the proxy's access log is being read, and what it counted since the agent started
 	// (*traffic.Recorder); nil reports it as not read.
 	Traffic interface {
@@ -133,6 +143,9 @@ type Engine interface {
 	RemovePreview(ctx context.Context, project, template string, pr int) error
 	Observed(ctx context.Context) ([]deploy.ObservedContainer, error)
 	Adopt(ctx context.Context, container, project, service string) (deploy.AdoptSuggestion, error)
+	UnusedImages(ctx context.Context, images []docker.StoredImage) ([]docker.StoredImage, error)
+	CleanUp(ctx context.Context, images []docker.StoredImage, ids []string, cache bool) (deploy.Cleaned, error)
+	Durations() []deploy.DurationCounts
 	AdoptInPlace(ctx context.Context, container string, ref model.Ref) error
 	View(ctx context.Context) (*deploy.ProxyView, error)
 	ExportVersion(ctx context.Context, ref model.Ref, version string, w io.Writer) error

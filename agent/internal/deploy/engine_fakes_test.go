@@ -423,6 +423,13 @@ func (f *fakeDocker) RemoveImage(_ context.Context, ref string) error {
 	return nil
 }
 
+func (f *fakeDocker) PruneBuildCache(_ context.Context, keep int64) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fmt.Sprintf("build prune %d", keep))
+	return 4096, f.failOp["build prune"]
+}
+
 func (f *fakeDocker) Info(context.Context) (*docker.EngineInfo, error) {
 	return &docker.EngineInfo{}, nil
 }

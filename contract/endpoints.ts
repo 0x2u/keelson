@@ -80,6 +80,13 @@ export const endpoints = {
     stream: false,
     summary: 'What the agent can see of the machine\'s own condition: disk, memory, pending operating system updates, reboot, SSH and firewall settings. Read only.',
   },
+  'POST /v2/system/cleanup': {
+    method: 'POST',
+    path: '/v2/system/cleanup',
+    auth: 'signed',
+    stream: false,
+    summary: 'Remove the images Keelson built that nothing needs, among those named, and the engine\'s build cache. Never a volume. Refused while a build runs.',
+  },
   'GET /v2/system/history': {
     method: 'GET',
     path: '/v2/system/history',
@@ -688,6 +695,7 @@ export interface EndpointTypes {
   'GET /v2/system': { query: undefined; request: undefined; response: T.System };
   'GET /v2/system/disk': { query: undefined; request: undefined; response: T.DiskUsage };
   'GET /v2/system/health': { query: undefined; request: undefined; response: T.HostHealth };
+  'POST /v2/system/cleanup': { query: undefined; request: T.CleanupRequest; response: T.CleanupResult };
   'GET /v2/system/history': { query: T.HostHistoryQuery; request: undefined; response: T.HostHistory };
   'GET /v2/system/image-updates': { query: undefined; request: undefined; response: T.ImageUpdates };
   'GET /v2/system/images': { query: undefined; request: undefined; response: T.ImageScans };

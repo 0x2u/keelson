@@ -175,6 +175,9 @@ func (v *val) platform(p *Platform) {
 				v.fail(CodeBadValue, k("platform", "retention", d.name), "%s must be at least 1h: nothing is kept forever, but nothing is dropped at once either", d.name)
 			}
 		}
+		if r.BuildCache != nil && *r.BuildCache <= 0 {
+			v.fail(CodeBadValue, k("platform", "retention", "build_cache"), "build_cache must be larger than 0: leave it out to keep all of it")
+		}
 	}
 	if sc := p.ImageScan; sc != nil && sc.Every != nil && sc.Every.Std() < time.Hour {
 		v.fail(CodeBadValue, k("platform", "image_scan", "every"), "every must be at least 1h")

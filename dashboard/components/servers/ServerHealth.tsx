@@ -1,6 +1,7 @@
 import { TriangleAlertIcon } from "lucide-react";
 import Link from "next/link";
 import type { DiskUsage, HostHistory } from "@/contract/types";
+import { CleanUp } from "@/components/servers/CleanUp";
 import { Fold } from "@/components/servers/parts";
 import { Meter, Sparkline, Stat, STAT_GROUP } from "@/components/ui/data";
 import { Callout } from "@/components/ui/feedback";
@@ -9,6 +10,7 @@ import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import type { Loaded } from "@/lib/data";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { formatBytes } from "@/lib/format";
+import { cleanupView } from "@/lib/cleanup-core";
 import { assess, formatUptime, loadTone, usageTone } from "@/lib/health-core";
 import type { Tone } from "@/lib/status-core";
 
@@ -123,7 +125,7 @@ function age(created: string, now: number): string {
 }
 
 /** What Docker keeps on disk, and what could go: the engine's own accounting, so it is slow to load. Folded away. */
-export async function DockerDisk({ disk }: { disk: Promise<Loaded<DiskUsage>> }) {
+export async function DockerDisk({ serverId, canDeploy, disk }: { serverId: string; canDeploy: boolean; disk: Promise<Loaded<DiskUsage>> }) {
   const result = await disk;
   if (result.error !== undefined) {
     return (
@@ -148,6 +150,7 @@ export async function DockerDisk({ disk }: { disk: Promise<Loaded<DiskUsage>> })
   ];
   const total = rows.reduce((sum, r) => sum + r.size, 0);
   const reclaimable = u.images.reclaimable + u.build_cache.reclaimable;
+  const cleanup = cleanupView(u);
 
   return (
     <Fold testId="docker-disk" title="Docker disk usage" summary={`${formatBytes(total)}${reclaimable > 0 ? ` · at least ${formatBytes(reclaimable)} could be freed` : ""}`}>
@@ -155,6 +158,12 @@ export async function DockerDisk({ disk }: { disk: Promise<Loaded<DiskUsage>> })
         Container logs are not counted: the agent does not read the engine&apos;s data directory. They are rotated by default. The agent already removes a service&apos;s old images after each deployment (
         <code className="font-mono text-xs">keep_images</code>).
       </p>
+      {cleanup && (
+        <div className="flex flex-wrap items-center gap-3 px-5 py-1">
+          <CleanUp serverId={serverId} canDeploy={canDeploy} view={cleanup} />
+          <span className="text-xs text-muted">Build cache and unused images Keelson built: at least {formatBytes(cleanup.bytes)}.</span>
+        </div>
+      )}
       <div className="grid gap-x-4 gap-y-3 px-5 py-3 sm:grid-cols-4">
         {rows.map((r) => (
           <div key={r.label} className="min-w-0">

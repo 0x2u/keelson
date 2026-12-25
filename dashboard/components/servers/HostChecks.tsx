@@ -20,7 +20,7 @@ export function HostChecks({ health }: { health: HostHealth | undefined }) {
     );
   }
   return (
-    <Section title="Health" description={`${healthSummary(health)} The agent only reads, and looks again every few minutes.`}>
+    <Section title="Health" description={`${healthSummary(health)} The agent only reads. It looks again every few minutes, at packages every few hours.`}>
       <Card className="overflow-hidden">
         {groupedChecks(health).map((g, gi) => (
           <div key={g.id} className={gi > 0 ? "border-t" : undefined}>

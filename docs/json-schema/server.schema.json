@@ -224,6 +224,14 @@
         "artifacts": {
           "$ref": "#/$defs/duration"
         },
+        "build_cache": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/size"
+            }
+          ],
+          "description": "BuildCache is how much build cache the engine keeps; absent: all of it, the agent prunes nothing."
+        },
         "deployments": {
           "type": "integer"
         },

@@ -53,6 +53,7 @@ var auditActions = map[string]string{
 	"PUT /v2/artifacts/import":                                 "artifact.import",
 	"PUT /v2/server/update":                                    "agent.update",
 	"POST /v2/server/proxy/enable":                             "proxy.enable",
+	"POST /v2/system/cleanup":                                  "system.cleanup",
 }
 
 type auditNoteKey struct{}

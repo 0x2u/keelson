@@ -368,6 +368,7 @@ func (e *Engine) finishRun(r *Run, a Activator, id string, dep store.Deployment,
 	}
 	e.event(id, level, "deployment %s", status)
 	if done, err := e.st.GetDeployment(bg, id); err == nil {
+		e.durations.observe(done)
 		e.emitFinished(done)
 	}
 	e.announce(id)

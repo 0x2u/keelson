@@ -19,6 +19,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	statshistory "github.com/0x2u/keelson/agent/internal/history"
+	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/imagescan"
 	"github.com/0x2u/keelson/agent/internal/imagewatch"
 	"github.com/0x2u/keelson/agent/internal/jobs"
@@ -65,9 +66,12 @@ type stack struct {
 	notifier *notify.Service
 	traffic  *traffic.Recorder
 	pastLogs *pastlogs.Store
-	images   *imagescan.Scanner
-	updates  *imagewatch.Watcher
-	conns    connections
+	// recorder samples the containers and counts what they did; hostCheck looks at the machine and its packages.
+	recorder  *statshistory.Recorder
+	hostCheck *hostcheck.Checker
+	images    *imagescan.Scanner
+	updates   *imagewatch.Watcher
+	conns     connections
 
 	// hasProxy says the engine drives a proxy: the platform.proxy section is in the server file in force. A change of the
 	// file that adds or removes the section changes it (see stackCommit).
@@ -224,6 +228,7 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// A short record of what the containers and the host use, for the dashboard's charts; the disk is the one under the
 	// agent's data.
 	recorder := statshistory.New(docker.New(c.socket), s.st, c.log)
+	s.recorder = recorder
 	recorder.SampleHost(func() sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), c.dataDir, "/") }, s.st)
 	s.background(func() { recorder.Run(ctx) })
 	// What the proxy serves, from its access log when the server file names one; each host is put on its route's service.
@@ -236,6 +241,13 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// When the services went down and came back, as the alerts judge it, whether or not notifications are configured.
 	s.background(func() { notify.NewAvailabilityWatcher(s.engine, s.st, c.log).Run(ctx) })
 	s.background(func() { s.pruneLoop(ctx) })
+	// The build cache is kept under the size the server file sets, when it sets one.
+	s.background(func() {
+		s.builder.KeepCache(ctx, func() int64 { return s.mgr.Current().Server.RetentionPolicy().BuildCache }, s.admin.PruneBuildCache, s.buildCachePruned)
+	})
+	// Pending updates and a restart that is needed: looked at in the background, the commands are slow.
+	s.hostCheck = hostcheck.New()
+	s.background(func() { s.hostCheck.Watch(ctx) })
 	s.background(func() { s.mgr.Watch(ctx, configPollEvery) })
 
 	c.log.Info("agent state opened", "config", c.configDir, "data", c.dataDir, "services", len(instances), "proxy", s.hasProxy.Load())
@@ -303,6 +315,25 @@ func (s *stack) auditPreviewRemoval(r deploy.PreviewRemoval) {
 	}
 }
 
+// buildCachePruned records what keeping the build cache under its limit removed, or why it could not.
+func (s *stack) buildCachePruned(freed, limit int64, err error) {
+	if err != nil {
+		s.log.Warn("could not prune the build cache", "err", err)
+		return
+	}
+	if freed == 0 {
+		return
+	}
+	s.log.Info("pruned the build cache", "freed", freed, "limit", limit)
+	err = s.st.AddAudit(context.Background(), store.AuditEntry{
+		At: time.Now(), Actor: "agent", Method: "AGENT", Path: "/v2/system/cleanup", Action: "system.prune_build_cache",
+		Status: http.StatusOK, Detail: fmt.Sprintf("%d bytes of build cache removed to keep it under %s (platform.retention.build_cache)", freed, model.Size(limit)),
+	})
+	if err != nil {
+		s.log.Warn("could not record the pruning of the build cache", "err", err)
+	}
+}
+
 // pruneLoop deletes what is past the retention policy of the server file now and every hour, so that nothing is kept
 // for ever.
 func (s *stack) pruneLoop(ctx context.Context) {
@@ -343,7 +374,7 @@ func (s *stack) apiDeps() api.Deps {
 	return api.Deps{
 		Version: s.cfg.version, Logger: s.log, DataDir: s.cfg.dataDir, DeploySecret: s.cfg.secret,
 		Store: s.st, Config: s.mgr, Secrets: s.sec,
-		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates,
+		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, Counters: s.recorder, HostCheck: s.hostCheck, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates,
 		OnConnectionsChanged: s.reloadConnections,
 		ProbeConnection:      probeConnection(s.conns, s.log),
 	}

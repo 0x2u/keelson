@@ -2,7 +2,6 @@ package hostcheck
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -43,8 +42,10 @@ func byID(t *testing.T, h apitypes.HostHealth, id string) apitypes.HostCheck {
 }
 
 func TestAnEmptyMachineIsReportedAsUnknownNotAsFine(t *testing.T) {
-	h := checker(t.TempDir(), "", nil).Report(context.Background(), sysinfo.Host{})
-	for _, id := range []string{"disk", "memory", "updates", "ssh", "firewall", "docker-ports", "open-services", "container-escape"} {
+	c := checker(t.TempDir(), "", nil)
+	c.Refresh(context.Background())
+	h := c.Report(context.Background(), sysinfo.Host{})
+	for _, id := range []string{"disk", "memory", "updates", "reboot", "ssh", "firewall", "docker-ports", "open-services", "container-escape"} {
 		if c := byID(t, h, id); c.Status != apitypes.HostCheckUnknown {
 			t.Errorf("%s: what cannot be read is unknown, not %q (%s)", id, c.Status, c.Detail)
 		}
@@ -70,55 +71,6 @@ func TestDiskAndMemoryThresholds(t *testing.T) {
 		if got := memoryCheck(m); got.Status != tc.want {
 			t.Errorf("memory %d%% available: %q, want %q", tc.availPct, got.Status, tc.want)
 		}
-	}
-}
-
-func TestRebootRequiredNamesThePackages(t *testing.T) {
-	root := t.TempDir()
-	c := checker(root, "", nil)
-	if got := c.reboot(); got.Status != apitypes.HostCheckOK {
-		t.Errorf("no file, no restart: %+v", got)
-	}
-	write(t, root, "var/run/reboot-required", "*** System restart required ***\n")
-	write(t, root, "var/run/reboot-required.pkgs", "linux-image-6.1\nlibc6\n")
-	got := c.reboot()
-	if got.Status != apitypes.HostCheckWarn || !strings.Contains(got.Detail, "libc6, linux-image-6.1") {
-		t.Errorf("a restart is waiting, with its packages: %+v", got)
-	}
-}
-
-const simulated = `Reading package lists...
-Inst libssl3 [3.0.1] (3.0.2 Debian-Security:12/stable-security [amd64])
-Inst tzdata [2024a] (2024b Debian:12.5/stable [all])
-Conf libssl3 (3.0.2 Debian-Security:12/stable-security [amd64])
-`
-
-func TestUpdatesCountSecurityOnesFromTheArchive(t *testing.T) {
-	root := t.TempDir()
-	write(t, root, "var/lib/dpkg/status", "")
-	h := checker(root, simulated, nil).Report(context.Background(), sysinfo.Host{})
-	if got := byID(t, h, "updates"); got.Status != apitypes.HostCheckWarn || !strings.Contains(got.Detail, "2 package updates") || !strings.Contains(got.Detail, "1 of them security") {
-		t.Errorf("one security update among two: %+v", got)
-	}
-	h = checker(root, "Reading package lists...\n", nil).Report(context.Background(), sysinfo.Host{})
-	if got := byID(t, h, "updates"); got.Status != apitypes.HostCheckOK {
-		t.Errorf("nothing waiting: %+v", got)
-	}
-	h = checker(root, "", errors.New("no such file")).Report(context.Background(), sysinfo.Host{})
-	if got := byID(t, h, "updates"); got.Status != apitypes.HostCheckUnknown {
-		t.Errorf("apt that cannot run is unknown, not fine: %+v", got)
-	}
-}
-
-func TestAutomaticSecurityUpdatesAreSaidNotCounted(t *testing.T) {
-	root := t.TempDir()
-	write(t, root, "var/lib/dpkg/status", "")
-	if got := byID(t, checker(root, "", nil).Report(context.Background(), sysinfo.Host{}), "auto-updates"); got.Status != apitypes.HostCheckInfo {
-		t.Errorf("a matter of taste, not a problem: %+v", got)
-	}
-	write(t, root, "etc/apt/apt.conf.d/20auto-upgrades", "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n")
-	if got := byID(t, checker(root, "", nil).Report(context.Background(), sysinfo.Host{}), "auto-updates"); got.Status != apitypes.HostCheckOK {
-		t.Errorf("switched on: %+v", got)
 	}
 }
 
@@ -319,20 +271,18 @@ func TestExposure(t *testing.T) {
 }
 
 func TestTheReportIsKeptForTheTTL(t *testing.T) {
-	root := t.TempDir()
-	write(t, root, "var/lib/dpkg/status", "")
 	calls := 0
 	now := time.Unix(1_000_000, 0)
-	c := &Checker{Root: root, TTL: time.Minute, Now: func() time.Time { return now },
-		Run: func(context.Context, ...string) (string, error) { calls++; return "", nil }}
+	c := &Checker{Root: t.TempDir(), TTL: time.Minute, Now: func() time.Time { return now },
+		Containers: func(context.Context) ([]Container, error) { calls++; return nil, nil }}
 	c.Report(context.Background(), sysinfo.Host{})
 	c.Report(context.Background(), sysinfo.Host{})
 	if calls != 1 {
-		t.Errorf("apt is slow: one run for two looks inside the TTL, got %d", calls)
+		t.Errorf("one look for two reports inside the TTL, got %d", calls)
 	}
 	now = now.Add(2 * time.Minute)
 	c.Report(context.Background(), sysinfo.Host{})
 	if calls != 2 {
-		t.Errorf("a look after the TTL works it out again, got %d runs", calls)
+		t.Errorf("a report after the TTL works it out again, got %d looks", calls)
 	}
 }

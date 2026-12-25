@@ -79,6 +79,8 @@ export const AGENT_ACTIONS: Record<string, AgentAction> = {
   "connection.test": action("Connection tested", "info", "change", "Tested connection", "Could not test connection"),
   "agent.update": action("Agent update", "warning", "change", "Accepted an update of the agent to", "Could not accept an update of the agent to"),
   "proxy.enable": action("Proxy enabled", "warning", "change", "Enabled the proxy", "Could not enable the proxy"),
+  "system.cleanup": action("Disk cleaned up", "warning", "change", "Cleaned up the disk", "Could not clean up the disk"),
+  "system.prune_build_cache": action("Build cache pruned", "muted", "change", "Pruned the build cache", "Could not prune the build cache"),
   "observed.adopt": action("Container adopted", "warning", "change", "Adopted container", "Could not adopt container"),
   "notifications.test": { label: "Test alert", tone: "info", kind: "change", done: () => "Sent a test alert", failed: () => "Could not send a test alert" },
   "job.run": action("Job run", "muted", "job", "Ran job", "Could not run job"),
@@ -190,6 +192,8 @@ export function auditTarget(entry: Pick<AgentAuditEntry, "path" | "action" | "de
     const to = REF.exec(detail.split(" -> ")[1] ?? "");
     return { text: decodeURIComponent(observed[1]), href: serverTabHref(serverId, "observed"), ...(to ? { project: to[1], service: to[2], env: to[3] } : {}) };
   }
+
+  if (path === "/system/cleanup") return { text: "", note: detail || undefined };
 
   if (entry.action === "enroll") return { text: "", note: detail.replace(/^code \S+ /, "") || undefined };
   if (path.startsWith("/artifacts/")) {
@@ -323,6 +327,7 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   ...operation("notifications_channels", "Notification channels changed", "change", "Changed", "Could not change"),
   ...operation("notifications_thresholds", "Alert rules changed", "change", "Changed", "Could not change"),
   ...operation("notifications_test", "Test alert", "change", "Sent a", "Could not send a"),
+  ...operation("system_cleanup", "Disk cleaned up", "change", "Cleaned up", "Could not clean up"),
 
   // The connections library lives in the dashboard: only the push to a server reaches an agent, which then lists it as its own.
   ...operation("connection_create", "Connection created", "change", "Created connection", "Could not create connection", { mirrored: false, onServer: false }),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -99,5 +100,37 @@ func TestInfoReadsEngineAndHostFacts(t *testing.T) {
 	}
 	if i.Version != "27.1.1" || i.CPUs != 2 || i.RootDir != "/var/lib/docker" || i.Running != 3 || i.Images != 9 || i.MemTotal != 2000000000 {
 		t.Errorf("%+v", i)
+	}
+}
+
+func TestPruneBuildCacheSendsTheLimitUnderBothNames(t *testing.T) {
+	for _, tc := range []struct {
+		keep int64
+		want string
+	}{{0, "all=1"}, {10 << 30, "all=1&keep-storage=10737418240&reserved-space=10737418240"}} {
+		var query string
+		f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+			query = r.URL.RawQuery
+			io.WriteString(w, `{"CachesDeleted":["a","b"],"SpaceReclaimed":1234}`)
+		}}
+		freed, err := newAdmin(t, f).PruneBuildCache(context.Background(), tc.keep)
+		if err != nil || freed != 1234 {
+			t.Fatalf("freed %d, %v", freed, err)
+		}
+		if query != tc.want || !strings.HasPrefix(f.requests()[0], "POST /build/prune?") {
+			t.Errorf("keep %d: %q to %q", tc.keep, query, f.requests()[0])
+		}
+	}
+}
+
+// A container on the host's network has no figures of its own: not zeros, nothing.
+func TestStatsSayWhetherTheContainerHasItsOwnNetwork(t *testing.T) {
+	var host, bridged rawStats
+	bridged.Networks = map[string]struct {
+		RxBytes uint64 `json:"rx_bytes"`
+		TxBytes uint64 `json:"tx_bytes"`
+	}{"eth0": {}}
+	if host.toStats().HasNetwork || !bridged.toStats().HasNetwork {
+		t.Error("HasNetwork must follow what the engine reports")
 	}
 }
