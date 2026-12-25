@@ -30,8 +30,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           authenticator={totpEnabled()}
           stepUp={stepUpEnabled()}
         />
-        <div className="lg:pl-[272px]">
-          <main id="main" className="mx-auto w-full max-w-[1280px] px-4 pt-6 pb-28 md:px-8 lg:pt-9 lg:pb-16">
+        <div className="lg:pl-66">
+          <main id="main" className="mx-auto w-full max-w-[1240px] px-4 pt-5 pb-24 md:px-8 lg:pt-7 lg:pb-16">
             {children}
           </main>
         </div>

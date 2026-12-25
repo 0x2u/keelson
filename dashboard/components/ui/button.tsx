@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 export const buttonVariants = cva(
   [
     "relative inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap select-none",
-    "transition-[background-color,color,filter,scale] duration-150 active:scale-[0.98]",
+    "transition-colors duration-100",
     "outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
     "disabled:pointer-events-none disabled:opacity-45 aria-disabled:pointer-events-none aria-disabled:opacity-45",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -17,21 +17,21 @@ export const buttonVariants = cva(
       variant: {
         /** The one action of a surface. */
         primary:
-          "bg-accent text-on-accent hover:bg-accent-hover",
+          "bg-fg text-canvas hover:bg-fg/85",
         /** Every other action. */
-        secondary: "bg-raised text-fg shadow-[inset_0_0_0_1px_var(--line)] hover:bg-raised-strong",
+        secondary: "bg-surface text-fg shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-raised",
         /** Quiet actions in toolbars and rows. */
         ghost: "text-muted hover:bg-raised hover:text-fg",
         /** Irreversible: removes, stops, overwrites. */
-        danger: "bg-danger text-white hover:brightness-110 dark:text-[#2b0605]",
+        danger: "bg-danger text-white hover:bg-danger/85 dark:text-[#2b0605]",
         /** A destructive action that is not the focus of its surface. */
         "danger-ghost": "text-danger-text hover:bg-danger-soft",
         link: "h-auto px-0 text-accent-text underline-offset-4 hover:underline",
       },
       size: {
         xs: "h-7 rounded-md px-2 text-xs [&_svg:not([class*='size-'])]:size-3.5",
-        sm: "h-8 px-3 text-[13px]",
-        md: "h-9 px-3.5 text-sm",
+        sm: "h-8 px-2.5 text-[13px]",
+        md: "h-9 px-3 text-[13px]",
         lg: "h-10 px-4 text-sm",
         icon: "size-9",
         "icon-sm": "size-8",

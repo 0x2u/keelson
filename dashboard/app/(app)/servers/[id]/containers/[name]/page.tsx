@@ -118,7 +118,7 @@ export default async function ContainerPage({ params }: { params: Params }) {
             {s.version && <ImageRef value={s.version} serving={s.state === "live"} />}
             <MetaItem>
               Declared by{" "}
-              <Link href={serviceHref(s)} className="font-medium text-fg hover:text-accent-text">
+              <Link href={serviceHref(s)} className="font-medium text-fg hover:underline hover:underline-offset-4">
                 {s.project}/{s.service}
               </Link>{" "}
               in {s.env}

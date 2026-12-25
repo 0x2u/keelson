@@ -33,7 +33,7 @@ function ServerRetention({ view }: { view: ServerRetentionView }) {
         <>
           <dl data-testid="in-force" className="grid grid-cols-2 border-y sm:grid-cols-4">
             {state.rows.map((row, i) => (
-              <div key={row.key} className={`min-w-0 px-5 py-3.5 ${i > 0 ? "sm:border-l" : ""} ${i % 2 === 1 ? "border-l" : ""} ${i >= 2 ? "border-t sm:border-t-0" : ""}`}>
+              <div key={row.key} className={`min-w-0 px-4 py-3.5 ${i > 0 ? "sm:border-l" : ""} ${i % 2 === 1 ? "border-l" : ""} ${i >= 2 ? "border-t sm:border-t-0" : ""}`}>
                 <dt className="text-xs font-medium text-faint">{row.label}</dt>
                 <dd className="mt-1 text-[13px] text-fg">{row.value}</dd>
               </div>

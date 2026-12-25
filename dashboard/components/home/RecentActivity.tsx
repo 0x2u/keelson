@@ -25,11 +25,11 @@ export function RecentActivity({ events }: { events: RecentEvent[] }) {
           const view = e.kind === "deployment" ? deploymentStatus(e.status, { waitingFor: e.waitingFor, trigger: e.trigger, version: e.version }) : jobRunStatus(e.status);
           const Icon = e.kind === "job" ? ICONS.job : e.trigger === "rollback" ? ICONS.rollback : e.trigger === "promotion" ? ICONS.promote : ICONS.deployment;
           return (
-            <li key={e.id} data-kind={e.kind} className="relative flex items-start gap-3 px-4 py-2.5 transition-colors hover:bg-raised/50">
+            <li key={e.id} data-kind={e.kind} className="relative flex items-start gap-3 px-4 py-2.5 transition-colors hover:bg-sunken">
               <Icon className={cn("mt-0.5 size-3.5 shrink-0", view.tone === "danger" ? "text-danger-text" : "text-faint")} aria-hidden />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-3">
-                  <Link href={e.href} className="truncate text-[13px] font-medium text-fg outline-none after:absolute after:inset-0 hover:text-accent-text focus-visible:underline">
+                  <Link href={e.href} className="truncate text-[13px] font-medium text-fg outline-none after:absolute after:inset-0 hover:underline hover:underline-offset-4 focus-visible:underline">
                     {e.kind === "job" ? `Job ${e.subject}` : e.subject}
                   </Link>
                   <StatusText view={view} className="shrink-0 text-xs" />

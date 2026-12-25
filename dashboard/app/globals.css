@@ -5,184 +5,99 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Keelson design tokens (docs/design.md): Graphite, a neutral desktop under a soft light. Dark is the reference; light mirrors it.
- *
- * Layers, from back to front: the backdrop < canvas < surface (cards) < overlay (menus, dialogs: glass). What sits on a layer
- * is a tint of white or black, never a fixed grey, so it reads the same on any of them: raised (fills, hover), knob (what is
- * chosen in a group), sunken (inputs, code). Edges are a hairline of light. One accent, which the operator picks
- * (data-accent); state colours are for state only, each with a solid, a soft fill and a text shade that passes WCAG AA.
+ * Keelson design tokens (docs/design.md). Neutral greys, flat surfaces, hairlines. Light and dark have the same layers:
+ * canvas (the page and the sidebar) < surface (cards) < overlay (menus, dialogs). Fills are tints of black or white, so they
+ * read the same on any layer: raised (fills, hover), raised-strong (what is chosen), sunken (inputs, code). Blue is for what
+ * leads somewhere or is in focus, and for charts; the main action is the text colour inverted. State colours are for state
+ * only, each with a solid, a soft fill and a text shade that passes WCAG AA.
  */
 :root {
-  --canvas: #f0f1f4;
-  --surface: #fcfcfd;
-  --card: rgb(252 252 253 / 0.74);
-  --raised: rgb(27 28 32 / 0.055);
-  --raised-strong: rgb(27 28 32 / 0.1);
+  --canvas: #fafafa;
+  --surface: #ffffff;
+  --raised: rgb(0 0 0 / 0.045);
+  --raised-strong: rgb(0 0 0 / 0.08);
   --knob: #ffffff;
-  --sunken: rgb(27 28 32 / 0.045);
-  --overlay: rgb(250 250 252 / 0.86);
-  --glass: rgb(252 252 253 / 0.72);
-  --line: rgb(27 28 32 / 0.09);
-  --line-strong: rgb(27 28 32 / 0.16);
+  --sunken: rgb(0 0 0 / 0.02);
+  --overlay: #ffffff;
+  --line: rgb(0 0 0 / 0.09);
+  --line-strong: rgb(0 0 0 / 0.16);
 
-  --fg: #1b1c20;
-  --muted: #4f535e;
-  --faint: #646976;
+  --fg: #171717;
+  --muted: #525252;
+  --faint: #6b6b6b;
 
-  --accent: #2566d8;
-  --accent-hover: #1d57bd;
+  --accent: #0067d6;
   --on-accent: #ffffff;
-  --accent-text: #1f59c0;
+  --accent-text: #005fc7;
 
-  --success: #2ba35f;
-  --success-text: #17693a;
-  --warning: #d08a1c;
-  --warning-text: #855000;
-  --danger: #d8403b;
-  --danger-text: #b32722;
-  --info: #1c99a5;
-  --info-text: #0b6670;
-  --neutral: #8f94a0;
+  --success: #28a055;
+  --success-text: #17703a;
+  --warning: #d9920a;
+  --warning-text: #875100;
+  --danger: #d32f36;
+  --danger-text: #b9262b;
+  --info: #0067d6;
+  --info-text: #005bbd;
+  --neutral: #8f8f8f;
 
-  /* A tile: the squircle that stands for an application. */
-  --tile-top: #ffffff;
-  --tile-bottom: #dfe2e8;
-  --tile-fg: #33363d;
-
-  /* The backdrop's ribbons: the colour of their light and how much of it shows. */
-  --ribbon: #ffffff;
-  --ribbon-edge: 0.7;
-  --ribbon-fill: 0.8;
-
-  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(27 28 32 / 0.04), 0 14px 32px -20px rgb(27 28 32 / 0.22);
-  --shadow-pop: 0 0 0 1px var(--line-strong), 0 24px 60px -16px rgb(27 28 32 / 0.34);
-  --shadow-knob: 0 0 0 0.5px rgb(27 28 32 / 0.1), 0 1px 3px rgb(27 28 32 / 0.16);
-
-  --r-sm: 6px;
-  --r-md: 9px;
-  --r-lg: 12px;
-  --r-xl: 18px;
-  --r-2xl: 22px;
+  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.03);
+  --shadow-pop: 0 0 0 1px var(--line), 0 4px 8px -2px rgb(0 0 0 / 0.06), 0 16px 32px -8px rgb(0 0 0 / 0.14);
+  --shadow-knob: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.06);
   color-scheme: light;
 }
 
 .dark {
-  --canvas: #101114;
-  --surface: #1b1c20;
-  --card: rgb(27 28 32 / 0.72);
-  --raised: rgb(255 255 255 / 0.065);
-  --raised-strong: rgb(255 255 255 / 0.11);
-  --knob: rgb(255 255 255 / 0.14);
-  --sunken: rgb(0 0 0 / 0.24);
-  --overlay: rgb(38 40 46 / 0.82);
-  --glass: rgb(27 28 32 / 0.66);
-  --line: rgb(255 255 255 / 0.08);
-  --line-strong: rgb(255 255 255 / 0.15);
+  --canvas: #0a0a0a;
+  --surface: #111111;
+  --raised: rgb(255 255 255 / 0.06);
+  --raised-strong: rgb(255 255 255 / 0.1);
+  --knob: rgb(255 255 255 / 0.13);
+  --sunken: rgb(255 255 255 / 0.025);
+  --overlay: #171717;
+  --line: rgb(255 255 255 / 0.1);
+  --line-strong: rgb(255 255 255 / 0.17);
 
-  --fg: #f1f2f5;
-  --muted: #a9adb7;
-  --faint: #9296a2;
+  --fg: #ededed;
+  --muted: #a3a3a3;
+  --faint: #8c8c8c;
 
-  --accent: #7fb0ff;
-  --accent-hover: #97bfff;
-  --on-accent: #0b1830;
-  --accent-text: #a5c8ff;
+  --accent: #3291ff;
+  --on-accent: #00152e;
+  --accent-text: #6bb1ff;
 
-  --success: #7fd39a;
-  --success-text: #9ce3b3;
-  --warning: #e8b56b;
-  --warning-text: #f3d398;
-  --danger: #ff6f6b;
-  --danger-text: #ff9a95;
-  --info: #74cfd6;
-  --info-text: #97e1e6;
-  --neutral: #7b808c;
+  --success: #45b364;
+  --success-text: #74d08c;
+  --warning: #f0a93b;
+  --warning-text: #f5c26b;
+  --danger: #f2555a;
+  --danger-text: #ff9592;
+  --info: #3291ff;
+  --info-text: #7cbcff;
+  --neutral: #707070;
 
-  --tile-top: #474a54;
-  --tile-bottom: #26282e;
-  --tile-fg: #f1f2f5;
-
-  --ribbon: #c3cadb;
-  --ribbon-edge: 0.13;
-  --ribbon-fill: 0.2;
-
-  --shadow-card: 0 0 0 1px var(--line), inset 0 1px 0 rgb(255 255 255 / 0.045), 0 18px 40px -22px rgb(0 0 0 / 0.75);
-  --shadow-pop: 0 0 0 1px var(--line-strong), inset 0 1px 0 rgb(255 255 255 / 0.06), 0 28px 70px -14px rgb(0 0 0 / 0.72);
-  --shadow-knob: inset 0 0.5px 0 rgb(255 255 255 / 0.12), 0 1px 3px rgb(0 0 0 / 0.35);
+  --shadow-card: 0 0 0 1px var(--line);
+  --shadow-pop: 0 0 0 1px var(--line-strong), 0 16px 40px -8px rgb(0 0 0 / 0.6);
+  --shadow-knob: 0 0 0 0 transparent;
   color-scheme: dark;
 }
 
-/* The other accents. Blue is the default, above; none of them is a state colour. */
-[data-accent="purple"] {
-  --accent: #8a45c4;
-  --accent-hover: #7638ab;
-  --accent-text: #7a3bb0;
-}
-.dark[data-accent="purple"] {
-  --accent: #c79bf2;
-  --accent-hover: #d5b1f7;
-  --on-accent: #241036;
-  --accent-text: #dab8fa;
-}
-[data-accent="pink"] {
-  --accent: #c2347f;
-  --accent-hover: #a72a6c;
-  --accent-text: #ad2d71;
-}
-.dark[data-accent="pink"] {
-  --accent: #f59ac6;
-  --accent-hover: #f9b2d4;
-  --on-accent: #380f24;
-  --accent-text: #fab6d6;
-}
-[data-accent="graphite"] {
-  --accent: #4a4d57;
-  --accent-hover: #3a3d45;
-  --accent-text: #3f424b;
-}
-.dark[data-accent="graphite"] {
-  --accent: #c3c8d4;
-  --accent-hover: #d6dae3;
-  --on-accent: #1b1c20;
-  --accent-text: #d6dae3;
-}
-
 :root {
-  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
-  --success-soft: color-mix(in srgb, var(--success) 15%, transparent);
-  --warning-soft: color-mix(in srgb, var(--warning) 16%, transparent);
-  --danger-soft: color-mix(in srgb, var(--danger) 14%, transparent);
-  --info-soft: color-mix(in srgb, var(--info) 15%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+  --success-soft: color-mix(in srgb, var(--success) 13%, transparent);
+  --warning-soft: color-mix(in srgb, var(--warning) 14%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 13%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 13%, transparent);
   --neutral-soft: var(--raised);
   --neutral-text: var(--muted);
 
   /* A terminal is dark in both themes. */
-  --term: #131417;
-  --term-line: rgb(255 255 255 / 0.08);
-  --term-fg: #dcdfe6;
-  --term-faint: #868b97;
-  --term-warning: #f3d398;
-  --term-danger: #ff9a95;
-  --term-mark: rgb(127 176 255 / 0.38);
-}
-
-/*
- * Continuous corners, the curve of a window rather than an arc of a circle, where the browser draws them (elsewhere they are
- * plain rounded corners). The same radius looks tighter on that curve, hence the larger ones.
- */
-@supports (corner-shape: superellipse(1.7)) {
-  :root {
-    --r-md: 11px;
-    --r-lg: 15px;
-    --r-xl: 24px;
-    --r-2xl: 29px;
-  }
-  .rounded-md,
-  .rounded-lg,
-  .rounded-xl,
-  .rounded-2xl {
-    corner-shape: superellipse(1.7);
-  }
+  --term: #0d0d0d;
+  --term-line: rgb(255 255 255 / 0.1);
+  --term-fg: #e0e0e0;
+  --term-faint: #8c8c8c;
+  --term-warning: #f5c26b;
+  --term-danger: #ff9592;
+  --term-mark: rgb(50 145 255 / 0.38);
 }
 
 @theme inline {
@@ -191,20 +106,17 @@
 
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
-  --color-card: var(--card);
   --color-raised: var(--raised);
   --color-raised-strong: var(--raised-strong);
   --color-knob: var(--knob);
   --color-sunken: var(--sunken);
   --color-overlay: var(--overlay);
-  --color-glass: var(--glass);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
   --color-faint: var(--faint);
   --color-accent: var(--accent);
-  --color-accent-hover: var(--accent-hover);
   --color-on-accent: var(--on-accent);
   --color-accent-soft: var(--accent-soft);
   --color-accent-text: var(--accent-text);
@@ -235,19 +147,18 @@
   --shadow-pop: var(--shadow-pop);
   --shadow-knob: var(--shadow-knob);
 
-  --radius-sm: var(--r-sm);
-  --radius-md: var(--r-md);
-  --radius-lg: var(--r-lg);
-  --radius-xl: var(--r-xl);
-  --radius-2xl: var(--r-2xl);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
 
   --ease-glide: cubic-bezier(0.23, 1, 0.32, 1);
 
-  --animate-pop-in: pop-in 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-pop-in: pop-in 140ms cubic-bezier(0.23, 1, 0.32, 1);
   --animate-pop-out: pop-out 110ms ease-in forwards;
   --animate-fade-in: fade-in 160ms ease-out;
   --animate-fade-out: fade-out 120ms ease-in forwards;
-  --animate-slide-in-right: slide-in-right 320ms cubic-bezier(0.23, 1, 0.32, 1);
+  --animate-slide-in-right: slide-in-right 240ms cubic-bezier(0.23, 1, 0.32, 1);
   --animate-slide-out-right: slide-out-right 180ms ease-in forwards;
   --animate-shimmer: shimmer 1.6s linear infinite;
   --animate-ping-soft: ping-soft 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
@@ -256,13 +167,13 @@
   @keyframes pop-in {
     from {
       opacity: 0;
-      transform: scale(0.94);
+      transform: scale(0.98);
     }
   }
   @keyframes pop-out {
     to {
       opacity: 0;
-      transform: scale(0.97);
+      transform: scale(0.98);
     }
   }
   @keyframes fade-in {
@@ -329,7 +240,7 @@
     text-rendering: optimizeLegibility;
   }
   h1 {
-    letter-spacing: -0.025em;
+    letter-spacing: -0.02em;
   }
   h2 {
     letter-spacing: -0.012em;
@@ -367,20 +278,6 @@
       transition-duration: 1ms !important;
     }
   }
-  /* Glass becomes a plain surface for who asks for less of it. */
-  @media (prefers-reduced-transparency: reduce) {
-    :root,
-    .dark {
-      --overlay: var(--surface);
-      --glass: var(--surface);
-      --card: var(--surface);
-    }
-  }
-}
-
-/* What floats over the page: blurred, a little more saturated than what is under it. */
-@utility glass {
-  backdrop-filter: blur(28px) saturate(1.5);
 }
 
 /* Numbers that line up in columns and do not jump while they change. */

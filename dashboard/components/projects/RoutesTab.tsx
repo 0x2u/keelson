@@ -111,7 +111,7 @@ export function RoutesTab({ placement, file, passwords = false, focus }: { place
                         {r.hosts.map((h) => (
                           <span key={h} className="flex items-center gap-1.5">
                             {r.basic_auth && <LockIcon className="size-3 shrink-0 text-muted" role="img" aria-label="Password protected" />}
-                            <a href={`https://${h}`} target="_blank" rel="noreferrer" className="w-fit rounded-sm font-mono text-xs text-fg hover:text-accent-text hover:underline">
+                            <a href={`https://${h}`} target="_blank" rel="noreferrer" className="w-fit rounded-sm font-mono text-xs text-fg hover:underline hover:underline-offset-4 hover:underline">
                               {h}
                             </a>
                           </span>

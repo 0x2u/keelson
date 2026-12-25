@@ -154,17 +154,17 @@ export async function DockerDisk({ serverId, canDeploy, disk }: { serverId: stri
 
   return (
     <Fold testId="docker-disk" title="Docker disk usage" summary={`${formatBytes(total)}${reclaimable > 0 ? ` · at least ${formatBytes(reclaimable)} could be freed` : ""}`}>
-      <p className="max-w-prose px-5 pt-4 pb-2 text-[13px] text-muted">
+      <p className="max-w-prose px-4 pt-4 pb-2 text-[13px] text-muted">
         Container logs are not counted: the agent does not read the engine&apos;s data directory. They are rotated by default. The agent already removes a service&apos;s old images after each deployment (
         <code className="font-mono text-xs">keep_images</code>).
       </p>
       {cleanup && (
-        <div className="flex flex-wrap items-center gap-3 px-5 py-1">
+        <div className="flex flex-wrap items-center gap-3 px-4 py-1">
           <CleanUp serverId={serverId} canDeploy={canDeploy} view={cleanup} />
           <span className="text-xs text-muted">Build cache and unused images Keelson built: at least {formatBytes(cleanup.bytes)}.</span>
         </div>
       )}
-      <div className="grid gap-x-4 gap-y-3 px-5 py-3 sm:grid-cols-4">
+      <div className="grid gap-x-4 gap-y-3 px-4 py-3 sm:grid-cols-4">
         {rows.map((r) => (
           <div key={r.label} className="min-w-0">
             <div className="flex items-baseline justify-between gap-2 text-xs">
@@ -178,7 +178,7 @@ export async function DockerDisk({ serverId, canDeploy, disk }: { serverId: stri
       </div>
       {u.images.largest.length > 0 && (
         <div className="border-t pt-3">
-          <h3 className="px-5 text-[13px] font-medium text-fg">
+          <h3 className="px-4 text-[13px] font-medium text-fg">
             Unused images
             {u.images.unused > u.images.largest.length && <span className="ml-2 font-normal text-muted">the {u.images.largest.length} largest of {u.images.unused}</span>}
           </h3>

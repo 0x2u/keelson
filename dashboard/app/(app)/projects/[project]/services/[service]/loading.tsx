@@ -24,7 +24,7 @@ export default function Loading() {
           <Skeleton className="h-8 w-96 max-w-[60vw] rounded-lg" />
           <Skeleton className="h-8 w-44 rounded-lg" />
         </div>
-        <div className="space-y-10">
+        <div className="space-y-8">
           <Skeleton className="h-20 rounded-xl" />
           <div className="space-y-3">
             <Skeleton className="h-4 w-28" />

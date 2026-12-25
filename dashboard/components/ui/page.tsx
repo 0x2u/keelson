@@ -29,7 +29,7 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <header data-slot="page-header" className={cn("mb-8", className)}>
+    <header data-slot="page-header" className={cn("mb-6", className)}>
       {crumbs && crumbs.length > 0 && (
         <nav aria-label="Breadcrumb" className="mb-3">
           <ol className="flex flex-wrap items-center gap-1.5 text-[13px] text-faint">
@@ -51,15 +51,15 @@ export function PageHeader({
         </nav>
       )}
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-        <div className="flex min-w-0 items-center gap-4">
+        <div className="flex min-w-0 items-center gap-3">
           {icon}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <h1 className="truncate text-[28px] leading-9 font-bold text-fg">{title}</h1>
+              <h1 className="truncate text-xl leading-7 font-semibold text-fg">{title}</h1>
               {status}
             </div>
-            {description && <div className="mt-1 max-w-3xl text-sm leading-6 text-muted">{description}</div>}
-            {meta && <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted [&_svg]:size-3.5 [&_svg]:text-faint">{meta}</div>}
+            {description && <div className="mt-0.5 max-w-3xl text-[13px] leading-5 text-muted">{description}</div>}
+            {meta && <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted [&_svg]:size-3.5 [&_svg]:text-faint">{meta}</div>}
           </div>
         </div>
         {actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div>}
@@ -78,7 +78,7 @@ export function MetaItem({ icon, children, className }: { icon?: ReactNode; chil
   );
 }
 
-/** A block of a page with its heading. Sections stack with `space-y-10` in the page. */
+/** A block of a page with its heading. Sections stack in a `PageBody`. */
 export function Section({
   title,
   description,
@@ -98,10 +98,10 @@ export function Section({
   return (
     <section id={id} aria-labelledby={headingId} className={cn("", className)}>
       {(title || actions) && (
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-3 px-1">
+        <div className="mb-2.5 flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0 flex-1 basis-80">
             {title && (
-              <h2 id={headingId} className="text-[15px] font-semibold text-fg">
+              <h2 id={headingId} className="text-sm leading-5 font-semibold text-fg">
                 {title}
               </h2>
             )}
@@ -117,7 +117,7 @@ export function Section({
 
 /** The column of a page: sections separated evenly. */
 export function PageBody({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("space-y-10", className)} {...props} />;
+  return <div className={cn("space-y-8", className)} {...props} />;
 }
 
 /** A link inside text. */

@@ -32,12 +32,12 @@ export function StatusPageView({ status }: { status: PublicStatus }) {
   return (
     <main id="main" className="mx-auto w-full max-w-2xl px-4 py-12 sm:py-16">
       <h1 className="text-2xl font-semibold break-words">{status.title}</h1>
-      <Card className="mt-6 flex items-center gap-3 px-5 py-4">
+      <Card className="mt-6 flex items-center gap-3 px-4 py-4">
         <StatusDot tone={status.overall.tone} className="size-3" />
         <p className="text-[15px] font-semibold">{status.overall.label}</p>
       </Card>
       {status.message && (
-        <Card className="mt-4 px-5 py-4">
+        <Card className="mt-4 px-4 py-4">
           <p className="text-sm leading-6 break-words whitespace-pre-line">{status.message}</p>
         </Card>
       )}
@@ -46,7 +46,7 @@ export function StatusPageView({ status }: { status: PublicStatus }) {
       <Card>
         <CardList className="border-t-0">
           {status.components.map((c, i) => (
-            <li key={i} className="px-5 py-4">
+            <li key={i} className="px-4 py-4">
               <div className="mb-3 flex items-baseline justify-between gap-4">
                 <h3 className="min-w-0 truncate text-sm font-medium">{c.label}</h3>
                 <span className="flex shrink-0 items-baseline gap-4">
@@ -63,7 +63,7 @@ export function StatusPageView({ status }: { status: PublicStatus }) {
       <h2 className="mt-10 mb-3 text-sm font-semibold">Incidents</h2>
       <Card>
         {status.incidents.length === 0 ? (
-          <p className="px-5 py-4 text-[13px] text-muted">None recorded in the last 30 days.</p>
+          <p className="px-4 py-4 text-[13px] text-muted">None recorded in the last 30 days.</p>
         ) : (
           <CardList className="border-t-0">
             {status.incidents.map((i) => (

@@ -1,6 +1,6 @@
 # UI guidelines
 
-The dashboard's interface: its layout, its building blocks and the rules every page follows. The components live in `dashboard/components/ui` (primitives), `dashboard/components/kit` (patterns shared by every area) and `dashboard/components/shell` (the sidebar, the dock, the palette, the backdrop). The tokens are in `dashboard/app/globals.css`.
+The dashboard's interface: its layout, its building blocks and the rules every page follows. The components live in `dashboard/components/ui` (primitives), `dashboard/components/kit` (patterns shared by every area) and `dashboard/components/shell` (the sidebar, the palette, the notifications). The tokens are in `dashboard/app/globals.css`.
 
 ## Simple first
 
@@ -15,37 +15,35 @@ A page answers one question before anything else: is this fine, and if not, what
 
 ## Look
 
-The interface is called Graphite: a desktop, not a web page. Neutral greys, windows with continuous corners and soft shadows, one accent, and the things you run drawn as application tiles.
+Flat, neutral and dense: a tool that is open all day. The content has the contrast; the frame around it stays quiet.
 
-- **Two themes, equal.** Dark and light have the same layers and pass the same contrast. The user picks Light, Dark or System; the default is Dark.
-- **Layers are tints.** The page is the *canvas*; cards (`bg-card`) are *surfaces* that let a little of the backdrop through, edged by a hairline and lifted by a wide soft shadow. *Raised*, *raised-strong* and the lines are tints of white (dark) or black (light), so they read right on any surface. Inputs and code are *sunken*. What is chosen sits on a *knob*: the current page in the sidebar, the current tab.
-- **Glass is for what floats**: the sidebar, the dock, menus, dialogs, sheets and the palette (the `glass` utility over `bg-glass` or `bg-overlay`). A card is translucent but never blurs what is behind it. `prefers-reduced-transparency` makes all of them solid.
-- **The backdrop** (`components/shell/backdrop.tsx`) is two ribbons drawn as SVG gradients, out of focus, still and under everything. The blur is painted once, on a layer that never changes. Nothing that carries meaning is on it alone: text on the bare canvas is a title or a caption.
-- **One accent, the user's choice** (`accent`): blue by default, purple, pink or graphite, set by `data-accent` on `<html>`. It marks the primary action, focus, the current page, links, and levels and series that are simply fine. Never a state: no accent is green, amber or red.
-- **State colours are for state only**: success (live, succeeded), warning (degraded, needs a look), danger (down, failed), info (in motion), neutral (stopped, unknown). Each has a solid (dots, bars), a `-soft` fill (badges, callouts) and a `-text` shade that passes WCAG AA. A colour never carries a state alone: a word or a label goes with it.
-- **Tiles** (`AppTile`) stand for a thing with a name: a project (its initial), a server (its icon). One size in lists, one in page headers, one in the sidebar, with the state as a dot in the corner. A tile is never decoration: a section, a setting or a figure has none.
+- **Two themes, equal.** Dark and light have the same layers and pass the same contrast. The default follows the system; *Settings, Appearance* fixes one. There is nothing else to customise.
+- **Two layers and a line.** The page is the *canvas*, what is on it is a *surface* (`Card`) edged by a hairline. *Raised* and *raised-strong* are tints of white (dark) or black (light) for hover and for what is selected; *sunken* is for table headers, inputs and code. Nothing is translucent, and only what floats (menus, dialogs, sheets, the palette) has a shadow.
+- **Grey first.** The primary button is black on white, or white on black. One blue (`accent`) marks links, focus, a choice in a form and the series of a chart, and nothing else.
+- **State colours are for state only**: success (live, succeeded), warning (degraded, needs a look), danger (down, failed), info (in motion), neutral (stopped, unknown). A state that is fine is a dot and a word; one that needs a look is a badge with a fill (`StatusBadge` decides). In the sidebar a thing that is fine has no dot at all. Each colour has a solid (dots, bars), a `-soft` fill and a `-text` shade that passes WCAG AA. A colour never carries a state alone: a word or a label goes with it.
+- **Tiles** (`AppTile`) are the initial of a project or the icon of a server, in a page header and in the switch of the sidebar. Lists have none.
 - **Terminals stay dark** in both themes (`term` tokens): logs, live or past.
-- **Type**: Inter (UI), JetBrains Mono (versions, digests, hosts, commands, logs), both served by the dashboard. Base 14 px. Page titles 28 px bold; section titles 15 px; card titles 14 px; body 13–14 px; labels 12 px, in sentence case. Numbers that change or line up use `tabular`.
-- **Shape**: controls `rounded-md`, cards `rounded-xl`, dialogs `rounded-2xl`; badges are pills. Where the browser has `corner-shape` the corners follow a superellipse, elsewhere they are plain arcs. Spacing on a 4 px grid; sections 40 px apart (`PageBody`), cards 12 px apart.
-- **Motion** is functional only and ends softly (`ease-glide`): overlays grow in from 94%, sheets slide, a live dot ripples, skeletons shimmer. Pages and sections do not animate in, cards do not lift on hover. `prefers-reduced-motion` turns it off.
-- **Not done here**: glows and coloured shadows, gradient text, all-caps tracked labels above titles, arrows on buttons and links (an arrow stays where it means something: *becomes*, a route, a pipeline), marketing copy.
+- **Type**: Inter (UI), JetBrains Mono (versions, digests, hosts, commands, logs), both served by the dashboard. Base 14 px. Page titles 20 px semibold; section titles 14 px; body 13–14 px; labels and table headers 12 px, in sentence case. Hierarchy comes from weight and grey, not from size. Numbers that change or line up use `tabular`.
+- **Shape**: controls `rounded-md`, cards and dialogs `rounded-xl`, badges `rounded-sm`. Sections are 28 px apart (`PageBody`); everything in a card starts at the same inset (`px-4`), so the lines of a page share one left edge.
+- **Motion** is functional only: overlays fade in fast, sheets slide, a live dot ripples, skeletons shimmer. Pages and sections do not animate in, nothing lifts on hover. `prefers-reduced-motion` turns it off.
+- **Not done here**: gradients, glass, glows and coloured shadows, icons in coloured circles, grids of cards where a table says more, all-caps tracked labels, arrows on buttons and links (an arrow stays where it means something: *becomes*, a route, a pipeline), marketing copy.
 
 ## Layout
 
-`components/shell/sidebar.tsx` holds all the navigation:
+`components/shell/sidebar.tsx` holds all the navigation, and it follows where you are:
 
-- **On a wide screen** it is a panel at the left: the mark, the live indicator, the padlock (when `KEELSON_STEP_UP=on`) and the notifications; search (`⌘K`); the pages of the fleet; the servers and the projects, each with its state; the settings; the account menu. What is open shows its own pages under it, with their counts and attention dots (the page gives them through `<ProjectTabBadges>`). The pages used less often (`more` in `lib/nav-core.ts`) are behind *More*, except the one that is open and one that needs a look. A list stops at eight and always has the one that is open (`sidebarItems`).
-- **On a narrow screen** a bar at the top has the name of where you are, search, notifications and the account; the pages of the open project, server or settings are a row under it; the pages of the fleet are a dock at the bottom.
+- **On the pages of the fleet** it lists them, then the projects and the servers with a dot for the ones that are not fine. A list stops at eight (`sidebarItems`).
+- **Inside a project, a server or the settings** it shows only the pages of that one thing, under headings (`group` in `lib/nav-core.ts`), with their counts and attention dots (the page gives them through `<ProjectTabBadges>`). *Overview* leads back, and the name at the top is a switch to another project or server. Every page is in the list: none is behind a *More*.
+- **Always there**: the live indicator, the padlock (when `KEELSON_STEP_UP=on`), the notifications and the search (`⌘K`) at the top; the settings and the account at the bottom.
+- **On a narrow screen** a bar at the top has the name of where you are, search, notifications and the account, with the pages of what is open as a row of tabs under it; the pages of the fleet are a bar at the bottom.
 
-The scope comes from the address (`lib/nav-core.ts` `scopeOf`). A page whose address does not say its project (a deployment) renders `<ScopeOwner project=…>`. The content is one column, at most 1280 px wide with its margins.
-
-The accent and the backdrop are cookies the root layout reads (`lib/appearance-core.ts`), so the first paint is right; the theme is `next-themes`.
+The scope comes from the address (`lib/nav-core.ts` `scopeOf`). A page whose address does not say its project (a deployment) renders `<ScopeOwner project=…>`. The content is one column, at most 1240 px wide with its margins. The theme is `next-themes`.
 
 ## Pages
 
-- A page starts with `PageHeader`: the title, its state badge beside it, one line of facts (`MetaItem`), and the page's actions at the right (one `primary`). A project, a server and a service have their tile (`icon`); other pages have none. No eyebrow. Pages under a scope do not repeat the scope's pages, which are in the sidebar; a page deeper than a tab (a service, a deployment, a job) shows `crumbs`.
-- The body is `PageBody` (sections 40 px apart). A `Section` has a title, an optional line under it and its actions; its content is cards, tables or a grid of cards.
-- Lists of things are tables in a card (`Table`, `RowLink` makes the whole row a link) or grids of cards (`Card interactive` with a `RowLink`; hover only changes the background). Facts are `Facts`/`Fact` or `FactRows`. Numbers that matter are `Stat` cells in a `STAT_GROUP` (in the fold of the day on Home, a widget each), with a `Sparkline`, `Bars` or `Meter` when there is a series or a level. Tabs, ranges and short choices are segmented controls (`components/ui/segments.ts`).
+- A page starts with `PageHeader`: the title, its state badge beside it, one line of facts (`MetaItem`), and the page's actions at the right (one `primary`). A project, a server and a service have their tile (`icon`); other pages have none. Pages under a scope do not repeat the scope's pages, which are in the sidebar; a page deeper than a tab (a service, a deployment, a job) shows `crumbs`.
+- The body is `PageBody` (it spaces the sections). A `Section` has a title, an optional line under it and its actions; its content is cards, tables or a grid of cards.
+- Lists of things are tables in a card (`Table`; `RowLink` makes the whole row a link), with the columns that matter less left out on a narrow screen. A grid of cards (`Card interactive` with a `RowLink`) is for a few things to choose from, not for a list. Facts are `Facts`/`Fact` or `FactRows`. Numbers that matter are `Stat` cells in a `STAT_GROUP`, one strip divided by hairlines, with a `Sparkline`, `Bars` or `Meter` when there is a series or a level. Pages of one thing are tabs with a line under the current one (`TabLinks`); ranges, environments and short choices are segmented controls (`components/ui/segments.ts`).
 - Every page has a `loading.tsx` with the shape of what comes (`PageSkeleton` or closer), and pages that can fail an `error.tsx` (`RouteError`).
 - A server that does not answer is said where its data would be (*Not answering*, with when it last answered), never shown as an empty list. Nothing to show is an `EmptyState` that says why and what to do.
 - Pages keep themselves current with `<LiveRefresh servers slices>`: no polling, no "updated" timestamps.
@@ -71,7 +69,7 @@ The accent and the backdrop are cookies the root layout reads (`lib/appearance-c
 
 ## Accessibility
 
-- Everything works with the keyboard; focus is always visible (a ring in the accent).
+- Everything works with the keyboard; focus is always visible (a blue ring).
 - Icons that carry meaning have a label; decorative ones are `aria-hidden`.
 - Live regions are polite and only for state changes (a stream's state, a toast), never for streamed content.
-- Contrast passes WCAG AA in both themes and with every accent: text on state colours uses the `-text` shades.
+- Contrast passes WCAG AA in both themes: text on state colours uses the `-text` shades.

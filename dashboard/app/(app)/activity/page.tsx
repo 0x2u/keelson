@@ -98,7 +98,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   <span className="text-xs font-normal text-faint tabular">{d.events.length}</span>
                 </h2>
                 <Card className="overflow-hidden">
-                  <ul>
+                  <ul className="divide-y">
                     {d.events.map((e) => (
                       <ActivityRow key={e.id} event={e} />
                     ))}

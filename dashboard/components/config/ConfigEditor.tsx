@@ -413,7 +413,7 @@ export function ConfigEditor({
             )
           }
         >
-          <div className="p-5">
+          <div className="p-4">
             <DiffView before={content} after={draft} identical="Your draft is the file as it is on disk." />
           </div>
         </SheetContent>

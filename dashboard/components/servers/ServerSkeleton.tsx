@@ -16,7 +16,7 @@ export function SectionSkeleton({ rows = 3, className }: { rows?: number; classN
       </div>
       <div className="divide-y rounded-xl bg-surface shadow-card">
         {Array.from({ length: rows }, (_, i) => (
-          <div key={i} className="flex items-center gap-4 px-5 py-3.5">
+          <div key={i} className="flex items-center gap-4 px-4 py-3.5">
             <Skeleton className="h-4 w-48 max-w-[40%]" />
             <Skeleton className="ml-auto h-5 w-16 rounded-full" />
             <Skeleton className="hidden h-4 w-20 sm:block" />
@@ -66,11 +66,11 @@ export function ChartsSkeleton({ charts = 3 }: { charts?: number }) {
 export function FormCardSkeleton({ fields = 3, className }: { fields?: number; className?: string }) {
   return (
     <div aria-hidden className={cn("rounded-xl bg-surface shadow-card", className)}>
-      <div className="space-y-2 px-5 pt-5 pb-4">
+      <div className="space-y-2 px-4 pt-5 pb-4">
         <Skeleton className="h-4 w-40" />
         <Skeleton className="h-3 w-80 max-w-full" />
       </div>
-      <div className="space-y-5 px-5 pb-5">
+      <div className="space-y-5 px-4 pb-5">
         {Array.from({ length: fields }, (_, i) => (
           <div key={i} className="space-y-2">
             <Skeleton className="h-3 w-24" />
@@ -78,7 +78,7 @@ export function FormCardSkeleton({ fields = 3, className }: { fields?: number; c
           </div>
         ))}
       </div>
-      <div className="flex justify-end border-t px-5 py-3">
+      <div className="flex justify-end border-t px-4 py-3">
         <Skeleton className="h-8 w-28 rounded-md" />
       </div>
     </div>
@@ -104,7 +104,7 @@ export function HeaderSkeleton() {
 /** A server's overview: the resource tiles, its services, the deployments. */
 export function OverviewSkeleton() {
   return (
-    <div {...root("Loading the server")} className="space-y-10">
+    <div {...root("Loading the server")} className="space-y-8">
       <TilesSkeleton />
       <SectionSkeleton rows={6} />
     </div>
@@ -114,7 +114,7 @@ export function OverviewSkeleton() {
 /** A tab that is a table or two. */
 export function TableTabSkeleton({ label, sections = 1, rows = 4 }: { label: string; sections?: number; rows?: number }) {
   return (
-    <div {...root(label)} className="space-y-10">
+    <div {...root(label)} className="space-y-8">
       {Array.from({ length: sections }, (_, i) => (
         <SectionSkeleton key={i} rows={rows} />
       ))}

@@ -1,9 +1,9 @@
 "use client";
 
-import { ChevronDownIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronsUpDownIcon, PlusIcon, SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useFleetHealth, type FleetHealth } from "@/components/kit/live";
 import { SETTINGS_ICONS } from "@/components/settings/icons";
 import { AccountMenu } from "@/components/shell/account";
@@ -14,12 +14,12 @@ import { useScopeState, type TabBadges } from "@/components/shell/scope";
 import { UnlockButton } from "@/components/shell/unlock";
 import { AppTile } from "@/components/ui/app-tile";
 import { StatusDot } from "@/components/ui/badge";
-import { KeelsonTile } from "@/components/ui/brand";
+import { KeelsonMark } from "@/components/ui/brand";
 import { Kbd } from "@/components/ui/code";
 import { ICONS } from "@/components/ui/icons";
-import { Tooltip } from "@/components/ui/overlay";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tooltip } from "@/components/ui/overlay";
 import { TabLinks, type TabLink } from "@/components/ui/tabs";
-import { FLEET_TABS, activeFleetTab, activeProjectTab, activeServerTab, projectHref, projectTabs, scopeOf, serverHref, serverTabs, sidebarItems, type Scope } from "@/lib/nav-core";
+import { FLEET_TABS, activeFleetTab, activeProjectTab, activeServerTab, projectHref, projectTabs, scopeOf, serverHref, serverTabs, sidebarItems, type ProjectTabId, type Scope, type ServerTabId } from "@/lib/nav-core";
 import { SETTINGS_TABS, activeSettingsTab } from "@/lib/settings-nav-core";
 import type { Tone } from "@/lib/status-core";
 import { cn } from "@/lib/utils";
@@ -42,16 +42,43 @@ const FLEET_ICONS: Record<string, (typeof ICONS)[keyof typeof ICONS]> = {
   "/settings": ICONS.settings,
 };
 
+const PROJECT_ICONS: Record<ProjectTabId, (typeof ICONS)[keyof typeof ICONS]> = {
+  services: ICONS.services,
+  environments: ICONS.environment,
+  activity: ICONS.activity,
+  routes: ICONS.route,
+  resources: ICONS.database,
+  connections: ICONS.connection,
+  config: ICONS.config,
+};
+
+const SERVER_ICONS: Record<ServerTabId, (typeof ICONS)[keyof typeof ICONS]> = {
+  overview: ICONS.overview,
+  containers: ICONS.container,
+  jobs: ICONS.job,
+  databases: ICONS.database,
+  images: ICONS.project,
+  traffic: ICONS.activity,
+  proxy: ICONS.proxy,
+  system: ICONS.cpu,
+  observed: ICONS.service,
+  config: ICONS.config,
+  settings: ICONS.settings,
+};
+
 /** The pages of the fleet that are not a list of things the sidebar already shows. */
 const PAGES = FLEET_TABS.filter((t) => !["/projects", "/servers", "/settings"].includes(t.href));
 
-const ROW = "group/row relative flex h-8 w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset";
-const rowTone = (on: boolean) => (on ? "bg-knob text-fg shadow-knob" : "text-muted hover:bg-raised hover:text-fg");
+type Page = TabLink & { group?: string };
+type Entry = { key: string; label: string; href: string; tone: Tone; hint: string };
+
+const ROW = "relative flex h-8 w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset";
+const rowTone = (on: boolean) => (on ? "bg-raised-strong font-medium text-fg" : "text-muted hover:bg-raised hover:text-fg");
 
 /**
- * The navigation, one floating panel at the left of every page: search, the pages of the fleet, each server and each project
- * with its state, and the pages of the one that is open under its name. On a narrow screen it is a bar at the top with the
- * pages of what is open, and a dock at the bottom.
+ * The navigation, a column at the left of every page. It follows where you are: the pages of the fleet with its projects and
+ * servers, or, inside a project, a server or the settings, the pages of that one thing, with the way back and a switch to
+ * another. On a narrow screen it is a bar at the top with the pages of what is open, and a bar at the bottom.
  */
 export function Sidebar({ servers, version, update, authenticator, stepUp }: SidebarProps) {
   const pathname = usePathname();
@@ -64,31 +91,26 @@ export function Sidebar({ servers, version, update, authenticator, stepUp }: Sid
   const fleet = activeFleetTab(pathname);
   const inSettings = fleet === "/settings";
   const pages = inSettings ? settingsLinks(pathname) : scopePages(scope, pathname, health, badges, server);
-  const here = inSettings ? "Settings" : scope.kind === "project" ? scope.project : scope.kind === "server" ? (servers.find((s) => s.id === scope.server)?.name ?? scope.server) : "Keelson";
 
-  const machines = sidebarItems(
-    servers.map((s) => ({ key: s.id, label: s.name, tone: health.servers[s.id]?.tone ?? ("muted" as Tone), hint: health.servers[s.id]?.label ?? "Status unknown", href: serverHref(s.id) })),
-    scope.kind === "server" ? scope.server : null,
-  );
-  const projects = sidebarItems(
-    health.projects.map((p) => ({ key: p.name, label: p.name, tone: p.tone, hint: p.label, href: projectHref(p.name) })),
-    scope.kind === "project" ? scope.project : null,
-  );
+  const machines: Entry[] = servers.map((s) => ({ key: s.id, label: s.name, tone: health.servers[s.id]?.tone ?? "muted", hint: health.servers[s.id]?.label ?? "Status unknown", href: serverHref(s.id) }));
+  const projects: Entry[] = health.projects.map((p) => ({ key: p.name, label: p.name, tone: p.tone, hint: p.label, href: projectHref(p.name) }));
+  const here = inSettings ? "Settings" : scope.kind === "project" ? scope.project : scope.kind === "server" ? (machines.find((m) => m.key === scope.server)?.label ?? scope.server) : "Keelson";
 
   return (
     <>
       <aside
         aria-label="Navigation"
         className={cn(
-          "glass z-40 flex bg-glass shadow-card",
-          "sticky top-0 flex-wrap items-center gap-x-2 px-3 py-2",
-          "lg:fixed lg:inset-y-2.5 lg:left-2.5 lg:w-[252px] lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-0 lg:rounded-xl lg:p-3",
+          "z-40 flex bg-canvas",
+          "sticky top-0 flex-wrap items-center gap-x-2 px-4 pt-2 max-lg:shadow-[0_1px_0_var(--line)]",
+          pages.length === 0 && "max-lg:pb-2",
+          "lg:fixed lg:inset-y-0 lg:left-0 lg:w-66 lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-0 lg:border-r lg:p-3",
         )}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2 lg:flex-none lg:px-1">
-          <Link href="/" aria-label="Keelson, overview" className="flex min-w-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent">
-            <KeelsonTile />
-            <span className="truncate text-[15px] font-semibold text-fg">
+        <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 lg:flex-none lg:pl-2">
+          <Link href="/" aria-label="Keelson, overview" className="flex min-w-0 items-center gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            <KeelsonMark className="size-4.5" />
+            <span className="truncate text-sm font-semibold text-fg">
               <span className="lg:hidden">{here}</span>
               <span className="max-lg:hidden">Keelson</span>
             </span>
@@ -96,7 +118,7 @@ export function Sidebar({ servers, version, update, authenticator, stepUp }: Sid
           <LiveIndicator />
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
             <button type="button" onClick={palette.open} aria-label="Search" className="flex size-8 items-center justify-center rounded-md text-muted outline-none hover:bg-raised hover:text-fg focus-visible:ring-2 focus-visible:ring-accent lg:hidden">
-              <SearchIcon className="size-[17px]" aria-hidden />
+              <SearchIcon className="size-4" aria-hidden />
             </button>
             {stepUp && <UnlockButton authenticator={authenticator} />}
             <Notifications />
@@ -106,111 +128,113 @@ export function Sidebar({ servers, version, update, authenticator, stepUp }: Sid
           </div>
         </div>
 
-        {pages.length > 0 && <TabLinks tabs={pages} label={`Pages of ${here}`} className="mt-2 w-full lg:hidden" />}
+        {pages.length > 0 && <TabLinks tabs={pages} label={`Pages of ${here}`} className="mt-1 w-full lg:hidden" />}
 
         <button
           type="button"
           onClick={palette.open}
-          className="mt-3 hidden h-8 shrink-0 items-center gap-2 rounded-md bg-raised px-2.5 text-[13px] text-faint transition-colors outline-none hover:bg-raised-strong hover:text-muted focus-visible:ring-2 focus-visible:ring-accent lg:flex"
+          className="mt-3 hidden h-8.5 shrink-0 items-center gap-2 rounded-md bg-surface px-2 text-[13px] text-faint shadow-[inset_0_0_0_1px_var(--line)] transition-shadow outline-none hover:shadow-[inset_0_0_0_1px_var(--line-strong)] focus-visible:ring-2 focus-visible:ring-accent lg:flex"
         >
           <SearchIcon className="size-3.5" aria-hidden />
           <span>Search</span>
-          <span className="ml-auto flex gap-0.5">
-            <Kbd>⌘</Kbd>
-            <Kbd>K</Kbd>
-          </span>
+          <Kbd className="ml-auto">⌘K</Kbd>
         </button>
 
-        <nav aria-label="Main" className="-mx-1 mt-3 hidden min-h-0 flex-1 space-y-4 overflow-y-auto px-1 pb-2 no-scrollbar [mask-image:linear-gradient(to_bottom,black_calc(100%-20px),transparent)] lg:block">
-          <ul className="space-y-px">
-            {PAGES.map((t) => (
-              <li key={t.href}>
-                <PageLink href={t.href} label={t.label} icon={FLEET_ICONS[t.href]} on={scope.kind === "fleet" && fleet === t.href} />
-              </li>
-            ))}
-          </ul>
-
-          <Group title="Servers" href="/servers" on={pathname === "/servers"} add={{ href: "/servers/new", label: "Add server" }} more={machines.hidden} empty={servers.length === 0 ? { href: "/servers/new", label: "Add a server" } : undefined}>
-            {machines.shown.map((m) => {
-              const open = scope.kind === "server" && m.key === scope.server;
-              return (
-                <Item key={m.key} label={m.label} href={m.href} tone={m.tone} hint={m.hint} open={open} icon={<ICONS.server className={cn("size-4", open ? "text-accent-text" : "text-faint")} aria-hidden />}>
-                  {open && <SubPages pages={pages} label={`Pages of ${m.label}`} />}
-                </Item>
-              );
-            })}
-          </Group>
-
-          <Group title="Projects" href="/projects" on={pathname === "/projects"} add={{ href: "/projects/new", label: "New project" }} more={projects.hidden} empty={health.loaded && health.projects.length === 0 ? { href: "/projects/new", label: "New project" } : undefined}>
-            {!health.loaded && projects.shown.length === 0 && [0, 1, 2].map((i) => <li key={i} aria-hidden className="skeleton mx-2 my-2 h-4" />)}
-            {projects.shown.map((p) => {
-              const open = scope.kind === "project" && p.key === scope.project;
-              return (
-                <Item key={p.key} label={p.label} href={p.href} tone={p.tone} hint={p.hint} open={open} icon={<AppTile name={p.label} size="xs" className="-ml-0.5" />}>
-                  {open && <SubPages pages={pages} label={`Pages of ${p.label}`} />}
-                </Item>
-              );
-            })}
-          </Group>
-
-          <ul>
-            <li>
-              <PageLink href="/settings" label="Settings" icon={ICONS.settings} on={inSettings && activeSettingsTab(pathname) === null} open={inSettings} />
-              {inSettings && <SubPages pages={pages} label="Settings sections" />}
-            </li>
-          </ul>
+        <nav aria-label="Main" className="no-scrollbar -mx-1 mt-3 hidden min-h-0 flex-1 overflow-y-auto px-1 pb-2 lg:block">
+          {pages.length === 0 ? (
+            <div className="space-y-5">
+              <ul className="space-y-px">
+                {PAGES.map((t) => (
+                  <li key={t.href}>
+                    <PageLink href={t.href} label={t.label} icon={FLEET_ICONS[t.href]} on={fleet === t.href} />
+                  </li>
+                ))}
+              </ul>
+              <Group title="Projects" href="/projects" on={pathname === "/projects"} add={{ href: "/projects/new", label: "New project" }} items={projects} loading={!health.loaded} empty={health.loaded && projects.length === 0} />
+              <Group title="Servers" href="/servers" on={pathname === "/servers"} add={{ href: "/servers/new", label: "Add server" }} items={machines} empty={machines.length === 0} />
+            </div>
+          ) : (
+            <>
+              <Link href="/" className={cn(ROW, "text-muted hover:bg-raised hover:text-fg")}>
+                <ArrowLeftIcon className="size-4 shrink-0 text-faint" aria-hidden />
+                Overview
+              </Link>
+              <div className="mt-2 mb-3">
+                {scope.kind === "project" && !inSettings ? (
+                  <Switcher name={here} icon={<AppTile name={here} size="xs" />} items={projects} current={scope.project} all={{ href: "/projects", label: "All projects" }} add={{ href: "/projects/new", label: "New project" }} />
+                ) : scope.kind === "server" && !inSettings ? (
+                  <Switcher name={here} icon={<ICONS.server className="size-4 text-muted" aria-hidden />} items={machines} current={scope.server} all={{ href: "/servers", label: "All servers" }} add={{ href: "/servers/new", label: "Add server" }} />
+                ) : (
+                  <Link href="/settings" className={cn(ROW, "font-medium text-fg hover:bg-raised")}>
+                    Settings
+                  </Link>
+                )}
+              </div>
+              <ScopePages pages={pages} label={`Pages of ${here}`} />
+            </>
+          )}
         </nav>
 
-        <div className="mt-auto hidden shrink-0 pt-2 lg:block">
+        <div className="mt-auto hidden shrink-0 space-y-px border-t pt-2 lg:block">
+          {!inSettings && <PageLink href="/settings" label="Settings" icon={ICONS.settings} on={false} />}
           <AccountMenu version={version} update={update} openShortcuts={palette.openShortcuts} />
         </div>
       </aside>
-      <Dock active={scope.kind === "project" ? "/projects" : scope.kind === "server" ? "/servers" : fleet} />
+      <BottomBar active={scope.kind === "project" ? "/projects" : scope.kind === "server" ? "/servers" : fleet} />
     </>
   );
 }
 
-function PageLink({ href, label, icon: Icon, on, open = false }: { href: string; label: string; icon: (typeof ICONS)[keyof typeof ICONS]; on: boolean; open?: boolean }) {
+function PageLink({ href, label, icon: Icon, on }: { href: string; label: string; icon: (typeof ICONS)[keyof typeof ICONS]; on: boolean }) {
   return (
-    <Link href={href} aria-current={on ? "page" : undefined} className={cn(ROW, open && !on ? "text-fg hover:bg-raised" : rowTone(on))}>
-      <Icon className={cn("size-4 shrink-0", on || open ? "text-accent-text" : "text-faint")} aria-hidden />
+    <Link href={href} aria-current={on ? "page" : undefined} className={cn(ROW, rowTone(on))}>
+      <Icon className={cn("size-4 shrink-0", !on && "text-faint")} aria-hidden />
       <span className="truncate">{label}</span>
     </Link>
   );
 }
 
-/** A list of things (the servers, the projects) under its name, which opens the page of all of them. */
-function Group({ title, href, on, add, more, empty, children }: { title: string; href: string; on: boolean; add: { href: string; label: string }; more: number; empty?: { href: string; label: string }; children: ReactNode }) {
+/** A state in a list of the navigation: only what is not fine has a colour; the word is always there for who does not see it. */
+function Dot({ tone, hint }: { tone: Tone; hint: string }) {
+  return tone === "success" ? <span className="sr-only">{hint}</span> : <StatusDot tone={tone} label={hint} className="size-1.5" />;
+}
+
+/** A list of things (the projects, the servers) under its name, which opens the page of all of them. */
+function Group({ title, href, on, add, items, loading = false, empty }: { title: string; href: string; on: boolean; add: { href: string; label: string }; items: readonly Entry[]; loading?: boolean; empty: boolean }) {
+  const { shown, hidden } = sidebarItems(items, null);
   return (
     <section aria-label={title} className="group/group">
       <div className="relative mb-0.5">
-        <Link
-          href={href}
-          aria-current={on ? "page" : undefined}
-          className={cn("flex h-7 items-center rounded-md px-2 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset", on ? "bg-knob text-fg shadow-knob" : "text-faint hover:bg-raised hover:text-fg")}
-        >
+        <Link href={href} aria-current={on ? "page" : undefined} className={cn("flex h-7 items-center rounded-md px-2 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset", on ? "bg-raised-strong text-fg" : "text-faint hover:text-fg")}>
           {title}
         </Link>
         <Tooltip content={add.label} side="right">
-          <Link href={add.href} aria-label={add.label} className="absolute top-0 right-0 flex size-7 items-center justify-center rounded-md text-faint transition-opacity outline-none group-hover/group:opacity-100 hover:bg-raised hover:text-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset [@media(hover:hover)]:opacity-0">
+          <Link href={add.href} aria-label={add.label} className="absolute top-0 right-0 flex size-7 items-center justify-center rounded-md text-faint transition-colors outline-none hover:bg-raised hover:text-fg focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset">
             <PlusIcon className="size-3.5" aria-hidden />
           </Link>
         </Tooltip>
       </div>
       <ul className="space-y-px">
-        {children}
+        {loading && shown.length === 0 && [0, 1, 2].map((i) => <li key={i} aria-hidden className="skeleton mx-2 my-2.5 h-3" />)}
+        {shown.map((m) => (
+          <li key={m.key}>
+            <Link href={m.href} className={cn(ROW, "h-7", rowTone(false))}>
+              <span className="min-w-0 flex-1 truncate">{m.label}</span>
+              <Dot tone={m.tone} hint={m.hint} />
+            </Link>
+          </li>
+        ))}
         {empty && (
           <li>
-            <Link href={empty.href} className={cn(ROW, "text-accent-text hover:bg-raised")}>
-              <PlusIcon className="size-4 shrink-0" aria-hidden />
-              {empty.label}
+            <Link href={add.href} className={cn(ROW, "h-7 text-accent-text hover:bg-raised")}>
+              {add.label}
             </Link>
           </li>
         )}
-        {more > 0 && (
+        {hidden > 0 && (
           <li>
-            <Link href={href} className={cn(ROW, "font-normal text-faint hover:bg-raised hover:text-fg")}>
-              <span className="pl-[26px]">{more} more</span>
+            <Link href={href} className={cn(ROW, "h-7 text-faint hover:bg-raised hover:text-fg")}>
+              {hidden} more
             </Link>
           </li>
         )}
@@ -219,62 +243,69 @@ function Group({ title, href, on, add, more, empty, children }: { title: string;
   );
 }
 
-function Item({ label, href, tone, hint, icon, open, children }: { label: string; href: string; tone: Tone; hint: string; icon: ReactNode; open: boolean; children?: ReactNode }) {
+/** What is open, and the way to another one of the same kind. */
+function Switcher({ name, icon, items, current, all, add }: { name: string; icon: ReactNode; items: readonly Entry[]; current: string; all: { href: string; label: string }; add: { href: string; label: string } }) {
   return (
-    <li>
-      <Link href={href} className={cn(ROW, open ? "text-fg hover:bg-raised" : rowTone(false))}>
-        <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span>
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        <StatusDot tone={tone} label={hint} className="size-[7px]" />
-      </Link>
-      {children}
-    </li>
+    <Menu>
+      <MenuTrigger asChild>
+        <button type="button" aria-label={`${name}, switch`} className={cn(ROW, "h-9 bg-surface font-medium text-fg shadow-[inset_0_0_0_1px_var(--line)] hover:shadow-[inset_0_0_0_1px_var(--line-strong)]")}>
+          <span className="flex size-4.5 shrink-0 items-center justify-center">{icon}</span>
+          <span className="min-w-0 flex-1 truncate text-left">{name}</span>
+          <ChevronsUpDownIcon className="size-3.5 shrink-0 text-faint" aria-hidden />
+        </button>
+      </MenuTrigger>
+      <MenuContent align="start" className="w-60">
+        {items.map((m) => (
+          <MenuItem key={m.key} asChild>
+            <Link href={m.href} aria-current={m.key === current ? "true" : undefined} className={cn(m.key === current && "font-medium")}>
+              <StatusDot tone={m.tone} label={m.hint} className="size-1.5" />
+              <span className="truncate">{m.label}</span>
+            </Link>
+          </MenuItem>
+        ))}
+        <MenuSeparator />
+        <MenuItem asChild>
+          <Link href={all.href}>{all.label}</Link>
+        </MenuItem>
+        <MenuItem asChild>
+          <Link href={add.href}>{add.label}</Link>
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   );
 }
 
-/**
- * The pages of what is open, under its name. The ones opened now and then are behind *More*, except the one that is open and
- * those that need a look.
- */
-function SubPages({ pages, label }: { pages: TabLink[]; label: string }) {
-  const [all, setAll] = useState(false);
-  const foldable = pages.some((t) => t.more);
-  const shown = pages.filter((t) => all || !t.more || t.active || t.attention);
+/** The pages of what is open, under their headings. */
+function ScopePages({ pages, label }: { pages: readonly Page[]; label: string }) {
   return (
-    <ul aria-label={label} className="mt-px mb-2 ml-[15px] space-y-px border-l pl-2">
-      {shown.map((t) => (
-        <li key={t.href}>
-          <Link href={t.href} aria-current={t.active ? "page" : undefined} className={cn(ROW, "h-7", rowTone(t.active ?? false))}>
-            {t.icon && <span className={cn("shrink-0 [&_svg]:size-3.5", t.active ? "text-accent-text" : "text-faint")}>{t.icon}</span>}
-            <span className="min-w-0 flex-1 truncate">{t.label}</span>
-            {t.attention && <span role="img" aria-label="Needs a look" className={cn("size-1.5 rounded-full", t.attention === "danger" ? "bg-danger" : "bg-warning")} />}
-            {t.count !== undefined && <span className="tabular text-xs font-normal text-faint">{t.count}</span>}
-          </Link>
-        </li>
+    <ul aria-label={label} className="space-y-px">
+      {pages.map((t, i) => (
+        <Fragment key={t.href}>
+          {t.group && t.group !== pages[i - 1]?.group && <li className="px-2 pt-4 pb-1 text-xs font-medium text-faint">{t.group}</li>}
+          <li>
+            <Link href={t.href} aria-current={t.active ? "page" : undefined} className={cn(ROW, rowTone(t.active ?? false))}>
+              {t.icon && <span className={cn("shrink-0 [&_svg]:size-4", !t.active && "text-faint")}>{t.icon}</span>}
+              <span className="min-w-0 flex-1 truncate">{t.label}</span>
+              {t.attention && <span role="img" aria-label="Needs a look" className={cn("size-1.5 rounded-full", t.attention === "danger" ? "bg-danger" : "bg-warning")} />}
+              {t.count !== undefined && <span className={cn("tabular text-xs font-normal", t.active ? "text-muted" : "text-faint")}>{t.count}</span>}
+            </Link>
+          </li>
+        </Fragment>
       ))}
-      {foldable && (all || shown.length < pages.length) && (
-        <li>
-          <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className={cn(ROW, "h-7 cursor-pointer font-normal text-faint hover:bg-raised hover:text-fg")}>
-            {all ? "Less" : "More"}
-            <ChevronDownIcon aria-hidden className={cn("size-3.5 transition-transform", all && "rotate-180")} />
-          </button>
-        </li>
-      )}
     </ul>
   );
 }
 
-/** The pages of the fleet on a narrow screen, as a dock: the one that is open has a dot under it. */
-function Dock({ active }: { active: string | null }) {
+/** The pages of the fleet on a narrow screen. */
+function BottomBar({ active }: { active: string | null }) {
   return (
-    <nav aria-label="Main" className="glass fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 mx-auto flex w-fit gap-0.5 rounded-xl bg-glass p-1.5 shadow-pop lg:hidden">
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex border-t bg-canvas pb-[env(safe-area-inset-bottom)] lg:hidden">
       {FLEET_TABS.map((t) => {
         const Icon = FLEET_ICONS[t.href];
         const on = t.href === active;
         return (
-          <Link key={t.href} href={t.href} aria-label={t.label} aria-current={on ? "page" : undefined} className={cn("relative flex size-11 items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-accent", on ? "bg-knob text-accent-text shadow-knob" : "text-muted active:bg-raised")}>
+          <Link key={t.href} href={t.href} aria-label={t.label} aria-current={on ? "page" : undefined} className={cn("flex h-13 flex-1 items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset", on ? "text-fg shadow-[inset_0_2px_0_var(--fg)]" : "text-faint active:bg-raised")}>
             <Icon className="size-5" aria-hidden />
-            {on && <span aria-hidden className="absolute bottom-1 size-1 rounded-full bg-accent" />}
           </Link>
         );
       })}
@@ -290,18 +321,24 @@ function settingsLinks(pathname: string): TabLink[] {
   });
 }
 
-function scopePages(scope: Scope, pathname: string, health: FleetHealth, badges: TabBadges | null, server: string | null): TabLink[] {
+function scopePages(scope: Scope, pathname: string, health: FleetHealth, badges: TabBadges | null, server: string | null): Page[] {
   if (scope.kind === "project") {
     const query = server ? `?server=${encodeURIComponent(server)}` : "";
     // Any page of the project that is not a tab (a service, a deployment) belongs to Services.
     const current = activeProjectTab(pathname, scope.project);
-    return projectTabs(scope.project, badges?.counts ?? {}).map((t) => ({ href: `${t.href}${query}`, label: t.label, count: t.count, attention: badges?.attention[t.id], active: t.id === current, more: t.more }));
+    return projectTabs(scope.project, badges?.counts ?? {}).map((t) => {
+      const Icon = PROJECT_ICONS[t.id];
+      return { href: `${t.href}${query}`, label: t.label, icon: <Icon aria-hidden />, count: t.count, attention: badges?.attention[t.id], active: t.id === current, group: t.group };
+    });
   }
   if (scope.kind === "server") {
     const machine = health.servers[scope.server]?.machine ?? false;
     // The agent's update and uninstall pages are reached from Settings: they light it.
     const current = /\/(update|uninstall)$/.test(pathname) ? "settings" : activeServerTab(pathname, scope.server);
-    return serverTabs(scope.server, machine).map((t) => ({ href: t.href, label: t.label, active: t.id === current, more: t.more }));
+    return serverTabs(scope.server, machine).map((t) => {
+      const Icon = SERVER_ICONS[t.id];
+      return { href: t.href, label: t.label, icon: <Icon aria-hidden />, active: t.id === current, group: t.group };
+    });
   }
   return [];
 }

@@ -37,6 +37,7 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 - **A review of each project's setup.** Its *Configuration* tab lists what the file leaves out, with what to write: a database without backups or saved on its own disk, a volume nothing saves, a port open to everyone, a container that reaches the host, no health check, no memory limit, nobody told. Also `GET /v2/projects/{project}/review` and `keelson_review_project` ([how](docs/dashboard.md#the-review-of-a-project)).
 
 ### Changed
+- **A new look, flat and denser.** Projects and servers are tables, on their pages and on the Overview, which shows the figures of the last 24 hours and the recent activity without a fold. The sidebar follows where you are: inside a project, a server or the settings it shows that one's pages, all of them, with a switch to another. Greys for the frame, colour for what needs a look. The theme follows your system unless you choose light or dark; the accent colours and the backdrop of *Settings, Appearance* are gone.
 - *Add a connection* starts at Telegram where a bot fits, rather than at the first type of the alphabet.
 - Testing a `telegram`, `slack_webhook` or `smtp` connection sends a message.
 - A notification refused for good (HTTP 4xx, SMTP 5xx) is no longer tried three times.

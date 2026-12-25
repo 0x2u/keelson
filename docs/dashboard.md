@@ -4,30 +4,30 @@ The dashboard is a web application (Next.js, React, TypeScript) for one operator
 
 ## Layout
 
-Everything is in the sidebar. At the top: the Keelson mark (back to the Overview), an indicator that says whether the pages follow the servers live (*Live*, *Reconnecting…*, or *Stale since* a time), when `KEELSON_STEP_UP=on` a padlock that unlocks sensitive changes, and the notifications. Then the search box, which opens the command palette, and the pages of the whole fleet: Overview, Environments, Activity and Delivery.
+All the navigation is in the sidebar, and it follows where you are. At the top: the Keelson mark (back to the Overview), an indicator that says whether the pages follow the servers live (*Live*, *Reconnecting…*, or *Stale since* a time), when `KEELSON_STEP_UP=on` a padlock that unlocks sensitive changes, the notifications, and the search box, which opens the command palette.
 
-Under them are your servers and your projects, each with a dot for its state; *Servers* and *Projects* open the page of all of them, and the `+` beside each adds one. The server or the project you are in shows its own pages under its name (below), the ones used less often behind *More*, and so do the settings. At the bottom is the account menu (theme, settings, appearance, shortcuts, the documentation, the dashboard's version with *Update available* when a newer release is known, sign out).
+On the pages of the fleet (Overview, Environments, Activity, Delivery) it lists your projects and your servers, with a dot for the ones that are not fine; *Projects* and *Servers* open the page of all of them, and the `+` beside each adds one. Inside a project, a server or the settings it shows the pages of that one thing instead: *Overview* goes back, and the name at the top switches to another project or server. At the bottom are the settings and the account menu (theme, appearance, shortcuts, the documentation, the dashboard's version with *Update available* when a newer release is known, sign out).
 
-On a phone the sidebar becomes a bar at the top, the pages of the project or the server you are in as a row under it, and a dock at the bottom for the pages of the fleet.
+On a phone the sidebar becomes a bar at the top, with the pages of the project or the server you are in as tabs under it, and a bar at the bottom for the pages of the fleet.
 
 - `Ctrl+K` or `⌘K` opens the command palette. It jumps to any page, project (and each of its tabs), service, environment, server, connection, host or deployment waiting for approval. It also opens the dialog of an action (deploy, roll back, promote) with the service already chosen, but never acts by itself.
 - `g` then `h`, `p`, `e`, `s`, `a` or `c` goes to the Overview, Projects, Environments, Servers, Activity or Connections. `?` lists the shortcuts.
-- *Settings, Appearance* has the theme (dark by default, light, or the system's), the accent colour and the backdrop. They are kept in your browser.
+- *Settings, Appearance* has the theme: the system's by default, light or dark. It is kept in your browser.
 
 The pages refresh themselves when a server reports a change. A server that does not answer is said so where its data would be (*Not answering*, *Can't tell*), never shown as an empty list.
 
 ## Home
 
-The title says how the fleet is in one line (*Everything is fine*, or how many things need you), with the number of projects and servers.
+The Overview. Under its title, how the fleet is in one line (*Everything is fine*, or how many things need attention) with the number of projects and servers.
 
-- **Needs attention**: what is not fine, most urgent first, with why and the page to act from: services, deployments, approvals, connections, the proxy, a certificate between the dashboard and a server that ends within 60 days, the machine's resources and what its own checks found (see *System* below). It is not there when everything is fine. The bell at the end of a line puts it aside: until it changes (it happens again, or it ended and comes back), or for a day, a week or 30 days. It then counts nowhere, in the title, on the server or in the sidebar, and is in the *put aside* fold of the same card, with *Show again*. One that gets worse shows again at once. This only quiets the dashboard: the alerts of the agents go on ([Notifications](./reference/notifications.md) chooses those), and the page of the thing itself still says what is wrong.
-- **Projects**: a tile each, with the state of its production, or of the environment that is not fine and why, and when it last changed.
-- **Servers**: a tile each, with how many things need attention, or how long it has been up.
-- **Last 24 hours**: one line with the requests, the share of server errors and the deployments. It opens on five figures hour by hour (requests, server errors (5xx), p95, deployments, services live; with several proxies, the p95 is the slowest one's) and on the last deployments and failed job runs. A server whose proxy keeps no access log is named instead of being counted as quiet. Your browser remembers whether you keep it open.
+- **Needs attention**: what is not fine, most urgent first, with why and the page to act from: services, deployments, approvals, connections, the proxy, a certificate between the dashboard and a server that ends within 60 days, the machine's resources and what its own checks found (see *System* below). It is not there when everything is fine. The bell at the end of a line puts it aside: until it changes (it happens again, or it ended and comes back), or for a day, a week or 30 days. It then counts nowhere, in that line, on the server or in the sidebar, and is in the *put aside* fold of the same card, with *Show again*. One that gets worse shows again at once. This only quiets the dashboard: the alerts of the agents go on ([Notifications](./reference/notifications.md) chooses those), and the page of the thing itself still says what is wrong.
+- **Last 24 hours**: five figures with their hours: requests, server errors (5xx), p95, deployments and services live (with several proxies, the p95 is the slowest one's). A server whose proxy keeps no access log is named instead of being counted as quiet.
+- **Projects**: a line each: its state, its environments, its last deployment and its server, the ones that need a look first. Beside them, **Recent activity** has the last deployments and failed job runs of the day.
+- **Servers**: a line each: its state, its load, memory and disk, how many services it runs and the version of its agent.
 
 *New project* is in the header. The traffic of an application is on the *Metrics* tab of its service. A new installation gets a checklist of first steps instead.
 
-![The home: what needs attention, the projects and the servers in a line each, and the last 24 hours in a fold.](./images/home.webp)
+![The Overview: what needs attention, the last 24 hours in five figures, the projects beside the recent activity.](./images/home.webp)
 
 ## Projects
 
@@ -41,7 +41,7 @@ The title says how the fleet is in one line (*Everything is fine*, or how many t
 
 Each door asks for the project's name and the server it goes to. A project goes to an online server that is not read-only here. The file step has *Take the proposal back* after you edit the text by hand, because editing ends the link with the form. It warns about a service that answers HTTP and has no host.
 
-**A project page** (`/projects/[project]`) has a header (its state, the server and the repository it is built from) and its own pages in the sidebar. When several servers hold the project a picker chooses which one is shown, and `?server=` follows you from page to page. A count and a dot beside a page say how many things it holds and whether one needs a look. Routes, Resources and Connections are under *More*.
+**A project page** (`/projects/[project]`) has a header (its state, the server and the repository it is built from) and its own pages in the sidebar. When several servers hold the project a picker chooses which one is shown, and `?server=` follows you from page to page. A count and a dot beside a page say how many things it holds and whether one needs a look.
 
 | Page | Shows |
 |---|---|
@@ -107,7 +107,7 @@ Actions follow the state. One button leads: *Approve* while a decision is owed, 
 
 **Add server** (`/servers/new`) has one main card, *Connect with one command*: a one-time code and a `curl … | sudo sh` line to run on the server. The page waits and turns into a link when the server connects ([Agents that connect out](./reference/relay.md)). The dashboard must have an https address for this ([Hosting](./hosting.md#reaching-the-agents)). *Advanced* folds away the other ways, each a tab: *Install over SSH*, *Enrol with a code*, *A computer that connects* (a Mac or laptop that builds images and serves nothing), *Run it yourself*, *Existing agent* (an address and a token) and *Import a file* (several servers from a JSON file). See [Servers](./reference/servers.md).
 
-**A server page** has these tabs. The ones used less often (Jobs, Images, Proxy, Observed, Configuration, Settings) are under *More* in the sidebar:
+**A server page** has these pages, in the sidebar:
 
 | Tab | Shows |
 |---|---|
@@ -155,7 +155,7 @@ The bell in the top bar counts what is new and lists it for the last seven days:
 
 `/settings` is the dashboard's own: who can sign in, what can call its API, the outside services it talks to. Its overview says where each section stands in one line and ends with *About* (the dashboard's version, the agent it installs, and the update, see [Hosting](./hosting.md#upgrading)). The sections:
 
-- **Appearance**: the theme, the accent colour and the backdrop of this browser.
+- **Appearance**: the theme of this browser.
 - **Security**: an authenticator app, passkeys, recovery codes, and the signed-in sessions, each of which can be revoked. *Revoke all access*, after a suspected leak, ends the other sessions and every API token and then rotates the servers' credentials ([Security](./reference/security.md#suspected-leak)).
 - **API tokens**: scoped, expiring tokens for scripts, CI and the [MCP server](./mcp.md) ([Hosting](./hosting.md#api-tokens-rest-api-and-mcp)).
 - **Connections**: the library above.

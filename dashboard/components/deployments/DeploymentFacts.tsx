@@ -94,7 +94,7 @@ export function DeploymentSummary({ facts, status, env, waiting, failedStep, tra
 export function ApprovalBlock({ facts, env }: { facts: Facts; env: string }) {
   const requestedAt = facts.approval?.requestedAt ?? facts.createdAt;
   return (
-    <section aria-label="Approval requested" className="relative overflow-hidden rounded-xl bg-warning-soft p-5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--warning)_35%,transparent)]">
+    <section aria-label="Approval requested" className="relative overflow-hidden rounded-xl bg-warning-soft p-4 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--warning)_35%,transparent)]">
       <div className="flex items-start gap-3.5">
         <div className="min-w-0 space-y-1.5 text-[13px] leading-6">
           <p className="text-[15px] font-semibold text-fg">Waiting for your decision</p>

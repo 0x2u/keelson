@@ -229,7 +229,7 @@ function ConnectionCard({ row, type, onOpen }: { row: ConnectionRow; type: Conne
   const look = needsLook(row);
   return (
     <Card className="flex flex-col" data-connection={row.ref}>
-      <div className="flex items-start gap-3 px-5 pt-4 pb-3">
+      <div className="flex items-start gap-3 px-4 pt-4 pb-3">
         <TypeIcon type={row.type} />
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-[15px] leading-6 font-semibold">
@@ -262,7 +262,7 @@ function ConnectionCard({ row, type, onOpen }: { row: ConnectionRow; type: Conne
         </Menu>
       </div>
 
-      <div className="grid flex-1 content-start gap-4 px-5 pb-4">
+      <div className="grid flex-1 content-start gap-4 px-4 pb-4">
         {row.missing.length > 0 && (
           <p className="flex items-start gap-2 text-xs font-medium text-warning-text">
             <TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0" />
@@ -301,7 +301,7 @@ function ConnectionCard({ row, type, onOpen }: { row: ConnectionRow; type: Conne
         </Part>
       </div>
 
-      <div className={cn("flex flex-wrap items-center gap-2 rounded-b-xl border-t px-5 py-2.5", look ? "bg-warning-soft/40" : "bg-raised/40")}>
+      <div className={cn("flex flex-wrap items-center gap-2 rounded-b-xl border-t px-4 py-2.5", look ? "bg-warning-soft/40" : "bg-raised/40")}>
         <span className="mr-auto flex min-w-0 items-center gap-2 text-xs text-muted">
           <StatusDot tone={row.lastTest ? (row.lastTest.ok ? "success" : "danger") : "muted"} />
           <span className="truncate">

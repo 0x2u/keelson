@@ -83,7 +83,7 @@ export function DeploymentList({ items }: { items: RailItem[] }) {
       </Table>
       {older.length > 0 && (
         <details className="group border-t">
-          <summary className="flex cursor-pointer list-none items-center justify-center gap-1.5 py-2.5 text-[13px] font-medium text-muted transition-colors outline-none hover:bg-raised/50 hover:text-fg focus-visible:bg-raised/60 [&::-webkit-details-marker]:hidden">
+          <summary className="flex cursor-pointer list-none items-center justify-center gap-1.5 py-2.5 text-[13px] font-medium text-muted transition-colors outline-none hover:bg-sunken hover:text-fg focus-visible:bg-raised/60 [&::-webkit-details-marker]:hidden">
             <span className="group-open:hidden">
               Show {older.length} older {older.length === 1 ? "deployment" : "deployments"}
             </span>

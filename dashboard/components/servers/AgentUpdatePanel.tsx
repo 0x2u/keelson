@@ -153,7 +153,7 @@ export function AgentUpdatePanel({
           >
             <p>Replacing it now would interrupt what it is running. Wait for it to finish, or update anyway.</p>
             {busy.length > 0 && (
-              <ul className="mt-1 list-disc pl-5">
+              <ul className="mt-1 list-disc pl-4">
                 {busy.map((b) => (
                   <li key={b}>{b}</li>
                 ))}

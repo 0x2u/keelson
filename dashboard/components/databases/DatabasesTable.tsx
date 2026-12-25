@@ -21,7 +21,7 @@ const DETAIL_MAX = 140;
  * backups, so it lives on the database's own page. `tests` false leaves the restore tests out (one call to the agent each);
  * `edit` adds a row's own control (the project's page puts the pencil of the backups' form there).
  */
-export function DatabasesTable({ serverId, rows, canDeploy, tests = true, edit }: { serverId: string; rows: DatabaseRow[]; canDeploy: boolean; tests?: boolean; edit?: (row: DatabaseRow) => ReactNode }) {
+export function DatabasesTable({ serverId, rows, canDeploy, inProject, tests = true, edit }: { serverId: string; rows: DatabaseRow[]; canDeploy: boolean; inProject?: boolean; tests?: boolean; edit?: (row: DatabaseRow) => ReactNode }) {
   return (
     <>
       <RefreshWhile active={rows.some((r) => r.state === "running")} />
@@ -48,9 +48,9 @@ export function DatabasesTable({ serverId, rows, canDeploy, tests = true, edit }
               const badge = <BackupBadge state={state} />;
               return (
                 <TR key={refKey(ref)} data-state={state} className="align-top">
-                  <TD className="max-w-80">
+                  <TD className="max-w-44 sm:max-w-80">
                     <RowLink href={databaseHref(serverId, ref)} aria-label={refKey(ref)}>
-                      <RefName value={ref} />
+                      <RefName value={ref} inProject={inProject} />
                     </RowLink>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <Badge tone="accent">{engineLabel(db)}</Badge>

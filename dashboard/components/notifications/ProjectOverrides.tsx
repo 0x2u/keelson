@@ -17,7 +17,7 @@ function Row({ card, row }: { card: ServerCard; row: ProjectOverride }) {
   const [editing, setEditing] = useState(false);
   const library = card.picker.options.map((o) => o.ref);
   return (
-    <li className="flex flex-wrap items-start gap-x-4 gap-y-3 px-5 py-4" data-project={row.project} data-overridden={row.overridden}>
+    <li className="flex flex-wrap items-start gap-x-4 gap-y-3 px-4 py-4" data-project={row.project} data-overridden={row.overridden}>
       <div className="flex min-w-0 flex-1 basis-72 items-start gap-3">
         <div className="grid min-w-0 flex-1 gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -60,14 +60,14 @@ function Row({ card, row }: { card: ServerCard; row: ProjectOverride }) {
 /** The projects of the servers that answer, by server: those with an override first. */
 export function ProjectOverrides({ cards }: { cards: readonly ServerCard[] }) {
   const shown = cards.filter((c) => c.reach === "up" && c.overrides.length > 0);
-  if (shown.length === 0) return <p className="rounded-xl border border-dashed border-line-strong px-5 py-6 text-center text-[13px] text-muted">No project yet.</p>;
+  if (shown.length === 0) return <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-[13px] text-muted">No project yet.</p>;
   return (
     <div className="grid gap-4">
       {shown.map((card) => {
         const own = card.overrides.filter((o) => o.overridden).length;
         return (
           <Card key={card.serverId} aria-label={`Projects on ${card.serverName}`} role="region" className="overflow-hidden">
-            <div className="flex items-center gap-2 px-5 py-3 text-[13px]">
+            <div className="flex items-center gap-2 px-4 py-3 text-[13px]">
               <ICONS.server aria-hidden className="size-3.5 text-faint" />
               <span className="font-medium text-fg">{card.serverName}</span>
               <span className="text-faint">

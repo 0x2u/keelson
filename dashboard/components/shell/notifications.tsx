@@ -65,7 +65,7 @@ export function Notifications() {
           </Button>
         }
       >
-        {inbox.state ? <Panel state={inbox.state} inbox={inbox} close={() => setOpen(false)} /> : <div className="space-y-3 p-5">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-14 rounded-xl" />)}</div>}
+        {inbox.state ? <Panel state={inbox.state} inbox={inbox} close={() => setOpen(false)} /> : <div className="space-y-3 p-4">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-14 rounded-xl" />)}</div>}
       </SheetContent>
     </Sheet>
   );
@@ -85,7 +85,7 @@ function Panel({ state, inbox, close }: { state: InboxState; inbox: Inbox; close
     <div className="flex min-h-full flex-col">
       <Group heading="New" items={fresh} age={age} inbox={inbox} close={close} empty={NOTHING_NEW} />
       <Group heading="Earlier" items={earlier} age={age} inbox={inbox} close={close} />
-      <div className="mt-auto border-t px-5 py-3">
+      <div className="mt-auto border-t px-4 py-3">
         <Link href="/activity" onClick={close} className="text-[13px] font-medium text-accent-text hover:underline">
           All activity
         </Link>

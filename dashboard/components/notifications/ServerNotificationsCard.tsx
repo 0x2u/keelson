@@ -78,7 +78,7 @@ export function ServerNotificationsCard({ card }: { card: ServerCard }) {
 
   return (
     <Card data-server={card.serverId} data-reach={card.reach} className="overflow-hidden">
-      <div className="flex flex-wrap items-start gap-3 px-5 pt-4 pb-4">
+      <div className="flex flex-wrap items-start gap-3 px-4 pt-4 pb-4">
         <div className="min-w-0 flex-1 basis-48">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h2 className="text-[15px] leading-6 font-semibold">
@@ -115,7 +115,7 @@ export function ServerNotificationsCard({ card }: { card: ServerCard }) {
         )}
       </div>
 
-      <div className="grid gap-6 border-t px-5 py-5">
+      <div className="grid gap-6 border-t px-4 py-5">
         {card.reach === "loading" && <Callout tone="info">This server has not answered yet. Its settings appear when it does.</Callout>}
         {card.reach === "down" && (
           <Callout tone="warning" title="This server does not answer">

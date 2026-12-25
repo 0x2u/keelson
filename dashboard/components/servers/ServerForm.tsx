@@ -91,7 +91,7 @@ export function ServerForm({ serverId, initial }: { serverId?: string; initial?:
       </Card>
 
       <Fold title="Mutual TLS" summary="Only for a private CA or an agent that requires client certificates." defaultOpen={tlsFilled}>
-        <div className="grid gap-5 px-5 py-5">
+        <div className="grid gap-5 px-4 py-5">
           <TextAreaField id="caCert" label="CA certificate" optional hint="PEM. Only if the agent's certificate is not from a public CA." error={e.caCert} defaultValue={v?.caCert} mono />
           <TextAreaField id="clientCert" label="Client certificate" optional hint="PEM. Only if the agent requires mutual TLS." error={e.clientCert} defaultValue={v?.clientCert} mono />
           <SecretField id="clientKey" label="Client private key" optional multiline isSet={Boolean(editing && initial?.hasClientKey)} error={e.clientKey} hint="PEM. Goes with the client certificate. Write-only: leave empty to keep the current key." />

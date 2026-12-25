@@ -48,15 +48,15 @@ export function Disclosure({
   }
   const card = variant === "card";
   return (
-    <details {...shared} className={cn("group/fold", card && "rounded-xl bg-card shadow-card", className)}>
-      <summary className={cn(SUMMARY, "flex items-center justify-between gap-4 rounded-xl px-5 py-4", !card && "bg-card shadow-card transition-colors hover:bg-surface")}>
+    <details {...shared} className={cn("group/fold", card && "rounded-xl bg-surface shadow-card", className)}>
+      <summary className={cn(SUMMARY, "flex items-center justify-between gap-4 rounded-xl px-4 py-3", !card && "bg-surface shadow-card transition-colors hover:bg-raised")}>
         <span className="min-w-0">
-          <span className="block text-[15px] font-semibold text-fg">{summary}</span>
+          <span className="block text-sm font-semibold text-fg">{summary}</span>
           {hint && <span className="mt-0.5 block text-[13px] leading-5 text-muted">{hint}</span>}
         </span>
         <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-faint transition-transform group-open/fold:rotate-180" />
       </summary>
-      <div className={cn(card ? "border-t px-5 py-5" : "pt-3", contentClassName)}>{children}</div>
+      <div className={cn(card ? "border-t px-4 py-4" : "pt-3", contentClassName)}>{children}</div>
     </details>
   );
 }

@@ -20,7 +20,7 @@ export default function Loading() {
             <Skeleton className="h-9 w-20 rounded-md" />
           </div>
         </div>
-        <div className="space-y-10">
+        <div className="space-y-8">
           <Skeleton className="h-14 rounded-xl" />
           <Skeleton className="h-40 rounded-xl" />
           <div className="space-y-4">

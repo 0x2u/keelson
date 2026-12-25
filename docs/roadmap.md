@@ -63,7 +63,7 @@ Still to do, in order of weight:
 
 ## Interface redesign
 
-Done: the Graphite interface (one sidebar for all the navigation, a phone layout with a dock, light and dark themes and four accents checked for contrast, application tiles). [UI guidelines](./design.md) has its rules. Still to do: a first-run path that gets from install to a first deployment without leaving the dashboard.
+Done: a flat, neutral interface built on tables, a sidebar that follows the project or server you are in, a phone layout, light and dark themes checked for contrast. [UI guidelines](./design.md) has its rules. Still to do: a first-run path that gets from install to a first deployment without leaving the dashboard.
 
 ## What exists as a base
 

@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { KIND_ICONS } from "@/components/activity/kinds";
-import { Card } from "@/components/ui/card";
 import { SEGMENT, SEGMENTS, segmentTone } from "@/components/ui/segments";
 import { FEED_KIND_LABELS, KINDS, WINDOWS, filterHref, type ActivityFilter, type ActivityWindow, type FeedOptions } from "@/lib/activity-core";
 import { cn } from "@/lib/utils";
@@ -58,7 +57,7 @@ export function ActivityFilters({ filter, options }: { filter: ActivityFilter; o
   const go = (change: Partial<ActivityFilter>) => router.push(filterHref(filter, change), { scroll: false });
   const asChoices = (values: string[]) => values.map((v) => ({ value: v, label: v }));
   return (
-    <Card className="p-2" data-testid="activity-filters">
+    <div data-testid="activity-filters">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <nav aria-label="Kind" className={SEGMENTS}>
           <Chip href={filterHref(filter, { kind: undefined })} active={filter.kind === undefined}>
@@ -103,12 +102,12 @@ export function ActivityFilters({ filter, options }: { filter: ActivityFilter; o
           </button>
         </div>
       </div>
-      <div id="activity-narrow" hidden={!open} className={cn("mt-2 flex-wrap items-center gap-x-5 gap-y-2 border-t px-1.5 pt-2.5 pb-0.5", open && "flex")}>
+      <div id="activity-narrow" hidden={!open} className={cn("mt-3 flex-wrap items-center gap-x-4 gap-y-2", open && "flex")}>
         <Choice label="Server" all="All servers" value={filter.server} choices={options.servers.map((s) => ({ value: s.id, label: s.name }))} onChange={(v) => go({ server: v })} />
         <Choice label="Project" all="All projects" value={filter.project} choices={asChoices(options.projects)} onChange={(v) => go({ project: v })} />
         <Choice label="Service" all="All services" value={filter.service} choices={asChoices(options.services)} onChange={(v) => go({ service: v })} />
         <Choice label="Person" all="Anyone" value={filter.actor} choices={asChoices(options.actors)} onChange={(v) => go({ actor: v })} />
       </div>
-    </Card>
+    </div>
   );
 }

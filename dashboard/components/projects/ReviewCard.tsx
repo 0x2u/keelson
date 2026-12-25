@@ -23,7 +23,7 @@ export function ReviewCard({ items }: { items: ReviewItem[] }) {
       />
       <ul className="divide-y border-t">
         {items.map((i) => (
-          <li key={`${i.rule}:${i.service ?? ""}:${i.detail}`} data-rule={i.rule} className="grid gap-1 px-5 py-3 text-[13px] leading-5">
+          <li key={`${i.rule}:${i.service ?? ""}:${i.detail}`} data-rule={i.rule} className="grid gap-1 px-4 py-3 text-[13px] leading-5">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <StatusBadge view={VIEW[i.severity]} />
               <span className="font-medium text-fg">{i.title}</span>

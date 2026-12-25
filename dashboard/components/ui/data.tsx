@@ -49,18 +49,18 @@ const STROKE: Record<Tone | "accent", string> = { success: "var(--success)", war
  * The class of a row of Stat cells: one block with hairlines between the cells (gap-px over the line colour), never a row
  * of identical cards.
  */
-export const STAT_GROUP = "grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-line shadow-card lg:grid-cols-4 [&>*]:bg-card";
+export const STAT_GROUP = "grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-line shadow-card lg:grid-cols-4 [&>*]:bg-surface";
 
 /** A number that matters, with its label, an optional hint and an optional chart under it. Goes in a STAT_GROUP block. */
 export function Stat({ label, value, unit, hint, tone, chart, className }: { label: ReactNode; value: ReactNode; unit?: ReactNode; hint?: ReactNode; tone?: Tone; chart?: ReactNode; className?: string }) {
   return (
-    <div className={cn("relative flex min-w-0 flex-col overflow-hidden p-4", className)}>
+    <div className={cn("relative flex min-w-0 flex-col overflow-hidden px-4 py-3.5", className)}>
       <div className="flex items-center gap-2 text-xs text-muted">
         {tone && <span className={cn("size-1.5 rounded-full", FILL[tone])} />}
         {label}
       </div>
       <div className="mt-1.5 flex items-baseline gap-1">
-        <span className="tabular text-2xl font-semibold text-fg">{value}</span>
+        <span className="tabular text-xl leading-7 font-semibold tracking-tight text-fg">{value}</span>
         {unit && <span className="text-[13px] text-muted">{unit}</span>}
       </div>
       {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
@@ -101,7 +101,7 @@ export function Sparkline({ values, max, tone = "accent", height = 40, className
     <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={label} className={cn("block h-10 w-full overflow-visible", className)} style={{ height }}>
       <defs>
         <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor={STROKE[tone]} stopOpacity="0.28" />
+          <stop offset="0%" stopColor={STROKE[tone]} stopOpacity="0.16" />
           <stop offset="100%" stopColor={STROKE[tone]} stopOpacity="0" />
         </linearGradient>
       </defs>

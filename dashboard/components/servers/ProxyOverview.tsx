@@ -127,7 +127,7 @@ export function ProxyOverview({ proxy, capabilities, status }: { proxy: ProxyVie
       )}
 
       <Fold testId="proxy-generated" title="Generated configuration" summary="What the agent loads into the proxy">
-        <div className="space-y-3 p-5">
+        <div className="space-y-3 p-4">
           <p className="text-[13px] text-muted">The paths of certificate keys are replaced by the certificate&apos;s name, and password hashes are redacted.</p>
           <CodeBlock value={prettyJson(proxy.generated)} label="the generated configuration" title="caddy.json" className="[&_pre]:max-h-96" />
         </div>

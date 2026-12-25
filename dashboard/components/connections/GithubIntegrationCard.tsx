@@ -17,6 +17,7 @@ import { Callout } from "@/components/ui/feedback";
 import { appSettingsUrl, installationSettingsUrl, installUrl, type StaleHook } from "@/lib/github-connect-core";
 import type { StatusView } from "@/lib/status-core";
 import { toastCopy } from "@/lib/toast-core";
+import { STEP, STEP_TONE } from "@/components/ui/steps";
 import { cn } from "@/lib/utils";
 
 export interface InstalledRepoView {
@@ -111,16 +112,13 @@ function Progress({ steps }: { steps: { title: string; state: StepState }[] }) {
           key={s.title}
           aria-current={s.state === "current" ? "step" : undefined}
           className={cn(
-            "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] shadow-[inset_0_0_0_1px_var(--line)]",
-            s.state === "current" ? "bg-accent-soft font-medium text-fg shadow-[inset_0_0_0_1px_var(--accent)]" : s.state === "done" ? "bg-raised/50 text-muted" : "text-faint",
+            "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-[13px] shadow-[inset_0_0_0_1px_var(--line)]",
+            s.state === "current" ? "font-medium text-fg shadow-[inset_0_0_0_1px_var(--line-strong)]" : s.state === "done" ? "text-muted" : "text-faint",
           )}
         >
           <span
             aria-hidden
-            className={cn(
-              "flex size-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px]",
-              s.state === "done" ? "bg-success text-white" : s.state === "current" ? "bg-accent text-on-accent" : "bg-raised shadow-[inset_0_0_0_1px_var(--line-strong)]",
-            )}
+            className={cn(STEP, "size-5", STEP_TONE[s.state])}
           >
             {s.state === "done" ? <CheckIcon className="size-3" strokeWidth={3} /> : i + 1}
           </span>

@@ -54,9 +54,9 @@ export function ServicePipelines({ pipelines, hrefOf, editHref, edit, container 
         };
         return (
           <details key={`${p.service}@${p.env}`} data-service={p.service} className="group/service">
-            <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-3.5 transition-colors outline-none select-none hover:bg-raised/50 focus-visible:bg-raised/60 [&::-webkit-details-marker]:hidden">
+            <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-2.5 transition-colors outline-none select-none hover:bg-sunken focus-visible:bg-raised [&::-webkit-details-marker]:hidden">
               {live?.last?.view && <StatusDot tone={live.last.view.tone} live={live.last.view.live} label={live.last.view.label} />}
-              <Link href={hrefOf(p)} className="truncate rounded-sm text-sm font-semibold text-fg hover:text-accent-text">
+              <Link href={hrefOf(p)} className="truncate rounded-sm text-[13px] font-medium text-fg hover:underline hover:underline-offset-4">
                 {p.service}
               </Link>
               {p.env !== DEFAULT_ENVIRONMENT && <Badge>{p.env}</Badge>}
@@ -74,7 +74,7 @@ export function ServicePipelines({ pipelines, hrefOf, editHref, edit, container 
                 </span>
               </span>
             </summary>
-            <div className="px-5 pt-1 pb-5">
+            <div className="px-4 pt-1 pb-4">
               <ol aria-label={`Pipeline of ${p.service} in ${p.env}`} className="flex flex-col items-stretch gap-2 lg:flex-row">
                 {p.stages.map((s, i) => (
                   <li key={s.key} className="flex min-w-0 flex-1 flex-col items-stretch gap-2 lg:flex-row">

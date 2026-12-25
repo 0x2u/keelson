@@ -287,7 +287,7 @@ function Users({ id, users, error, onChange }: { id: string; users: readonly Use
   const summary = users.length === 0 ? "Off" : users.map((u) => u.name || "new user").join(", ");
   return (
     <Fold title="Password protection" summary={summary} testId="route-passwords">
-      <div className="space-y-3 px-5 py-4">
+      <div className="space-y-3 px-4 py-4">
         <p className="text-xs text-muted">Visitors are asked for one of these users and its password. Without a user, anyone gets in.</p>
         {users.map((u, i) => (
           <div key={i} className="flex items-start gap-2">

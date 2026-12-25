@@ -73,7 +73,7 @@ export function UsedConnections({ items, serviceHrefOf, server }: { items: UsedC
                     <span key={s}>
                       {i > 0 && ", "}
                       {serviceHrefOf ? (
-                        <Link href={serviceHrefOf(s)} className="font-medium text-fg hover:text-accent-text hover:underline">
+                        <Link href={serviceHrefOf(s)} className="font-medium text-fg hover:underline hover:underline-offset-4 hover:underline">
                           {s}
                         </Link>
                       ) : (

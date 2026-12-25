@@ -61,7 +61,7 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
     return (
       <>
         {s.state !== "stopped" && s.version !== undefined && (
-          <span className="text-xs text-muted max-lg:hidden">
+          <span className="w-36 text-right text-xs text-muted max-lg:hidden">
             <Suspense>
               <ContainerUsage history={serviceStats(server.id, refKey(s))} />
             </Suspense>
@@ -104,7 +104,7 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
   const newIn = pipelines.length > 0 ? "pipelines" : jobs.length > 0 ? "jobs" : "databases";
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       {(p.error || p.issues.length > 0 || stale.length > 0 || runner) && (
         <div className="space-y-3">
           {p.error && (
@@ -153,6 +153,7 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
           <JobsTable
             serverId={server.id}
             rows={jobs}
+            inProject
             canDeploy={canDeploy}
             edit={(row) => {
               const source = edit && serviceSource(doc, row.ref.service, row.ref.env, "job", false);
@@ -166,6 +167,7 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
           <DatabasesTable
             serverId={server.id}
             rows={databases}
+            inProject
             canDeploy={canDeploy}
             tests={false}
             edit={(row) => {

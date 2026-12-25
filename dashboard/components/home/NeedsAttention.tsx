@@ -78,7 +78,7 @@ function AsideFold({ aside }: Pick<Attention, "aside">) {
 function Fold({ closed, open, children }: { closed: string; open: string; children: ReactNode }) {
   return (
     <details className="group [&:not(:first-child)]:border-t">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 text-[13px] font-medium text-muted outline-none select-none hover:bg-raised/50 hover:text-fg focus-visible:bg-raised/60 [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[13px] font-medium text-muted outline-none select-none hover:bg-sunken hover:text-fg focus-visible:bg-raised/60 [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon className="size-4 transition-transform group-open:rotate-90" aria-hidden />
         <span className="group-open:hidden">{closed}</span>
         <span className="hidden group-open:inline">{open}</span>
@@ -92,7 +92,7 @@ function Row({ item, control, note }: { item: AttentionItem; control: ReactNode;
   const s = SEVERITY[item.severity];
   const { what, why } = splitMessage(item.message);
   return (
-    <li data-severity={item.severity} data-kind={item.kind} className="relative flex items-center gap-3.5 px-5 py-3 transition-colors hover:bg-raised/50">
+    <li data-severity={item.severity} data-kind={item.kind} className="relative flex items-center gap-3.5 px-4 py-3 transition-colors hover:bg-sunken">
       <span className={cn("shrink-0", s.text)}>
         <s.Icon className="size-4" aria-hidden />
         <span className="sr-only">{s.label}</span>

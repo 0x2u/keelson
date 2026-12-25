@@ -37,7 +37,7 @@ export async function AvailabilityCard({ href, range, availability }: { href: (r
       const shown = a.incidents.slice(0, SHOWN_INCIDENTS);
       body = (
         <Card>
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 pt-4 pb-4">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 pt-4 pb-4">
             <span className={cn("text-2xl font-semibold tabular", view.down ? "text-warning-text" : "text-fg")}>{view.uptime}</span>
             <span className="text-[13px] text-muted">
               up {view.partial ? <>since {absolute.format(new Date(view.since))} UTC, when the agent started watching</> : <>over the last {availabilityRangeLabel(range)}</>}
@@ -46,10 +46,10 @@ export async function AvailabilityCard({ href, range, availability }: { href: (r
             {view.partial && <p className="basis-full text-xs text-muted">The agent has watched this service for less than {availabilityRangeLabel(range)}: the percentage covers only the part it saw.</p>}
           </div>
           {shown.length === 0 ? (
-            <p className="border-t px-5 py-3 text-[13px] text-muted">No incident in this period.</p>
+            <p className="border-t px-4 py-3 text-[13px] text-muted">No incident in this period.</p>
           ) : (
             <>
-              <h3 className="border-t px-5 pt-3 pb-1 text-xs font-medium text-faint">Last incidents</h3>
+              <h3 className="border-t px-4 pt-3 pb-1 text-xs font-medium text-faint">Last incidents</h3>
               <CardList className="border-t-0">
                 {shown.map((i) => (
                   <CardRow key={i.start} className="flex-wrap justify-between gap-y-1 py-2.5 text-[13px]">
@@ -60,7 +60,7 @@ export async function AvailabilityCard({ href, range, availability }: { href: (r
                   </CardRow>
                 ))}
               </CardList>
-              {a.incidents.length > shown.length && <p className="border-t px-5 py-2.5 text-xs text-muted">And {a.incidents.length - shown.length} earlier in this period.</p>}
+              {a.incidents.length > shown.length && <p className="border-t px-4 py-2.5 text-xs text-muted">And {a.incidents.length - shown.length} earlier in this period.</p>}
             </>
           )}
         </Card>

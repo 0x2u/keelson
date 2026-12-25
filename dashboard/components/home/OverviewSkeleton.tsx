@@ -1,25 +1,19 @@
-import { TILE_GRID } from "@/components/home/Tile";
 import { Skeleton } from "@/components/ui/feedback";
 
-/** The Overview while it loads: the headline, the projects, the servers and the fold of the day. */
+/** The Overview while it loads: the title, the figures of the day, the projects beside the activity, the servers. */
 export function OverviewSkeleton() {
   return (
-    <div role="status" aria-busy="true" aria-label="Loading the overview" className="space-y-10">
-      <div className="space-y-3">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-3 w-52 max-w-full" />
+    <div role="status" aria-busy="true" aria-label="Loading the overview" className="space-y-8">
+      <div className="space-y-2">
+        <Skeleton className="h-6 w-32" />
+        <Skeleton className="h-4 w-64 max-w-full" />
       </div>
-      {[6, 2].map((tiles) => (
-        <div key={tiles} className="space-y-3">
-          <Skeleton className="h-4 w-20" />
-          <div className={TILE_GRID}>
-            {Array.from({ length: tiles }, (_, i) => (
-              <Skeleton key={i} className="h-[72px] rounded-xl" />
-            ))}
-          </div>
-        </div>
-      ))}
-      <Skeleton className="h-[74px] rounded-xl" />
+      <Skeleton className="h-32 rounded-xl" />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <Skeleton className="h-72 rounded-xl" />
+        <Skeleton className="h-72 rounded-xl" />
+      </div>
+      <Skeleton className="h-40 rounded-xl" />
     </div>
   );
 }

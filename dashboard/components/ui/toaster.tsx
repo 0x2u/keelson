@@ -21,7 +21,7 @@ export function Toaster() {
       }}
       toastOptions={{
         classNames: {
-          toast: "glass !rounded-xl !bg-overlay !text-fg !shadow-pop !border-0 !font-sans !gap-3 !py-3.5",
+          toast: "!rounded-xl !bg-overlay !text-fg !shadow-pop !border-0 !font-sans !gap-3 !py-3.5",
           title: "!text-[13px] !font-semibold",
           description: "!text-[13px] !text-muted",
           actionButton: "!h-7 !rounded-md !bg-accent !px-2.5 !text-xs !font-medium !text-on-accent",

@@ -43,7 +43,7 @@ export default function BackupSettingsPage() {
 
         <Section id="download" title="Download a copy">
           <Card>
-            <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-5 p-4 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] leading-5 text-muted">
                   A consistent copy of the dashboard&apos;s database, made while it runs. It needs your password and an authenticator code (unlock changes first), and is recorded in the audit log. A copy older than {STALE_AFTER_DAYS.dashboardBackup} days counts as out of date in the readiness checklist.
@@ -106,7 +106,7 @@ export default function BackupSettingsPage() {
 
 function Num({ n }: { n: number }) {
   return (
-    <span aria-hidden className="tabular mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent-text">
+    <span aria-hidden className="tabular mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-raised text-[11px] font-medium text-muted shadow-[inset_0_0_0_1px_var(--line-strong)]">
       {n}
     </span>
   );

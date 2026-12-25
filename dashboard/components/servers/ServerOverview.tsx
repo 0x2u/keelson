@@ -90,9 +90,9 @@ export function ServicesSection({ snapshot }: { snapshot: ServerSnapshot }) {
           {shown.map((s) => {
             const cause = serviceCause(s);
             return (
-              <li key={refKey(s)} className="relative flex items-center gap-3 px-5 py-3 transition-colors hover:bg-raised/50">
+              <li key={refKey(s)} className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-sunken">
                 <span className="min-w-0 flex-1">
-                  <Link href={serviceHref(s)} className="block truncate text-[13px] font-medium text-fg outline-none after:absolute after:inset-0 hover:text-accent-text focus-visible:underline">
+                  <Link href={serviceHref(s)} className="block truncate text-[13px] font-medium text-fg outline-none after:absolute after:inset-0 hover:underline hover:underline-offset-4 focus-visible:underline">
                     {serviceTitle(s)}
                   </Link>
                   {cause && (
@@ -110,7 +110,7 @@ export function ServicesSection({ snapshot }: { snapshot: ServerSnapshot }) {
           })}
         </ul>
         {services.length > SHOWN && (
-          <div className="rounded-b-xl border-t bg-raised/30 px-5 py-2.5 text-xs text-muted">
+          <div className="rounded-b-xl border-t bg-raised/30 px-4 py-2.5 text-xs text-muted">
             {services.length - SHOWN} more on the{" "}
             <Link href={serverTabHref(id, "containers")} className="font-medium text-accent-text hover:underline">
               containers page
@@ -134,7 +134,7 @@ export function ProxySection({ snapshot }: { snapshot: ServerSnapshot }) {
   return (
     <Section title="Proxy">
       <Card interactive>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5">
           <ICONS.proxy aria-hidden className="size-4 text-faint" />
           <span className="text-[13px] font-medium text-fg capitalize">{proxy.type}</span>
           <StatusBadge view={sync.status ?? { tone: "muted", label: "Not readable" }} />
