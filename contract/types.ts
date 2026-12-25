@@ -445,7 +445,7 @@ export interface ConnectionType {
   fields: ConnField[];
   /** Slots are the places of a file that accept this type: "notifications", "backup_destination", "registry", "service" (any service's uses), "route_dns", "source". */
   slots: string[];
-  /** Probe says the dashboard can test the connection (Telegram getMe...). */
+  /** Probe says the connection can be tested: the agent sends the test message through it. */
   probe: boolean;
   /** Free marks the type whose fields are the operator's own variables (variables, token). */
   free?: boolean;

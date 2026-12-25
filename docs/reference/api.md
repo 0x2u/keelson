@@ -279,7 +279,7 @@ The age identity of a restore travels in the request, is held in memory and is n
 | `PUT /v2/connections/{type}/{name}` | signed | Write the secret fields of a connection (write-only). |
 | `DELETE /v2/connections/{type}/{name}` | signed | Delete the secret half; refused while a service uses it. |
 | `GET /v2/connections/{type}/{name}/fingerprint` | read | A keyed hash of the connection's secrets, to compare servers. |
-| `POST /v2/connections/{type}/{name}/test` | signed | Probe the connection (a Telegram `getMe`, for one) without changing anything. |
+| `POST /v2/connections/{type}/{name}/test` | signed | Test the connection without changing it: a `telegram`, `slack_webhook` or `smtp` one sends a test message. |
 
 A scope is written `server`, `project:shop`, `env:shop/@staging`, `service:shop/web@staging`, `preview:shop/@previews` (every environment generated from that template) or `build:shop/web@production` (build variables, which are not secrets). Values appear only in the request that sets them. See [Environment](./environment.md) and [Connections](./connections.md).
 

@@ -104,8 +104,8 @@ type Deps struct {
 	// OnConnectionsChanged is called, after the answer's state is written, when the secret half of a connection was
 	// written or deleted: the agent reloads what follows connections (notifications, jobs, the registries).
 	OnConnectionsChanged func()
-	// ProbeConnection tests a connection without changing anything (notify's Telegram getMe, for one). Nil, or a type
-	// it does not know, answers ProbeUnsupported.
+	// ProbeConnection tests a connection, for the types that are probed by sending the test message through it. Nil, or a
+	// type it does not know, answers ProbeUnsupported.
 	ProbeConnection func(ctx context.Context, connection string) apitypes.ConnectionTestResult
 	// RemoveVolume deletes a Docker volume by name: what DELETE /v2/projects/{project}?volumes=delete asks. Nil answers
 	// CodeUnavailable to that policy ("keep" never needs it).

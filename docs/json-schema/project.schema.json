@@ -1921,6 +1921,7 @@
             "registry",
             "s3",
             "slack",
+            "slack_webhook",
             "smtp",
             "telegram",
             "token",

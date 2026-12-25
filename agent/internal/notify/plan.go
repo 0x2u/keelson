@@ -1,14 +1,18 @@
 package notify
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/mail"
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -213,8 +217,6 @@ func (r *resolver) channel(name string) (channel, error) {
 		return channel{}, fmt.Errorf("%s: unknown connection type %q", name, typ)
 	case !slices.Contains(ct.Slots, "notifications"):
 		return channel{}, fmt.Errorf("%s: a %s connection cannot be a notification channel", name, typ)
-	case typ == "smtp":
-		return channel{}, fmt.Errorf("%s: an smtp connection names no recipient, so it cannot be a notification channel yet", name)
 	}
 	plain, secret, ok := r.conns.Fields(name)
 	if !ok {
@@ -249,13 +251,34 @@ func (c connection) build(name string) (channel, error) {
 		if err := httpURL("api_url", api); err != nil {
 			return channel{}, err
 		}
-		return channel{sender: NewTelegram(name, api, token, chat)}, nil
+		t := NewTelegram(name, api, token, chat)
+		if s := c.get("thread_id"); s != "" {
+			if t.thread, err = strconv.Atoi(s); err != nil || t.thread <= 0 {
+				return channel{}, errors.New("the field \"thread_id\" is not a topic number")
+			}
+		}
+		return channel{sender: t}, nil
 	case "slack":
 		token, err := c.need("token")
 		if err != nil {
 			return channel{}, err
 		}
 		return channel{sender: NewSlack(name, defaultSlackAPI, token, c.name)}, nil
+	case "slack_webhook":
+		raw, err := c.need("url")
+		if err != nil {
+			return channel{}, err
+		}
+		if err := httpURL("url", raw); err != nil {
+			return channel{}, err
+		}
+		return channel{sender: NewSlackWebhook(name, raw)}, nil
+	case "smtp":
+		m, err := c.email(name)
+		if err != nil {
+			return channel{}, err
+		}
+		return channel{sender: m}, nil
 	case "webhook":
 		raw, err := c.need("url")
 		if err != nil {
@@ -285,6 +308,84 @@ func (c connection) build(name string) (channel, error) {
 		return channel{beat: &beat{name: name, url: raw, every: every}}, nil
 	}
 	return channel{}, fmt.Errorf("a %s connection cannot be a notification channel", c.typ)
+}
+
+// ErrNoRecipient marks an smtp connection that names nobody to write to: fine for a service, not for a notification.
+var ErrNoRecipient = errors.New("an smtp connection names no recipient: set `to` to use it as a notification channel")
+
+// email makes the mail sender of an smtp connection. `to` is what makes it a channel, so it is asked for first.
+func (c connection) email(name string) (*Email, error) {
+	to := c.get("to")
+	if to == "" {
+		return nil, ErrNoRecipient
+	}
+	host, err := c.need("host")
+	if err != nil {
+		return nil, err
+	}
+	if strings.ContainsAny(host, " /\r\n") || strings.Contains(host, ":") && net.ParseIP(host) == nil {
+		return nil, errors.New("the field \"host\" is a host name, without a scheme or a port")
+	}
+	m := &Email{name: name, host: host, port: defaultSMTPPort, username: c.get("username")}
+	if s := c.get("port"); s != "" {
+		if m.port, err = strconv.Atoi(s); err != nil || m.port < 1 || m.port > 65535 {
+			return nil, errors.New("the field \"port\" is not a port number")
+		}
+	}
+	// A line break would end the header the address is written in, and start one of the writer's choosing.
+	if strings.ContainsAny(to, "\r\n") {
+		return nil, errors.New("the field \"to\" must be one line")
+	}
+	if m.to, err = mail.ParseAddressList(to); err != nil {
+		return nil, errors.New("the field \"to\" is not a list of mail addresses separated by commas")
+	}
+	from := c.get("from")
+	if from == "" && strings.Contains(m.username, "@") {
+		from = m.username
+	}
+	if from == "" {
+		return nil, errors.New("the field \"from\" is not set")
+	}
+	if strings.ContainsAny(from, "\r\n") {
+		return nil, errors.New("the field \"from\" must be one line")
+	}
+	sender, err := mail.ParseAddress(from)
+	if err != nil {
+		return nil, errors.New("the field \"from\" is not a mail address")
+	}
+	m.from = *sender
+	// A relay that lets anyone on the machine send needs no name, and then no password either.
+	if m.username != "" {
+		if m.password, err = c.need("password"); err != nil {
+			return nil, err
+		}
+	}
+	return m, nil
+}
+
+// SendTest sends the test message through one connection, whether or not the configuration lists it as a channel: it
+// answers "would an alert sent this way arrive". A connection that is not on the server, or lacks its secret, is a
+// refusal; an smtp connection without `to` is ErrNoRecipient.
+func SendTest(ctx context.Context, cfg *model.Config, conns Connections, connection string) error {
+	r := &resolver{conns: conns, built: map[string]channel{}, read: map[string]connSpec{}}
+	ch, err := r.channel(connection)
+	var noSecret *secretMissingError
+	switch {
+	case errors.As(err, &noSecret), errors.Is(err, errUndefined):
+		return rejection{msg: err.Error(), permanent: true}
+	case err != nil:
+		return err
+	case ch.sender == nil:
+		return fmt.Errorf("%s: a heartbeat receives no message", connection)
+	}
+	var srv *model.Server
+	var n *model.ServerNotifications
+	if cfg != nil && cfg.Server != nil {
+		srv, n = cfg.Server, cfg.Server.Notifications
+	}
+	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	return ch.sender.Send(ctx, testEvent(serverName(srv, n)))
 }
 
 // buildPlan resolves the notifications of the configuration. Every channel that cannot be built is reported, together.
