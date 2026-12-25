@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] - 2026-12-26
+
 ### Fixed
 - **The GitHub Action works again.** It declared an input named `app` but read `service`, so every deployment stopped with *service is required*. The input is now `service`: `project/service`, or `project/service@environment` ([how](docs/github-action.md)).
 
@@ -302,7 +304,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.2...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.3...HEAD
+[1.0.0-rc.3]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/0x2u/keelson/compare/v0.9.0...v1.0.0-rc.1
 [0.9.0]: https://github.com/0x2u/keelson/compare/v0.8.0...v0.9.0
