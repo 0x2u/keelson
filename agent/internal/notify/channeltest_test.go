@@ -256,8 +256,8 @@ func TestReasonNamesTheKindOfFailureAndNothingElse(t *testing.T) {
 		err  error
 		want string
 	}{
-		"rejected":          {rejection{"answered 500"}, "rejected"},
-		"wrapped rejection": {errors.Join(errors.New("x"), rejection{"telegram: no"}), "rejected"},
+		"rejected":          {rejection{msg: "answered 500"}, "rejected"},
+		"wrapped rejection": {errors.Join(errors.New("x"), rejection{msg: "telegram: no"}), "rejected"},
 		"deadline":          {context.DeadlineExceeded, "timeout"},
 		"refused":           {&net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}, "refused"},
 		"only the words":    {errors.New("connection refused"), "other"},

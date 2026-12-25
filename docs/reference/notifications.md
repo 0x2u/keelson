@@ -40,16 +40,49 @@ A channel is a connection whose type is meant for notifications:
 
 | Type | Fields | Sends |
 |---|---|---|
-| `telegram` | `token` (secret), `chat_id`, `api_url` (set it for a self-hosted Bot API server) | A message to the chat, HTML with every dynamic part escaped. |
+| `telegram` | `token` (secret), `chat_id`, `thread_id` (a topic of a forum group, optional), `api_url` (set it for a self-hosted Bot API server) | A message to the chat or the topic, HTML with every dynamic part escaped. [Setting it up](#telegram). |
 | `slack` | `token` (secret), `signing_secret` (secret), `app_id` | A message with `chat.postMessage`. The channel is the **name of the connection**: `slack/alerts` posts to `#alerts`, so invite the app there (or give it the `chat:write.public` scope). |
+| `slack_webhook` | `url` (secret) | A message on a Slack [incoming webhook](https://api.slack.com/messaging/webhooks), which posts to the one channel chosen when it was made. |
+| `smtp` | `host`, `port` (default `587`), `username`, `password` (secret), `from`, `to` | A plain text mail to every address of `to`. [Mail](#mail). |
 | `webhook` | `url`, `secret` (secret, optional) | The event as JSON, below. Any 2xx answer is success. |
 | `heartbeat` | `url`, `every` (default `5m`, 30 s at least) | A ping at an interval, with no event: an outside dead-man switch. Only the server can use one, not a project. |
 
-An `smtp` connection exists, but it names no recipient, so it cannot be a notification channel yet: naming one is refused with that reason. A `discord`, `registry`, `s3` or `postgres` connection is refused as a channel by the validator.
+Slack has two types. `slack_webhook` needs one address and is enough for alerts. `slack` is the app with a bot token, for a service that also reads or answers. A `discord`, `registry`, `s3` or `postgres` connection is refused as a channel by the validator.
 
 **Webhook payload.** The body is `{"type", "severity", "server", "ref", "time", "title", "message", "deployment_id", "version"}` as JSON (empty fields left out; `ref` is `{project, service, env}`, absent for an event about the server), with the headers `X-Keelson-Event` and, if a secret is set, `X-Keelson-Signature: sha256=<hex HMAC-SHA256 of the body>`.
 
 The heartbeat is the only way to learn that a whole server is gone, since nothing local can report its own death. Point it at a service that alerts you when the pings stop.
+
+### Telegram
+
+In the dashboard (*Settings → Connections*, type Telegram) the token is all you type:
+
+1. Send `/newbot` to [@BotFather](https://t.me/BotFather) and paste the token it gives you. The dashboard checks it and shows the bot's name and its link.
+2. Open the link and press *Start*. For a group, add the bot to it and send a message there; for a topic, send the message in the topic. While the dialog is open the dashboard looks for that message for two minutes, then waits for *Look again*.
+3. Choose the chat among those found. It gets a test message, and the connection is added only if that message arrived.
+
+The token stays on the dashboard's side from the moment it is pasted: it is held in memory for 15 minutes while you choose, then stored like any connection secret. The dashboard reads the messages with `getUpdates` and marks none as read. A bot whose updates go to a webhook, or that another program is polling, cannot be read this way: the dialog says so and leaves the webhook as it is. Use a new bot, or *Advanced: enter the details by hand*, where the chat id (and `thread_id`) are typed.
+
+### Mail
+
+```yaml
+connections:
+  smtp/alerts: {type: smtp, host: smtp.example.com, username: alerts@example.com, to: "ops@example.com, me@example.com"}
+notifications:
+  channels: [smtp/alerts]
+```
+
+with `password` written on the server as the connection's secret.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `host` | | The relay's name, without scheme or port. |
+| `port` | `587` | `465` and `2465` are TLS from the start; any other port must offer STARTTLS. |
+| `username`, `password` | none | Authentication, `PLAIN` or `LOGIN`. A relay that takes mail without them needs neither. |
+| `from` | `username`, when it is an address | The sender. |
+| `to` | | The recipients, separated by commas. Without it the connection is for services only and is refused as a channel. |
+
+Nothing but the greeting is said in clear: the relay's certificate is verified, and a relay that offers no STARTTLS gets no mail and no password. The one exception is a relay on the machine itself (`localhost` or a loopback address), which is spoken to as it is. A refused recipient fails the whole delivery, so that a mistyped address is noticed. `SMTP_*` variables given to a service do not include `to`.
 
 ## Projects
 
@@ -116,7 +149,7 @@ This catches what Caddy's own renewal cannot tell you about: a certificate file 
 
 ## Testing and history
 
-`keelson-agent notify-test [--config-dir DIR] [--data-dir DIR]` sends a test message on every channel of the server file and reports which ones work, so a mistyped token is found now and not during an incident. `POST /v2/notifications/test` (signed) does the same through the running agent and answers `{channels: [{channel, ok, reason?}]}` with `reason` one of the probe failures (`timeout`, `refused`, `rejected`, `unsupported`, `other`); the test is not stored in the history, and a test where every channel answers is recorded as an `alert` proof ([Databases](./databases.md#proofs)). A connection can also be probed alone with `POST /v2/connections/{type}/{name}/test`.
+`keelson-agent notify-test [--config-dir DIR] [--data-dir DIR]` sends a test message on every channel of the server file and reports which ones work, so a mistyped token is found now and not during an incident. `POST /v2/notifications/test` (signed) does the same through the running agent and answers `{channels: [{channel, ok, reason?}]}` with `reason` one of the probe failures (`timeout`, `refused`, `rejected`, `unsupported`, `other`); the test is not stored in the history, and a test where every channel answers is recorded as an `alert` proof ([Databases](./databases.md#proofs)). A connection can also be tested alone with `POST /v2/connections/{type}/{name}/test`: a `telegram`, `slack_webhook` or `smtp` one sends a test message. In the dashboard, *Test* on a connection sends the Telegram, Slack and webhook ones from the dashboard; mail is sent by a server the connection is assigned to, so assign it first.
 
 The agent keeps the last 200 notifications with how each delivery ended in `<data-dir>/notifications.json`, and serves them newest first at `GET /v2/notifications/history` (read token): `type`, `severity`, `server`, the `ref` it is about, `time`, `title`, `message`, `deployment_id`, `version`, `status` and `failed_channels` (the connections that failed, by name, never the error). The status is:
 
@@ -135,8 +168,8 @@ The alert state of each job's failure streak is kept there too, so a restart nei
 
 ## How delivery behaves
 
-- Delivery does not block the agent. Events go through a queue of 64 to a background worker; a channel that fails is retried three times, then given up with a log line. Other channels are not held back. If the queue is full the oldest event is dropped. Queued events are flushed at shutdown.
-- A webhook URL or the Telegram API URL carries a secret, and Go puts the URL in network errors. The agent strips these, and channels appear in logs and in the history by connection name only.
+- Delivery does not block the agent. Events go through a queue of 64 to a background worker; a channel that fails is tried three times, then given up with a log line. A refusal that will not change is not tried again within that delivery: an HTTP 4xx other than 408, 425 and 429, an SMTP 5xx, a relay without STARTTLS. Other channels are not held back. If the queue is full the oldest event is dropped. Queued events are flushed at shutdown.
+- A webhook URL, Slack's included, and the Telegram API URL carry a secret, and Go puts the URL in network errors. The agent strips these, keeps only the status codes of a mail relay's answers, and channels appear in logs and in the history by connection name only.
 - A change of the channels, events or thresholds in the server file takes effect without a restart.
 
 Limits: an event raised while the agent is not running is never raised at all (the state it describes is seen again when the agent is back: a service that is still down is announced then), and an event still queued when the agent is killed is lost. There is no interactive bot: the dashboard does that job.

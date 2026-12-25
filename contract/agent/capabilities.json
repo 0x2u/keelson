@@ -805,6 +805,26 @@
     {
       "fields": [
         {
+          "env": "SLACK_WEBHOOK_URL",
+          "kind": "string",
+          "name": "url",
+          "pattern": "^\\s*https?://\\S+\\s*$",
+          "required": true,
+          "secret": true
+        }
+      ],
+      "name": "slack_webhook",
+      "probe": true,
+      "scope": "agent",
+      "slots": [
+        "notifications",
+        "service"
+      ],
+      "summary": "a Slack incoming webhook: messages to one channel"
+    },
+    {
+      "fields": [
+        {
           "env": "SMTP_HOST",
           "kind": "string",
           "name": "host",
@@ -838,10 +858,16 @@
           "name": "from",
           "required": false,
           "secret": false
+        },
+        {
+          "kind": "string",
+          "name": "to",
+          "required": false,
+          "secret": false
         }
       ],
       "name": "smtp",
-      "probe": false,
+      "probe": true,
       "scope": "agent",
       "slots": [
         "notifications",
@@ -869,6 +895,12 @@
           "env": "TELEGRAM_API_URL",
           "kind": "url",
           "name": "api_url",
+          "required": false,
+          "secret": false
+        },
+        {
+          "kind": "int",
+          "name": "thread_id",
           "required": false,
           "secret": false
         }

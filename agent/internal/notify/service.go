@@ -123,7 +123,7 @@ func (s *Service) Reload(cfg *model.Config, conns Connections) error {
 // ChannelResult is how a test delivery went on one channel. The reason is a kind, never the error: an error may quote a URL
 // that carries a token.
 type ChannelResult struct {
-	// Channel is the kind of channel: "webhook", "telegram" or "slack".
+	// Channel is the kind of channel, the type of its connection: "webhook", "telegram", "slack", "slack_webhook" or "smtp".
 	Channel string `json:"channel"`
 	// Connection is the connection the channel is made of ("telegram/ops").
 	Connection string `json:"connection"`

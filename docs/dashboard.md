@@ -120,7 +120,7 @@ The bell in the top bar counts what is new and lists it for the last seven days:
 
 ## Connections
 
-*Connections* (`/settings/connections`) is the library of connections: bots, webhooks, backup buckets, registries and accounts, each named `<type>/<name>`, added once and assigned to the servers that use them. The secret half of a connection is stored encrypted and sent to a server only when you assign it. Each row can be tested, assigned to servers, edited and deleted. See [Connections](./reference/connections.md). GitHub and Cloudflare are connections of the dashboard's own scope: no agent ever receives them.
+*Connections* (`/settings/connections`) is the library of connections: bots, webhooks, backup buckets, registries and accounts, each named `<type>/<name>`, added once and assigned to the servers that use them. The secret half of a connection is stored encrypted and sent to a server only when you assign it. A Telegram bot is added from its token alone: the dashboard finds the chat and sends it a test message ([Telegram](./reference/notifications.md#telegram)). Each row can be tested, assigned to servers, edited and deleted. See [Connections](./reference/connections.md). GitHub and Cloudflare are connections of the dashboard's own scope: no agent ever receives them.
 
 ## Settings
 

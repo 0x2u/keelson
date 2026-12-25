@@ -55,7 +55,7 @@ type ConnectionType struct {
 	// Slots are the places of a file that accept this type: "notifications", "backup_destination", "registry",
 	// "service" (any service's uses), "route_dns", "source".
 	Slots []string `json:"slots"`
-	// Probe says the dashboard can test the connection (Telegram getMe...).
+	// Probe says the connection can be tested: the agent sends the test message through it.
 	Probe bool `json:"probe"`
 	// Free marks the type whose fields are the operator's own variables (variables, token).
 	Free bool `json:"free,omitempty"`
@@ -86,14 +86,20 @@ var connectionTypes = func() map[string]ConnectionType {
 
 	types := []ConnectionType{
 		{Name: "telegram", Summary: "a Telegram bot and the chat it writes to", Scope: ScopeAgent, Probe: true,
-			Slots:  []string{"notifications", "service"},
-			Fields: []ConnField{s("token", secret, env("TELEGRAM_BOT_TOKEN")), s("chat_id", req, env("TELEGRAM_CHAT_ID")), s("api_url", kind(FieldURL), env("TELEGRAM_API_URL"))}},
+			Slots: []string{"notifications", "service"},
+			Fields: []ConnField{s("token", secret, env("TELEGRAM_BOT_TOKEN")), s("chat_id", req, env("TELEGRAM_CHAT_ID")), s("api_url", kind(FieldURL), env("TELEGRAM_API_URL")),
+				s("thread_id", kind(FieldInt))}},
 		{Name: "discord", Summary: "a Discord application: bot token and interaction key", Scope: ScopeAgent,
 			Slots:  []string{"service"},
 			Fields: []ConnField{s("token", secret, env("DISCORD_TOKEN")), s("application_id", req, env("DISCORD_APPLICATION_ID")), s("public_key", env("DISCORD_PUBLIC_KEY"))}},
 		{Name: "slack", Summary: "a Slack app: bot token and signing secret", Scope: ScopeAgent,
 			Slots:  []string{"notifications", "service"},
 			Fields: []ConnField{s("token", secret, env("SLACK_BOT_TOKEN")), {Name: "signing_secret", Secret: true, Kind: FieldString, Env: "SLACK_SIGNING_SECRET"}, s("app_id", env("SLACK_APP_ID"))}},
+		// A type of its own, not a second way of filling `slack`: a Slack app's token stays required there, and files and
+		// stored secrets written for it keep their meaning. The address is the credential, hence secret.
+		{Name: "slack_webhook", Summary: "a Slack incoming webhook: messages to one channel", Scope: ScopeAgent, Probe: true,
+			Slots:  []string{"notifications", "service"},
+			Fields: []ConnField{{Name: "url", Secret: true, Required: true, Kind: FieldString, Env: "SLACK_WEBHOOK_URL", Pattern: `^\s*https?://\S+\s*$`}}},
 		{Name: "webhook", Summary: "an HTTP endpoint that receives events, optionally signed", Scope: ScopeAgent,
 			Slots:  []string{"notifications", "service", "job_http"},
 			Fields: []ConnField{s("url", req, kind(FieldURL), env("WEBHOOK_URL")), {Name: "secret", Secret: true, Kind: FieldString, Env: "WEBHOOK_SECRET"}}},
@@ -107,10 +113,10 @@ var connectionTypes = func() map[string]ConnectionType {
 		{Name: "registry", Summary: "a container registry", Scope: ScopeAgent,
 			Slots:  []string{"registry", "publish"},
 			Fields: []ConnField{s("host", req), s("username", req), {Name: "password", Secret: true, Required: true, Kind: FieldString}}},
-		{Name: "smtp", Summary: "an SMTP relay", Scope: ScopeAgent,
+		{Name: "smtp", Summary: "an SMTP relay", Scope: ScopeAgent, Probe: true,
 			Slots: []string{"notifications", "service"},
 			Fields: []ConnField{s("host", req, env("SMTP_HOST")), s("port", kind(FieldInt), env("SMTP_PORT")), s("username", env("SMTP_USERNAME")), {Name: "password", Secret: true, Required: true, Kind: FieldString, Env: "SMTP_PASSWORD"},
-				s("from", env("SMTP_FROM"))}},
+				s("from", env("SMTP_FROM")), s("to")}},
 		{Name: "postgres", Summary: "an external PostgreSQL server", Scope: ScopeAgent,
 			Slots: []string{"service"},
 			Fields: []ConnField{s("host", req, env("PGHOST")), s("port", kind(FieldInt), env("PGPORT")), s("database", req, env("PGDATABASE")), s("user", req, env("PGUSER")),

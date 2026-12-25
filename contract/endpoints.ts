@@ -584,7 +584,7 @@ export const endpoints = {
     path: '/v2/connections/{type}/{name}/test',
     auth: 'signed',
     stream: false,
-    summary: 'Probe the connection (a Telegram getMe, for one) without changing anything.',
+    summary: 'Test the connection: a telegram, slack_webhook or smtp one sends the test message.',
   },
   'GET /v2/server/proxy/status': {
     method: 'GET',

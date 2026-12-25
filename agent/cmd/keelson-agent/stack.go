@@ -342,7 +342,7 @@ func (s *stack) apiDeps() api.Deps {
 		Store: s.st, Config: s.mgr, Secrets: s.sec,
 		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates,
 		OnConnectionsChanged: s.reloadConnections,
-		ProbeConnection:      probeConnection(s.conns, &http.Client{Timeout: probeTimeout}),
+		ProbeConnection:      probeConnection(s.conns, s.log),
 	}
 }
 

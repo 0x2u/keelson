@@ -45,14 +45,15 @@ Other slots take a connection too: `notifications.channels` (server or project),
 
 | Type | Scope | Slots | Fields (secret ones marked *) |
 |---|---|---|---|
-| `telegram` | agent | notifications, service | `token`*, `chat_id` (required), `api_url` |
+| `telegram` | agent | notifications, service | `token`*, `chat_id` (required), `api_url`, `thread_id` |
 | `discord` | agent | service | `token`*, `application_id` (required), `public_key` |
 | `slack` | agent | notifications, service | `token`*, `signing_secret`*, `app_id` |
+| `slack_webhook` | agent | notifications, service | `url`* |
 | `webhook` | agent | notifications, service, job_http | `url` (required), `secret`* |
 | `heartbeat` | agent | notifications | `url` (required), `every` |
 | `s3` | agent | backup_destination, publish, service | `endpoint`, `region`, `bucket` (required), `prefix`, `access_key_id` (required), `secret_access_key`* |
 | `registry` | agent | registry, publish | `host`, `username` (required), `password`* |
-| `smtp` | agent | notifications, service | `host` (required), `port`, `username`, `password`*, `from` |
+| `smtp` | agent | notifications, service | `host` (required), `port`, `username`, `password`*, `from`, `to` (needed by a [notification channel](./notifications.md#mail)) |
 | `postgres` | agent | service | `host`, `database`, `user` (required), `port`, `ssl_mode`, `password`* |
 | `variables` | agent | service | free: `keys` (secret names) and `values` (non-secret ones) |
 | `token` | agent | service, step, job_http, publish | one secret value; a use names the variable: `env: {value: NAME}` |
@@ -68,6 +69,7 @@ Default variables when a service uses the connection:
 | `telegram` | `token` `TELEGRAM_BOT_TOKEN`, `chat_id` `TELEGRAM_CHAT_ID`, `api_url` `TELEGRAM_API_URL` |
 | `discord` | `token` `DISCORD_TOKEN`, `application_id` `DISCORD_APPLICATION_ID`, `public_key` `DISCORD_PUBLIC_KEY` |
 | `slack` | `token` `SLACK_BOT_TOKEN`, `signing_secret` `SLACK_SIGNING_SECRET`, `app_id` `SLACK_APP_ID` |
+| `slack_webhook` | `url` `SLACK_WEBHOOK_URL` |
 | `webhook` | `url` `WEBHOOK_URL`, `secret` `WEBHOOK_SECRET` |
 | `s3` | `endpoint` `S3_ENDPOINT`, `region` `S3_REGION`, `bucket` `S3_BUCKET`, `prefix` `S3_PREFIX`, `access_key_id` `S3_ACCESS_KEY`, `secret_access_key` `S3_SECRET_KEY` |
 | `smtp` | `host` `SMTP_HOST`, `port` `SMTP_PORT`, `username` `SMTP_USERNAME`, `password` `SMTP_PASSWORD`, `from` `SMTP_FROM` |
@@ -84,7 +86,7 @@ A field with no default (the `registry` ones, `heartbeat`) is exposed only when 
 | `PUT /v2/connections/{type}/{name}` | signed | `{"secrets": {"token": "..."}}`. The first write gives every required secret field; a later one may rotate one. Fields the type does not declare secret belong to `server.yaml` and are refused. |
 | `DELETE /v2/connections/{type}/{name}` | signed | Deletes the secret half; refused while a service uses it. |
 | `GET /v2/connections/{type}/{name}/fingerprint` | read | A keyed hash of the secrets, to compare servers without revealing them. |
-| `POST /v2/connections/{type}/{name}/test` | signed | Probes the connection (a Telegram `getMe`, for one) without changing anything; answers `ok` or a class of failure: `timeout`, `refused`, `rejected`, `unsupported`, `other`. |
+| `POST /v2/connections/{type}/{name}/test` | signed | Probes the connection without changing its settings (a `telegram`, `slack_webhook` or `smtp` one sends a test message); answers `ok` or a class of failure: `timeout`, `refused`, `rejected`, `unsupported`, `other`. |
 
 ## In the dashboard
 

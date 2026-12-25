@@ -138,7 +138,7 @@ func TestAChannelThatCannotBeBuiltIsRefusedWithItsReasonAndNeverItsSecret(t *tes
 		"no chat":            {fakeConns{"telegram/x": {{}, {"token": "T"}}}, "telegram/x", "telegram/x: {type: telegram}", `"chat_id" is not set`},
 		"bad url":            {fakeConns{"webhook/x": {{"url": "ftp://SECRETHOST/TOKEN"}, nil}}, "webhook/x", "webhook/x: {type: webhook, url: \"https://x.example.com\"}", "not an http(s) address"},
 		"heartbeat too fast": {fakeConns{"heartbeat/x": {{"url": "https://x.example.com", "every": "5s"}, nil}}, "heartbeat/x", "heartbeat/x: {type: heartbeat, url: \"https://x.example.com\"}", "at least"},
-		"smtp has no sender": {fakeConns{"smtp/x": {{"host": "smtp.example.com"}, {"password": "p"}}}, "smtp/x", "smtp/x: {type: smtp, host: smtp.example.com}", "no recipient"},
+		"smtp with no to":    {fakeConns{"smtp/x": {{"host": "smtp.example.com"}, {"password": "p"}}}, "smtp/x", "smtp/x: {type: smtp, host: smtp.example.com}", "no recipient"},
 		"not a channel type": {fakeConns{"s3/x": {nil, nil}}, "s3/x", "s3/x: {type: s3, bucket: b, access_key_id: k}", "cannot be a notification channel"},
 	} {
 		t.Run(name, func(t *testing.T) {

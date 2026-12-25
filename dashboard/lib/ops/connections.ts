@@ -20,6 +20,7 @@ import {
 import { DuplicateConnectionError, type ConnectionStore } from "@/lib/connections-store";
 import { requireScope, type OpAuditEntry, type OpScope } from "@/lib/ops/context";
 import { failure, invalid, ok, type OpResult } from "@/lib/ops/result";
+import { callTelegram, TELEGRAM_API } from "@/lib/telegram";
 
 // The operations on the library of connections, written once for the page's actions, the operator API and the MCP. A connection
 // lives in the dashboard (its secrets encrypted); assigning it to a server writes its non-secret block into that server's
@@ -440,57 +441,81 @@ export interface TestOutcome extends ConnectionTestResult {
 }
 
 const TEST_TIMEOUT_MS = 8000;
+const TEST_MESSAGE = "✅ Test from the Keelson dashboard: this channel works.";
 
 function classify(err: unknown): ProbeFailure {
   return err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError") ? "timeout" : "refused";
 }
 
 async function probeTelegram(doFetch: typeof fetch, stored: StoredConnection, secrets: Record<string, string>): Promise<ConnectionTestResult> {
-  const base = (stored.fields.api_url || "https://api.telegram.org").replace(/\/+$/, "");
-  let res: Response;
-  try {
-    res = await doFetch(`${base}/bot${secrets.token ?? ""}/getMe`, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(TEST_TIMEOUT_MS) });
-  } catch (err) {
-    return { ok: false, reason: classify(err) };
-  }
-  if (res.status === 401 || res.status === 403 || res.status === 404) return { ok: false, reason: "rejected" };
-  if (!res.ok) return { ok: false, reason: "other" };
-  try {
-    const body = (await res.json()) as { ok?: unknown };
-    return body.ok === true ? { ok: true } : { ok: false, reason: "rejected" };
-  } catch {
-    return { ok: false, reason: "other" };
-  }
+  const thread = stored.fields.thread_id ? { message_thread_id: Number(stored.fields.thread_id) } : {};
+  const answer = await callTelegram(doFetch, stored.fields.api_url || TELEGRAM_API, secrets.token ?? "", "sendMessage", { chat_id: stored.fields.chat_id, text: TEST_MESSAGE, ...thread });
+  if (answer.ok) return { ok: true };
+  if (answer.status === 0) return { ok: false, reason: answer.timedOut ? "timeout" : "refused" };
+  return { ok: false, reason: answer.status >= 400 && answer.status < 500 && answer.status !== 429 ? "rejected" : "other" };
 }
 
-/** A test event, signed as the agent signs the real ones (X-Keelson-Signature: sha256=<hmac of the body>). */
-async function probeWebhook(doFetch: typeof fetch, stored: StoredConnection, secrets: Record<string, string>): Promise<ConnectionTestResult> {
-  const body = JSON.stringify({ type: "test", severity: "info", server: "keelson-dashboard", time: new Date().toISOString(), title: "Test from the Keelson dashboard" });
-  const headers: Record<string, string> = { "Content-Type": "application/json", "User-Agent": "keelson-dashboard", "X-Keelson-Event": "test" };
-  if (secrets.secret) headers["X-Keelson-Signature"] = `sha256=${createHmac("sha256", secrets.secret).update(body).digest("hex")}`;
+/** Posts a test to an address that receives events, and reads the status: a redirect is never followed. */
+async function post(doFetch: typeof fetch, url: string, headers: Record<string, string>, body: string, rejected: readonly number[]): Promise<ConnectionTestResult> {
   let res: Response;
   try {
-    res = await doFetch(stored.fields.url, { method: "POST", headers, body, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(TEST_TIMEOUT_MS) });
+    res = await doFetch(url, { method: "POST", headers, body, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(TEST_TIMEOUT_MS) });
   } catch (err) {
     return { ok: false, reason: classify(err) };
   }
   await res.body?.cancel();
-  if (res.status === 401 || res.status === 403) return { ok: false, reason: "rejected" };
+  if (rejected.includes(res.status)) return { ok: false, reason: "rejected" };
   return res.ok ? { ok: true } : { ok: false, reason: "other" };
+}
+
+/** A test event, signed as the agent signs the real ones (X-Keelson-Signature: sha256=<hmac of the body>). */
+function probeWebhook(doFetch: typeof fetch, stored: StoredConnection, secrets: Record<string, string>): Promise<ConnectionTestResult> {
+  const body = JSON.stringify({ type: "test", severity: "info", server: "keelson-dashboard", time: new Date().toISOString(), title: "Test from the Keelson dashboard" });
+  const headers: Record<string, string> = { "Content-Type": "application/json", "User-Agent": "keelson-dashboard", "X-Keelson-Event": "test" };
+  if (secrets.secret) headers["X-Keelson-Signature"] = `sha256=${createHmac("sha256", secrets.secret).update(body).digest("hex")}`;
+  return post(doFetch, stored.fields.url, headers, body, [401, 403]);
+}
+
+/** A message on a Slack incoming webhook. Its refusals (no_service, channel_is_archived...) are 403, 404 or 410. */
+function probeSlackWebhook(doFetch: typeof fetch, secrets: Record<string, string>): Promise<ConnectionTestResult> {
+  const headers = { "Content-Type": "application/json; charset=utf-8", "User-Agent": "keelson-dashboard" };
+  return post(doFetch, (secrets.url ?? "").trim(), headers, JSON.stringify({ text: TEST_MESSAGE }), [400, 403, 404, 410]);
+}
+
+/**
+ * Mail is sent by the agents, so the test is theirs too: the first server holding the connection that can, sends the test
+ * message with the code its alerts go out with, from where they will go out. A sentence instead of a result says why no
+ * test could run.
+ */
+async function probeThroughServer(ctx: LibraryContext, stored: StoredConnection): Promise<{ result: ConnectionTestResult; from: string } | { why: string }> {
+  if (!stored.fields.to) return { why: "Add a recipient (`to`) to send a test message: without one this connection is only for services." };
+  let why = "Assign it to a server first: the test message is sent from there.";
+  for (const server of ctx.servers.filter((s) => stored.assigned.includes(s.id))) {
+    try {
+      const result = await server.agent.send("POST /v2/connections/{type}/{name}/test", { params: { type: stored.type, name: stored.name } });
+      if (result.reason !== "unsupported") return { result, from: server.name };
+      why = `${server.name} runs an agent too old to send a test message. Update it.`;
+    } catch (err) {
+      if (!(err instanceof AgentError)) throw err;
+      why = `${server.name} could not run the test: ${describe(err)}`;
+    }
+  }
+  return { why };
 }
 
 const WHY: Record<ProbeFailure, string> = {
   timeout: "it did not answer in time",
   refused: "it could not be reached",
-  rejected: "it refused the credentials",
+  rejected: "it refused the message or the credentials",
   unsupported: "this type has no test",
   other: "it answered something unexpected",
 };
 
 /**
- * Tests a connection from the dashboard, with the secrets it holds: a Telegram bot is asked `getMe`, a webhook receives a
- * test event. Any other type answers that the test is not available: it is a result, not a failure. The result of a test
- * that ran is kept with the connection.
+ * Sends a test message through a connection: a Telegram bot writes to its chat and a webhook (Slack's included) receives a
+ * test, from the dashboard with the secrets it holds; mail is sent by a server that holds the connection. Any other type
+ * answers that the test is not available: it is a result, not a failure. The result of a test that ran is kept with the
+ * connection.
  */
 export async function testConnection(ctx: LibraryContext, input: { type: string; name: string }): Promise<OpResult<TestOutcome>> {
   const subject = connectionRef(input.type, input.name);
@@ -502,10 +527,25 @@ export async function testConnection(ctx: LibraryContext, input: { type: string;
     if (!TESTABLE_TYPES.includes(input.type)) return ok({ ok: false, reason: "unsupported", detail: `Test not available for ${input.type} connections.` });
     const secrets = ctx.store.secrets(input.type, input.name);
     const doFetch = ctx.fetch ?? fetch;
-    const probe = input.type === "telegram" ? await probeTelegram(doFetch, c.value.stored, secrets) : await probeWebhook(doFetch, c.value.stored, secrets);
+    let probe: ConnectionTestResult;
+    let what: string;
+    if (input.type === "smtp") {
+      const sent = await probeThroughServer(ctx, c.value.stored);
+      if ("why" in sent) return ok({ ok: false, reason: "unsupported", detail: sent.why });
+      probe = sent.result;
+      what = `${sent.from} sent the test message`;
+    } else if (input.type === "telegram") {
+      probe = await probeTelegram(doFetch, c.value.stored, secrets);
+      what = "The bot sent the test message";
+    } else if (input.type === "slack_webhook") {
+      probe = await probeSlackWebhook(doFetch, secrets);
+      what = "Slack took the test message";
+    } else {
+      probe = await probeWebhook(doFetch, c.value.stored, secrets);
+      what = "The webhook accepted the test event";
+    }
     const test: LastTest = { at: Date.now(), ok: probe.ok, ...(probe.reason ? { reason: probe.reason } : {}) };
     ctx.store.recordTest(input.type, input.name, test);
-    const what = input.type === "telegram" ? "The bot answered getMe" : "The webhook accepted the test event";
     return ok({ ...probe, detail: probe.ok ? `${what}.` : `The test failed: ${WHY[probe.reason ?? "other"]}.` });
   })();
   ctx.audit(

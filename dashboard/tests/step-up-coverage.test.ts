@@ -127,7 +127,9 @@ const NO_UNLOCK: Record<string, string> = {
   "attention-actions.ts:putBackAction": "shows an item that was put aside again: the dashboard's own bookkeeping",
   "github-actions.ts:moveGithubHookAction": "points the App's webhook at this dashboard's own configured address (KEELSON_PUBLIC_URL), never one from the request; deliveries are still believed by their signature only",
   "github-actions.ts:connectGithubAction": "the personal token only reads repositories, commits and CI runs; deliveries are believed by the webhook secret and the App",
-  "connections-actions.ts:testConnectionAction": "a Telegram getMe or a signed test event to the address the connection already holds: nothing is written",
+  "connections-actions.ts:testConnectionAction": "a test message on the chat, address or recipients the connection already holds: nothing is written",
+  "connections-actions.ts:startTelegramAction": "asks api.telegram.org who a pasted token is and holds it in memory: nothing is stored (connectTelegramAction asks for the unlock)",
+  "connections-actions.ts:telegramChatsAction": "reads who wrote to the bot of a token the same operator pasted: nothing is stored",
   "notifications-actions.ts:setThresholdsAction": "the events and thresholds that raise an alert, not where alerts go: the step-up policy says the events that alert never need it (the channels are guarded in setChannelsAction)",
   "notifications-actions.ts:testNotificationsAction": "writes a test message on channels that are already configured: nothing about what runs or where alerts go changes",
 };

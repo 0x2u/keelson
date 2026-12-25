@@ -204,7 +204,7 @@ var Endpoints = []Endpoint{
 	put("/connections/{type}/{name}", "Write the secret fields of a connection (write-only).", of[ConnectionPut](), of[ConnectionView]()),
 	del("/connections/{type}/{name}", "Delete the secret half of a connection; refused while a service uses it.", nil),
 	get("/connections/{type}/{name}/fingerprint", "A keyed hash of the connection's secrets, to compare servers.", of[ConnectionFingerprint]()),
-	post("/connections/{type}/{name}/test", "Probe the connection (a Telegram getMe, for one) without changing anything.", nil, of[ConnectionTestResult]()),
+	post("/connections/{type}/{name}/test", "Test the connection: a telegram, slack_webhook or smtp one sends the test message.", nil, of[ConnectionTestResult]()),
 
 	// ---- routes, proxy, observed
 	get("/server/proxy/status", "Whether this server can serve routes: the proxy the agent drives, whether its admin API answers, whether Keelson started the Caddy.", of[ProxyStatus]()),

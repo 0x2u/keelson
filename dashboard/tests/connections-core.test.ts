@@ -56,10 +56,10 @@ describe("the form of a type", () => {
   it("is derived from the registry: labels, kinds, secrets last, the variable a field becomes", () => {
     const m = formModel(typeNamed("telegram"));
     expect(m.free).toBeNull();
-    expect(m.fields.map((f) => f.name)).toEqual(["chat_id", "api_url", "token"]);
-    expect(m.fields.map((f) => f.input)).toEqual(["text", "url", "secret"]);
+    expect(m.fields.map((f) => f.name)).toEqual(["chat_id", "api_url", "thread_id", "token"]);
+    expect(m.fields.map((f) => f.input)).toEqual(["text", "url", "number", "secret"]);
     expect(m.fields[0]).toMatchObject({ label: "Chat id", required: true, secret: false });
-    expect(m.fields[2]).toMatchObject({ secret: true, required: true, env: "TELEGRAM_BOT_TOKEN" });
+    expect(m.fields[3]).toMatchObject({ secret: true, required: true, env: "TELEGRAM_BOT_TOKEN" });
   });
 
   it("maps each kind to its input", () => {
@@ -251,7 +251,7 @@ describe("connections the library does not know", () => {
 
 describe("pickers", () => {
   it("offers the types a slot accepts", () => {
-    expect(typesForSlot(CONNECTION_TYPES, "notifications").map((t) => t.name)).toEqual(["telegram", "webhook", "heartbeat", "smtp"]);
+    expect(typesForSlot(CONNECTION_TYPES, "notifications").map((t) => t.name)).toEqual(["telegram", "slack_webhook", "webhook", "heartbeat", "smtp"]);
     expect(typesForSlot(CONNECTION_TYPES, "backup_destination").map((t) => t.name)).toEqual(["s3"]);
     expect(typesForSlot(CONNECTION_TYPES, "nothing")).toEqual([]);
   });
