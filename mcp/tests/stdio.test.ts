@@ -6,6 +6,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { main } from "../src/cli.ts";
 import { TOOLS } from "../src/tools.ts";
+import { VERSION } from "../src/version.ts";
 import { startFake, TOKEN, type Fake } from "./fake.ts";
 import { textOf } from "./harness.ts";
 
@@ -136,7 +137,8 @@ describe("arguments", () => {
   test.each([["--help"], ["--version"]])("%s prints and exits 0", async (flag) => {
     const out: string[] = [];
     expect(await main([flag], {}, { stdout: (l) => out.push(l), stderr: () => {} })).toBe(0);
-    expect(out.join("")).toMatch(flag === "--help" ? /KEELSON_TOKEN/ : /^\d+\.\d+\.\d+$/);
+    if (flag === "--help") expect(out.join("")).toContain("KEELSON_TOKEN");
+    else expect(out.join("")).toBe(VERSION);
   });
 
   test.each([["--nope"], ["extra"], ["--check", "--help"]])("rejects %j", async (...argv) => {
