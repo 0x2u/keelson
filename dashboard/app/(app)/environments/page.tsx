@@ -14,11 +14,13 @@ import { PillLinks } from "@/components/ui/tabs";
 import { environmentMatrix, narrowTo, previewRows } from "@/lib/environment-matrix-core";
 import { environmentsHref } from "@/lib/nav-core";
 import { loadFleet } from "@/lib/project-data";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Environments" };
 export const dynamic = "force-dynamic";
 
 export default async function EnvironmentsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   const raw = (await searchParams).project;
   const only = Array.isArray(raw) ? raw[0] : raw;
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request

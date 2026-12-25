@@ -8,6 +8,7 @@ import { entityMetadata } from "@/lib/metadata";
 import { serverHref } from "@/lib/nav-core";
 import { serverConfigFile, serverConfigVersions } from "@/lib/server-config-data";
 import { serverSnapshot } from "@/lib/server-data";
+import { requireSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /** The server's own file (server.yaml): its platform, proxy, connections and notification channels, as text, with its versions. */
 export default async function ServerConfigPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireSession();
   const { id } = await params;
   const [snapshot, file, versions] = await Promise.all([serverSnapshot(id), serverConfigFile(id), serverConfigVersions(id)]);
 

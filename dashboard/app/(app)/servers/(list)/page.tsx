@@ -11,12 +11,14 @@ import { fleetUpdatePlan } from "@/lib/agent-update";
 import { attention } from "@/lib/attention";
 import { fleetSnapshots } from "@/lib/fleet-cache";
 import { serverRows } from "@/lib/servers-view-core";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Servers" };
 export const dynamic = "force-dynamic";
 
 /** Every server of the fleet, the ones that need a look first. Read from the fleet cache only. */
 export default async function ServersPage() {
+  await requireSession();
   const fleet = await fleetSnapshots();
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
   const carried = bundledAgentVersion();

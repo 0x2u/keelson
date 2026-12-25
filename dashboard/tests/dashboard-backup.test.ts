@@ -9,10 +9,12 @@ process.env.KEELSON_DASHBOARD_DATA_DIR = dir;
 process.env.KEELSON_STEP_UP = "on"; // the default is off: the download asks for the unlock only when it is on
 
 let sessionId = "";
+let owesSecondFactor = false;
 vi.mock("@/lib/session", async () => {
   const { liveSession } = await import("@/lib/auth/store");
   return {
     currentSession: async () => (sessionId ? liveSession(sessionId) : null),
+    hasSession: async () => sessionId !== "" && liveSession(sessionId) !== null && !owesSecondFactor,
     clientInfo: async () => ({ ip: "198.51.100.9" }),
   };
 });
@@ -48,6 +50,17 @@ describe("downloading a copy of the dashboard", () => {
   it("needs a session", async () => {
     sessionId = "";
     expect((await POST()).status).toBe(401);
+    expect(lastBackupAt()).toBeNull();
+  });
+
+  it("refuses a session that still owes a second factor", async () => {
+    unlock();
+    owesSecondFactor = true;
+    try {
+      expect((await POST()).status).toBe(401);
+    } finally {
+      owesSecondFactor = false;
+    }
     expect(lastBackupAt()).toBeNull();
   });
 

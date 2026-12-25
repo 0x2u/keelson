@@ -18,6 +18,7 @@ import { isTooOld } from "@/lib/rotation-core";
 import { loadCapabilities } from "@/lib/project-data";
 import { serverBackups, serverSnapshot } from "@/lib/server-data";
 import { certificateEnd, pendingRotation, type ServerCredentials } from "@/lib/servers";
+import { requireSession } from "@/lib/session";
 import { backupDefaults, canBackUpVolumes, destinationChoice } from "@/lib/volume-backup-core";
 import { serverDocument } from "@/lib/volume-backup-data";
 
@@ -76,6 +77,7 @@ async function BackupDefaults({ server, connections }: { server: ServerCredentia
 
 /** How the dashboard reaches the server (address and certificates, or the connection it keeps open), its agent, the domain its projects get, and removing it. */
 export default async function SettingsPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireSession();
   const { id } = await params;
   const server = loadServer(id);
   const snapshot = await serverSnapshot(id);

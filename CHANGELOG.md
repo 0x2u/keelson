@@ -63,6 +63,7 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 
 ### Security
 - The live streams of a revoked session now end instead of running until the page is closed.
+- **A session that was signed out or revoked can no longer read pages.** Its cookie was refused when a page was loaded, but not when moving between two pages inside the dashboard, so whoever held a copy of the cookie could go on reading until it expired, up to 30 days. Changes were always refused. The same gap let a session that still owes a second factor (`KEELSON_REQUIRE_2FA`) read pages, and download a copy of the dashboard's data.
 
 ## [0.9.0] - 2026-12-25
 

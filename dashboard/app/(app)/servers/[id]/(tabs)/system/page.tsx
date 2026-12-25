@@ -12,8 +12,10 @@ import { parseRange } from "@/lib/history-core";
 import { canRunServices } from "@/lib/machine-core";
 import { entityMetadata } from "@/lib/metadata";
 import { serverDisk, serverHostHistory, serverSnapshot } from "@/lib/server-data";
+import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  await requireSession();
   const { id } = await params;
   const { server } = await serverSnapshot(id);
   return entityMetadata("System", server.name);
@@ -25,6 +27,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * and the disk are read from the agent and stream in.
  */
 export default async function ServerSystemPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ range?: string | string[] }> }) {
+  await requireSession();
   const [{ id }, { range: rawRange }] = await Promise.all([params, searchParams]);
   const snapshot = await serverSnapshot(id);
   if (snapshot.reach !== "up") {

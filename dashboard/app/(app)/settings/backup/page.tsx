@@ -13,12 +13,14 @@ import { lastBackupAt } from "@/lib/dashboard-backup";
 import { keySource, masterKeyFile } from "@/lib/env";
 import { dashboardBackupItem, STALE_AFTER_DAYS } from "@/lib/readiness-core";
 import { listServers } from "@/lib/servers";
+import { requireSession } from "@/lib/session";
 import { READINESS } from "@/lib/status-core";
 
 export const metadata: Metadata = { title: "Backup" };
 export const dynamic = "force-dynamic";
 
-export default function BackupSettingsPage() {
+export default async function BackupSettingsPage() {
+  await requireSession();
   const last = lastBackupAt();
   const plan = backupPlan();
   const item = dashboardBackupItem(last, Date.now()); // eslint-disable-line react-hooks/purity -- a server component renders once per request

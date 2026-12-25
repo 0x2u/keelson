@@ -19,6 +19,7 @@ import { loadRepos, loadWizardServers } from "@/lib/new-project";
 import { optionsOf, WRITTEN_PROVIDERS, WRITTEN_TRIGGERS, wizardHref } from "@/lib/new-project-wizard-core";
 import { templateHref, viewOf } from "@/lib/templates-core";
 import type { BackupTarget } from "@/lib/service-edit-core";
+import { requireSession } from "@/lib/session";
 import { knownTarget, volumeBackupSupport } from "@/lib/volume-backup-data";
 
 export const metadata: Metadata = { title: "New project" };
@@ -38,6 +39,7 @@ const TEMPLATE_TEXT = "A well-known app that runs from one pinned image, its dat
 const TEMPLATE_REVIEW_TEXT = "The project file the template writes. Name it, choose the server, give it a domain, then read the file: nothing is written before you create it.";
 
 export default async function NewProjectPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   const query = await searchParams;
   const server = one(query.server);
   const caps = await loadCapabilities();

@@ -6,8 +6,10 @@ import { PageBody } from "@/components/ui/page";
 import { canRunServices } from "@/lib/machine-core";
 import { entityMetadata } from "@/lib/metadata";
 import { serverHostHistory, serverSnapshot } from "@/lib/server-data";
+import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  await requireSession();
   const { id } = await params;
   const { server } = await serverSnapshot(id);
   return entityMetadata(server.name, "Server");
@@ -18,6 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * agent), the services placed here (each says why when it is not fine), and the proxy when something about it is wrong.
  */
 export default async function ServerOverviewPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireSession();
   const { id } = await params;
   const snapshot = await serverSnapshot(id);
   const machine = !canRunServices(snapshot.server);

@@ -10,6 +10,7 @@ import { PageBody, Section } from "@/components/ui/page";
 import { refKey } from "@/lib/agent-core";
 import { loadServiceDeployments } from "@/lib/project-data";
 import { serverTraffic } from "@/lib/server-data";
+import { requireSession } from "@/lib/session";
 import { parseTrafficRange } from "@/lib/traffic-core";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /** What a service takes and what its visitors get: its container live, then the traffic of its hosts over a range. */
-export default function ServiceMetricsPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function ServiceMetricsPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   return servicePage(params, searchParams, "metrics", async (ctx) => {
     const { query, serverId, view, ref } = ctx;
     if (!hasMetrics(view)) notFound();

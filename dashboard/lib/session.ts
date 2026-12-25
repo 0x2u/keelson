@@ -93,6 +93,8 @@ export async function sessionSignal(request: AbortSignal): Promise<AbortSignal> 
 /**
  * Guards pages, server actions and route handlers. The proxy also redirects,
  * but it only checks the signature: this checks the session is still alive.
+ * Every page calls it first, not only the layout above it: Next does not render a layout again when the browser moves
+ * between two pages under it (tests/page-session.test.ts).
  * `allowSetupSession` is for the pages and actions that enrol a second factor.
  * The session that finished the first-run setup can do nothing else until it has closed the recovery step.
  */

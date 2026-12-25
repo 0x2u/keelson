@@ -33,6 +33,7 @@ import { loadCapabilities } from "@/lib/project-data";
 import { anyRunning, highlightedRun, latestRun, splitRuns } from "@/lib/run-core";
 import { serverSnapshot } from "@/lib/server-data";
 import { databaseExplore, databaseLive, serviceRuns } from "@/lib/service-data";
+import { requireSession } from "@/lib/session";
 import { canBackUpVolumes } from "@/lib/volume-backup-core";
 
 const RUNS_SHOWN = 30;
@@ -44,6 +45,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /** One database: what its file and the agent say of it, its backups, its proofs, and what can be done to it. `name` is the service's reference, "project/service@env". */
 export default async function DatabasePage({ params, searchParams }: { params: Promise<{ id: string; name: string }>; searchParams: Promise<{ run?: string | string[] }> }) {
+  await requireSession();
   const [{ id, name: raw }, { run }] = await Promise.all([params, searchParams]);
   const ref = parseRef(routeName(raw));
   if (!ref) notFound();

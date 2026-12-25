@@ -6,6 +6,7 @@ import { PageBody, PageHeader } from "@/components/ui/page";
 import { allowedIpsSpec, publicUrl, secureCookies, trustProxy } from "@/lib/env";
 import { fleetSnapshots } from "@/lib/fleet-cache";
 import { dashboardOrigin } from "@/lib/github-webhook-core";
+import { requireSession } from "@/lib/session";
 import { publishable } from "@/lib/status-page-choices-core";
 import { listStatusPages } from "@/lib/status-pages";
 
@@ -13,6 +14,7 @@ export const metadata: Metadata = { title: "Status pages" };
 export const dynamic = "force-dynamic";
 
 export default async function StatusPagesPage() {
+  await requireSession();
   const h = await headers();
   const origin = dashboardOrigin({ publicUrl: publicUrl(), host: h.get("host"), forwardedHost: h.get("x-forwarded-host"), forwardedProto: h.get("x-forwarded-proto"), trustProxy: trustProxy(), secure: secureCookies() });
   return (

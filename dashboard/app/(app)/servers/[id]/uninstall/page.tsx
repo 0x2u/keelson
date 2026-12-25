@@ -7,6 +7,7 @@ import { loadServer } from "@/lib/data";
 import { canRunServices } from "@/lib/machine-core";
 import { entityMetadata } from "@/lib/metadata";
 import { serverCrumbs } from "@/lib/nav-core";
+import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -14,6 +15,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 export default async function UninstallAgentPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireSession();
   const { id } = await params;
   const server = loadServer(id);
   // A machine that does not serve traffic has no agent to uninstall from here (it is removed on the computer).

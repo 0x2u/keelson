@@ -5,11 +5,13 @@ import { EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
 import { PageBody, PageHeader } from "@/components/ui/page";
 import { loadCapabilities } from "@/lib/capabilities";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Capabilities" };
 export const dynamic = "force-dynamic";
 
 export default async function CapabilitiesPage() {
+  await requireSession();
   const caps = await loadCapabilities();
   return (
     <>

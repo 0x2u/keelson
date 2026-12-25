@@ -25,6 +25,7 @@ import { loadCapabilities } from "@/lib/project-data";
 import { findContainer, keepsAContainer, kindLabel, serviceTitle } from "@/lib/server-containers-core";
 import { serverSnapshot } from "@/lib/server-data";
 import { healthProbe } from "@/lib/service-view-core";
+import { requireSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * container's name.
  */
 export default async function ContainerPage({ params }: { params: Params }) {
+  await requireSession();
   const { id, name: raw } = await params;
   const name = decodeURIComponent(raw);
   const server = loadServer(id);
