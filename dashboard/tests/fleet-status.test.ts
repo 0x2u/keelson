@@ -1,6 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { NOW, project, service, snapshot } from "./fixtures";
+
+const dir = mkdtempSync(path.join(tmpdir(), "keelson-fleet-status-"));
+process.env.KEELSON_DASHBOARD_DATA_DIR = dir;
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 let snapshots: ServerSnapshot[] = [];
 vi.mock("@/lib/fleet-cache", () => ({ fleetSnapshots: async () => snapshots }));
@@ -25,6 +32,14 @@ describe("what the sidebar's dots show", () => {
         { name: "shop", tone: "success", label: "Live" },
       ],
     });
+  });
+
+  it("does not count what was put aside", async () => {
+    const { putAside } = await import("@/lib/attention");
+    snapshots = [snapshot({ projects: [project({ services: [service({ state: "degraded" })] })] })];
+    expect((await fleetStatus(NOW)).servers[0].count).toBe(1);
+    putAside("s1:service:shop/web", "change", snapshots, NOW);
+    expect((await fleetStatus(NOW)).servers[0]).toMatchObject({ tone: "success", label: "Online", count: 0 });
   });
 
   it("says a server that does not answer is unreachable, and a build machine that is away is only offline, out of the projects", async () => {

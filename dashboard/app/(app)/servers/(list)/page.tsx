@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { MetaItem, PageHeader } from "@/components/ui/page";
 import { bundledAgentVersion } from "@/lib/agent-binaries";
 import { fleetUpdatePlan } from "@/lib/agent-update";
-import { attentionItems } from "@/lib/attention-core";
+import { attention } from "@/lib/attention";
 import { fleetSnapshots } from "@/lib/fleet-cache";
 import { serverRows } from "@/lib/servers-view-core";
 
@@ -20,10 +20,10 @@ export default async function ServersPage() {
   const fleet = await fleetSnapshots();
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
   const carried = bundledAgentVersion();
-  const rows = serverRows(fleet, attentionItems(fleet, now), carried);
+  const rows = serverRows(fleet, attention(fleet, now).items, carried);
   const plan = await fleetUpdatePlan(fleet, carried);
   const unreachable = rows.filter((r) => r.reach === "down" && !r.machine).length;
-  const attention = rows.filter((r) => r.reach === "up" && r.verdict.count > 0).length;
+  const needsLook = rows.filter((r) => r.reach === "up" && r.verdict.count > 0).length;
   const online = rows.filter((r) => r.reach === "up" && r.verdict.count === 0).length;
 
   return (
@@ -43,9 +43,9 @@ export default async function ServersPage() {
                   <span className="tabular">{online}</span> online
                 </MetaItem>
               )}
-              {attention > 0 && (
+              {needsLook > 0 && (
                 <MetaItem>
-                  <span className="tabular">{attention}</span> {attention === 1 ? "needs" : "need"} a look
+                  <span className="tabular">{needsLook}</span> {needsLook === 1 ? "needs" : "need"} a look
                 </MetaItem>
               )}
               {unreachable > 0 && (

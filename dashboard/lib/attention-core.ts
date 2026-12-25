@@ -8,7 +8,7 @@ import type { Tone } from "@/lib/status-core";
 
 // The one answer to "is everything fine, and if not, what and where": every rule that can say something is wrong, applied
 // to what the servers say (the fleet cache's snapshots). The home page, the server page's verdict and the sidebar's dots all
-// read this list, so they cannot disagree. The agent computes the state of each service; this decides which states, and
+// read this list (through lib/attention, which leaves out what was put aside), so they cannot disagree. The agent computes the state of each service; this decides which states, and
 // which other facts (a deployment that waits for a decision, a connection that lacks its secret), deserve a person's look.
 
 export type Severity = "critical" | "warning" | "info";
@@ -50,6 +50,9 @@ export interface AttentionItem {
 }
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 2, warning: 1, info: 0 };
+
+/** Higher is worse. */
+export const severityRank = (s: Severity): number => SEVERITY_RANK[s];
 
 /** "40 s", "12 min", "3 h", "2 d": one unit, for how long something has been so. */
 export function spanText(ms: number): string {

@@ -334,6 +334,8 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   ...operation("connection_delete", "Connection deleted", "change", "Deleted connection", "Could not delete connection", { mirrored: false, onServer: false }),
   ...operation("connection_test", "Connection tested", "change", "Tested connection", "Could not test connection", { mirrored: false, onServer: false }),
 
+  attention_aside: event("Put aside", "muted", "change", withDetail("Put aside in Needs attention")),
+  attention_back: event("Shown again", "muted", "change", "Showed again an item put aside in Needs attention", false),
   server_enrol: event("Server added", "info", "change", (d) => (d === "" ? "Added a server" : `Added server ${d}`)),
   relay_enrol: event("Build machine connected", "info", "change", (d) => (d === "" ? "A machine connected to this dashboard" : `Machine ${d} connected to this dashboard`)),
   relay_enrol_server: event("Server connected", "info", "change", (d) => (d === "" ? "A server connected to this dashboard" : `Server ${d} connected to this dashboard`)),

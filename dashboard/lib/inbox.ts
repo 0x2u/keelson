@@ -1,6 +1,7 @@
 import "server-only";
 import type { DatabaseSync } from "node:sqlite";
 import { refKey } from "@/lib/agent-core";
+import { settleAside } from "@/lib/attention";
 import { secondFactorEnrolled } from "@/lib/auth/store";
 import { load } from "@/lib/data";
 import { db } from "@/lib/db";
@@ -127,6 +128,7 @@ function ensureWatching(store: InboxStore): void {
   w.stop = subscribeFleet(() => {
     try {
       reconcileNow(store, peekSnapshots(), Date.now());
+      settleAside(peekSnapshots(), Date.now());
     } catch (err) {
       console.warn(`inbox: could not record a change of the fleet (${(err as Error).message})`);
     }

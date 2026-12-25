@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { FleetPulse, FleetPulseLine, FleetPulseView } from "@/components/home/FleetPulse";
 import { GetStarted } from "@/components/home/GetStarted";
-import { NeedsAttention } from "@/components/home/NeedsAttention";
+import { AsideOnly, NeedsAttention } from "@/components/home/NeedsAttention";
 import { overviewStats } from "@/components/home/overview-core";
 import { ProjectTiles } from "@/components/home/ProjectTiles";
 import { RecentActivity } from "@/components/home/RecentActivity";
@@ -19,7 +19,8 @@ import { EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
 import { MetaItem, PageBody, PageHeader, Section, TextLink } from "@/components/ui/page";
 import { filterHref, parseFilter } from "@/lib/activity-core";
-import { attentionItems, summarize } from "@/lib/attention-core";
+import { attention } from "@/lib/attention";
+import { summarize } from "@/lib/attention-core";
 import type { ConnectRun } from "@/lib/connect-machine-core";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { getStarted, type StartedInput } from "@/lib/get-started-core";
@@ -52,7 +53,7 @@ export function HomeView({
 }) {
   const matrix = homeMatrix(snapshots, now);
   const events = recentEvents(snapshots, now, 6);
-  const items = attentionItems(snapshots, now);
+  const { items, aside } = attention(snapshots, now);
   const verdict = summarize(items);
   const stats = overviewStats(snapshots, now);
   const silent = snapshots.filter((s) => s.reach === "down").map((s) => ({ id: s.server.id, name: s.server.name, ...(s.error ? { reason: s.error, error: s.error } : {}) }));
@@ -76,7 +77,7 @@ export function HomeView({
     );
   }
 
-  const headline = verdict.count === 0 ? "Everything is fine" : `${plural(verdict.count, "thing")} need${verdict.count === 1 ? "s" : ""} you`;
+  const headline = verdict.count === 0 ? (aside.length === 0 ? "Everything is fine" : "Nothing needs you") : `${plural(verdict.count, "thing")} need${verdict.count === 1 ? "s" : ""} you`;
   // The traffic of the day, one read per server, shared by the line of the fold and the figures in it; it streams in behind
   // both, so a slow proxy never holds the page.
   const traffic: Promise<ServerTraffic[]> = Promise.all(
@@ -112,10 +113,12 @@ export function HomeView({
         }
       />
       <PageBody>
-        {items.length > 0 && (
+        {items.length > 0 ? (
           <Section id="attention" title="Needs attention">
-            <NeedsAttention items={items} />
+            <NeedsAttention items={items} aside={aside} />
           </Section>
+        ) : (
+          aside.length > 0 && <AsideOnly aside={aside} />
         )}
 
         <Section id="projects" title="Projects">
@@ -144,7 +147,7 @@ export function HomeView({
         </Section>
 
         <Section id="servers" title="Servers">
-          <ServersPanel snapshots={snapshots} now={now} />
+          <ServersPanel snapshots={snapshots} items={items} />
         </Section>
 
         <Disclosure

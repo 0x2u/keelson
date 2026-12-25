@@ -295,6 +295,16 @@ const migrations: string[] = [
     PRIMARY KEY (handoff_id, seq)
   );
   `,
+  `
+  -- What the operator put aside in "Needs attention" (lib/attention-aside-core.ts): the item as it was then, so that one that
+  -- got worse shows again. until: when it shows again (milliseconds), NULL = when it changes.
+  CREATE TABLE attention_aside (
+    item_id  TEXT PRIMARY KEY,
+    severity TEXT NOT NULL CHECK (severity IN ('critical', 'warning', 'info')),
+    since    TEXT,
+    until    INTEGER
+  );
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */

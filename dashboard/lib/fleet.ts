@@ -1,5 +1,6 @@
 import "server-only";
-import { attentionItems, summarize } from "@/lib/attention-core";
+import { attention } from "@/lib/attention";
+import { summarize } from "@/lib/attention-core";
 import { fleetSnapshots } from "@/lib/fleet-cache";
 import { canRunServices } from "@/lib/machine-core";
 import { projectDots, type ProjectDotStatus } from "@/lib/project-dot-core";
@@ -13,7 +14,7 @@ import { serverStatus } from "@/lib/status-core";
  */
 export async function fleetStatus(now: number = Date.now()): Promise<{ servers: ServerDotStatus[]; projects: ProjectDotStatus[] }> {
   const snapshots = await fleetSnapshots();
-  const items = attentionItems(snapshots, now);
+  const { items } = attention(snapshots, now);
   const servers = snapshots.map((s): ServerDotStatus => {
     const machine = !canRunServices(s.server);
     const summary = summarize(items.filter((i) => i.server.id === s.server.id));
