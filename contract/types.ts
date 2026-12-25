@@ -290,6 +290,30 @@ export interface ChannelResult {
   reason?: ProbeFailure;
 }
 
+/** CleanupPlan is what a clean up would remove now, besides the build cache (BuildCache.Reclaimable). */
+export interface CleanupPlan {
+  /** Images are those Keelson built that no container uses and no service keeps to run or to roll back to. */
+  images: UnusedImage[];
+  image_bytes: number;
+}
+
+/** CleanupRequest is the body of POST /v2/system/cleanup: what to remove. */
+export interface CleanupRequest {
+  /** Images are ids from the plan that was shown; one that is needed again since then stays. */
+  images?: string[];
+  /** BuildCache removes the engine's build cache, also that of builds made by hand. */
+  build_cache?: boolean;
+}
+
+/** CleanupResult is what a clean up removed. */
+export interface CleanupResult {
+  images: number;
+  image_bytes: number;
+  build_cache_bytes: number;
+  /** Error says what could not be removed, when something else was. */
+  error?: string;
+}
+
 /** CloneRequest is the body of POST /v2/services/{ref}/clone: replace the data of this database (the target) with a copy of another database of the same engine, such as production's into staging. The target is overwritten; the agent takes a safety backup of it first. */
 export interface CloneRequest {
   /** From is the database service to copy. */
@@ -677,6 +701,8 @@ export interface DiskUsage {
   containers: ContainersUsage;
   volumes: VolumesUsage;
   build_cache: BuildCacheUsage;
+  /** Cleanup is what POST /v2/system/cleanup can remove; absent from an agent that cannot clean up. */
+  cleanup?: CleanupPlan;
 }
 
 /** EngineInfo describes the Docker engine. */
@@ -1759,6 +1785,8 @@ export interface Retention {
   logs_seconds: number;
   artifacts_seconds: number;
   stats_seconds: number;
+  /** BuildCacheBytes is the limit the build cache is pruned to; absent when nothing prunes it. */
+  build_cache_bytes?: number;
 }
 
 /** Rollout is how a container deployment puts its new version into service, as it happens: the container that served and the new one, where the visitors go, the health checks of the new container, the canary steps, the drain and the soak, and every transition with its time. The agent writes it at each transition while the deployment runs (and its progress every couple of seconds), so that a reader follows the roll out live; a deployment that never reached its activation, or that ran before the agent recorded roll outs, has none. */

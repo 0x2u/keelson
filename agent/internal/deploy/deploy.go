@@ -107,6 +107,8 @@ type Docker interface {
 	// ListDanglingImages lists the untagged images nothing builds on: the stages a multi-stage build leaves behind.
 	ListDanglingImages(ctx context.Context) ([]docker.Image, error)
 	RemoveImage(ctx context.Context, ref string) error
+	// PruneBuildCache removes unused build cache beyond keep bytes (zero: all of it) and returns the bytes freed.
+	PruneBuildCache(ctx context.Context, keep int64) (int64, error)
 	// Info says which platform the engine runs images for: an imported image must be for it.
 	Info(ctx context.Context) (*docker.EngineInfo, error)
 	// SaveImage and LoadImage move an image between servers as a tar archive (docker save, docker load).
@@ -245,7 +247,8 @@ type Engine struct {
 	busy map[model.Ref]bool
 	wg   sync.WaitGroup
 
-	px proxyState
+	px        proxyState
+	durations durations
 	// dbs is what a deployment of a database service creates the database with (see SetDatabaseEnsurer).
 	dbs *databaseEnsurer
 

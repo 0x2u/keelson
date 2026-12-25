@@ -113,6 +113,7 @@ var Endpoints = []Endpoint{
 	get("/system", "The machine, the engine, the build capacity and queue, what the agent keeps.", of[System]()),
 	get("/system/disk", "The engine's accounting of the disk it uses: images, containers, volumes, build cache.", of[DiskUsage]()),
 	get("/system/health", "What the agent can see of the machine's own condition: disk, memory, pending operating system updates, reboot, SSH and firewall settings. Read only.", of[HostHealth]()),
+	post("/system/cleanup", "Remove the images Keelson built that nothing needs, among those named, and the engine's build cache. Never a volume. Refused while a build runs.", of[CleanupRequest](), of[CleanupResult]()),
 	get("/system/history", "The host's load, memory and disk over time.", of[HostHistory]()).query(of[HostHistoryQuery]()),
 	get("/system/image-updates", "The images that run here and what their registries have now, when the server file asks for it.", of[ImageUpdates]()),
 	get("/system/images", "The images that run here and how many known vulnerabilities each has, when the server file asks for the scan.", of[ImageScans]()),

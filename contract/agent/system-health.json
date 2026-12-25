@@ -38,16 +38,16 @@
     },
     {
       "category": "system",
-      "detail": "Not a Debian or Ubuntu system: Keelson only knows apt.",
+      "detail": "The agent has not looked at the packages yet: it does in the background, shortly after it starts.",
       "id": "updates",
       "status": "unknown",
       "title": "Operating system updates"
     },
     {
       "category": "system",
-      "detail": "No update is waiting for a restart.",
+      "detail": "The agent has not looked at the packages yet: it does in the background, shortly after it starts.",
       "id": "reboot",
-      "status": "ok",
+      "status": "unknown",
       "title": "Restart needed"
     },
     {

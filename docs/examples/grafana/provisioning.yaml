@@ -1,0 +1,9 @@
+# Loads the dashboards of this directory into Grafana: put this file in /etc/grafana/provisioning/dashboards/ and
+# server.json and delivery.json in the directory `path` names. The data source is chosen in each dashboard.
+apiVersion: 1
+providers:
+  - name: keelson
+    folder: Keelson
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards/keelson

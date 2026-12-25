@@ -31,6 +31,7 @@ func (s *Server) serverRoutes(h map[string]http.HandlerFunc) {
 	h["GET /v2/info"] = s.info
 	h["GET /v2/system"] = s.system
 	h["GET /v2/system/disk"] = s.systemDisk
+	h["POST /v2/system/cleanup"] = s.systemCleanup
 	h["GET /v2/system/health"] = s.systemHealth
 	h["GET /v2/system/history"] = s.systemHistory
 	h["GET /v2/system/image-updates"] = s.systemImageUpdates
@@ -108,6 +109,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 	ret := cfg.Server.RetentionPolicy()
 	out.Storage = apitypes.Storage{Retention: apitypes.Retention{
 		Deployments: ret.Deployments, LogsSeconds: int64(ret.Logs.Seconds()), ArtifactsSeconds: int64(ret.Artifacts.Seconds()), StatsSeconds: int64(ret.Stats.Seconds()),
+		BuildCacheBytes: ret.BuildCache,
 	}}
 	tables, err := s.d.Store.TableSizes(c)
 	if err != nil {
@@ -166,7 +168,9 @@ func (s *Server) systemDisk(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.dfData, s.dfAt = diskOf(du), s.now()
+	out := diskOf(du)
+	out.Cleanup = s.cleanupPlan(c, du)
+	s.dfData, s.dfAt = out, s.now()
 	writeJSON(w, r, http.StatusOK, s.dfData)
 }
 

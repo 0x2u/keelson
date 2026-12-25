@@ -22,6 +22,8 @@ const (
 	LabelEnv        = "keelson.env"
 	LabelDeployment = "keelson.deployment"
 	LabelRole       = "keelson.role"
+	// LabelBuilt marks an image the agent built (and, inherited, its containers): what a clean up may remove.
+	LabelBuilt = "keelson.built"
 )
 
 // Roles of a container the agent runs, in LabelRole.

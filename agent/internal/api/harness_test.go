@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -115,7 +116,23 @@ type fakeEngine struct {
 	adoptErr error
 	// unsynced makes the proxy report that it does not serve what the agent generates.
 	unsynced bool
+	// unused are the images a clean up may remove, durations what the deployments took.
+	unused    []docker.StoredImage
+	durations []deploy.DurationCounts
 }
+
+func (f *fakeEngine) UnusedImages(context.Context, []docker.StoredImage) ([]docker.StoredImage, error) {
+	return f.unused, nil
+}
+
+func (f *fakeEngine) CleanUp(_ context.Context, _ []docker.StoredImage, ids []string, cache bool) (deploy.Cleaned, error) {
+	if err := f.call(fmt.Sprintf("cleanup %v %v", ids, cache)); err != nil {
+		return deploy.Cleaned{}, err
+	}
+	return deploy.Cleaned{Images: len(ids), ImageBytes: 100, CacheBytes: 200}, nil
+}
+
+func (f *fakeEngine) Durations() []deploy.DurationCounts { return f.durations }
 
 func (f *fakeEngine) call(s string) error {
 	f.mu.Lock()

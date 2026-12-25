@@ -83,6 +83,7 @@ A complete server file is [`docs/examples/server.yaml`](../examples/server.yaml)
 | `platform.retention.logs` | `30d` | How long logs stay (at least 1h): those of deployments and jobs, and the past logs of containers. |
 | `platform.retention.artifacts` | `14d` | How long build artifacts stay. |
 | `platform.retention.stats` | `24h` | How long resource history stays. |
+| `platform.retention.build_cache` | none | A size such as `10GiB`: the engine's build cache is pruned to it after builds and daily ([Builds](./builds.md#disk-and-cache)). Without it nothing is pruned. |
 | `platform.image_scan.every` | off | Looks for known vulnerabilities in the images that run on the server, and again at this interval (at least 1h; `image_scan: {}` is `24h`). Off without `image_scan`. See [Image scanning](./security.md#image-scanning). |
 | `platform.image_updates.every` | off | Asks the registries of the images that run on the server whether they have an update, at this interval (at least 1h; `image_updates: {}` is `24h`). Off without `image_updates`. See [Image updates](./servers.md#image-updates). |
 | `connections` | none | `<type>/<name>` to the non-secret half of a connection. See [Connections](./connections.md). |

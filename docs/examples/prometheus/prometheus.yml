@@ -13,6 +13,8 @@ rule_files:
 scrape_configs:
   - job_name: keelson-agent
     metrics_path: /v2/metrics
+    # Keep the labels the agent sets: its `job` label names a scheduled job, and would otherwise be renamed exported_job.
+    honor_labels: true
     authorization:
       type: Bearer
       credentials_file: /etc/prometheus/keelson-agent-token

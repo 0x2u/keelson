@@ -205,6 +205,8 @@ type RetentionPolicy struct {
 	Logs        time.Duration
 	Artifacts   time.Duration
 	Stats       time.Duration
+	// BuildCache is in bytes; zero: the build cache is not pruned.
+	BuildCache int64
 }
 
 // RetentionPolicy returns what the server keeps.
@@ -225,6 +227,9 @@ func (s *Server) RetentionPolicy() RetentionPolicy {
 	}
 	if r.Stats != nil {
 		out.Stats = r.Stats.Std()
+	}
+	if r.BuildCache != nil {
+		out.BuildCache = r.BuildCache.Bytes()
 	}
 	return out
 }

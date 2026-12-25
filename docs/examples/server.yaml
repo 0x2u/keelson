@@ -17,7 +17,7 @@ platform:
   builds: {parallel: 1, queue: 20}
   labels: {arch: amd64, os: linux}
   allow: [host_steps]                    # monorepo and sqlite-app run a command on the host
-  retention: {deployments: 200, logs: 30d, artifacts: 14d, stats: 30d}
+  retention: {deployments: 200, logs: 30d, artifacts: 14d, stats: 30d, build_cache: 10GiB}
   image_updates: {every: 24h}            # ask the registries for updates of the images that run here
   image_scan: {every: 24h}               # look for known vulnerabilities in the images that run here
 

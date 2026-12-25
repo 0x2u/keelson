@@ -30,6 +30,10 @@ func (f *fakeEngine) ListContainers(_ context.Context, all bool) ([]docker.Conta
 	return f.list, f.listErr
 }
 
+func (f *fakeEngine) Inspect(context.Context, string) (*docker.Detail, error) {
+	return nil, errors.New("no such container")
+}
+
 func (f *fakeEngine) Stats(_ context.Context, id string, fn func(docker.Stats) error) error {
 	cpu, ok := f.cpu[id]
 	if !ok {

@@ -21,7 +21,10 @@ type Stats struct {
 	MemPercent float64 `json:"mem_percent"`
 	NetRx      uint64  `json:"net_rx_bytes"`
 	NetTx      uint64  `json:"net_tx_bytes"`
-	PIDs       uint64  `json:"pids"`
+	// HasNetwork says the engine gave network figures of the container's own: it has none for one on the host's network
+	// or on another container's, whose zeros would read as no traffic.
+	HasNetwork bool   `json:"-"`
+	PIDs       uint64 `json:"pids"`
 }
 
 type rawCPU struct {
@@ -55,6 +58,8 @@ func (r *rawStats) toStats() Stats {
 		Time:     r.Read,
 		MemLimit: r.MemoryStats.Limit,
 		PIDs:     r.PidsStats.Current,
+
+		HasNetwork: len(r.Networks) > 0,
 	}
 
 	cur, pre := r.CPUStats, r.PreCPUStats
