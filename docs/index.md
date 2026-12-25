@@ -5,38 +5,47 @@ titleTemplate: Documentation
 
 hero:
   name: Keelson
-  text: Deploy apps to your own servers, with the safety nets of a platform
-  tagline: One command installs the dashboard, one click makes your machine a server, and a deployment that goes bad rolls back by itself. Open source, with one maintainer.
+  text: Run your apps on your own servers
+  tagline: Deploy, watch and fix every service from one console. A deploy that goes bad rolls back by itself.
   image:
-    light: /brand/keelson-mark-light.svg
-    dark: /brand/keelson-mark-dark.svg
+    src: /brand/keelson-mark-dark.svg
     alt: The Keelson mark
   actions:
     - theme: brand
-      text: 1. Install
-      link: /getting-started#_1-install-the-dashboard
+      text: Get started
+      link: /getting-started
     - theme: alt
-      text: 2. Add a server
-      link: /getting-started#_3-add-a-server
+      text: Everyday tasks
+      link: /everyday
     - theme: alt
-      text: 3. Deploy
-      link: /getting-started#_4-a-first-project-from-an-image
+      text: GitHub
+      link: https://github.com/0x2u/keelson
 
 features:
-  - title: One click to a first server
-    details: The machine that runs the dashboard becomes a server with one click. Others join with one command, no open port needed, and every update afterwards is one click.
-    link: /reference/servers
-    linkText: Installing and connecting servers
-  - title: Projects described in files
-    details: A project is a YAML file the agent checks and applies without a restart. JSON Schemas and complete examples are provided for your editor.
-    link: /reference/configuration
-    linkText: Configuration
-  - title: Deployments you can undo
-    details: Health checks, a soak period, metric gates and manual approval before a version serves. A deployment that fails is rolled back.
+  - title: Install
+    details: One command on a Linux server with Docker. Then one click makes it your first server.
+    link: /getting-started
+    linkText: Getting started
+  - title: Deploy
+    details: From a repository, an image or a template. A new version gets traffic only once it is healthy.
     link: /reference/deployments
     linkText: Deployments
-  - title: Your data stays with you
-    details: Secrets are write-only, database backups are encrypted, and the dashboard runs on a machine you choose.
-    link: /hosting
-    linkText: Hosting the dashboard
+  - title: Protect your data
+    details: Encrypted backups of databases and volumes, with restore tests.
+    link: /reference/databases
+    linkText: Databases and backups
+  - title: Get alerts
+    details: Telegram, Slack or mail when a deploy fails, a site goes down or a disk fills up.
+    link: /reference/notifications
+    linkText: Notifications
+  - title: Work with others
+    details: Accounts with roles, single sign-on, and approvals before production.
+    link: /accounts
+    linkText: Accounts
+  - title: Know the limits
+    details: What Keelson does not do, and what has not been tested yet.
+    link: /limitations
+    linkText: Known limits
 ---
+
+![The Keelson console: every service by server, the controls and the log of the one that is down, the alarms.](./images/home.webp)

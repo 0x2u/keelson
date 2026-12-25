@@ -1,87 +1,144 @@
 # UI guidelines
 
-The dashboard's interface: its layout, its building blocks and the rules every page follows. The components live in `dashboard/components/ui` (primitives), `dashboard/components/kit` (patterns shared by every area) and `dashboard/components/shell` (the sidebar, the palette, the notifications). The tokens are in `dashboard/app/globals.css`.
+For contributors: the rules every page of the dashboard follows.
+
+| Where | What |
+|---|---|
+| `dashboard/components/ui` | Basic parts |
+| `dashboard/components/kit` | Patterns shared by several pages |
+| `dashboard/components/shell` | Sidebar, search, notifications |
+| `dashboard/app/globals.css` | Colours and fonts |
 
 ## A console, not a report
 
-People come to Keelson to run servers and services. The first page is a console (`components/console`): pick, act, see the effect, in one place. It borrows from control rooms, not from command lines: there is no prompt, and monospace is for what a machine wrote.
+People come to run servers. The first page (`components/console`) lets them pick, act and see the effect in one place.
 
-- **Nothing moves under the hand.** A list that is acted on keeps its order whatever the states are, and a control that cannot be used stays in its place with its reason.
-- **A control says its effect** (*Back to v2.4.0*, *A few seconds down*), before the dialog that asks.
-- **Normal is grey.** A level is a grey bar with a mark where normal ends (`Meter` `limit`); it takes a colour once past it. On a screen where all is well, the only colour is the choice and what is under way.
-- **The effect shows where the action was pressed**: the steps of the deployment and the log, in the panel (`StayHere` keeps the page; elsewhere an action opens what it started).
-- **Figures to look at are elsewhere**: the day of the fleet on *Delivery*, a service's on *Metrics*.
-- **State in the corner of the eye**: the status line at the foot of every page (`status-line.tsx`) has the servers, the alarms and what is under way.
+- **Nothing moves under the hand.** A list keeps its order when a state changes.
+- **A control says its effect** before the dialog that asks: *Back to v2.4.0*, *A few seconds down*.
+- **A control that cannot be used stays in place**, with its reason.
+- **Normal is grey.** On a screen where all is well, colour only shows what is chosen and what is under way.
+- **The effect shows where the action was pressed** (`StayHere`).
+- **The status line** (`status-line.tsx`) has the servers, the alarms and what is under way, on every page.
+- **Monospace is for what a machine wrote.** There is no fake terminal.
 
 ## Simple first
 
-A page answers one question before anything else: is this fine, and if not, what is wrong? The rest is one step deeper.
+A page first answers: is this fine, and if not, what is wrong?
 
-- **Say it once.** A fact shows in one place of a page. What the header says (the state, the version) is not repeated under it.
-- **What is fine is short.** A thing that runs well gets a line. A section that only has good news (a proxy in sync) does not show; the page that is about it still says so.
-- **Detail is one click away, and the way there is visible**: a tab for a subject (*Metrics*, *Logs*), a fold for more of the same (`Disclosure`: `card`, `section` or `inline`), the page of the thing for all of it. The line that is folded sums up what is in it. A fold that people keep open remembers it (`remember`).
-- **What people come for stays in reach.** Simple does not mean hidden: the log and the controls of a container are on its line in the project and at the top of its service, not only on the server's page.
-- **Never fold a problem.** What needs a look is out in the open, before the lists.
-- **A description earns its line.** A section has one only when its title does not say enough.
+- **Say it once.** What the header says is not repeated under it.
+- **What is fine is short.** A section with only good news does not show.
+- **Detail is one click away**, and the way there is visible: a tab, a fold (`Disclosure`) or the page of the thing.
+- **What people come for stays in reach**, such as the log and the controls of a service.
+- **Never fold a problem.**
+- **A section has a description only when its title is not enough.**
 
 ## Look
 
-The look of an instrument: cool grey equipment, plates with hairlines, keys that go down when pressed. Dense, for a tool that is open all day.
+Cool grey equipment, thin lines, dense. Made to stay open all day.
 
-- **Two themes, equal.** Dark and light have the same layers and pass the same contrast. The default follows the system; *Settings, Appearance* fixes one. There is nothing else to customise.
-- **Three layers and a line.** The *chassis* is the frame (sidebar, status line), the *canvas* the page, a *surface* what is on it (`Card`, a pane of the console), edged by a hairline. *Raised* and *raised-strong* are tints for hover and for what is selected; *sunken* is for inputs and code. Nothing is translucent, and only what floats (menus, dialogs, sheets, the palette) has a shadow.
-- **Grey first.** The primary button is black on white, or white on black. One blue (`accent`) marks what is picked, focus, links, what is under way and the series of a chart, and nothing else.
-- **State colours are for state only**, and **each state has a shape** (`StatusDot`): a disc is fine, a triangle needs a look, a square is down, a diamond is in motion, a ring is stopped or unknown. A state that is fine is a dot and a word; one that needs a look is a badge with a fill (`StatusBadge` decides). In the sidebar a thing that is fine has no dot at all. Each colour has a solid (dots, bars), a `-soft` fill and a `-text` shade that passes WCAG AA. A word or a label goes with it.
-- **Buttons are keys**: an edge at rest (`shadow-key`), one pixel down when pressed.
-- **Tiles** (`AppTile`) are the initial of a project or the icon of a server, in a page header and in the switch of the sidebar. Lists have none.
-- **Logs follow the theme** (`term` tokens), on a ground of their own.
-- **Type**: IBM Plex Sans (UI), IBM Plex Mono (versions, digests, commands, logs), both served by the dashboard. Labels, table headers and what a control does are in its narrow width (`narrow`). Base 14 px; page titles 15 px and section titles 13 px, semibold; body 13 px; labels 12 px, in sentence case. Hierarchy comes from weight and grey, not from size. Numbers that change or line up use `tabular`.
-- **Shape**: corners of 2 to 5 px. Everything in a card starts at the same inset (`px-4`), so the lines of a page share one left edge.
-- **Motion** is functional only: overlays fade in fast, sheets slide, what is live pulses, skeletons shimmer. Pages and sections do not animate in, nothing lifts on hover. `prefers-reduced-motion` turns it off.
-- **Not done here**: gradients, glass, glows and coloured shadows, a fake shell, icons in coloured circles, grids of cards where a table says more, all-caps tracked labels, arrows on buttons and links (an arrow stays where it means something: *becomes*, a route, a pipeline), marketing copy.
+- **Two equal themes**, dark and light. The default follows the system.
+- **Three layers:** *chassis* (the frame), *canvas* (the page), *surface* (what is on it). *Raised* is for hover and selection, *sunken* for inputs and code.
+- **Only what floats has a shadow.** Nothing is translucent.
+- **One blue** (`accent`) for what is picked, focus, links, what is under way and charts. The primary button is black on white, or white on black.
+- **State colours are for states only.** Each has a solid shade, a `-soft` fill and a `-text` shade that passes WCAG AA.
+- **Each state has a shape** (`StatusDot`), and a word with it:
+
+  | Shape | Meaning |
+  |---|---|
+  | Disc | Fine |
+  | Triangle | Needs a look |
+  | Square | Down |
+  | Diamond | In motion |
+  | Ring | Stopped or unknown |
+
+- **A fine state is a dot and a word.** One that needs a look is a filled badge (`StatusBadge` decides). The sidebar shows no dot for what is fine.
+- **Buttons are keys:** an edge at rest (`shadow-key`), one pixel down when pressed.
+- **Tiles** (`AppTile`) are in page headers and in the sidebar's switch, never in lists.
+- **Fonts:** IBM Plex Sans, and IBM Plex Mono for versions, commands and logs. Labels and table headers use the narrow width (`narrow`).
+- **Sizes:** base 14 px, page titles 15, section titles and body 13, labels 12. Weight and grey show what matters, not size. Numbers use `tabular`.
+- **Shape:** corners of 2 to 5 px. Everything in a card starts at `px-4`.
+- **Motion** only when it says something. `prefers-reduced-motion` turns it off.
+- **Not done here:** gradients, glass, glows, icons in coloured circles, grids of cards where a table says more, all-caps labels, decorative arrows, marketing words.
 
 ## Layout
 
-`components/shell/sidebar.tsx` holds all the navigation, and it follows where you are:
+The sidebar (`components/shell/sidebar.tsx`) holds all the navigation:
 
-- **On the pages of the fleet** it lists them, then the projects and the servers with a dot for the ones that are not fine. A list stops at eight (`sidebarItems`).
-- **Inside a project, a server or the settings** it shows only the pages of that one thing, under headings (`group` in `lib/nav-core.ts`), with their counts and attention dots (the page gives them through `<ProjectTabBadges>`). *Console* leads back, and the name at the top is a switch to another project or server. Every page is in the list: none is behind a *More*.
-- **Always there**: the padlock (when `KEELSON_STEP_UP=on`), the notifications and the search (`⌘K`) at the top; the settings and the account at the bottom.
-- **On a narrow screen** a bar at the top has the name of where you are, search, notifications and the account, with the pages of what is open as a row of tabs under it; the pages of the fleet are a bar at the bottom.
+- **On the main pages:** those pages, then the projects and servers. A list stops at eight.
+- **Inside a project, a server or the settings:** only the pages of that one. All of them are listed, none is behind a *More*. *Console* goes back, and the name at the top is a switch.
+- **Always there:** search (`⌘K`), notifications, settings, account, and the padlock when `KEELSON_STEP_UP=on`.
+- **On a phone:** a bar at the top, the current pages as tabs under it, the main pages at the bottom.
 
-The scope comes from the address (`lib/nav-core.ts` `scopeOf`). A page whose address does not say its project (a deployment) renders `<ScopeOwner project=…>`. The console is edge to edge, in panes divided by lines that scroll on their own (`data-console`); the other pages stop at 1440 px. The theme is `next-themes`.
+The scope comes from the address (`scopeOf` in `lib/nav-core.ts`). A page whose address does not name its project, such as a deployment, renders `<ScopeOwner project=…>`.
+
+The console is edge to edge, in panes that scroll on their own (`data-console`). Other pages stop at 1440 px.
 
 ## Pages
 
-- A page starts with `PageHeader`, a bar that stays at the top: the title, its state badge beside it, one line of facts (`MetaItem`), and the page's actions at the right (one `primary`). A project, a server and a service have their tile (`icon`); other pages have none. Pages under a scope do not repeat the scope's pages, which are in the sidebar; a page deeper than a tab (a service, a deployment, a job) shows `crumbs`.
-- The body is `PageBody` (it spaces the sections). A `Section` has a title, an optional line under it and its actions; its content is cards, tables or a grid of cards.
-- Lists of things are tables in a card (`Table`; `RowLink` makes the whole row a link), with the columns that matter less left out on a narrow screen. A grid of cards (`Card interactive` with a `RowLink`) is for a few things to choose from, not for a list. Facts are `Facts`/`Fact` or `FactRows`. Numbers that matter are `Stat` cells in a `STAT_GROUP`, one strip divided by hairlines, with a `Sparkline`, `Bars` or `Meter` when there is a series or a level. Pages of one thing are tabs with a line under the current one (`TabLinks`); ranges, environments and short choices are segmented controls (`components/ui/segments.ts`).
-- Every page has a `loading.tsx` with the shape of what comes (`PageSkeleton` or closer), and pages that can fail an `error.tsx` (`RouteError`).
-- A server that does not answer is said where its data would be (*Not answering*, with when it last answered), never shown as an empty list. Nothing to show is an `EmptyState` that says why and what to do.
-- Pages keep themselves current with `<LiveRefresh servers slices>`: no polling, no "updated" timestamps.
+- **Header** (`PageHeader`): title, state, one line of facts (`MetaItem`), actions on the right with one `primary`. Deeper pages show `crumbs`.
+- **Body** (`PageBody`), made of `Section`s.
+- **Lists are tables** (`Table`, `RowLink`). Less important columns go on a narrow screen. Cards are only for a few things to choose from.
+- **Facts** use `Facts` or `FactRows`. Numbers that matter use `Stat` in a `STAT_GROUP`, with a `Sparkline`, `Bars` or `Meter`.
+- **Tabs** (`TabLinks`) for the pages of one thing. Segmented controls (`components/ui/segments.ts`) for ranges and short choices.
+- **Loading:** each page has a `loading.tsx` with the shape of what comes, and an `error.tsx` if it can fail.
+- **A server that does not answer** is said where its data would be, never shown as an empty list.
+- **Nothing to show:** an `EmptyState` that says why and what to do.
+- **Updates** come by themselves with `<LiveRefresh servers slices>`. No polling.
 
 ## Actions
 
-- Every action that changes a server uses `GatedButton` (a read-only server disables it with *Read-only server*), confirms through `ConfirmDialog` when it is irreversible (typing the name for destructive work on a named thing), runs through `useOpAction`, and reports with a toast (`useOpenOutcome` opens what it started, a deployment's page). Errors show in place with `ActionError` (it offers *Unlock* for a step-up refusal); outside the surface, `toastActionError`.
-- One primary action per surface. Destructive actions are `danger` (or `danger-ghost` when they are not the point of the surface) and say what they will change before they run.
-- A control that cannot be used is disabled with its reason (`DisabledWithReason`), never hidden when its absence would be confusing.
+- One primary action per surface. Dangerous ones are `danger`, and say what they change first.
+- Anything that changes a server uses `GatedButton`, which is off on a read-only server.
+- What cannot be undone asks with `ConfirmDialog`. Destroying a named thing asks to type its name.
+- `useOpAction` runs it and reports with a toast. `useOpenOutcome` opens what it started.
+- Errors show in place, with `ActionError`.
+- A control that cannot be used is disabled with its reason (`DisabledWithReason`), not hidden.
 
 ## Forms
 
-- Every field is a `Field` (label, control, hint, error) or one of its ready forms: `TextField`, `TextAreaField`, `SelectField`, `SecretField` (write-only: *Set* with *Replace*), `SwitchField`, `CheckboxField`; choices are `Segmented` (a few short options) or `ChoiceCards` (a few options that need a sentence).
-- A form validates as a whole (`noValidate`) and shows every error at once. It marks the minority: `optional` where most fields are needed, `required` where most have defaults.
-- Secrets are never shown back. A value shown once (a token, a recovery code) is in a `CopyField` or a `CodeBlock` with copy.
+- Every field is a `Field`, or a ready one: `TextField`, `TextAreaField`, `SelectField`, `SecretField`, `SwitchField`, `CheckboxField`.
+- Choices are `Segmented`, or `ChoiceCards` when each needs a sentence.
+- A form shows all its errors at once.
+- Mark the minority: `optional` or `required`, whichever is rarer.
+- Secrets are never shown back. A value shown once goes in a `CopyField` or a `CodeBlock`.
 
 ## Words
 
-- Sentence case everywhere. Name the thing and what happens: *Deploy v2.4.1 to production*, not *Submit*.
-- Say what is wrong and what to do about it, in one line where it shows.
-- Times are relative (`RelativeTime`, the exact time on hover); durations are short (`1m 12s`).
-- Keyboard: `⌘K` (Ctrl K) opens the palette, `g` then a letter goes to a page, `?` lists the shortcuts. The keys of the console are in `components/console/Keys.tsx` and `Console.tsx`; they do nothing in a field or under a dialog (`useLetters`).
+- Sentence case. Name the thing and the result: *Deploy v2.4.1 to production*, not *Submit*.
+- Say what is wrong and what to do, in one line, where it shows.
+- Times are relative, with the exact one on hover. Durations are short: `1m 12s`.
+- Keys: `⌘K` opens the search, `g` then a letter goes to a page, `?` lists the rest. They do nothing in a field.
+
+## Glossary and copy rules
+
+One word per thing, in the dashboard, the docs, the errors and the API.
+
+| Word | Meaning |
+|---|---|
+| **Project** | A product: its services, environments and routes. |
+| **Service** | What a project runs: a container, files, a job or a database. |
+| **Environment** | Where it runs: production, staging, a preview. |
+| **Deployment** | One attempt to put a version in place. |
+| **Route** | A domain, and where it goes. |
+| **Connection** | A link to something outside, named `<type>/<name>`. |
+| **Secret** | A value nobody can read back. |
+| **Server** | A machine with an agent. |
+| **Build machine** | A computer that only builds. |
+| **Configuration** | The file of a project or a server. |
+| **Settings** | Those of the dashboard, or how it reaches a server. |
+
+Verbs:
+
+- **Deploy**, **Roll back** (*rollback* is the noun), **Promote**.
+- **Run now**, **Back up now**, **Restore**.
+- **Add** inside something, **New** for a project, **Edit** for the rest.
+- **Remove** what goes on running (a server). **Delete** data and files.
+
+A server without a deploy secret is a **read-only server**. A failure always says what still serves.
 
 ## Accessibility
 
-- Everything works with the keyboard; focus is always visible (a blue ring).
-- Icons that carry meaning have a label; decorative ones are `aria-hidden`.
-- Live regions are polite and only for state changes (a stream's state, a toast), never for streamed content.
-- Contrast passes WCAG AA in both themes: text on state colours uses the `-text` shades.
+- Everything works with the keyboard, and the focus is always visible.
+- An icon with a meaning has a label. The others are `aria-hidden`.
+- Live regions announce changes of state only, politely.
+- Text passes WCAG AA in both themes.

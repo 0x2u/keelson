@@ -1,42 +1,43 @@
 # Versions and compatibility
 
-Keelson follows [Semantic Versioning](https://semver.org/). From 1.0 on, an update inside a major version (1.2 to 1.3) does not ask you to change a file, a script or an alert rule. This page says what that covers, what it does not, and how a break would be announced.
+**From 1.0 on, updating inside 1.x never asks you to change a file, a script or an alert.** Only a new major version (2.0) can. Keelson follows [Semantic Versioning](https://semver.org/).
 
-## What stays compatible within 1.x
+## What an update never breaks
 
 | What | The promise |
 |---|---|
-| **Configuration files** (`schema: 2`, `server.yaml` and `projects.d/*.yaml`) | A file that a 1.x agent accepts is accepted by every later 1.x agent, and means the same. New keys are optional, and leaving one out keeps the behaviour there was before it existed |
-| **The agent's API** (`/v2`) | Endpoints, their credential, the fields of the answers and what a request needs. New endpoints and new fields appear: ignore the ones you do not know |
-| **The dashboard's API** (`/api/v1`), its token scopes, and the tools of the [MCP server](./mcp.md) | The same |
-| **The [GitHub Action](./github-action.md)** | Its inputs and outputs |
-| **Metrics** (`GET /v2/metrics`) | The names, types and labels in [Metrics](./reference/metrics.md) |
-| **Events** in [notifications](./reference/notifications.md) and the payload of a `webhook` channel | Event names and payload fields. New events appear: a channel that lists its events only gets those |
-| **The command line** of `keelson-agent` and the scripts of `deploy/` | The commands and flags in [The agent](./reference/agent.md) and [Hosting](./hosting.md) |
-| **Your data** | A newer version opens the databases of an older one and upgrades them, after a copy. Backups made by any earlier version can be restored |
+| **Your files** (`server.yaml`, `projects.d/*.yaml`) | A file accepted by one 1.x version is accepted by the next ones, and means the same. New keys are optional. |
+| **Your data** | A new version upgrades the databases of an older one, after a copy. Every older backup can be restored. |
+| **The APIs** (`/v2` and `/api/v1`), token scopes and [MCP](./mcp.md) tools | Same routes, same fields. New ones can appear: ignore those you do not know. |
+| **The [GitHub Action](./github-action.md)** | Same inputs and outputs. |
+| **[Metrics](./reference/metrics.md)** | Same names, types and labels. |
+| **[Alerts](./reference/notifications.md)** sent to a `webhook` | Same event names and fields. New events can appear. |
+| **The command line** and the install scripts | Same commands and options. |
 
-Two of these are held by tests that keep what a past release accepted and answered: its example files (`agent/internal/model/testdata/compat`) and the shape of its API (`agent/internal/apitypes/testdata`). A change that breaks one of them does not pass CI.
+Automated tests hold the first and third lines: they replay the files and answers of past releases.
 
-## What may change in any release
+## What can change
 
-- The pages of the dashboard, their addresses, and the wording of messages, logs and notifications. Read codes and fields in a script, not sentences.
-- What the schema only *reserves* ([Known limits](./limitations.md)): those keys are refused today and have no meaning yet.
-- What a container, a file or a directory made by Keelson is called on the server, and the files in its data directory.
-- The defaults that have to follow the world to stay safe: the pinned image of a tool, the versions of the templates, the TLS settings of the proxy.
-- Anything a security fix leaves no other way to fix. The changelog says so under *Security*.
+- The pages of the dashboard, and the wording of messages and logs. In a script, read codes and fields, not sentences.
+- [Planned features](./limitations.md#planned-features): their names are reserved and mean nothing yet.
+- The names of containers and files that Keelson makes on a server.
+- Defaults that must follow the outside world, such as image versions and TLS settings.
+- Whatever a security fix requires. The changelog says so under *Security*.
 
-## The versions of the dashboard and the agents
+## Update order
 
-Update the dashboard first, then the agents, one minor version or several at a time. In between:
+**The dashboard first, then the agents.** You can skip versions.
 
-- A dashboard works with the agents of every earlier 1.x version. What needs a newer agent says so where it would be, and the rest works.
-- An agent newer than its dashboard keeps deploying, backing up and alerting, but the dashboard may not show what is new in it.
-- **There is no downgrade.** A database that was upgraded is refused by an older version. To go back, restore the copy that was taken before the update ([Upgrading](./hosting.md#upgrading)).
+- A dashboard works with every older 1.x agent. What needs a newer agent says so.
+- An agent newer than the dashboard keeps working, but the dashboard may not show what is new.
+- **There is no downgrade.** To go back, restore the copy made before the update. [How to update](./hosting.md#upgrading).
 
-## How something goes away
+## When something is removed
 
-A key, an endpoint or a flag that is to be removed in 2.0 is first announced in the changelog under *Deprecated* and keeps working for the rest of 1.x. The release that deprecates a configuration key also makes `keelson-agent config validate` and the dashboard's editor warn about it, with what replaces it.
+It is announced in the changelog under *Deprecated*, and keeps working until 2.0. For a key in a file, the editor and `keelson-agent config validate` also warn you and name what replaces it.
 
-## Which versions get fixes
+## Fixes
 
-The latest release. Fixes, security ones included, come in a new version, not in a patch of an older one: updating inside 1.x is meant to be safe enough for that. To hear of a release, see *Settings, About* in the dashboard or watch the repository's releases on GitHub. Security reports go through [SECURITY.md](https://github.com/0x2u/keelson/blob/main/SECURITY.md).
+Fixes go in a new version, not in older ones. To hear about it, look at *Settings, About* or watch the releases on GitHub.
+
+Found a security problem? See [SECURITY.md](https://github.com/0x2u/keelson/blob/main/SECURITY.md).

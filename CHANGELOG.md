@@ -4,6 +4,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- **The GitHub Action works again.** It declared an input named `app` but read `service`, so every deployment stopped with *service is required*. The input is now `service`: `project/service`, or `project/service@environment` ([how](docs/github-action.md)).
+
+### Documentation
+- The README and every page are rewritten: shorter, with the step or the answer first and the details in the reference. *Everyday tasks* is new, and the screenshots are in dark mode.
+
 ## [1.0.0-rc.2] - 2026-12-26
 
 ### Fixed

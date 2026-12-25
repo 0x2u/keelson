@@ -1,6 +1,6 @@
 # Previews
 
-A preview is an [environment](../concepts.md) generated for one pull request: a temporary copy of a project, named `pr-<n>`, on its own host. It is declared once, as an environment with `per: pull_request`, and created when a pull request needs it. CI builds the pull request's version, then the dashboard's GitHub webhook (see [Hosting](../hosting.md)) or any signed caller asks the agent for the environment, and removes it when the pull request is closed. The agent never talks to GitHub.
+Each pull request gets its own copy of the site, on its own address. It is removed when the pull request is closed.
 
 ```yaml
 schema: 2
@@ -10,71 +10,77 @@ source: {repo: example/blog, branch: main}
 environments:
   production: {}
   previews:
-    from: production                    # the environment copied: its services, minus what could reach production
-    per: pull_request                   # one environment per pull request, named pr-<n>
-    ttl: 72h                            # default 168h: removed this long after its last deployment
-    max: 5                              # default 5: one more removes the oldest
+    from: production
+    per: pull_request
+    ttl: 72h
+    max: 5
     routes:
-      - {host: "pr-{pr}.blog.example.com", to: web}   # {pr} is the pull request number
+      - {host: "pr-{pr}.blog.example.com", to: web}
 
 services:
   web:
     kind: container
     image: ghcr.io/example/blog
+    build: {preset: nextjs}
     run: {port: 3000, health: {path: /healthz}}
 
 routes:
   - {host: blog.example.com, to: web}
 ```
 
-## The template
+## Set it up
+
+1. [Connect GitHub](../hosting.md#github).
+2. Add an environment like `previews` above.
+3. Create a DNS record for `*.blog.example.com`.
+
+Pull request 12 then answers on `pr-12.blog.example.com`. It works for pull requests into the project's branch. Keep one such environment per project.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `per` | none | `pull_request`: this environment is a template that generates one environment per pull request. |
-| `from` | none | The environment copied before this one's patches apply. Required with `per`. |
-| `ttl` | `168h` | How long an instance lives after its last deployment. At least `1m`. |
-| `max` | `5` | How many instances exist at once, from 1 to 100. |
-| `routes` | none | Routes of the instance. Each host must contain `{pr}`, or every preview would answer on the same name. |
-| `services` | none | Patches merged over the copied services, as in any [environment](../concepts.md). |
+| `per` | | `pull_request`. Makes this environment a model for previews. |
+| `from` | required | The environment to copy. |
+| `ttl` | `168h` | A preview is removed this long after its last deployment. |
+| `max` | `5` | How many at once, 100 at most. One more removes the oldest. |
+| `routes` | none | Each address must contain `{pr}`. |
+| `services` | none | What to change in the copied services. |
 
-`ttl` and `max` only apply to a template: they are refused without `per`. A project may have several templates; a request then names the one to use.
+## What a preview does not get
 
-The template itself is not an environment that runs: it holds no service of its own, appears as kind `template` in `GET /v2/projects/{project}/environments`, and its instances appear there with kind `instance`.
+**Nothing that could touch production is copied:**
 
-## What an instance is
+- variables, secrets, connections, databases;
+- volumes and fixed ports;
+- steps before and after a deployment;
+- the soak, the canary and the metric gates.
 
-An instance is the template's services that can run for a pull request (`container`, `static`, `files`; jobs and databases are left out), with its own hosts (`{pr}` replaced by the number). Nothing that could reach production is inherited. These keys of the copied services are dropped:
+Jobs and databases do not run in a preview.
 
-- `env`, `env_file`, `secrets`, `uses` and `self`: no variable, secret, connection or database of production;
-- `run.volumes` and `run.publish`: no data and no host port;
-- `before_activate`, `after_activate` and `publish`: no migration, no publication;
-- `run.soak`, `run.verify`, `run.canary` and `run.analysis`: what only real visitors need.
+If it needs something, add it back for previews only:
 
-Patch back in `services` of the template what a preview really needs, for instance an `env` of its own or a `uses` of a scratch database.
+```yaml
+  previews:
+    from: production
+    per: pull_request
+    services:
+      web:
+        env: {API_URL: "https://staging-api.example.com"}
+```
 
-Instances are not in the project file, only their template is. They live in the agent's database, are deployed like any other environment (health gate, then the proxy switch) and are served through the [proxy](./proxy.md) like any route.
+## Good to know
 
-## Lifecycle
-
-- **Create or redeploy.** `PUT /v2/projects/{project}/environments/{pr}` creates the instance of pull request `{pr}` (a number from 1 to 999999) or deploys a new version into it, which also renews its lifetime. Every service of the instance is deployed together with the same version.
-- **Remove.** `DELETE /v2/projects/{project}/environments/{pr}` removes the instance completely: its containers (leftovers of an interrupted deployment included), its routes, its record and the images it pulled that nothing else keeps. It answers `204`, also when the instance does not exist.
-- **Expire.** A sweeper runs every minute and removes instances past their `ttl`, instances above `max` and instances whose template was removed from the file.
-- **Evict.** Creating an instance beyond `max` removes the failed ones first, then the least recently deployed (last deployment, not creation), and says so in the answer. When none can be removed because they are being deployed, the request is refused as busy.
-- **A failed first deployment** removes the instance again: it never served anything. A failed redeployment keeps the old version serving.
-
-Removals the agent decides itself are in the [audit log](./api.md) as `preview.expire`, `preview.evict` and `preview.remove`.
+- **A first deployment that fails** removes the preview. A later one that fails keeps the previous version.
+- A new push updates the preview and extends its life.
+- Previews send no notification: the pull request shows the result.
+- Pull requests from forks are not built.
+- Each preview gets its own certificate. To use one for all, add a wildcard certificate to [`platform.proxy`](./proxy.md#platformproxy) and name it in the routes.
 
 ## API
 
-| Route | Auth | Description |
+| Route | Auth | What it does |
 |---|---|---|
-| `GET /v2/projects/{project}/environments` | read token | The environments of a project: declared ones, templates and instances, with `domain`, `version`, `deployment_id`, `expires_at` and `state` for an instance. |
-| `PUT /v2/projects/{project}/environments/{pr}` | signature | Body `{"template"?, "services": {"<service>": {"tag": "…"}}}`. `template` names the environment to generate from, and may be left out when the project has only one. Each service names exactly one of `version`, `tag`, `digest` or `sha`, and every service of the instance must be there with the same target. An empty `services` deploys what the file names. Answers `201` when the instance is created and `200` when it already existed, with the environment, `created` and the `deployments` started. |
-| `DELETE /v2/projects/{project}/environments/{pr}` | signature | Removes the instance: `204`. |
+| `GET /v2/projects/{project}/environments` | read | All environments, previews included. |
+| `PUT /v2/projects/{project}/environments/{pr}` | signed | Creates it (`201`) or updates it (`200`). |
+| `DELETE /v2/projects/{project}/environments/{pr}` | signed | Removes it (`204`). |
 
-Errors are the [common ones](./api.md): `404` for an unknown project, `400` for a bad number or a version that does not fit the services, `409` while a deployment of the instance runs. A deployment started this way is recorded with the trigger `preview`.
-
-A preview's deployments do not raise `deployment.*` notifications: the pull request's status says how it went.
-
-Every preview host gets its own certificate from the certificate authority. To cover them all with one wildcard certificate, add it to `platform.proxy.certificates` ([Reverse proxy](./proxy.md#platformproxy)) and name it in the template's routes with `tls: {certificate: <name>}`.
+The body of `PUT` is `{"template"?, "services": {"<service>": {"tag": "…"}}}`. Name every service, all with the same version. `template` is needed only if the project has several models.

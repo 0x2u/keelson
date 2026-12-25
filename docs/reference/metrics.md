@@ -1,14 +1,12 @@
 # Metrics
 
-The agent answers `GET /v2/metrics` in the Prometheus text format, so a team that already runs Prometheus, Grafana Alloy or any scraper of that format can alert on a failed deployment, a service that is down, a job that stopped, a backup that is too old or a restore nobody tried, without a second tool.
-
-The agent keeps no registry and adds no dependency: the numbers are read when the scrape comes, from the same sources as the JSON routes. The route is authenticated like every other read: the bearer token, and the client certificate when mutual TLS is on. Prometheus sends the token with `authorization.credentials_file`.
+Already have Prometheus? Each agent gives it everything it knows, at `GET /v2/metrics`: services, jobs, backups, deployments, requests.
 
 ## Scraping
 
-The agent listens on `127.0.0.1:7070` by default, and an agent that connects out to the dashboard keeps that loopback listener, so scrape it from the server it runs on. Over the network, use the mutual TLS listener and give the scraper the client certificate. A scrape reads the engine and the database and takes a few tens of milliseconds; every 30 seconds is plenty.
-
-[`docs/examples/prometheus`](../examples/prometheus/prometheus.yml) has a `prometheus.yml`, alert rules (`keelson.rules.yml`) and their unit tests (`keelson.rules.test.yml`, run with `promtool test rules`). CI runs `promtool` on all three and lints a real agent's answer.
+1. Run Prometheus, or a collector such as Grafana Alloy, **on the server**: the agent listens on `127.0.0.1:7070`. From another machine, use the [direct connection](./servers.md#direct-connection-installing-the-agent) and its client certificate.
+2. Copy the agent's token (`/etc/keelson/token`) to a file it can read.
+3. Add this:
 
 ```yaml
 scrape_configs:
@@ -23,11 +21,13 @@ scrape_configs:
         labels: {server: server-a}
 ```
 
-Keep `honor_labels: true`: the agent labels a scheduled job's series `job`, which Prometheus would otherwise rename `exported_job`. The `server` label is the one you give the target; the dashboards below filter by it.
+Keep `honor_labels: true`, because the agent uses the label `job`. `server` is a name you choose, and the Grafana dashboards need it. Every 30 seconds is enough.
+
+Ready-made [alert rules](../examples/prometheus/keelson.rules.yml) are in [`docs/examples/prometheus`](../examples/prometheus/prometheus.yml). They expect a daily backup: change `36 * 3600` in `KeelsonBackupTooOld` if yours is different.
 
 ## What is exported
 
-Labels: `project`, `environment`, `service` and `kind` for a service; `project`, `environment` and `job` for a job; `project`, `environment` and `database` for a backup. A label with no value is left out. Times are Unix seconds, so `time() - metric` is an age.
+Series have the labels `project` and `environment`, then `service` and `kind`, `job` or `database`. Times are Unix seconds: `time() - metric` is an age.
 
 | Metric | Meaning |
 |---|---|
@@ -79,19 +79,19 @@ Labels: `project`, `environment`, `service` and `kind` for a service; `project`,
 | `keelson_collector_success{collector}` | 1 when a part of the answer could be read: `engine`, `services`, `usage`, `jobs`, `backups`, `proofs`, `delivery`. 0 means its series are missing from this scrape. |
 | `keelson_scrape_duration_seconds` | How long the answer took to collect. |
 
-`window` is always `30d`. A part that cannot be read leaves its series out and says so in `keelson_collector_success` instead of failing the scrape: the rest is still worth having, and an alert on `absent()` or on the collector catches the gap. The host's numbers are exported even when the engine does not answer.
-
-The network and restart counters are sums over the containers a service has had: the agent adds what each one counted between two samples (every 30 seconds), so a deployment or a restart does not set them back, and only a restart of the agent does, which `rate()` and `increase()` handle. What a container counts between its last sample and its removal is not seen.
+- `window` is always `30d`.
+- If a part cannot be read, its series are missing and `keelson_collector_success` is 0. The rest is still there.
+- Counters go back to zero when the agent restarts, not when a service does. `rate()` handles it.
 
 ## Grafana
 
-[`docs/examples/grafana`](../examples/grafana/provisioning.yaml) has two dashboards over these metrics: `server.json` (the machines, what their services use and answer, jobs and backups) and `delivery.json` (deployment frequency, failures, durations, restore and lead time). Each has a data source variable and `server`, `project` and `service` variables; `server` is the label of the scrape target.
+Two dashboards are in [`docs/examples/grafana`](../examples/grafana/provisioning.yaml): `server.json` (machines, services, jobs, backups) and `delivery.json` (deployments).
 
-Import them in Grafana (*Dashboards*, *New*, *Import*), or provision them: copy `provisioning.yaml` to `/etc/grafana/provisioning/dashboards/` and the two JSON files to `/var/lib/grafana/dashboards/keelson/`, then restart Grafana.
+In Grafana, use *Dashboards, New, Import*. Or copy `provisioning.yaml` to `/etc/grafana/provisioning/dashboards/` and the two JSON files to `/var/lib/grafana/dashboards/keelson/`, then restart Grafana.
 
 ## Requests, errors, duration
 
-The three numbers of a web service come from the proxy's access log, with nothing to add to the application. They need `platform.proxy.access_log` ([Proxy](./proxy.md)), which the agent sets when it starts the proxy itself. `host` is the host of the route (`*.example.com` for a wildcard one), with the `project`, `environment` and `service` it sends visitors to. Requests for a name no route answers for are counted together, without a `host`, so a scanner that tries names cannot create series.
+They come from the proxy's [access log](./proxy.md#platformproxy), with nothing to add to your application. Requests for unknown domains are counted together, without a `host`.
 
 ```promql
 # Requests a second, per host
@@ -102,10 +102,9 @@ sum by (host) (rate(keelson_http_requests_total{code="5xx"}[5m])) / sum by (host
 histogram_quantile(0.95, sum by (host, le) (rate(keelson_http_request_duration_seconds_bucket[5m])))
 ```
 
-They count from the start of the agent and go back to zero when it restarts, which `rate()` handles. A host appears with its first request. The lines written while the agent was stopped are counted when it comes back, as a burst. The same series can gate a deployment (`run.analysis`, see [Deployments](./deployments.md)) when the Prometheus that scrapes the agent is the one it queries.
+You can also use them to [stop a bad deployment](./deployments.md#metric-gates).
 
 ## What it does not do
 
-- No history is kept by the agent: Prometheus keeps it. The agent still records host and service statistics (`platform.retention.stats`) for the dashboard's charts.
-- CPU, memory, network and restarts are per service: the containers the agent does not manage are not exported, nor one container of a service apart from another. Run cAdvisor for those.
-- The alert rules assume a daily backup schedule: change `36 * 3600` in `KeelsonBackupTooOld` to your own.
+- It keeps no history: Prometheus does.
+- It does not cover containers Keelson does not manage. Use cAdvisor for those.
