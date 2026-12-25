@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 /** The search through every log, the log of the container that serves, as it is written, then those of the containers that deployments replaced; opening one of these puts it first. */
 export default async function ServiceLogsPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
+  await requireSession({ role: "read", project: (await params).project });
   return servicePage(params, searchParams, "logs", async (ctx) => {
     const { query, serverId, view, ref } = ctx;
     if (view.kind !== "container") notFound();

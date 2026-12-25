@@ -24,9 +24,9 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 /** How a service is set up: its variables and secrets, the connections it takes, what starts a deployment and what one goes through. */
 export default async function ServiceConfigurationPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
+  await requireSession({ role: "read", project: (await params).project });
   return servicePage(params, searchParams, "configuration", async (ctx) => {
-    const { query, serverId, snapshot, placement, chosen, view, ref, canDeploy } = ctx;
+    const { query, serverId, snapshot, placement, chosen, view, ref, canEdit } = ctx;
     const client = clientOf(serverId);
     const [capabilities, secrets, lastDeployment, deployments] = await Promise.all([
       loadCapabilities(serverId),
@@ -41,7 +41,7 @@ export default async function ServiceConfigurationPage({ params, searchParams }:
       children: (
         <PageBody>
           <Section title="Variables and secrets" description="What the service reads at run time, where each value comes from and which one wins.">
-            <SecretsPanel serverId={serverId} project={ref.project} panel={panel} declared={placement.project.secrets} baseHash={placement.project.hash} canEdit={canDeploy} redeployHref={`${serviceTabHref(ref, "configuration", server)}&deploy=1`} />
+            <SecretsPanel serverId={serverId} project={ref.project} panel={panel} declared={placement.project.secrets} baseHash={placement.project.hash} canEdit={canEdit} redeployHref={`${serviceTabHref(ref, "configuration", server)}&deploy=1`} />
           </Section>
           <Section title="Connections used" description="What it takes from outside its definition, and whether this server holds it.">
             <UsedConnections items={serviceConnections(view, snapshot.connections)} />

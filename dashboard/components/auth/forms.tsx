@@ -72,8 +72,10 @@ function Or() {
   );
 }
 
-export function LoginForm({ showPasskey }: { showPasskey: boolean }) {
+/** `named`: the dashboard has more accounts than its owner's, so the form asks whose password this is. */
+export function LoginForm({ showPasskey, named, user: known = "" }: { showPasskey: boolean; named: boolean; user?: string }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(login, {});
+  const [user, setUser] = useState(known);
   const [password, setPassword] = useState("");
   const [missing, setMissing] = useState(false);
   return (
@@ -90,6 +92,20 @@ export function LoginForm({ showPasskey }: { showPasskey: boolean }) {
           }
         }}
       >
+        {named && (
+          <TextField
+            id="login"
+            name="login"
+            label="Username"
+            hint="Leave it empty for the owner's account."
+            value={user}
+            onChange={(e) => setUser(e.target.value)}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            autoFocus={known === ""}
+          />
+        )}
         <PasswordField
           id="password"
           name="password"
@@ -101,7 +117,7 @@ export function LoginForm({ showPasskey }: { showPasskey: boolean }) {
             setMissing(false);
           }}
           autoComplete="current-password"
-          autoFocus
+          autoFocus={!named || known !== ""}
         />
         <Button type="submit" variant="primary" size="lg" loading={pending} className="w-full">
           Sign in

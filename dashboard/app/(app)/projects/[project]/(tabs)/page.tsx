@@ -13,14 +13,14 @@ export async function generateMetadata({ params }: { params: Promise<{ project: 
 }
 
 export default async function ProjectPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
-  return projectTabPage(params, searchParams, "services", async ({ fleet, project, placement, snapshot, canDeploy }, _query, now) => {
+  await requireSession({ role: "read", project: (await params).project });
+  return projectTabPage(params, searchParams, "services", async ({ fleet, project, placement, snapshot, canDeploy, canEdit }, _query, now) => {
     const id = placement.server.id;
     const [last, file, capabilities, backupTarget] = await Promise.all([
       lastPipelines(fleet, placement, now),
-      canDeploy ? projectDocument(id, placement.project.name) : undefined,
+      canEdit ? projectDocument(id, placement.project.name) : undefined,
       loadCapabilities(id),
-      canDeploy ? knownTarget(id, snapshot.projects) : undefined,
+      canEdit ? knownTarget(id, snapshot.projects) : undefined,
     ]);
     return (
       <ServicesTab

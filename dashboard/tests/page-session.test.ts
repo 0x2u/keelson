@@ -34,7 +34,7 @@ describe("every page behind the sign-in checks the session itself", () => {
     expect(functions.some((f) => f.name !== "generateMetadata")).toBe(true);
     for (const f of functions) {
       if (f.name === "generateMetadata" && readsOnlyParams(f.body)) continue;
-      expect(f.first, `${file}: ${f.name} must start with \`await requireSession()\``).toMatch(/^(const \w+ = )?await requireSession\(/);
+      expect(f.first, `${file}: ${f.name} must start with \`await requireSession()\``).toMatch(/^(const (\w+|\{ [\w: ]+ \}) = )?await requireSession\(/);
     }
   });
 

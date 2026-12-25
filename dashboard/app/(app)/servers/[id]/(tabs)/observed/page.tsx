@@ -19,7 +19,7 @@ import { serverSnapshot } from "@/lib/server-data";
 import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
-  await requireSession();
+  await requireSession({ role: "read" });
   const { id } = await params;
   const { server } = await serverSnapshot(id);
   return entityMetadata("Observed", server.name);
@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * adopting one writes a service from its real state into a project's file, and from then on the file decides what runs.
  */
 export default async function ObservedPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireSession();
+  await requireSession({ role: "read" });
   const { id } = await params;
   const snapshot = await serverSnapshot(id);
   if (!canRunServices(snapshot.server)) redirect(serverHref(id));

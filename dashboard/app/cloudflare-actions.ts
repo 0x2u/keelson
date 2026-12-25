@@ -1,12 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { confirmPassword } from "@/lib/auth/confirm";
 import { listZones, verifyToken } from "@/lib/cloudflare";
 import { CloudflareError } from "@/lib/cloudflare-core";
 import { removeCloudflare, saveCloudflare } from "@/lib/integrations";
-import { clientInfo, requireSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 
 // The Cloudflare token as a connection of the dashboard's scope (`cloudflare/default`, lib/integrations.ts): the DNS records
 // of a route's hosts are written with it, from the dashboard, never from a server.
@@ -40,7 +40,7 @@ export async function connectCloudflareAction(_prev: CloudflareState, form: Form
   }
   if (zones === 0) return { error: "The token is valid but sees no zone: give it Zone → Zone → Read and Zone → DNS → Edit on the domains you use." };
   saveCloudflare(token, { tokenId: info.id, expiresOn: info.expiresOn });
-  audit("cloudflare_connected", `${zones} zone(s)${info.id ? `, token ${info.id}` : ""}`, (await clientInfo()).ip);
+  await record("cloudflare_connected", `${zones} zone(s)${info.id ? `, token ${info.id}` : ""}`);
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -51,7 +51,7 @@ export async function disconnectCloudflareAction(_prev: CloudflareState, form: F
   const rejected = await confirmPassword(form);
   if (rejected) return { error: rejected };
   removeCloudflare();
-  audit("cloudflare_disconnected", undefined, (await clientInfo()).ip);
+  await record("cloudflare_disconnected");
   revalidatePath("/", "layout");
   return { ok: true };
 }

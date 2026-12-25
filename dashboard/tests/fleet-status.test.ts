@@ -11,6 +11,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 let snapshots: ServerSnapshot[] = [];
 vi.mock("@/lib/fleet-cache", () => ({ fleetSnapshots: async () => snapshots }));
+vi.mock("@/lib/session", () => ({ currentAccount: async () => (await import("./fake-account")).account() }));
 
 const { fleetStatus } = await import("@/lib/fleet");
 

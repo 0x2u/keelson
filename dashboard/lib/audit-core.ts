@@ -319,6 +319,19 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   access_logins_dropped: event("Pending sign-ins dropped", "danger", "security", (d) => `Dropped the sign-ins that were under way: ${d}`),
   access_codes_dropped: event("Enrolment codes dropped", "danger", "security", (d) => `Dropped the unused enrolment codes: ${d}`),
 
+  access_links_dropped: event("Password links dropped", "danger", "security", (d) => `Dropped the unused password links: ${d}`),
+
+  account_created: event("Account created", "info", "security", withDetail("Created an account")),
+  account_updated: event("Account changed", "warning", "security", withDetail("Changed an account")),
+  account_disabled: event("Account disabled", "warning", "security", withDetail("Disabled an account and signed it out")),
+  account_enabled: event("Account enabled", "info", "security", withDetail("Enabled an account")),
+  account_deleted: event("Account deleted", "danger", "security", withDetail("Deleted an account")),
+  account_link_created: event("Password link made", "warning", "security", withDetail("Made a link that sets the password of an account")),
+  account_factors_cleared: event("Second factor removed", "danger", "security", withDetail("Removed the second factor of an account")),
+  account_password_set: event("Password set", "warning", "security", "Set a password with a link"),
+  account_link_refused: event("Password link refused", "danger", "security", "Refused a link that does not work"),
+  password_changed: event("Password changed", "warning", "security", "Changed their password"),
+
   // What an operator, or an API token, asked a server for (lib/ops): the agent's audit log says it too when it got through.
   ...operation("deployment_deploy", "Deploy", "deployment", "Deployed", "Could not deploy"),
   ...operation("deployment_rollback", "Rollback", "deployment", "Rolled back", "Could not roll back"),
@@ -412,6 +425,7 @@ const INTEGRATION_EVENT = /^(github_|webhook_|cloudflare_)/;
 /** The settings page where a dashboard event can be looked into; none for what has no page of its own. */
 export function dashboardAuditHref(event: string): string | undefined {
   if (event === "api_denied" || event.startsWith("api_token")) return "/settings/api-tokens";
+  if (event.startsWith("account_")) return "/settings/accounts";
   if (event.startsWith("connection_")) return "/settings/connections";
   if (INTEGRATION_EVENT.test(event)) return "/settings/connections";
   if (event === "dashboard_backup") return "/settings/backup";

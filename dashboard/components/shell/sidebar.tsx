@@ -4,6 +4,7 @@ import { ArrowLeftIcon, ChevronsUpDownIcon, PlusIcon, SearchIcon } from "lucide-
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
+import { useAccess } from "@/components/kit/access";
 import { useFleetHealth, type FleetHealth } from "@/components/kit/live";
 import { SETTINGS_ICONS } from "@/components/settings/icons";
 import { AccountMenu } from "@/components/shell/account";
@@ -19,6 +20,7 @@ import { Kbd } from "@/components/ui/code";
 import { ICONS } from "@/components/ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Tooltip } from "@/components/ui/overlay";
 import { TabLinks, type TabLink } from "@/components/ui/tabs";
+import { reachable } from "@/lib/access-core";
 import { FLEET_TABS, activeFleetTab, activeProjectTab, activeServerTab, projectHref, projectTabs, scopeOf, serverHref, serverTabs, sidebarItems, type ProjectTabId, type Scope, type ServerTabId } from "@/lib/nav-core";
 import { SETTINGS_TABS, activeSettingsTab } from "@/lib/settings-nav-core";
 import type { Tone } from "@/lib/status-core";
@@ -90,7 +92,10 @@ export function Sidebar({ servers, version, update, authenticator, stepUp }: Sid
   const scope = scopeOf(pathname, owner);
   const fleet = activeFleetTab(pathname);
   const inSettings = fleet === "/settings";
-  const pages = inSettings ? settingsLinks(pathname) : scopePages(scope, pathname, health, badges, server);
+  const access = useAccess();
+  const may = (href: string) => reachable(access, href);
+  const settingsHref = may("/settings") ? "/settings" : "/settings/security";
+  const pages = (inSettings ? settingsLinks(pathname) : scopePages(scope, pathname, health, badges, server)).filter((p) => may(p.href));
 
   const machines: Entry[] = servers.map((s) => ({ key: s.id, label: s.name, tone: health.servers[s.id]?.tone ?? "muted", hint: health.servers[s.id]?.label ?? "Status unknown", href: serverHref(s.id) }));
   const projects: Entry[] = health.projects.map((p) => ({ key: p.name, label: p.name, tone: p.tone, hint: p.label, href: projectHref(p.name) }));
@@ -144,28 +149,30 @@ export function Sidebar({ servers, version, update, authenticator, stepUp }: Sid
           {pages.length === 0 ? (
             <div className="space-y-5">
               <ul className="space-y-px">
-                {PAGES.map((t) => (
+                {PAGES.filter((t) => may(t.href)).map((t) => (
                   <li key={t.href}>
                     <PageLink href={t.href} label={t.label} icon={FLEET_ICONS[t.href]} on={fleet === t.href} />
                   </li>
                 ))}
               </ul>
-              <Group title="Projects" href="/projects" on={pathname === "/projects"} add={{ href: "/projects/new", label: "New project" }} items={projects} loading={!health.loaded} empty={health.loaded && projects.length === 0} />
-              <Group title="Servers" href="/servers" on={pathname === "/servers"} add={{ href: "/servers/new", label: "Add server" }} items={machines} empty={machines.length === 0} />
+              <Group title="Projects" href="/projects" on={pathname === "/projects"} add={may("/projects/new") ? { href: "/projects/new", label: "New project" } : undefined} items={projects} loading={!health.loaded} empty={health.loaded && projects.length === 0} />
+              {may("/servers") && (
+                <Group title="Servers" href="/servers" on={pathname === "/servers"} add={may("/servers/new") ? { href: "/servers/new", label: "Add server" } : undefined} items={machines} empty={machines.length === 0} />
+              )}
             </div>
           ) : (
             <>
-              <Link href="/" className={cn(ROW, "text-muted hover:bg-raised hover:text-fg")}>
+              <Link href={may("/") ? "/" : "/projects"} className={cn(ROW, "text-muted hover:bg-raised hover:text-fg")}>
                 <ArrowLeftIcon className="size-4 shrink-0 text-faint" aria-hidden />
-                Overview
+                {may("/") ? "Overview" : "Projects"}
               </Link>
               <div className="mt-2 mb-3">
                 {scope.kind === "project" && !inSettings ? (
-                  <Switcher name={here} icon={<AppTile name={here} size="xs" />} items={projects} current={scope.project} all={{ href: "/projects", label: "All projects" }} add={{ href: "/projects/new", label: "New project" }} />
+                  <Switcher name={here} icon={<AppTile name={here} size="xs" />} items={projects} current={scope.project} all={{ href: "/projects", label: "All projects" }} add={may("/projects/new") ? { href: "/projects/new", label: "New project" } : undefined} />
                 ) : scope.kind === "server" && !inSettings ? (
-                  <Switcher name={here} icon={<ICONS.server className="size-4 text-muted" aria-hidden />} items={machines} current={scope.server} all={{ href: "/servers", label: "All servers" }} add={{ href: "/servers/new", label: "Add server" }} />
+                  <Switcher name={here} icon={<ICONS.server className="size-4 text-muted" aria-hidden />} items={machines} current={scope.server} all={{ href: "/servers", label: "All servers" }} add={may("/servers/new") ? { href: "/servers/new", label: "Add server" } : undefined} />
                 ) : (
-                  <Link href="/settings" className={cn(ROW, "font-medium text-fg hover:bg-raised")}>
+                  <Link href={settingsHref} className={cn(ROW, "font-medium text-fg hover:bg-raised")}>
                     Settings
                   </Link>
                 )}
@@ -176,7 +183,7 @@ export function Sidebar({ servers, version, update, authenticator, stepUp }: Sid
         </nav>
 
         <div className="mt-auto hidden shrink-0 space-y-px border-t pt-2 lg:block">
-          {!inSettings && <PageLink href="/settings" label="Settings" icon={ICONS.settings} on={false} />}
+          {!inSettings && <PageLink href={settingsHref} label="Settings" icon={ICONS.settings} on={false} />}
           <AccountMenu version={version} update={update} openShortcuts={palette.openShortcuts} />
         </div>
       </aside>
@@ -200,7 +207,7 @@ function Dot({ tone, hint }: { tone: Tone; hint: string }) {
 }
 
 /** A list of things (the projects, the servers) under its name, which opens the page of all of them. */
-function Group({ title, href, on, add, items, loading = false, empty }: { title: string; href: string; on: boolean; add: { href: string; label: string }; items: readonly Entry[]; loading?: boolean; empty: boolean }) {
+function Group({ title, href, on, add, items, loading = false, empty }: { title: string; href: string; on: boolean; add?: { href: string; label: string }; items: readonly Entry[]; loading?: boolean; empty: boolean }) {
   const { shown, hidden } = sidebarItems(items, null);
   return (
     <section aria-label={title} className="group/group">
@@ -208,11 +215,13 @@ function Group({ title, href, on, add, items, loading = false, empty }: { title:
         <Link href={href} aria-current={on ? "page" : undefined} className={cn("flex h-7 items-center rounded-md px-2 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset", on ? "bg-raised-strong text-fg" : "text-faint hover:text-fg")}>
           {title}
         </Link>
-        <Tooltip content={add.label} side="right">
-          <Link href={add.href} aria-label={add.label} className="absolute top-0 right-0 flex size-7 items-center justify-center rounded-md text-faint transition-colors outline-none hover:bg-raised hover:text-fg focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset">
-            <PlusIcon className="size-3.5" aria-hidden />
-          </Link>
-        </Tooltip>
+        {add && (
+          <Tooltip content={add.label} side="right">
+            <Link href={add.href} aria-label={add.label} className="absolute top-0 right-0 flex size-7 items-center justify-center rounded-md text-faint transition-colors outline-none hover:bg-raised hover:text-fg focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset">
+              <PlusIcon className="size-3.5" aria-hidden />
+            </Link>
+          </Tooltip>
+        )}
       </div>
       <ul className="space-y-px">
         {loading && shown.length === 0 && [0, 1, 2].map((i) => <li key={i} aria-hidden className="skeleton mx-2 my-2.5 h-3" />)}
@@ -224,7 +233,7 @@ function Group({ title, href, on, add, items, loading = false, empty }: { title:
             </Link>
           </li>
         ))}
-        {empty && (
+        {empty && add && (
           <li>
             <Link href={add.href} className={cn(ROW, "h-7 text-accent-text hover:bg-raised")}>
               {add.label}
@@ -244,7 +253,7 @@ function Group({ title, href, on, add, items, loading = false, empty }: { title:
 }
 
 /** What is open, and the way to another one of the same kind. */
-function Switcher({ name, icon, items, current, all, add }: { name: string; icon: ReactNode; items: readonly Entry[]; current: string; all: { href: string; label: string }; add: { href: string; label: string } }) {
+function Switcher({ name, icon, items, current, all, add }: { name: string; icon: ReactNode; items: readonly Entry[]; current: string; all: { href: string; label: string }; add?: { href: string; label: string } }) {
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -267,9 +276,11 @@ function Switcher({ name, icon, items, current, all, add }: { name: string; icon
         <MenuItem asChild>
           <Link href={all.href}>{all.label}</Link>
         </MenuItem>
-        <MenuItem asChild>
-          <Link href={add.href}>{add.label}</Link>
-        </MenuItem>
+        {add && (
+          <MenuItem asChild>
+            <Link href={add.href}>{add.label}</Link>
+          </MenuItem>
+        )}
       </MenuContent>
     </Menu>
   );
@@ -298,9 +309,10 @@ function ScopePages({ pages, label }: { pages: readonly Page[]; label: string })
 
 /** The pages of the fleet on a narrow screen. */
 function BottomBar({ active }: { active: string | null }) {
+  const access = useAccess();
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 flex border-t bg-canvas pb-[env(safe-area-inset-bottom)] lg:hidden">
-      {FLEET_TABS.map((t) => {
+      {FLEET_TABS.filter((t) => reachable(access, t.href)).map((t) => {
         const Icon = FLEET_ICONS[t.href];
         const on = t.href === active;
         return (

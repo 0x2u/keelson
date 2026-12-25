@@ -17,6 +17,7 @@ import { CopyButton } from "@/components/ui/code";
 import { Callout } from "@/components/ui/feedback";
 import { MetaItem, PageHeader } from "@/components/ui/page";
 import { RelativeTime } from "@/components/ui/time";
+import { ANY_PROJECT, maySee } from "@/lib/accounts-core";
 import { pipelineOf, focusedJob, type Job } from "@/lib/pipeline-core";
 import { loadPipeline } from "@/lib/pipeline-data";
 import { deploymentActions, deploymentFacts, deploymentLayout, pendingExplanation } from "@/lib/deployment-view-core";
@@ -43,14 +44,16 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * of its handoff.
  */
 export default async function DeploymentPage({ params, searchParams }: { params: Params; searchParams: Search }) {
-  await requireSession();
+  const account = await requireSession({ role: "read", project: ANY_PROJECT });
   const { id } = await params;
   const search = await searchParams;
   const hint = first(search.server);
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
   const fleet = await loadFleet();
   const records = await loadPipeline(id, fleet, hint);
-  if (!records) {
+  // An id says nothing of its project: one of a project the account does not have is as unknown as one that does not exist.
+  const about = records?.serving?.deployment.project ?? records?.handoff?.project ?? records?.builder?.deployment.project;
+  if (!records || about === undefined || !maySee(account, about)) {
     if (fleet.unanswered.length > 0)
       return (
         <Card>

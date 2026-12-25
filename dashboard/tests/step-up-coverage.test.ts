@@ -52,6 +52,7 @@ const asksForUnlock = (source: string): boolean => /\bstepUpError\(/.test(source
 
 /** Do not need a session: they are how one starts. */
 const PUBLIC: Record<string, string> = {
+  "welcome/actions.ts:setPasswordAction": "sets the password of the account a one-time link is for: the link is the check, and it is spent with the password",
   "actions.ts:login": "the sign-in form: the password (and the throttle) are the check",
   "actions.ts:verifySecondFactor": "the second step of the sign-in: the pending-login cookie and the code are the check",
   "actions.ts:logout": "ends the caller's own session, whoever holds it",
@@ -90,6 +91,13 @@ const NO_UNLOCK: Record<string, string> = {
   "auth-actions.ts:confirmTotpAction": "finishes the setup that startTotpSetupAction began behind the unlock; proves possession of the new secret",
   "auth-actions.ts:disableTotpAction": "asks for the password again (confirmPassword)",
   "auth-actions.ts:regenerateRecoveryCodesAction": "asks for the password again (confirmPassword)",
+  "auth-actions.ts:changePasswordAction": "asks for the current password again (confirmPassword)",
+  "account-actions.ts:createAccountAction": "asks for the password again (confirmPassword)",
+  "account-actions.ts:updateAccountAction": "asks for the password again (confirmPassword)",
+  "account-actions.ts:setAccountDisabledAction": "takes access away; enabling gives back what an admin had given, to a password or a link already there",
+  "account-actions.ts:deleteAccountAction": "only takes access away",
+  "account-actions.ts:issueLinkAction": "asks for the password again (confirmPassword)",
+  "account-actions.ts:clearFactorsAction": "asks for the password again (confirmPassword)",
   "auth-actions.ts:deletePasskeyAction": "asks for the password again (confirmPassword)",
   "cloudflare-actions.ts:connectCloudflareAction": "asks for the password again (confirmPassword)",
   "cloudflare-actions.ts:disconnectCloudflareAction": "asks for the password again (confirmPassword)",
@@ -164,8 +172,8 @@ describe("every server action either asks for the unlock or is reviewed", () => 
   });
 
   it("starts from a session: everything not public checks one before doing anything", () => {
-    // `change` (lib/config-change.ts) and `prepare` (new-project-actions.ts) check it themselves, first thing.
-    const withoutSession = all.filter((a) => !(a.key in PUBLIC) && !/\b(requireSession|currentSession|agentOf|change|prepare)\(/.test(a.source)).map((a) => a.key);
+    // `change` (lib/config-change.ts) and `prepare` (new-project-actions.ts), `target` (account-actions.ts) check it themselves, first thing.
+    const withoutSession = all.filter((a) => !(a.key in PUBLIC) && !/\b(requireSession|currentSession|agentOf|change|prepare|target)\(/.test(a.source)).map((a) => a.key);
     expect(withoutSession).toEqual([]);
   });
 });

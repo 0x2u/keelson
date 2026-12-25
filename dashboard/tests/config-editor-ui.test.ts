@@ -64,7 +64,7 @@ describe("the project's and the server's file", () => {
     const markup = project({ canEdit: false });
     expect(markup).not.toContain("Save");
     expect(markup).not.toContain("Restore</button>");
-    expect(markup).toContain("Read-only server");
+    expect(markup).toContain("The file can be read here");
     expect(markup).toMatch(/data-gate="read-only"[^>]*>(?:(?!<\/button>).)*Delete project/);
   });
 

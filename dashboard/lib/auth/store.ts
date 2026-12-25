@@ -25,7 +25,7 @@ export interface AuditEntry {
   event: string;
   detail: string | null;
   ip: string | null;
-  /** "token:<name>" for a call made with an API token; null for the operator and for the system. */
+  /** The username of an account, "token:<name>" for a call made with an API token; null for the owner and for the system. */
   actor: string | null;
 }
 
@@ -99,18 +99,20 @@ export function clearLoginFailures(key: string): void {
 /** A password that was right owes a second factor: this many codes may be tried on it, then the password is asked for again. */
 export const PENDING_LOGIN_MAX_ATTEMPTS = 5;
 
-/** Opens a pending login (the cookie of a password that was right names it) and forgets the ones that have run out. */
-export function createPendingLogin(ttlMs: number, now: number = Date.now()): string {
+// Whose factor, code, passkey or session it is is always said: nothing here has an account by default.
+
+/** Opens a pending login of the account whose password was right (the cookie names it) and forgets the ones that have run out. */
+export function createPendingLogin(account: string, ttlMs: number, now: number = Date.now()): string {
   const id = randomBytes(18).toString("base64url");
   db().prepare("DELETE FROM pending_logins WHERE expires_at <= ?").run(now);
-  db().prepare("INSERT INTO pending_logins (id, expires_at) VALUES (?, ?)").run(id, now + ttlMs);
+  db().prepare("INSERT INTO pending_logins (id, account_id, expires_at) VALUES (?, ?, ?)").run(id, account, now + ttlMs);
   return id;
 }
 
-/** Whether the pending login is still there: not expired, not spent, not out of attempts. Reads only (the verify page). */
-export function pendingLoginOpen(id: string, now: number = Date.now()): boolean {
-  const row = db().prepare("SELECT attempts FROM pending_logins WHERE id = ? AND expires_at > ?").get(id, now) as { attempts: number } | undefined;
-  return row !== undefined && row.attempts < PENDING_LOGIN_MAX_ATTEMPTS;
+/** The account of a pending login that is still there: not expired, not spent, not out of attempts; else null. Reads only (the verify page). */
+export function pendingLoginAccount(id: string, now: number = Date.now()): string | null {
+  const row = db().prepare("SELECT account_id, attempts FROM pending_logins WHERE id = ? AND expires_at > ?").get(id, now) as { account_id: string; attempts: number } | undefined;
+  return row !== undefined && row.attempts < PENDING_LOGIN_MAX_ATTEMPTS ? row.account_id : null;
 }
 
 /**
@@ -134,7 +136,8 @@ export function endPendingLogin(id: string): void {
 export const SECOND_FACTOR_CEILING = 30;
 /** How long it waits after the latest wrong one: this slows a guessing run to a couple of tries a minute, and ends with it. */
 export const SECOND_FACTOR_SLOWDOWN_MS = 30 * 1000;
-const SECOND_FACTOR_KEY = "second-factor:all";
+/** Counted for each account: guessing at one does not slow the others. */
+const secondFactorKey = (account: string): string => `second-factor:${account}`;
 
 /**
  * How long, in milliseconds, a second factor must wait before it is looked at (0 when it may be tried now): once the
@@ -142,17 +145,17 @@ const SECOND_FACTOR_KEY = "second-factor:all";
  * `SECOND_FACTOR_SLOWDOWN_MS` after the latest failure. It slows; it does not lock out: the operator's turn comes as soon as the
  * guessing pauses, and a right code is never a failure. Rotating addresses does not get around it: it counts all of them.
  */
-export function secondFactorWaitMs(now: number = Date.now()): number {
+export function secondFactorWaitMs(account: string, now: number = Date.now()): number {
   const row = db()
     .prepare("SELECT COUNT(*) AS n, MAX(at) AS last FROM login_failures WHERE key = ? AND at > ?")
-    .get(SECOND_FACTOR_KEY, now - FAILURE_WINDOW_MS) as { n: number; last: number | null };
+    .get(secondFactorKey(account), now - FAILURE_WINDOW_MS) as { n: number; last: number | null };
   if (row.n < SECOND_FACTOR_CEILING || row.last === null) return 0;
   return Math.max(0, row.last + SECOND_FACTOR_SLOWDOWN_MS - now);
 }
 
-/** A wrong authenticator or recovery code, counted across every address. */
-export function recordSecondFactorFailure(now: number = Date.now()): void {
-  db().prepare("INSERT INTO login_failures (key, at) VALUES (?, ?)").run(SECOND_FACTOR_KEY, now);
+/** A wrong authenticator or recovery code for an account, counted across every address. */
+export function recordSecondFactorFailure(account: string, now: number = Date.now()): void {
+  db().prepare("INSERT INTO login_failures (key, at) VALUES (?, ?)").run(secondFactorKey(account), now);
 }
 
 // ---- TOTP ----------------------------------------------------------------------------------
@@ -163,12 +166,14 @@ interface FactorRow {
   totp_last_step: number;
 }
 
-function factor(): FactorRow {
-  return db().prepare("SELECT totp_secret_enc, totp_confirmed_at, totp_last_step FROM auth_factor WHERE id = 1").get() as unknown as FactorRow;
+const NO_FACTOR: FactorRow = { totp_secret_enc: null, totp_confirmed_at: null, totp_last_step: -1 };
+
+function factor(account: string): FactorRow {
+  return (db().prepare("SELECT totp_secret_enc, totp_confirmed_at, totp_last_step FROM account_factors WHERE account_id = ?").get(account) as unknown as FactorRow | undefined) ?? NO_FACTOR;
 }
 
-export function totpEnabled(): boolean {
-  return factor().totp_confirmed_at !== null;
+export function totpEnabled(account: string): boolean {
+  return factor(account).totp_confirmed_at !== null;
 }
 
 /** Thrown by beginTotpSetup while an authenticator is enabled: replacing its secret is a removal followed by a new setup. */
@@ -183,42 +188,47 @@ export class TotpAlreadyEnabledError extends Error {
  * authenticator is confirmed: restarting would wipe the secret that protects the sign-in (and its confirmation) without the
  * checks that removing it has. Replacing it goes through the removal flow.
  */
-export function beginTotpSetup(): string {
-  if (factor().totp_confirmed_at !== null) throw new TotpAlreadyEnabledError();
+export function beginTotpSetup(account: string): string {
+  if (factor(account).totp_confirmed_at !== null) throw new TotpAlreadyEnabledError();
   const secret = generateSecret();
-  db().prepare("UPDATE auth_factor SET totp_secret_enc = ?, totp_confirmed_at = NULL, totp_last_step = -1 WHERE id = 1").run(encrypt(secret));
+  db()
+    .prepare(
+      `INSERT INTO account_factors (account_id, totp_secret_enc) VALUES (?, ?)
+       ON CONFLICT (account_id) DO UPDATE SET totp_secret_enc = excluded.totp_secret_enc, totp_confirmed_at = NULL, totp_last_step = -1`,
+    )
+    .run(account, encrypt(secret));
   return secret;
 }
 
 /** The secret of an enrolment in progress, to show the QR code again after a reload. */
-export function pendingTotpSecret(): string | null {
-  const f = factor();
+export function pendingTotpSecret(account: string): string | null {
+  const f = factor(account);
   return f.totp_secret_enc && f.totp_confirmed_at === null ? decrypt(f.totp_secret_enc) : null;
 }
 
 /** Confirms enrolment with a first valid code. Returns the recovery codes on the first activation. */
-export function confirmTotp(code: string, now: number = Date.now()): { recoveryCodes: string[] } | null {
-  const f = factor();
+export function confirmTotp(account: string, code: string, now: number = Date.now()): { recoveryCodes: string[] } | null {
+  const f = factor(account);
   if (!f.totp_secret_enc || f.totp_confirmed_at !== null) return null;
   const step = verifyTotp(decrypt(f.totp_secret_enc), code, now);
   if (step === null) return null;
-  db().prepare("UPDATE auth_factor SET totp_confirmed_at = ?, totp_last_step = ? WHERE id = 1").run(now, step);
-  return { recoveryCodes: recoveryCodesLeft() === 0 ? regenerateRecoveryCodes() : [] };
+  db().prepare("UPDATE account_factors SET totp_confirmed_at = ?, totp_last_step = ? WHERE account_id = ?").run(now, step, account);
+  return { recoveryCodes: recoveryCodesLeft(account) === 0 ? regenerateRecoveryCodes(account) : [] };
 }
 
 /** A login code. A code is accepted once: its step is recorded. */
-export function verifyTotpLogin(code: string, now: number = Date.now()): boolean {
-  const f = factor();
+export function verifyTotpLogin(account: string, code: string, now: number = Date.now()): boolean {
+  const f = factor(account);
   if (!f.totp_secret_enc || f.totp_confirmed_at === null) return false;
   const step = verifyTotp(decrypt(f.totp_secret_enc), code, now, f.totp_last_step);
   if (step === null) return false;
   // The comparison in WHERE makes the claim atomic: two concurrent logins cannot both use a step.
-  const claimed = db().prepare("UPDATE auth_factor SET totp_last_step = ? WHERE id = 1 AND totp_last_step < ?").run(step, step);
+  const claimed = db().prepare("UPDATE account_factors SET totp_last_step = ? WHERE account_id = ? AND totp_last_step < ?").run(step, account, step);
   return Number(claimed.changes) === 1;
 }
 
-export function disableTotp(): void {
-  db().prepare("UPDATE auth_factor SET totp_secret_enc = NULL, totp_confirmed_at = NULL, totp_last_step = -1 WHERE id = 1").run();
+export function disableTotp(account: string): void {
+  db().prepare("DELETE FROM account_factors WHERE account_id = ?").run(account);
 }
 
 // ---- Recovery codes -------------------------------------------------------------------------
@@ -227,8 +237,8 @@ function hashRecovery(code: string): string {
   return createHash("sha256").update(code.replace(/[\s-]/g, "").toLowerCase()).digest("hex");
 }
 
-/** Replaces every recovery code. The plain codes are returned once and never stored. */
-export function regenerateRecoveryCodes(now: number = Date.now()): string[] {
+/** Replaces every recovery code of the account. The plain codes are returned once and never stored. */
+export function regenerateRecoveryCodes(account: string, now: number = Date.now()): string[] {
   const codes = Array.from({ length: RECOVERY_CODES }, () => {
     const raw = base32Encode(randomBytes(7)).slice(0, 10).toLowerCase();
     return `${raw.slice(0, 5)}-${raw.slice(5)}`;
@@ -236,9 +246,9 @@ export function regenerateRecoveryCodes(now: number = Date.now()): string[] {
   const conn = db();
   conn.exec("BEGIN");
   try {
-    conn.exec("DELETE FROM recovery_codes");
-    const insert = conn.prepare("INSERT INTO recovery_codes (hash, created_at) VALUES (?, ?)");
-    for (const c of codes) insert.run(hashRecovery(c), now);
+    conn.prepare("DELETE FROM recovery_codes WHERE account_id = ?").run(account);
+    const insert = conn.prepare("INSERT INTO recovery_codes (account_id, hash, created_at) VALUES (?, ?, ?)");
+    for (const c of codes) insert.run(account, hashRecovery(c), now);
     conn.exec("COMMIT");
   } catch (err) {
     conn.exec("ROLLBACK");
@@ -248,19 +258,20 @@ export function regenerateRecoveryCodes(now: number = Date.now()): string[] {
 }
 
 /** Spends a recovery code. True once per code. */
-export function spendRecoveryCode(code: string, now: number = Date.now()): boolean {
-  const spent = db().prepare("UPDATE recovery_codes SET used_at = ? WHERE hash = ? AND used_at IS NULL").run(now, hashRecovery(code));
+export function spendRecoveryCode(account: string, code: string, now: number = Date.now()): boolean {
+  const spent = db().prepare("UPDATE recovery_codes SET used_at = ? WHERE account_id = ? AND hash = ? AND used_at IS NULL").run(now, account, hashRecovery(code));
   return Number(spent.changes) === 1;
 }
 
-export function recoveryCodesLeft(): number {
-  return (db().prepare("SELECT COUNT(*) AS n FROM recovery_codes WHERE used_at IS NULL").get() as { n: number }).n;
+export function recoveryCodesLeft(account: string): number {
+  return (db().prepare("SELECT COUNT(*) AS n FROM recovery_codes WHERE account_id = ? AND used_at IS NULL").get(account) as { n: number }).n;
 }
 
 // ---- Passkeys -------------------------------------------------------------------------------
 
 export interface PasskeyRecord {
   id: string;
+  accountId: string;
   publicKey: Uint8Array<ArrayBuffer>;
   counter: number;
   transports: string[];
@@ -271,6 +282,7 @@ export interface PasskeyRecord {
 
 interface PasskeyRow {
   id: string;
+  account_id: string;
   public_key: Uint8Array;
   counter: number;
   transports: string | null;
@@ -282,6 +294,7 @@ interface PasskeyRow {
 function toPasskey(r: PasskeyRow): PasskeyRecord {
   return {
     id: r.id,
+    accountId: r.account_id,
     publicKey: new Uint8Array(r.public_key),
     counter: r.counter,
     transports: r.transports ? r.transports.split(",") : [],
@@ -291,8 +304,13 @@ function toPasskey(r: PasskeyRow): PasskeyRecord {
   };
 }
 
-export function listPasskeys(): PasskeyRecord[] {
-  return (db().prepare("SELECT * FROM passkeys ORDER BY created_at").all() as unknown as PasskeyRow[]).map(toPasskey);
+/** Whether anyone can sign in with a passkey: what the sign-in page asks before it knows who is there. */
+export function anyPasskey(): boolean {
+  return db().prepare("SELECT 1 FROM passkeys LIMIT 1").get() !== undefined;
+}
+
+export function listPasskeys(account: string): PasskeyRecord[] {
+  return (db().prepare("SELECT * FROM passkeys WHERE account_id = ? ORDER BY created_at").all(account) as unknown as PasskeyRow[]).map(toPasskey);
 }
 
 export function getPasskey(id: string): PasskeyRecord | null {
@@ -300,33 +318,35 @@ export function getPasskey(id: string): PasskeyRecord | null {
   return row ? toPasskey(row) : null;
 }
 
-export function addPasskey(p: { id: string; publicKey: Uint8Array; counter: number; transports: string[]; name: string }, now: number = Date.now()): void {
+export function addPasskey(account: string, p: { id: string; publicKey: Uint8Array; counter: number; transports: string[]; name: string }, now: number = Date.now()): void {
   db()
-    .prepare("INSERT INTO passkeys (id, public_key, counter, transports, name, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(p.id, p.publicKey, p.counter, p.transports.join(","), p.name, now);
+    .prepare("INSERT INTO passkeys (id, account_id, public_key, counter, transports, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(p.id, account, p.publicKey, p.counter, p.transports.join(","), p.name, now);
 }
 
 export function touchPasskey(id: string, counter: number, now: number = Date.now()): void {
   db().prepare("UPDATE passkeys SET counter = ?, last_used_at = ? WHERE id = ?").run(counter, now, id);
 }
 
-export function deletePasskey(id: string): boolean {
-  return Number(db().prepare("DELETE FROM passkeys WHERE id = ?").run(id).changes) > 0;
+/** Removes a passkey of the account; false for one it does not have. */
+export function deletePasskey(account: string, id: string): boolean {
+  return Number(db().prepare("DELETE FROM passkeys WHERE id = ? AND account_id = ?").run(id, account).changes) > 0;
 }
 
 // ---- Second factor policy ------------------------------------------------------------------
 
-/** Whether a password alone is enough to sign in. */
-export function secondFactorEnrolled(): boolean {
-  return totpEnabled() || listPasskeys().length > 0;
+/** Whether the account's password alone is not enough to sign in. */
+export function secondFactorEnrolled(account: string): boolean {
+  return totpEnabled(account) || listPasskeys(account).length > 0;
 }
 
 // ---- Sessions -------------------------------------------------------------------------------
 
-export type LoginMethod = "password" | "password+totp" | "password+recovery" | "passkey";
+export type LoginMethod = "password" | "password+totp" | "password+recovery" | "passkey" | "sso";
 
 export interface SessionRecord {
   id: string;
+  accountId: string;
   createdAt: number;
   lastSeenAt: number;
   expiresAt: number;
@@ -339,6 +359,7 @@ export interface SessionRecord {
 
 interface SessionRow {
   id: string;
+  account_id: string;
   created_at: number;
   last_seen_at: number;
   expires_at: number;
@@ -351,6 +372,7 @@ interface SessionRow {
 function toSession(r: SessionRow): SessionRecord {
   return {
     id: r.id,
+    accountId: r.account_id,
     createdAt: r.created_at,
     lastSeenAt: r.last_seen_at,
     expiresAt: r.expires_at,
@@ -362,22 +384,26 @@ function toSession(r: SessionRow): SessionRecord {
 }
 
 export function createSessionRecord(
-  meta: { ip?: string; userAgent?: string; method: LoginMethod },
+  meta: { account: string; ip?: string; userAgent?: string; method: LoginMethod },
   now: number = Date.now(),
 ): SessionRecord {
   const id = randomUUID();
   const expiresAt = now + SESSION_MAX_MS;
   db()
-    .prepare("INSERT INTO sessions (id, created_at, last_seen_at, expires_at, ip, user_agent, method) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(id, now, now, expiresAt, meta.ip ?? null, meta.userAgent?.slice(0, 300) ?? null, meta.method);
+    .prepare("INSERT INTO sessions (id, account_id, created_at, last_seen_at, expires_at, ip, user_agent, method) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, meta.account, now, now, expiresAt, meta.ip ?? null, meta.userAgent?.slice(0, 300) ?? null, meta.method);
   // Old rows are cleaned here, as sessions are created rarely.
   db().prepare("DELETE FROM sessions WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)").run(now - 7 * 86_400_000, now - 7 * 86_400_000);
-  return { id, createdAt: now, lastSeenAt: now, expiresAt, ip: meta.ip ?? null, userAgent: meta.userAgent ?? null, method: meta.method, elevatedUntil: null };
+  return { id, accountId: meta.account, createdAt: now, lastSeenAt: now, expiresAt, ip: meta.ip ?? null, userAgent: meta.userAgent ?? null, method: meta.method, elevatedUntil: null };
 }
 
-/** The session if it is still valid: not revoked, not past its lifetime, not idle for too long. */
+const SESSION_COLUMNS = "id, account_id, created_at, last_seen_at, expires_at, ip, user_agent, method, elevated_until";
+/** Not revoked, and of an account that may still be used. */
+const STANDS = "revoked_at IS NULL AND account_id IN (SELECT id FROM accounts WHERE disabled_at IS NULL)";
+
+/** The session if it is still valid: not revoked, not past its lifetime, not idle for too long, of an account that is not disabled. */
 export function liveSession(id: string, now: number = Date.now()): SessionRecord | null {
-  const row = db().prepare("SELECT id, created_at, last_seen_at, expires_at, ip, user_agent, method, elevated_until FROM sessions WHERE id = ? AND revoked_at IS NULL").get(id) as
+  const row = db().prepare(`SELECT ${SESSION_COLUMNS} FROM sessions WHERE id = ? AND ${STANDS}`).get(id) as
     | SessionRow
     | undefined;
   if (!row) return null;
@@ -389,13 +415,14 @@ export function liveSession(id: string, now: number = Date.now()): SessionRecord
   return toSession(row);
 }
 
-export function listLiveSessions(now: number = Date.now()): SessionRecord[] {
+/** The live sessions of an account, the latest used first. */
+export function listLiveSessions(account: string, now: number = Date.now()): SessionRecord[] {
   return (
     db()
       .prepare(
-        "SELECT id, created_at, last_seen_at, expires_at, ip, user_agent, method, elevated_until FROM sessions WHERE revoked_at IS NULL AND expires_at > ? AND last_seen_at > ? ORDER BY last_seen_at DESC",
+        `SELECT ${SESSION_COLUMNS} FROM sessions WHERE account_id = ? AND ${STANDS} AND expires_at > ? AND last_seen_at > ? ORDER BY last_seen_at DESC`,
       )
-      .all(now, now - SESSION_IDLE_MS) as unknown as SessionRow[]
+      .all(account, now, now - SESSION_IDLE_MS) as unknown as SessionRow[]
   ).map(toSession);
 }
 
@@ -403,9 +430,14 @@ export function revokeSession(id: string, now: number = Date.now()): boolean {
   return Number(db().prepare("UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(now, id).changes) > 0;
 }
 
-/** False once a session was revoked. Unlike liveSession, it does not count as activity: an open stream must not keep a session alive. */
+/** Revokes a session of the account; false for one that is not its own. */
+export function revokeOwnSession(account: string, id: string, now: number = Date.now()): boolean {
+  return Number(db().prepare("UPDATE sessions SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL").run(now, id, account).changes) > 0;
+}
+
+/** False once a session was revoked or its account disabled. Unlike liveSession, it does not count as activity: an open stream must not keep a session alive. */
 export function sessionStands(id: string): boolean {
-  return db().prepare("SELECT 1 FROM sessions WHERE id = ? AND revoked_at IS NULL").get(id) !== undefined;
+  return db().prepare(`SELECT 1 FROM sessions WHERE id = ? AND ${STANDS}`).get(id) !== undefined;
 }
 
 /** How long a fresh password + second factor lets a session change configuration, secrets and servers. */
@@ -416,7 +448,7 @@ export function elevateSession(id: string, now: number = Date.now()): boolean {
   return Number(db().prepare("UPDATE sessions SET elevated_until = ? WHERE id = ? AND revoked_at IS NULL").run(now + STEP_UP_MS, id).changes) > 0;
 }
 
-/** Signs out everywhere, optionally keeping the session the operator is using. */
-export function revokeOtherSessions(keepId: string | null, now: number = Date.now()): number {
-  return Number(db().prepare("UPDATE sessions SET revoked_at = ? WHERE revoked_at IS NULL AND id IS NOT ?").run(now, keepId).changes);
+/** Signs an account out everywhere, optionally keeping the session it is using. */
+export function revokeOtherSessions(account: string, keepId: string | null, now: number = Date.now()): number {
+  return Number(db().prepare("UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL AND id IS NOT ?").run(now, account, keepId).changes);
 }

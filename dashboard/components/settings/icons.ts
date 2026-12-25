@@ -1,4 +1,4 @@
-import { BlocksIcon, DatabaseBackupIcon, GlobeIcon, LayoutGridIcon, ListChecksIcon, PaletteIcon, TimerResetIcon, type LucideIcon } from "lucide-react";
+import { BlocksIcon, DatabaseBackupIcon, GlobeIcon, LayoutGridIcon, ListChecksIcon, PaletteIcon, TimerResetIcon, UsersIcon, type LucideIcon } from "lucide-react";
 import { ICONS } from "@/components/ui/icons";
 import type { SettingsTabId } from "@/lib/settings-nav-core";
 
@@ -7,6 +7,7 @@ export const SETTINGS_ICONS: Record<SettingsTabId, LucideIcon> = {
   overview: LayoutGridIcon,
   appearance: PaletteIcon,
   security: ICONS.security,
+  accounts: UsersIcon,
   "api-tokens": ICONS.secret,
   connections: ICONS.connection,
   integrations: BlocksIcon,

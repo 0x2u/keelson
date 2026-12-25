@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 /** What a service takes and what its visitors get: its container live, then the traffic of its hosts over a range. */
 export default async function ServiceMetricsPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
+  await requireSession({ role: "read", project: (await params).project });
   return servicePage(params, searchParams, "metrics", async (ctx) => {
     const { query, serverId, view, ref } = ctx;
     if (!hasMetrics(view)) notFound();

@@ -42,7 +42,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * container's name.
  */
 export default async function ContainerPage({ params }: { params: Params }) {
-  await requireSession();
+  await requireSession({ role: "read" });
   const { id, name: raw } = await params;
   const name = decodeURIComponent(raw);
   const server = loadServer(id);
@@ -125,7 +125,7 @@ export default async function ContainerPage({ params }: { params: Params }) {
               </Link>{" "}
               in {s.env}
             </MetaItem>
-            {!snapshot.server.canDeploy && <Badge tone="muted">Read-only server</Badge>}
+            {!snapshot.server.canDeploy && <Badge tone="muted">Read-only</Badge>}
           </>
         }
         actions={keeps ? <ContainerControls serverId={id} service={s} canDeploy={snapshot.server.canDeploy} /> : undefined}

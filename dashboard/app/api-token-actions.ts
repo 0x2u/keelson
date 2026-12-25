@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createApiToken, DuplicateTokenNameError, revokeApiToken } from "@/lib/api-tokens";
 import { validateNewToken, type ApiScope } from "@/lib/api-tokens-core";
 import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { confirmPassword } from "@/lib/auth/confirm";
 import { listServers } from "@/lib/servers";
 import { clientInfo, requireSession } from "@/lib/session";
@@ -63,10 +64,12 @@ export async function createApiTokenAction(_prev: ApiTokenState, form: FormData)
     throw err;
   }
   const { record, token } = made;
+  const { ip, actor } = await clientInfo();
   audit(
     "api_token_created",
     `${record.name} (${record.prefix}…): ${record.scope}, ${record.servers === null ? "all servers" : `${record.servers.length} server(s)`}, ${record.projects === null ? "all projects" : `only ${record.projects.join(", ")}`}, expires ${new Date(record.expiresAt).toISOString().slice(0, 10)}`,
-    (await clientInfo()).ip,
+    ip,
+    actor,
   );
   revalidatePath("/settings/api-tokens");
   return { created: { token, name: record.name, scope: record.scope, servers: record.servers, projects: record.projects, expiresAt: record.expiresAt } };
@@ -76,6 +79,6 @@ export async function createApiTokenAction(_prev: ApiTokenState, form: FormData)
 export async function revokeApiTokenAction(id: string): Promise<void> {
   await requireSession();
   const revoked = revokeApiToken(id);
-  if (revoked) audit("api_token_revoked", `${revoked.name} (${revoked.prefix}…)`, (await clientInfo()).ip);
+  if (revoked) await record("api_token_revoked", `${revoked.name} (${revoked.prefix}…)`);
   revalidatePath("/settings/api-tokens");
 }

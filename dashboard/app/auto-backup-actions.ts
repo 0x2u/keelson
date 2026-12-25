@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { backupPlan, backUpNow, setBackupPlan } from "@/lib/auto-backup";
 import { EVERY, KEEP } from "@/lib/auto-backup-core";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
@@ -26,7 +26,7 @@ export async function setAutoBackupAction(serverId: string | null, every: string
   const locked = await stepUpError(stepUp.dashboardCopy(), "the automatic copies of the dashboard's database");
   if (locked) return refusal(locked);
   setBackupPlan(server?.id ?? null, Number(every), Number(keep));
-  audit("dashboard_backup_plan", server ? `on ${server.name}, every ${every} h` : "off");
+  await record("dashboard_backup_plan", server ? `on ${server.name}, every ${every} h` : "off");
   if (server) await backUpNow();
   return outcome();
 }

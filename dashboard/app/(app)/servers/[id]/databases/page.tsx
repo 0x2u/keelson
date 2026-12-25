@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /** The databases of one server (the services of kind database of its projects), the ones whose backup needs a look first. */
 export default async function ServerDatabasesPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireSession();
+  await requireSession({ role: "read" });
   const { id } = await params;
   const server = loadServer(id);
   const snapshot = await serverSnapshot(id);

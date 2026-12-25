@@ -9,7 +9,7 @@ import { MIN, NOW, project, service, snapshot } from "./fixtures";
 
 const dir = mkdtempSync(path.join(tmpdir(), "keelson-inbox-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const store = () => sqliteInboxStore(openDatabase(path.join(dir, `${Math.random()}.db`)));
+const store = () => sqliteInboxStore("owner", openDatabase(path.join(dir, `${Math.random()}.db`)));
 const down = snapshot({ projects: [project({ services: [service({ state: "down", state_reason: "exited" })] })] });
 const watched = new Set(["s1"]);
 

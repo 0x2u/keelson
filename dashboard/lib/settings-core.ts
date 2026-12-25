@@ -16,7 +16,7 @@ export interface SettingsStatus {
 }
 
 export interface SettingsCard {
-  id: "security" | "backup" | "api-tokens" | "github" | "cloudflare" | "status-pages" | "retention" | "capabilities";
+  id: "security" | "accounts" | "backup" | "api-tokens" | "github" | "cloudflare" | "status-pages" | "retention" | "capabilities";
   title: string;
   href: string;
   description: string;
@@ -24,6 +24,8 @@ export interface SettingsCard {
 }
 
 export interface SettingsInput {
+  /** The accounts that can sign in. */
+  accounts: { admin: boolean; secondFactor: boolean }[];
   totp: boolean;
   passkeys: number;
   tokens: TokenStatus[];
@@ -57,6 +59,14 @@ export function backupStatus(item: ReadinessItem, now: number): SettingsStatus {
   if (item.since === undefined) return { tone: "warning", label: "No copy yet" };
   const age = `Last copy made ${spanText(now - Date.parse(item.since))} ago`;
   return item.state === "ok" ? { tone: "success", label: age } : { tone: "warning", label: `${age}: it is out of date` };
+}
+
+/** How many people sign in, and whether an admin among them has the password alone. */
+export function accountsStatus(accounts: SettingsInput["accounts"]): SettingsStatus {
+  if (accounts.length <= 1) return { tone: "muted", label: "Only the owner's account" };
+  const bare = accounts.filter((a) => a.admin && !a.secondFactor).length;
+  if (bare > 0) return { tone: "warning", label: `${plural(accounts.length, "account")}: ${bare === 1 ? "an admin has" : `${bare} admins have`} no second factor` };
+  return { tone: "success", label: plural(accounts.length, "account") };
 }
 
 export function tokensStatus(tokens: TokenStatus[]): SettingsStatus {
@@ -100,6 +110,13 @@ export function settingsCards(input: SettingsInput): SettingsCard[] {
       href: "/settings/security",
       description: "Second factor, passkeys, recovery codes, signed-in sessions and the sign-in audit log.",
       status: securityStatus(input.totp, input.passkeys),
+    },
+    {
+      id: "accounts",
+      title: "Accounts",
+      href: "/settings/accounts",
+      description: "Who signs in here: a role for each person, and the projects they are held to.",
+      status: accountsStatus(input.accounts),
     },
     {
       id: "backup",

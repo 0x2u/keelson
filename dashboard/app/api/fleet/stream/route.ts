@@ -1,6 +1,8 @@
+import { ANY_PROJECT } from "@/lib/accounts-core";
 import { SSE_KEEP_ALIVE, sseFrame } from "@/lib/fleet-cache-core";
-import { subscribeFleet } from "@/lib/fleet-cache";
-import { hasSession, sessionSignal } from "@/lib/session";
+import { peekSnapshots, subscribeFleet } from "@/lib/fleet-cache";
+import { sessionAccount, sessionSignal } from "@/lib/session";
+import { visibleFleet } from "@/lib/visible-core";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +14,8 @@ const KEEP_ALIVE_MS = 15_000;
  * reconnects takes as "everything may have changed". The agents' own streams stay on the server (lib/fleet-cache).
  */
 export async function GET(request: Request) {
-  if (!(await hasSession())) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const account = await sessionAccount({ role: "read", project: ANY_PROJECT });
+  if (!account) return Response.json({ error: "unauthorized" }, { status: 401 });
 
   const signal = await sessionSignal(request.signal);
   const encoder = new TextEncoder();
@@ -26,7 +29,11 @@ export async function GET(request: Request) {
           stop(); // the browser is gone and the stream is closed
         }
       };
-      const unsubscribe = subscribeFleet((change) => send(sseFrame("change", change)));
+      const unsubscribe = subscribeFleet((change) => {
+        // An account held to some projects hears of the servers that hold them.
+        if (account.projects !== null && visibleFleet(account, peekSnapshots()).every((s) => s.server.id !== change.serverId)) return;
+        send(sseFrame("change", change));
+      });
       const keepAlive = setInterval(() => send(SSE_KEEP_ALIVE), KEEP_ALIVE_MS);
       let stopped = false;
       stop = () => {

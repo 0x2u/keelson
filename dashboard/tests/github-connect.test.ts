@@ -17,6 +17,7 @@ vi.mock("@/lib/session", () => ({
   currentSession: async () => session,
   hasSession: async () => session !== null,
   clientInfo: async () => ({ ip: "198.51.100.4" }),
+  currentAccount: async () => (await import("./fake-account")).account(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/step-up", async () => (await import("./fake-step-up")).fakeStepUp);

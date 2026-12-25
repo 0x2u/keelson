@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { serviceAction } from "@/app/service-actions";
+import { useCan } from "@/components/kit/access";
 import { ActionError, ConfirmDialog, DisabledWithReason, toastActionError, useOpAction } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
 import { ICONS } from "@/components/ui/icons";
@@ -24,7 +25,8 @@ function useContainerMoves(serverId: string, service: ServiceView, canDeploy: bo
   const [confirming, setConfirming] = useState<Movement | null>(null);
   const op = useOpAction();
   const offered: string[] = service.state === "stopped" ? ["start"] : ["restart", "stop"];
-  const moves = serviceActions(service, { canDeploy, otherEnvironments: [] })
+  const allowed = useCan("deploy");
+  const moves = (allowed ? serviceActions(service, { canDeploy, otherEnvironments: [] }) : [])
     .filter((a): a is ServiceAction & { id: Movement } => offered.includes(a.id))
     .sort((a, b) => offered.indexOf(a.id) - offered.indexOf(b.id));
 
@@ -128,7 +130,7 @@ export function ContainerMenu({ serverId, service, canDeploy, logsHref, metricsH
               <ICONS.activity /> Metrics
             </Link>
           </MenuItem>
-          <MenuSeparator />
+          {moves.length > 0 && <MenuSeparator />}
           {moves.map((a) => {
             const Icon = ICON[a.id];
             return (

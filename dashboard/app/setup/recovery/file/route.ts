@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { markRecoveryDownloaded, recoveryStepOf } from "@/lib/auth/setup";
 import { dataDir } from "@/lib/db";
 import { generatedMasterKeyHex, keySource } from "@/lib/env";
-import { clientInfo, currentSession } from "@/lib/session";
+import { currentSession } from "@/lib/session";
 import { RECOVERY_FILE_NAME, recoveryFileText } from "@/lib/setup-core";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export async function POST() {
   if (!recoveryStepOf(session.id) || keySource() !== "file") return NextResponse.json({ error: "There is no recovery file to download." }, { status: 404 });
   const body = recoveryFileText(generatedMasterKeyHex(), dataDir(), new Date());
   markRecoveryDownloaded(session.id);
-  audit("recovery_file_downloaded", undefined, (await clientInfo()).ip);
+  await record("recovery_file_downloaded");
   return new Response(body, {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",

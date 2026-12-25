@@ -1,6 +1,7 @@
 import { PlusIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Allowed } from "@/components/kit/access";
 import { ServerStatusBadge } from "@/components/kit/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -135,11 +136,13 @@ export function ServersList({ rows }: { rows: ServerRow[] }) {
         title="No servers yet"
         description="Run one command on a server: its Keelson agent installs itself and connects out to this dashboard."
         actions={
-          <Button variant="primary" asChild>
-            <Link href="/servers/new">
-              <PlusIcon /> Add server
-            </Link>
-          </Button>
+          <Allowed role="admin">
+            <Button variant="primary" asChild>
+              <Link href="/servers/new">
+                <PlusIcon /> Add server
+              </Link>
+            </Button>
+          </Allowed>
         }
       />
     );

@@ -2,6 +2,7 @@ import "server-only";
 import { audit, clearLoginFailures, elevateSession, isLoginBlocked, recordLoginFailure, recordSecondFactorFailure, recoveryCodesLeft, secondFactorWaitMs, spendRecoveryCode, totpEnabled, verifyTotpLogin } from "@/lib/auth/store";
 import { stepUpEnabled } from "@/lib/env";
 import { confirmPassword } from "@/lib/auth/confirm";
+import { record } from "@/lib/auth/record";
 import { clientInfo, currentSession } from "@/lib/session";
 import { STEP_UP_MESSAGE, type StepUp } from "@/lib/step-up-core";
 
@@ -15,7 +16,7 @@ export async function stepUpError(verdict: StepUp, what: string): Promise<string
   const session = await currentSession();
   if (!session) return "Your session has ended. Sign in again.";
   if (session.elevatedUntil !== null && session.elevatedUntil > Date.now()) return null;
-  audit("step_up_required", what, (await clientInfo()).ip);
+  await record("step_up_required", what);
   return `${verdict.reason} ${STEP_UP_MESSAGE}`;
 }
 
@@ -33,32 +34,32 @@ export interface UnlockResult {
 export async function unlock(form: FormData): Promise<UnlockResult> {
   const session = await currentSession();
   if (!session) return { error: "Your session has ended. Sign in again." };
-  const { ip } = await clientInfo();
+  const { ip, actor } = await clientInfo();
   if (isLoginBlocked(ip)) return { error: "Too many failed attempts. Try again in a few minutes." };
 
   const wrongPassword = await confirmPassword(form);
   if (wrongPassword) return { error: wrongPassword };
 
-  if (totpEnabled()) {
+  if (totpEnabled(session.accountId)) {
     // Checked after the password (which awaits) and right before the code is looked at, as the sign-in does: see verifySecondFactor.
-    const wait = secondFactorWaitMs();
+    const wait = secondFactorWaitMs(session.accountId);
     if (wait > 0) return { error: `Too many wrong codes were entered. Try again in ${Math.ceil(wait / 1000)} seconds.` };
     const raw = form.get("code");
     const code = typeof raw === "string" ? raw.trim() : "";
     const digits = code.replace(/\s/g, "");
-    const ok = /^\d{6}$/.test(digits) ? verifyTotpLogin(digits) : code !== "" && spendRecoveryCode(code);
+    const ok = /^\d{6}$/.test(digits) ? verifyTotpLogin(session.accountId, digits) : code !== "" && spendRecoveryCode(session.accountId, code);
     if (!ok) {
       recordLoginFailure(ip);
-      recordSecondFactorFailure();
-      audit("step_up_failed", "second factor", ip);
+      recordSecondFactorFailure(session.accountId);
+      audit("step_up_failed", "second factor", ip, actor);
       return { error: "That code is not valid." };
     }
-    if (!/^\d{6}$/.test(digits)) audit("recovery_code_used", `${recoveryCodesLeft()} left`, ip);
+    if (!/^\d{6}$/.test(digits)) audit("recovery_code_used", `${recoveryCodesLeft(session.accountId)} left`, ip, actor);
   }
   clearLoginFailures(ip);
   const now = Date.now();
   if (!elevateSession(session.id, now)) return { error: "Your session has ended. Sign in again." };
-  audit("step_up_granted", session.method, ip);
+  audit("step_up_granted", session.method, ip, actor);
   return { until: now + 10 * 60 * 1000 };
 }
 

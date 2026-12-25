@@ -1,6 +1,7 @@
 import { ArrowUpCircleIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Allowed } from "@/components/kit/access";
 import { LiveRefresh } from "@/components/kit/live";
 import { ServerStatusBadge } from "@/components/kit/status";
 import { AppTile } from "@/components/ui/app-tile";
@@ -56,10 +57,12 @@ export async function ServerHeader({ serverId, actions }: { serverId: string; ac
             {!machine && info?.read_only && <MetaItem>Read-only</MetaItem>}
             {update === "newer" && <Badge tone="warning">Newer than this dashboard</Badge>}
             {offersUpdate(update) && (
-              <Link href={`${serverHref(serverId)}/update`} className="inline-flex items-center gap-1 rounded-sm font-medium text-accent-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent">
-                <ArrowUpCircleIcon className="size-3.5 text-accent-text!" aria-hidden />
-                Update available
-              </Link>
+              <Allowed role="admin">
+                <Link href={`${serverHref(serverId)}/update`} className="inline-flex items-center gap-1 rounded-sm font-medium text-accent-text outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent">
+                  <ArrowUpCircleIcon className="size-3.5 text-accent-text!" aria-hidden />
+                  Update available
+                </Link>
+              </Allowed>
             )}
           </>
         }

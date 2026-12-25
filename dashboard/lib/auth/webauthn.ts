@@ -10,13 +10,16 @@ import {
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import { cookies } from "next/headers";
+import { activeAccount } from "@/lib/accounts";
+import { OWNER, type Account } from "@/lib/accounts-core";
 import { addPasskey, getPasskey, listPasskeys, touchPasskey } from "@/lib/auth/store";
 import { publicUrl, secureCookies } from "@/lib/env";
 import { signToken, verifyToken } from "@/lib/session-token";
 
 const CHALLENGE_COOKIE = "keelson_challenge";
 const CHALLENGE_SECONDS = 5 * 60;
-const USER_ID = new TextEncoder().encode("keelson-operator");
+/** What an authenticator files a passkey under: it keeps one per site and user, so each account needs its own. */
+const userHandle = (account: Account) => new TextEncoder().encode(account.id === OWNER ? "keelson-operator" : `keelson-${account.id}`);
 
 type Flow = "register" | "login";
 
@@ -34,8 +37,8 @@ function relyingParty(): { rpID: string; origin: string } {
 }
 
 /** The challenge travels in a short-lived signed cookie, so the server keeps no state between the two steps. */
-async function rememberChallenge(flow: Flow, challenge: string): Promise<void> {
-  (await cookies()).set(CHALLENGE_COOKIE, await signToken("webauthn", { flow, challenge }, CHALLENGE_SECONDS), {
+async function rememberChallenge(flow: Flow, challenge: string, account?: string): Promise<void> {
+  (await cookies()).set(CHALLENGE_COOKIE, await signToken("webauthn", { flow, challenge, ...(account ? { account } : {}) }, CHALLENGE_SECONDS), {
     httpOnly: true,
     sameSite: "strict",
     secure: secureCookies(),
@@ -44,33 +47,34 @@ async function rememberChallenge(flow: Flow, challenge: string): Promise<void> {
   });
 }
 
-/** The pending challenge for this flow, consumed: it can be answered once. */
-async function takeChallenge(flow: Flow): Promise<string | null> {
+/** The pending challenge for this flow (and, to register, for this account), consumed: it can be answered once. */
+async function takeChallenge(flow: Flow, account?: string): Promise<string | null> {
   const jar = await cookies();
   const payload = await verifyToken("webauthn", jar.get(CHALLENGE_COOKIE)?.value);
   jar.delete(CHALLENGE_COOKIE);
-  if (!payload || payload.flow !== flow || typeof payload.challenge !== "string") return null;
+  if (!payload || payload.flow !== flow || payload.account !== account || typeof payload.challenge !== "string") return null;
   return payload.challenge;
 }
 
-export async function registrationOptions(): Promise<PublicKeyCredentialCreationOptionsJSON> {
+export async function registrationOptions(account: Account): Promise<PublicKeyCredentialCreationOptionsJSON> {
   const { rpID } = relyingParty();
   const options = await generateRegistrationOptions({
     rpName: "Keelson",
     rpID,
-    userName: "operator",
-    userID: USER_ID,
+    userName: account.id === OWNER ? "operator" : account.login,
+    userDisplayName: account.name,
+    userID: userHandle(account),
     attestationType: "none",
-    excludeCredentials: listPasskeys().map((p) => ({ id: p.id, transports: p.transports })),
+    excludeCredentials: listPasskeys(account.id).map((p) => ({ id: p.id, transports: p.transports })),
     authenticatorSelection: { residentKey: "required", userVerification: "required" },
   });
-  await rememberChallenge("register", options.challenge);
+  await rememberChallenge("register", options.challenge, account.id);
   return options;
 }
 
 /** Verifies the browser's answer and stores the passkey. False when it does not check out. */
-export async function finishRegistration(response: RegistrationResponseJSON, name: string): Promise<boolean> {
-  const expectedChallenge = await takeChallenge("register");
+export async function finishRegistration(account: Account, response: RegistrationResponseJSON, name: string): Promise<boolean> {
+  const expectedChallenge = await takeChallenge("register", account.id);
   if (!expectedChallenge) return false;
   const { rpID, origin } = relyingParty();
   try {
@@ -83,7 +87,7 @@ export async function finishRegistration(response: RegistrationResponseJSON, nam
     });
     if (!result.verified) return false;
     const { credential } = result.registrationInfo;
-    addPasskey({
+    addPasskey(account.id, {
       id: credential.id,
       publicKey: credential.publicKey,
       counter: credential.counter,
@@ -104,12 +108,13 @@ export async function authenticationOptions(): Promise<PublicKeyCredentialReques
   return options;
 }
 
-/** True when the response proves possession of a registered passkey, with the user verified. */
-export async function finishAuthentication(response: AuthenticationResponseJSON): Promise<boolean> {
+/** The account whose passkey the response proves possession of, with the user verified; null when it does not check out or the account is disabled. */
+export async function finishAuthentication(response: AuthenticationResponseJSON): Promise<Account | null> {
   const expectedChallenge = await takeChallenge("login");
-  if (!expectedChallenge) return false;
+  if (!expectedChallenge) return null;
   const stored = getPasskey(response.id);
-  if (!stored) return false;
+  const account = stored && activeAccount(stored.accountId);
+  if (!stored || !account) return null;
   const { rpID, origin } = relyingParty();
   try {
     const result = await verifyAuthenticationResponse({
@@ -120,10 +125,10 @@ export async function finishAuthentication(response: AuthenticationResponseJSON)
       requireUserVerification: true,
       credential: { id: stored.id, publicKey: stored.publicKey, counter: stored.counter, transports: stored.transports },
     });
-    if (!result.verified) return false;
+    if (!result.verified) return null;
     touchPasskey(stored.id, result.authenticationInfo.newCounter);
-    return true;
+    return account;
   } catch {
-    return false;
+    return null;
   }
 }

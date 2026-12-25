@@ -1,6 +1,7 @@
 import { PlusIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Allowed } from "@/components/kit/access";
 import { LiveRefresh } from "@/components/kit/live";
 import { ServersList } from "@/components/servers/ServersList";
 import { UpdateAllServers } from "@/components/servers/UpdateAllServers";
@@ -9,17 +10,17 @@ import { MetaItem, PageHeader } from "@/components/ui/page";
 import { bundledAgentVersion } from "@/lib/agent-binaries";
 import { fleetUpdatePlan } from "@/lib/agent-update";
 import { attention } from "@/lib/attention";
-import { fleetSnapshots } from "@/lib/fleet-cache";
 import { serverRows } from "@/lib/servers-view-core";
 import { requireSession } from "@/lib/session";
+import { visibleSnapshots } from "@/lib/visible";
 
 export const metadata: Metadata = { title: "Servers" };
 export const dynamic = "force-dynamic";
 
 /** Every server of the fleet, the ones that need a look first. Read from the fleet cache only. */
 export default async function ServersPage() {
-  await requireSession();
-  const fleet = await fleetSnapshots();
+  await requireSession({ role: "read" });
+  const fleet = await visibleSnapshots();
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
   const carried = bundledAgentVersion();
   const rows = serverRows(fleet, attention(fleet, now).items, carried);
@@ -59,11 +60,13 @@ export default async function ServersPage() {
           ) : undefined
         }
         actions={
-          <Button variant="primary" asChild>
-            <Link href="/servers/new">
-              <PlusIcon /> Add server
-            </Link>
-          </Button>
+          <Allowed role="admin">
+            <Button variant="primary" asChild>
+              <Link href="/servers/new">
+                <PlusIcon /> Add server
+              </Link>
+            </Button>
+          </Allowed>
         }
       />
       {carried !== null && <UpdateAllServers plan={plan} target={carried} />}

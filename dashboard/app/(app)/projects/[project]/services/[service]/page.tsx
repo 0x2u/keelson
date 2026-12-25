@@ -39,7 +39,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 /** The volumes of the container that no backup covers. Nothing when the file cannot be read or the agent is too old to save one. */
 async function VolumeHints({ ctx }: { ctx: ServiceContext }) {
-  const { serverId, ref, snapshot, canDeploy } = ctx;
+  const { serverId, ref, snapshot, canEdit } = ctx;
+  if (!canEdit) return null;
   const file = await projectDocument(serverId, ref.project);
   if (!file) return null;
   const volumes = unbackedVolumes(file.doc, ref.service, ref.env);
@@ -48,7 +49,7 @@ async function VolumeHints({ ctx }: { ctx: ServiceContext }) {
   const support = await volumeBackupSupport(serverId, snapshot.projects);
   if (!support.supported) return null;
   return volumes.map((volume) => (
-    <VolumeBackupHint key={volume} serverId={serverId} project={ref.project} baseHash={file.hash} volume={volume} name={volumeDatabaseName(file.doc, volume)} target={support.target} canDeploy={canDeploy} />
+    <VolumeBackupHint key={volume} serverId={serverId} project={ref.project} baseHash={file.hash} volume={volume} name={volumeDatabaseName(file.doc, volume)} target={support.target} canDeploy={canEdit} />
   ));
 }
 
@@ -57,7 +58,7 @@ async function VolumeHints({ ctx }: { ctx: ServiceContext }) {
  * its visitors got today, its latest deployments. Metrics, Logs and Configuration have the rest.
  */
 export default async function ServicePage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
+  await requireSession({ role: "read", project: (await params).project });
   return servicePage(params, searchParams, "overview", async (ctx) => {
     const { query, generatedAt, serverId, view, ref, canDeploy } = ctx;
     const [deployments, capabilities] = await Promise.all([loadServiceDeployments(serverId, ref), loadCapabilities(serverId)]);

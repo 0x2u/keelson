@@ -17,12 +17,13 @@ export async function POST(request: Request) {
   if (isLoginBlocked(ip)) return NextResponse.json({ error: "Too many failed attempts. Try again in a few minutes." }, { status: 429 });
   const body = (await request.json().catch(() => null)) as Body | null;
   if (!body?.response || typeof body.response !== "object") return NextResponse.json({ error: "bad request" }, { status: 400 });
-  if (!(await finishAuthentication(body.response))) {
+  const account = await finishAuthentication(body.response);
+  if (!account) {
     recordLoginFailure(ip);
     audit("login_failed", "passkey", ip);
     return NextResponse.json({ error: "That passkey was not accepted." }, { status: 401 });
   }
   clearLoginFailures(ip);
-  await createSession("passkey");
+  await createSession(account, "passkey");
   return NextResponse.json({ ok: true });
 }

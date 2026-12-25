@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 const RANGE_LABEL: Record<Range, string> = { "1d": "24 hours", "7d": "7 days", "30d": "30 days" };
 
 export default async function DeliveryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
+  await requireSession({ role: "read" });
   const params = await searchParams;
   const raw = params.range;
   const asked = Array.isArray(raw) ? raw[0] : raw;

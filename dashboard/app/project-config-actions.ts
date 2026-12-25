@@ -81,7 +81,7 @@ export type VersionText = { ok: true; content: string } | { ok: false; error: st
 
 /** Reads the text of one stored version, for the diff a restore would make. */
 export async function projectConfigVersionAction(serverId: string, project: string, version: number): Promise<VersionText> {
-  await requireSession();
+  await requireSession({ role: "read", project });
   const server = getCredentials(serverId);
   if (!server) return { ok: false, error: "Unknown server." };
   try {

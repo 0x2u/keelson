@@ -41,7 +41,7 @@ function run(): HealthVerdict {
     const stored =
       (conn.prepare("SELECT value_enc AS v FROM key_check WHERE id = 1").get() as { v: string } | undefined)?.v ??
       (conn.prepare("SELECT token_enc AS v FROM servers WHERE token_enc IS NOT NULL LIMIT 1").get() as { v: string } | undefined)?.v ??
-      (conn.prepare("SELECT totp_secret_enc AS v FROM auth_factor WHERE totp_secret_enc IS NOT NULL LIMIT 1").get() as { v: string } | undefined)?.v;
+      (conn.prepare("SELECT totp_secret_enc AS v FROM account_factors WHERE totp_secret_enc IS NOT NULL LIMIT 1").get() as { v: string } | undefined)?.v;
     if (stored !== undefined) {
       decrypt(stored);
       return { ok: true };

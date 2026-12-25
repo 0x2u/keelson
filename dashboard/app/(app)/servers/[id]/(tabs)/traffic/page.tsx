@@ -11,7 +11,7 @@ import { requireSession } from "@/lib/session";
 import { parseTrafficRange } from "@/lib/traffic-core";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
-  await requireSession();
+  await requireSession({ role: "read" });
   const { id } = await params;
   const { server } = await serverSnapshot(id);
   return entityMetadata("Traffic", server.name);
@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /** What the proxy of the server served, host by host, from its access log. */
 export default async function ServerTrafficPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ range?: string | string[] }> }) {
-  await requireSession();
+  await requireSession({ role: "read" });
   const [{ id }, { range: rawRange }] = await Promise.all([params, searchParams]);
   const snapshot = await serverSnapshot(id);
   if (snapshot.reach !== "up") {

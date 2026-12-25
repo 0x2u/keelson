@@ -38,18 +38,19 @@ export async function connectionTypes(): Promise<ConnectionType[]> {
  * can receive a connection. Without a registry of types (no server answers) the operations refuse every type, which says so.
  */
 export async function libraryContext(): Promise<LibraryContext> {
-  const { ip } = await clientInfo();
+  const { ip, actor: login } = await clientInfo();
+  const actor = login ?? "dashboard";
   const servers: ServerTarget[] = [];
   for (const s of listServers()) {
     if (!s.serves) continue;
     const credentials = getCredentials(s.id);
-    if (credentials && !credentials.unreadable) servers.push({ id: s.id, name: s.name, agent: agentFor(credentials, "dashboard") });
+    if (credentials && !credentials.unreadable) servers.push({ id: s.id, name: s.name, agent: agentFor(credentials, actor) });
   }
   return {
     store: libraryStore(),
     types: await connectionTypes(),
     servers,
-    actor: "dashboard",
+    actor,
     scope: "config",
     audit: (e) => audit(e.event, e.detail, ip, e.actor === "dashboard" ? undefined : e.actor),
   };

@@ -12,21 +12,23 @@ const tables = (db: ReturnType<typeof open>) => (db.prepare("SELECT name FROM sq
 const columns = (db: ReturnType<typeof open>, table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((r) => r.name);
 
 describe("the schema of the v2 model", () => {
-  it("is the v2 schema plus the notifications, the handoffs, the handoff log, the items put aside, the rotations, the status pages and the outages migrations, applied at once to a new database", () => {
+  it("is the v2 schema plus the notifications, the handoffs, the handoff log, the items put aside, the rotations, the status pages, the outages and the accounts migrations, applied at once to a new database", () => {
     const db = open();
-    expect(SCHEMA_VERSION).toBe(10);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 10 });
+    expect(SCHEMA_VERSION).toBe(11);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 11 });
     db.close();
   });
 
   it("keeps the tables of the operator, the servers and their security, and drops the ones the model absorbed", () => {
     const db = open();
     expect(tables(db)).toEqual([
+      "account_factors",
+      "account_links",
+      "accounts",
       "admin_password",
       "api_tokens",
       "attention_aside",
       "audit_log",
-      "auth_factor",
       "auto_backup",
       "connections",
       "dashboard_backup",

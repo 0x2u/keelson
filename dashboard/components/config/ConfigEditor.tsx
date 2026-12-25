@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toastSaved } from "@/components/config/saved-toast";
 import { DiffView } from "@/components/config/DiffView";
 import { YamlEditor, type YamlEditorHandle } from "@/components/config/YamlEditor";
+import { useCan } from "@/components/kit/access";
 import { ActionError, useOpAction } from "@/components/kit/actions";
 import { ProjectIssues } from "@/components/projects/ProjectIssues";
 import { Badge } from "@/components/ui/badge";
@@ -185,6 +186,7 @@ export function ConfigEditor({
   /** The line to show and put the cursor on when the page opens (a link to a service's place in the file). */
   line?: number;
 }) {
+  const admin = useCan("admin");
   const [draft, setDraft] = useState(content);
   const [baseHash, setBaseHash] = useState(hash);
   const [refusal, setRefusal] = useState<SaveRefusal | null>(null);
@@ -262,8 +264,8 @@ export function ConfigEditor({
         }}
       >
         {!canEdit && (
-          <Callout tone="muted" icon={<LockIcon />} title="Read-only server">
-            The file can be read here, not changed.
+          <Callout tone="muted" icon={<LockIcon />} title="Read-only">
+            {admin ? "The file can be read here, not changed: this server takes no change from the dashboard." : "The file can be read here. Changing it takes an admin."}
           </Callout>
         )}
         <Card className="overflow-hidden">

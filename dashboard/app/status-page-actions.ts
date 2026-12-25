@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { refKey } from "@/lib/agent-core";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
 import { requireSession } from "@/lib/session";
 import { checkStatusPage, statusPath, type StatusComponent, type StatusPage } from "@/lib/status-page-core";
@@ -34,7 +34,7 @@ export async function saveStatusPageAction(input: StatusPage, previous: string |
   const locked = await stepUpError(stepUp.statusPageChange(), "a public status page");
   if (locked) return refusal(locked);
   if (!saveStatusPage(page, before?.slug ?? null, Date.now())) return refusal("Another page has this address.", "conflict");
-  audit("status_page_saved", `${statusPath(page.slug)}: ${page.components.map(refKey).join(", ")}`);
+  await record("status_page_saved", `${statusPath(page.slug)}: ${page.components.map(refKey).join(", ")}`);
   revalidatePath("/settings/status-pages");
   return { ok: true, value: null };
 }
@@ -43,7 +43,7 @@ export async function saveStatusPageAction(input: StatusPage, previous: string |
 export async function deleteStatusPageAction(slug: string): Promise<ActionOutcome<null>> {
   await requireSession();
   if (typeof slug !== "string" || !deleteStatusPage(slug)) return refusal("There is no such page any more.", "not_found");
-  audit("status_page_deleted", statusPath(slug));
+  await record("status_page_deleted", statusPath(slug));
   revalidatePath("/settings/status-pages");
   return { ok: true, value: null };
 }

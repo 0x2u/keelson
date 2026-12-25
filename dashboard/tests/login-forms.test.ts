@@ -18,11 +18,17 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("the sign-in forms", () => {
   it("labels the password field and turns off the browser's validation bubbles", () => {
-    const html = renderToStaticMarkup(createElement(LoginForm, { showPasskey: false }));
+    const html = renderToStaticMarkup(createElement(LoginForm, { showPasskey: false, named: false }));
     expect(html).toContain("noValidate");
     expect(html).toMatch(/<label[^>]*for="password"[^>]*>Password/);
     expect(html).toMatch(/<input[^>]*id="password"/);
     expect(html).not.toMatch(/<input[^>]*\srequired/);
+  });
+
+  it("asks whose password it is once there are several accounts, and only then", () => {
+    const form = (named: boolean) => renderToStaticMarkup(createElement(LoginForm, { showPasskey: false, named }));
+    expect(form(true)).toMatch(/<input[^>]*name="login"/);
+    expect(form(false)).not.toContain('name="login"');
   });
 
   it("ties the verification code to its hint and turns off native validation", () => {

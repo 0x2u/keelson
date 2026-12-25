@@ -22,6 +22,7 @@ import { Fact, Facts, Stat, STAT_GROUP } from "@/components/ui/data";
 import { Callout, Skeleton } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
 import { MetaItem, PageBody, PageHeader, Section } from "@/components/ui/page";
+import { ANY_PROJECT, mayRole, maySee } from "@/lib/accounts-core";
 import { refKey } from "@/lib/agent-core";
 import { parseRef } from "@/lib/api-v1-core";
 import { loadServer } from "@/lib/data";
@@ -45,10 +46,10 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /** One database: what its file and the agent say of it, its backups, its proofs, and what can be done to it. `name` is the service's reference, "project/service@env". */
 export default async function DatabasePage({ params, searchParams }: { params: Promise<{ id: string; name: string }>; searchParams: Promise<{ run?: string | string[] }> }) {
-  await requireSession();
+  const account = await requireSession({ role: "read", project: ANY_PROJECT });
   const [{ id, name: raw }, { run }] = await Promise.all([params, searchParams]);
   const ref = parseRef(routeName(raw));
-  if (!ref) notFound();
+  if (!ref || !maySee(account, ref.project)) notFound();
   const server = loadServer(id);
   const snapshot = await serverSnapshot(id);
   const crumbs = serverCrumbs(server, { label: "Databases", href: databasesHref(id) }, { label: refKey(ref) });
@@ -200,7 +201,7 @@ export default async function DatabasePage({ params, searchParams }: { params: P
           </Section>
         </div>
 
-        {db.engine !== "volume" && (
+        {db.engine !== "volume" && mayRole(account, "admin") && (
           <Section title="Data" description="Its tables and their rows, read in a read-only session. Columns that look like secrets stay hidden until you reveal them.">
             <Suspense fallback={<DatabaseDataSkeleton />}>
               <DatabaseData serverId={id} dbRef={ref} overview={databaseExplore(id, ref)} canDeploy={canDeploy} />

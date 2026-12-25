@@ -32,6 +32,7 @@ export interface ServiceContext {
   view: ServiceView;
   ref: Ref;
   canDeploy: boolean;
+  canEdit: boolean;
   /** The environments of the service across the project: the ones the switch offers. */
   having: ProjectEnvironment[];
   chosen: ProjectEnvironment;
@@ -72,7 +73,7 @@ export async function servicePage(
   if (!snapshot || !placement) notFound();
   const ref = { project, service, env: view.env };
 
-  const ctx: ServiceContext = { query, generatedAt, serverId, snapshot, placement, view, ref, canDeploy: snapshot.server.canDeploy, having, chosen };
+  const ctx: ServiceContext = { query, generatedAt, serverId, snapshot, placement, view, ref, canDeploy: snapshot.server.canDeploy, canEdit: snapshot.server.canDeploy && lookup.canEditFiles, having, chosen };
   const { actions, children } = await render(ctx);
 
   const status = serviceStatus(view.state);
@@ -121,7 +122,7 @@ export async function servicePage(
                 <VersionTag image={view.version} serving={view.state === "live"} />
               </span>
             )}
-            {!snapshot.server.canDeploy && <Badge tone="muted">Read-only server</Badge>}
+            {!snapshot.server.canDeploy && <Badge tone="muted">Read-only</Badge>}
           </>
         }
         actions={actions}

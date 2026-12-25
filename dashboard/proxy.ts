@@ -21,7 +21,7 @@ function configuredAllowlist(): Allowlist | null {
 const RELAY_ROUTES = /^\/api\/relay\/(enrol|connect|binary|response\/[0-9a-f]{1,64}|request\/[0-9a-f]{1,64}\/body)$/;
 
 /**
- * Reachable without a session: the sign-in pages, the first-run setup page (it answers only while no password exists: its
+ * Reachable without a session: the sign-in pages, the page where a new account sets its password (its action needs the one-time link), the first-run setup page (it answers only while no password exists: its
  * page and its action check that again, and the action needs the one-time token), the steps of a passkey sign-in, GitHub's
  * webhook (it carries its own HMAC signature), the REST API (every route under /api/v1 checks its own bearer token), the
  * routes machines that connect out to the dashboard use (each checks an enrolment code or the machine's credential), the
@@ -31,7 +31,7 @@ const RELAY_ROUTES = /^\/api\/relay\/(enrol|connect|binary|response\/[0-9a-f]{1,
  * same-site hop.
  */
 export function isPublic(pathname: string): boolean {
-  return pathname === "/login" || pathname === "/login/verify" || pathname === "/setup" || pathname === "/install" || pathname === "/api/webhooks/github" || pathname === "/api/github/app/callback" || pathname.startsWith("/api/auth/passkey/login/") || isStatusPath(pathname) || isApiV1(pathname) || RELAY_ROUTES.test(pathname);
+  return pathname === "/login" || pathname === "/login/verify" || pathname === "/welcome" || pathname === "/setup" || pathname === "/install" || pathname === "/api/webhooks/github" || pathname === "/api/github/app/callback" || pathname.startsWith("/api/auth/passkey/login/") || isStatusPath(pathname) || isApiV1(pathname) || RELAY_ROUTES.test(pathname);
 }
 
 /** The page GitHub returns to after the App is installed (the manifest's setup URL). */

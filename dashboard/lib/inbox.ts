@@ -1,5 +1,6 @@
 import "server-only";
 import type { DatabaseSync } from "node:sqlite";
+import { maySee, mayRole, type Account } from "@/lib/accounts-core";
 import { refKey } from "@/lib/agent-core";
 import { settleAside } from "@/lib/attention";
 import { secondFactorEnrolled } from "@/lib/auth/store";
@@ -25,6 +26,7 @@ import {
 import { canRunServices } from "@/lib/machine-core";
 import { releaseCheckSoon } from "@/lib/release-check";
 import { serverAgent, serverProofs } from "@/lib/server-data";
+import { visibleFleet } from "@/lib/visible-core";
 
 // The notifications of the bell, from the fleet cache. Items are derived (lib/inbox-core.ts); what is stored is small: the
 // cursor of what has been seen, what was read or put away, and when each standing condition began and ended.
@@ -56,13 +58,14 @@ export interface InboxStore {
   dismiss(id: string, now: number): void;
 }
 
-export function sqliteInboxStore(database: DatabaseSync = db()): InboxStore {
-  const ids = (sql: string): Set<string> => new Set((database.prepare(sql).all() as { id: string }[]).map((r) => r.id));
+/** The bell of one account: what it read is its own, the episodes are everyone's. */
+export function sqliteInboxStore(account: string, database: DatabaseSync = db()): InboxStore {
+  const ids = (sql: string): Set<string> => new Set((database.prepare(sql).all(account) as { id: string }[]).map((r) => r.id));
   return {
     state(now) {
-      database.prepare("INSERT OR IGNORE INTO inbox_state (id, seen_at) VALUES (1, ?)").run(now);
-      const row = database.prepare("SELECT seen_at FROM inbox_state WHERE id = 1").get() as { seen_at: number };
-      return { seenAt: row.seen_at, read: ids("SELECT id FROM inbox_read"), dismissed: ids("SELECT id FROM inbox_dismissed") };
+      database.prepare("INSERT OR IGNORE INTO inbox_state (account_id, seen_at) VALUES (?, ?)").run(account, now);
+      const row = database.prepare("SELECT seen_at FROM inbox_state WHERE account_id = ?").get(account) as { seen_at: number };
+      return { seenAt: row.seen_at, read: ids("SELECT id FROM inbox_read WHERE account_id = ?"), dismissed: ids("SELECT id FROM inbox_dismissed WHERE account_id = ?") };
     },
     episodes(now) {
       database.prepare("DELETE FROM inbox_episodes WHERE resolved_at IS NOT NULL AND resolved_at < ?").run(now - INBOX_WINDOW_MS);
@@ -86,15 +89,15 @@ export function sqliteInboxStore(database: DatabaseSync = db()): InboxStore {
     },
     markAllRead(upTo) {
       database.exec("BEGIN");
-      database.prepare("INSERT INTO inbox_state (id, seen_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET seen_at = MAX(seen_at, excluded.seen_at)").run(upTo);
-      database.exec("DELETE FROM inbox_read");
+      database.prepare("INSERT INTO inbox_state (account_id, seen_at) VALUES (?, ?) ON CONFLICT (account_id) DO UPDATE SET seen_at = MAX(seen_at, excluded.seen_at)").run(account, upTo);
+      database.prepare("DELETE FROM inbox_read WHERE account_id = ?").run(account);
       database.exec("COMMIT");
     },
     markRead(id, now) {
-      database.prepare("INSERT OR IGNORE INTO inbox_read (id, at) VALUES (?, ?)").run(id, now);
+      database.prepare("INSERT OR IGNORE INTO inbox_read (account_id, id, at) VALUES (?, ?, ?)").run(account, id, now);
     },
     dismiss(id, now) {
-      database.prepare("INSERT OR IGNORE INTO inbox_dismissed (id, at) VALUES (?, ?)").run(id, now);
+      database.prepare("INSERT OR IGNORE INTO inbox_dismissed (account_id, id, at) VALUES (?, ?, ?)").run(account, id, now);
     },
   };
 }
@@ -173,7 +176,10 @@ function slow(snapshots: readonly ServerSnapshot[], now: number): Promise<Slow> 
   return w.slow.value;
 }
 
-function setupFacts(snapshots: readonly ServerSnapshot[], alertsUntested: string[]): SetupFacts {
+function setupFacts(snapshots: readonly ServerSnapshot[], alertsUntested: string[], account: Account): SetupFacts {
+  // What is left to set up is an admin's to do. Anyone is told of their own second factor.
+  const secondFactorOff = !secondFactorEnrolled(account.id);
+  if (!mayRole(account, "admin")) return { ...NO_SETUP, secondFactorOff };
   const noBackup: SetupFacts["noBackup"] = [];
   for (const s of snapshots) {
     if (s.reach !== "up" || !canRunServices(s.server)) continue;
@@ -182,36 +188,45 @@ function setupFacts(snapshots: readonly ServerSnapshot[], alertsUntested: string
     }
   }
   const release = releaseCheckSoon();
-  return { ...NO_SETUP, secondFactorOff: !secondFactorEnrolled(), alertsUntested, noBackup, update: release.status === "newer" && release.latest ? { tag: release.latest.tag } : null };
+  return { ...NO_SETUP, secondFactorOff, alertsUntested, noBackup, update: release.status === "newer" && release.latest ? { tag: release.latest.tag } : null };
 }
 
-/** The items as they are now, with the state of the operator's reading applied. */
-export async function loadInboxItems(store: InboxStore = sqliteInboxStore(), now: number = Date.now()): Promise<{ items: InboxItem[]; state: InboxState }> {
+/** What the bell shows, about what the account may see: the fleet is followed whole, whoever asks. */
+export async function loadInboxItems(account: Account, store: InboxStore = sqliteInboxStore(account.id), now: number = Date.now()): Promise<{ items: InboxItem[]; state: InboxState }> {
   const state = store.state(now); // first, so that a new install starts with nothing unread
   const snapshots = await fleetSnapshots();
   ensureWatching(store);
   reconcileNow(store, snapshots, now);
   const facts = await slow(snapshots, now);
-  const items = inboxItems({ snapshots, episodes: store.episodes(now), restores: facts.restores, setup: setupFacts(snapshots, facts.alertsUntested), now });
+  const seen = visibleFleet(account, snapshots);
+  const sees = (serverId: string, project: string | undefined): boolean => account.projects === null || (project !== undefined && maySee(account, project) && seen.some((s) => s.server.id === serverId));
+  const items = inboxItems({
+    snapshots: seen,
+    episodes: store.episodes(now).filter((e) => sees(e.serverId, e.kind === "service" ? e.subject.split("/", 1)[0] : undefined)),
+    restores: facts.restores.filter((r) => sees(r.serverId, r.ref.project)),
+    setup: setupFacts(snapshots, facts.alertsUntested, account),
+    now,
+  });
   return { items, state };
 }
 
 /** The bell's content: items, which are unread, the count. */
-export async function loadInbox(store: InboxStore = sqliteInboxStore(), now: number = Date.now()): Promise<InboxView> {
-  const { items, state } = await loadInboxItems(store, now);
+export async function loadInbox(account: Account, store?: InboxStore, now: number = Date.now()): Promise<InboxView> {
+  const { items, state } = await loadInboxItems(account, store, now);
   return inboxView(items, state, now);
 }
 
 /** Marks everything the bell shows as read: the cursor moves to now, or past the newest item when an agent's clock runs ahead. */
-export async function markAllRead(store: InboxStore = sqliteInboxStore(), now: number = Date.now()): Promise<void> {
-  const { items } = await loadInboxItems(store, now);
+export async function markAllRead(account: Account, now: number = Date.now()): Promise<void> {
+  const store = sqliteInboxStore(account.id);
+  const { items } = await loadInboxItems(account, store, now);
   store.markAllRead(Math.max(now, ...items.map((i) => i.at ?? 0)));
 }
 
-export function markRead(id: string, store: InboxStore = sqliteInboxStore(), now: number = Date.now()): void {
-  store.markRead(id, now);
+export function markRead(account: Account, id: string, now: number = Date.now()): void {
+  sqliteInboxStore(account.id).markRead(id, now);
 }
 
-export function dismiss(id: string, store: InboxStore = sqliteInboxStore(), now: number = Date.now()): void {
-  store.dismiss(id, now);
+export function dismiss(account: Account, id: string, now: number = Date.now()): void {
+  sqliteInboxStore(account.id).dismiss(id, now);
 }

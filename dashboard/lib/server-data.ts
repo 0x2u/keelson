@@ -2,10 +2,10 @@ import "server-only";
 import { cache } from "react";
 import { agentFor, all, type AgentClient } from "@/lib/agent";
 import { load, loadServer } from "@/lib/data";
-import { fleetSnapshot } from "@/lib/fleet-cache";
 import type { HistoryRange, TrafficRange } from "@/contract/types";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { notFound } from "next/navigation";
+import { visibleSnapshot } from "@/lib/visible";
 
 // What the pages of one server read. The fleet cache holds the snapshot (info, system, projects, services, deployments,
 // proxy, observed, connections) and keeps it fresh from the server's event stream: a page reads it, it does not fan out.
@@ -15,9 +15,9 @@ import { notFound } from "next/navigation";
 /** The agent client of a registered server (a 404 for an unknown one). Create nothing else: the client holds only the shared ETag cache. */
 export const serverAgent = cache((id: string): AgentClient => agentFor(loadServer(id)));
 
-/** The snapshot of a server from the fleet cache; a 404 for a server that is not registered. */
+/** The snapshot of a server from the fleet cache; as the account may see it; a 404 for a server that is not registered. */
 export const serverSnapshot = cache(async (id: string): Promise<ServerSnapshot> => {
-  const snapshot = await fleetSnapshot(id);
+  const snapshot = await visibleSnapshot(id);
   if (!snapshot) notFound();
   return snapshot;
 });

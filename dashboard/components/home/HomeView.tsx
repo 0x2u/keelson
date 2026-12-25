@@ -6,6 +6,7 @@ import { GetStarted } from "@/components/home/GetStarted";
 import { AsideOnly, NeedsAttention } from "@/components/home/NeedsAttention";
 import { overviewStats } from "@/components/home/overview-core";
 import { RecentActivity } from "@/components/home/RecentActivity";
+import { Allowed } from "@/components/kit/access";
 import { projectCards } from "@/components/projects/project-model";
 import { ProjectsTable } from "@/components/projects/ProjectsTable";
 import { ServersTable } from "@/components/servers/ServersList";
@@ -103,11 +104,13 @@ export function HomeView({
           </>
         }
         actions={
-          <Button asChild variant="primary">
-            <Link href="/projects/new">
-              <PlusIcon aria-hidden /> New project
-            </Link>
-          </Button>
+          <Allowed role="admin">
+            <Button asChild variant="primary">
+              <Link href="/projects/new">
+                <PlusIcon aria-hidden /> New project
+              </Link>
+            </Button>
+          </Allowed>
         }
       />
       <PageBody>
@@ -139,11 +142,13 @@ export function HomeView({
                     title="No projects yet"
                     description="A project is a repository, an image or a file you already have, deployed to one of your servers."
                     actions={
-                      <Button asChild variant="primary">
-                        <Link href="/projects/new">
-                          <PlusIcon aria-hidden /> New project
-                        </Link>
-                      </Button>
+                      <Allowed role="admin">
+                        <Button asChild variant="primary">
+                          <Link href="/projects/new">
+                            <PlusIcon aria-hidden /> New project
+                          </Link>
+                        </Button>
+                      </Allowed>
                     }
                   />
                 )}

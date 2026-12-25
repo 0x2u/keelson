@@ -2,7 +2,7 @@
 
 import { putAside, putBack } from "@/lib/attention";
 import { ASIDE_LABELS, isAsideFor, type AsideFor } from "@/lib/attention-aside-core";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { fleetSnapshots } from "@/lib/fleet-cache";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
 import { requireSession } from "@/lib/session";
@@ -18,13 +18,13 @@ export async function putAsideAction(id: string, how: AsideFor): Promise<ActionO
   if (!valid(id) || !isAsideFor(how)) return refusal("Not an item that can be put aside.", "invalid");
   const message = putAside(id, how, await fleetSnapshots(), Date.now());
   if (message === null) return refusal("This is over already: there is nothing to put aside.", "not_found");
-  audit("attention_aside", `${message} (${ASIDE_LABELS[how].toLowerCase()})`);
+  await record("attention_aside", `${message} (${ASIDE_LABELS[how].toLowerCase()})`);
   return { ok: true, value: null };
 }
 
 export async function putBackAction(id: string): Promise<ActionOutcome<null>> {
   await requireSession();
   if (!valid(id)) return refusal("Not an item that was put aside.", "invalid");
-  if (putBack(id)) audit("attention_back", id);
+  if (putBack(id)) await record("attention_back", id);
   return { ok: true, value: null };
 }

@@ -14,7 +14,8 @@ vi.mock("@/lib/session", async () => {
   return {
     currentSession: async () => (sessionId ? liveSession(sessionId) : null),
     clientInfo: async () => ({ ip: "198.51.100.9" }),
-    requireSession: async () => {},
+    requireSession: async () => (await import("./fake-account")).account(),
+    currentAccount: async () => (sessionId && liveSession(sessionId) ? (await import("./fake-account")).account() : null),
   };
 });
 
@@ -33,14 +34,14 @@ const sensitive = policy.secrets();
 
 beforeEach(() => {
   for (const table of ["sessions", "audit_log", "login_failures", "recovery_codes"]) db().exec(`DELETE FROM ${table}`);
-  db().exec("UPDATE auth_factor SET totp_secret_enc = NULL, totp_confirmed_at = NULL, totp_last_step = -1 WHERE id = 1");
-  sessionId = store.createSessionRecord({ ip: "198.51.100.9", userAgent: "test", method: "password" }).id;
+  db().exec("DELETE FROM account_factors");
+  sessionId = store.createSessionRecord({ account: "owner", ip: "198.51.100.9", userAgent: "test", method: "password" }).id;
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 function enrolTotp(): string {
-  const secret = store.beginTotpSetup();
-  expect(store.confirmTotp(totpCode(secret))).not.toBeNull();
+  const secret = store.beginTotpSetup("owner");
+  expect(store.confirmTotp("owner", totpCode(secret))).not.toBeNull();
   return secret;
 }
 
@@ -158,7 +159,7 @@ describe("unlocking", () => {
 
   it("accepts a recovery code once", async () => {
     enrolTotp();
-    const [code] = store.regenerateRecoveryCodes();
+    const [code] = store.regenerateRecoveryCodes("owner");
     expect((await unlock(form({ password: PASSWORD, code }))).until).toBeGreaterThan(Date.now());
     db().prepare("UPDATE sessions SET elevated_until = NULL WHERE id = ?").run(sessionId);
     expect(await unlock(form({ password: PASSWORD, code }))).toEqual({ error: "That code is not valid." });
@@ -172,7 +173,7 @@ describe("unlocking", () => {
 
   it("is per session: unlocking one leaves another locked", async () => {
     await unlock(form({ password: PASSWORD }));
-    const other = store.createSessionRecord({ ip: "203.0.113.7", userAgent: "other", method: "password" });
+    const other = store.createSessionRecord({ account: "owner", ip: "203.0.113.7", userAgent: "other", method: "password" });
     expect(store.liveSession(other.id)!.elevatedUntil).toBeNull();
   });
 });
@@ -182,12 +183,12 @@ describe("adding a way to sign in", () => {
     const { startTotpSetupAction } = await import("@/app/auth-actions");
     const refused = await startTotpSetupAction();
     expect("error" in refused && refused.error).toContain("adds a way to sign in");
-    expect(store.pendingTotpSecret()).toBeNull();
+    expect(store.pendingTotpSecret("owner")).toBeNull();
 
     const secret = enrolTotp();
     await unlock(form({ password: PASSWORD, code: totpCode(secret, Date.now() + 30_000) }));
     const again = await startTotpSetupAction();
     expect("error" in again && again.error).toContain("already enabled");
-    expect(store.totpEnabled()).toBe(true); // the secret that protects the sign-in is untouched
+    expect(store.totpEnabled("owner")).toBe(true); // the secret that protects the sign-in is untouched
   });
 });

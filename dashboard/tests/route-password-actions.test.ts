@@ -7,7 +7,7 @@ import { resetStepUp, state } from "./fake-step-up";
 
 const audits: unknown[] = [];
 const servers = new Map<string, ServerCredentials>();
-vi.mock("@/lib/session", () => ({ requireSession: async () => {}, currentSession: async () => ({ id: "s" }), clientInfo: async () => ({ ip: "127.0.0.1" }) }));
+vi.mock("@/lib/session", () => ({ requireSession: async () => {}, currentSession: async () => ({ id: "s" }), currentAccount: async () => (await import("./fake-account")).account(), clientInfo: async () => ({ ip: "127.0.0.1" }) }));
 vi.mock("@/lib/step-up", async () => (await import("./fake-step-up")).fakeStepUp);
 vi.mock("@/lib/auth/store", () => ({ audit: (event: string, detail?: string) => void audits.push({ event, detail }) }));
 vi.mock("@/lib/servers", () => ({ getCredentials: (id: string) => servers.get(id) ?? null, listServers: () => [...servers.values()] }));

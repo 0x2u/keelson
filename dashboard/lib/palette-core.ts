@@ -86,6 +86,7 @@ export const GO_TO: { id: string; label: string; href: string; keywords: string 
   { id: "connections", label: "Connections", href: "/settings/connections", keywords: "telegram bot webhook s3 destination github cloudflare secrets library" },
   { id: "settings", label: "Settings", href: "/settings", keywords: "preferences account capabilities retention backup" },
   { id: "security", label: "Security", href: "/settings/security", keywords: "password passkey authenticator sessions two-factor 2fa" },
+  { id: "accounts", label: "Accounts", href: "/settings/accounts", keywords: "users team members roles invite people sso" },
   { id: "api-tokens", label: "API tokens", href: "/settings/api-tokens", keywords: "keys ci github action mcp" },
   { id: "add-server", label: "Add server", href: "/servers/new", keywords: "connect new agent install enrol" },
   { id: "new-project", label: "New project", href: newProjectHref(), keywords: "add service repository repo github create deploy framework nextjs" },

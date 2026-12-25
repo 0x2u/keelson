@@ -8,6 +8,7 @@ export interface Revoked {
   sessions: number;
   tokens: number;
   logins: number;
+  links: number;
   codes: number;
 }
 
@@ -30,6 +31,8 @@ export function revokeAccess(db: DatabaseSync, options: RevokeOptions): Revoked 
       tokens: changed("UPDATE api_tokens SET revoked_at = ? WHERE revoked_at IS NULL AND expires_at > ?", now, now),
       // Someone who has the password and is at the second factor.
       logins: changed("DELETE FROM pending_logins"),
+      // Links that would set the password of an account.
+      links: changed("DELETE FROM account_links WHERE expires_at > ?", now),
       // Codes that would add a machine or update its agent and were not used yet.
       codes: changed("DELETE FROM relay_codes WHERE used_at IS NULL AND expires_at > ?", now),
     };
@@ -38,6 +41,7 @@ export function revokeAccess(db: DatabaseSync, options: RevokeOptions): Revoked 
       ["access_sessions_revoked", revoked.sessions],
       ["access_tokens_revoked", revoked.tokens],
       ["access_logins_dropped", revoked.logins],
+      ["access_links_dropped", revoked.links],
       ["access_codes_dropped", revoked.codes],
     ];
     for (const [event, count] of parts) audit.run(now, event, `${count} (${options.origin})`, options.ip ?? null);
@@ -56,6 +60,7 @@ export function revokedLines(r: Revoked): string[] {
     `${n(r.sessions, "session", "sessions")} signed out`,
     `${n(r.tokens, "API token", "API tokens")} revoked`,
     `${n(r.logins, "sign-in under way", "sign-ins under way")} dropped`,
+    `${n(r.links, "unused password link", "unused password links")} dropped`,
     `${n(r.codes, "unused enrolment code", "unused enrolment codes")} dropped`,
   ];
 }

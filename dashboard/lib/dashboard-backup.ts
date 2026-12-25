@@ -33,10 +33,11 @@ export interface BackupCopy {
 /**
  * What a copy does not carry: signed-in sessions, the sign-in throttle, the logins half-way through a second factor, the
  * single-use states of a GitHub App setup, and the
- * first-run setup (the admin password hash set in the browser, its token, its recovery step): a restored dashboard asks for
- * a password again, behind a new token, and a copy that gets lost carries no password to crack.
+ * first-run setup (the admin password hash set in the browser, its token, its recovery step), the links that set a password,
+ * and the password hash of every account: a restored dashboard asks for the owner's password again, behind a new token, an
+ * admin sends the others a new link, and a copy that gets lost carries no password to crack.
  */
-const LEFT_OUT = ["sessions", "login_failures", "pending_logins", "github_app_states", "admin_password", "setup_token", "setup_recovery"];
+const LEFT_OUT = ["sessions", "login_failures", "pending_logins", "github_app_states", "admin_password", "setup_token", "setup_recovery", "account_links"];
 
 export interface StagedCopy {
   file: string;
@@ -59,6 +60,7 @@ export function stageCopy(): StagedCopy {
       // Deleted rows are overwritten, not just unlinked: their bytes must not stay in the free pages of the file.
       copy.exec("PRAGMA secure_delete = ON");
       for (const table of LEFT_OUT) copy.exec(`DELETE FROM ${table}`);
+      copy.exec("UPDATE accounts SET password_hash = NULL");
       copy.exec("PRAGMA journal_mode = DELETE");
     } finally {
       copy.close();

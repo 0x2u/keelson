@@ -16,6 +16,7 @@ import { Fact, Facts, Stat, STAT_GROUP } from "@/components/ui/data";
 import { Callout, EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
 import { MetaItem, PageBody, PageHeader, Section } from "@/components/ui/page";
+import { ANY_PROJECT, maySee } from "@/lib/accounts-core";
 import { refKey } from "@/lib/agent-core";
 import { parseRef } from "@/lib/api-v1-core";
 import { describeSchedule } from "@/lib/cron-describe";
@@ -37,10 +38,10 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /** One job: what its file says of it, and its runs with their output. `name` is the service's reference, "project/service@env". */
 export default async function JobPage({ params, searchParams }: { params: Promise<{ id: string; name: string }>; searchParams: Promise<{ run?: string | string[] }> }) {
-  await requireSession();
+  const account = await requireSession({ role: "read", project: ANY_PROJECT });
   const [{ id, name: raw }, { run }] = await Promise.all([params, searchParams]);
   const ref = parseRef(routeName(raw));
-  if (!ref) notFound();
+  if (!ref || !maySee(account, ref.project)) notFound();
   const server = loadServer(id);
   const snapshot = await serverSnapshot(id);
   const crumbs = serverCrumbs(server, { label: "Jobs", href: jobsHref(id) }, { label: refKey(ref) });

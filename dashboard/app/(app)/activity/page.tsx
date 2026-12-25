@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Callout, EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
 import { PageBody, PageHeader } from "@/components/ui/page";
+import { ANY_PROJECT } from "@/lib/accounts-core";
 import { loadActivity } from "@/lib/activity";
 import { PAGE_SIZE, filterHref, parseFilter, type ActivityEvent } from "@/lib/activity-core";
 import { listServers } from "@/lib/servers";
@@ -31,7 +32,7 @@ function byDay(events: ActivityEvent[]): { day: string; label: string; events: A
 }
 
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireSession();
+  await requireSession({ role: "read", project: ANY_PROJECT });
   const filter = parseFilter(await searchParams);
   const serverCount = listServers().length;
   const feed = await loadActivity(filter);

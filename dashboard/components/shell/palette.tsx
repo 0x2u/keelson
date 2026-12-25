@@ -7,10 +7,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { logout } from "@/app/actions";
+import { useAccess } from "@/components/kit/access";
 import { useFleetStream } from "@/components/kit/live";
 import { Kbd } from "@/components/ui/code";
 import { Dialog, DialogBody, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { ICONS } from "@/components/ui/icons";
+import { reachable } from "@/lib/access-core";
 import { OPEN_NOTIFICATIONS_EVENT } from "@/lib/inbox-core";
 import {
   RECENT_KEY,
@@ -74,6 +76,7 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const search = useSearchParams();
   const { setTheme } = useTheme();
+  const access = useAccess();
   const [isOpen, setOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -140,7 +143,7 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
   }, [setPalette, router, shortcuts]);
 
   const context = useMemo(() => contextOf(pathname, search), [pathname, search]);
-  const registry = useMemo(() => buildRegistry(index), [index]);
+  const registry = useMemo(() => buildRegistry(index).filter((e) => e.href === undefined || reachable(access, e.href)), [index, access]);
   const groups = useMemo(() => (query.trim() === "" ? initialGroups(registry, context, recent) : groupRanked(rank(registry, query, { context, recent }))), [registry, context, recent, query]);
 
   const choose = useCallback(

@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
     throw new Error(`REDIRECT ${to}`);
   },
 }));
-vi.mock("@/lib/session", () => ({ hasSession: async () => false, currentSession: async () => null, requireSession: async () => {} }));
+vi.mock("@/lib/session", () => ({ signedIn: async () => false, currentSession: async () => null, requireSession: async () => {} }));
 
 async function boot(opts: { hash?: "env" } = {}) {
   holder.keelsonDb?.close();

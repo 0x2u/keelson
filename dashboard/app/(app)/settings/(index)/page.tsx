@@ -8,7 +8,8 @@ import { agentFor } from "@/lib/agent";
 import { bundledAgentVersion, dashboardVersion } from "@/lib/agent-binaries";
 import { releaseNotesUrl } from "@/lib/agent-binaries-core";
 import { listApiTokensWithStatus } from "@/lib/api-tokens";
-import { listPasskeys, totpEnabled } from "@/lib/auth/store";
+import { listAccounts } from "@/lib/accounts";
+import { listPasskeys, secondFactorEnrolled, totpEnabled } from "@/lib/auth/store";
 import { loadCapabilities } from "@/lib/capabilities";
 import { capabilityCounts, familyGroups } from "@/lib/capabilities-view-core";
 import { lastBackupAt } from "@/lib/dashboard-backup";
@@ -31,14 +32,17 @@ async function notificationsOf(id: string): Promise<NotificationState> {
 }
 
 export default async function SettingsPage() {
-  await requireSession();
+  const { id } = await requireSession();
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
   const [capabilities, snapshots] = await Promise.all([loadCapabilities(), fleetSnapshots()]);
   const app = githubAppSummary();
   const cloudflare = cloudflareSummary();
   const cards = settingsCards({
-    totp: totpEnabled(),
-    passkeys: listPasskeys().length,
+    totp: totpEnabled(id),
+    passkeys: listPasskeys(id).length,
+    accounts: listAccounts()
+      .filter((a) => a.disabledAt === null)
+      .map((a) => ({ admin: a.role === "admin", secondFactor: secondFactorEnrolled(a.id) || (a.sso && !a.hasPassword) })),
     tokens: listApiTokensWithStatus().map((t) => t.status),
     githubApp: app ? { label: app.name ?? app.slug ?? app.appId } : null,
     githubAccount: githubConnection()?.account ?? null,
