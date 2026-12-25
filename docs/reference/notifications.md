@@ -18,6 +18,7 @@ notifications:
   channels: [telegram/ops, webhook/pager, heartbeat/hc]
   thresholds: {disk_percent: 90, memory_percent: 90, cert_warn_days: 14}
   cooldown: 30m
+  dashboard_url: https://keelson.example.com   # each message links to the page of what it is about
 ```
 
 A server file without a `notifications` section sends nothing. A section without `channels` only logs, and the validator warns about it.
@@ -33,6 +34,7 @@ A server file without a `notifications` section sends nothing. A section without
 | `thresholds.traffic_error_percent` | `5` | The share of a host's requests answered with a 5xx, over 5 minutes, from which `traffic.errors` is raised (1 to 100). Needs the proxy's [access log](./proxy.md#platformproxy). |
 | `thresholds.traffic_min_requests` | `20` | How many requests a host must have served over those 5 minutes to be judged. |
 | `cooldown` | `5m` | How long after a `service.down` the next one for the same service is held back. `0s` is off. |
+| `dashboard_url` | none | Where the dashboard answers. Each message then ends with a link: to the deployment, else the service or the project it is about, else the console. *Settings, Notifications* writes it with *Add links*. Needs an agent of this version. |
 
 ## Channels
 

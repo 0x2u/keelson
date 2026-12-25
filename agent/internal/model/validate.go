@@ -367,6 +367,12 @@ func (v *val) envConflicts(c *Common, sc *scope, keys []any) {
 	}
 }
 
+// validBaseURL says s is an http(s) URL pages can be appended to: no credentials, query or fragment.
+func validBaseURL(s string) bool {
+	u, err := url.Parse(s)
+	return validURL(s) && err == nil && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == ""
+}
+
 // validURL says s is an http(s) URL with a host.
 func validURL(s string) bool {
 	u, err := url.Parse(s)

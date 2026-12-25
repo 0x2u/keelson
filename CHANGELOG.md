@@ -38,6 +38,9 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 - **Automatic copies of the dashboard's own data.** *Settings, Backup* has one of your servers keep them, every day, 6 hours or hour: encrypted with that server's backup key and stored where its backups go ([how](docs/hosting.md#what-to-back-up)).
 - **API tokens limited to projects.** A `read` or `deploy` token can be held to the projects you choose, so that a CI job sees and deploys its own and nothing else of the server.
 - **Told of a new critical vulnerability in an image that runs.** With the image scan on, `image.vulnerable` says once per service which critical vulnerability an update fixes, not the ones the service accepts.
+- **Alerts open the page they are about.** *Settings, Notifications*, then *Add links*, and each message of a server ends with a link to the deployment, the service or the project it names (`notifications.dashboard_url`; [how](docs/reference/notifications.md)).
+- **Commits by their name.** The console, the history of a service, a deployment and *Activity* show the title of the commit, told by the push or read from GitHub, and who or what started each change: a push, changed files, a person, the name of a token.
+- **A push that deployed nothing is said.** It is under *Needs attention* with the reason and *Deploy it*, until something newer is deployed. So is a build another server made that failed.
 - **A review of each project's setup.** Its *Configuration* tab lists what the file leaves out, with what to write: a database without backups or saved on its own disk, a volume nothing saves, a port open to everyone, a container that reaches the host, no health check, no memory limit, nobody told. Also `GET /v2/projects/{project}/review` and `keelson_review_project` ([how](docs/dashboard.md#the-review-of-a-project)).
 
 ### Changed
@@ -45,6 +48,11 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 - Requests to a container that restarts, or that is replaced in place on a fixed port, wait up to 10 seconds for it instead of failing at once with a `502`.
 - **The first page is a console.** It used to show figures; it is now where the fleet is run from. Every service is a line under its server; the one you pick has its controls (deploy, roll back, promote, restart, stop), the deployment under way and its live log beside it, with the alarms and the operations below. Several services can be restarted, started or stopped at once, and everything has a key. The figures of the last 24 hours are on *Delivery* ([how](docs/dashboard.md#console)).
 - **A new look.** An instrument rather than a report: grey while all is well, a colour and a shape for what is not, dense tables, the title and the actions of a page always at the top, and a status line at the foot of every page with the servers, the alarms and what is under way. The sidebar follows where you are: inside a project, a server or the settings it shows that one's pages, all of them, with a switch to another. The theme follows your system unless you choose light or dark; the accent colours and the backdrop of *Settings, Appearance* are gone.
+- **A push during a build waits for it** when the service builds on another server; it was refused and lost. Only the newest commit waits.
+- **Signing in brings you to the page you asked for**, and a link opened from a chat or a mail no longer asks a signed-in person to sign in again.
+- *Operations*, on the console, lists the last changes of the services however old they are, where your last visit ended, and one line for a build made on another server and the deployment it becomes.
+- The first steps no longer vanish with the first project: what is left of them, alerts first, stays over the console until it is done or hidden.
+- A service page no longer offers the server that only builds it as if it were another environment.
 - *Add a connection* starts at Telegram where a bot fits, rather than at the first type of the alphabet.
 - Testing a `telegram`, `slack_webhook` or `smtp` connection sends a message.
 - A notification refused for good (HTTP 4xx, SMTP 5xx) is no longer tried three times.

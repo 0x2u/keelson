@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Op } from "@/contract/types";
 import { AgentClient } from "@/lib/agent";
 import type { OpAuditEntry, OpScope, OpsContext } from "@/lib/ops/context";
-import { setChannels, setThresholds, testNotifications } from "@/lib/ops/notifications";
+import { setChannels, setLinks, setThresholds, testNotifications } from "@/lib/ops/notifications";
 import { CONNECTION_TYPES } from "./connection-types";
 import { FakeAgent } from "./fake-agent";
 
@@ -131,6 +131,25 @@ describe("setChannels on a project", () => {
 
   it("answers an unknown project as the agent does", async () => {
     expect(await setChannels(ctx(), { scope: "project", project: "nope", channels: [], baseHash: "x" })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+});
+
+describe("setLinks", () => {
+  it("writes where the dashboard is, once, and takes it away again", async () => {
+    const url = "https://keelson.example.com";
+    expect(await setLinks(ctx(), { url, baseHash: await hashOf("server") })).toMatchObject({ ok: true });
+    expect(lastWrite().ops).toEqual([{ op: "set", path: ["notifications", "dashboard_url"], value: url }]);
+    expect(audits).toEqual([{ event: "notifications_links", detail: `fake-1: server alert links (${url})`, actor: "dashboard" }]);
+
+    fake.state.configs.server = { content: `${SERVER}  dashboard_url: ${url}\n`, version: 2 };
+    expect(await setLinks(ctx(), { url, baseHash: await hashOf("server") })).toMatchObject({ ok: true, value: { unchanged: true } });
+    await setLinks(ctx(), { url: null, baseHash: await hashOf("server") });
+    expect(lastWrite().ops).toEqual([{ op: "delete", path: ["notifications", "dashboard_url"] }]);
+  });
+
+  it("needs the scope that changes files", async () => {
+    expect(await setLinks(ctx("deploy"), { url: null, baseHash: "x" })).toMatchObject({ ok: false });
+    expect(fake.writes).toEqual([]);
   });
 });
 

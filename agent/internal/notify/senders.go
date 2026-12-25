@@ -158,6 +158,9 @@ func (t *Telegram) Name() string { return t.name }
 
 var icons = map[string]string{SeverityInfo: "✅", SeverityWarning: "⚠️", SeverityCritical: "🔥"}
 
+// linkText is what the link of a message reads.
+const linkText = "Open in Keelson"
+
 func icon(severity string) string {
 	if i := icons[severity]; i != "" {
 		return i
@@ -182,6 +185,9 @@ func Text(e Event) string {
 	}
 	if e.Message != "" {
 		b.WriteString("\n" + html.EscapeString(e.Message))
+	}
+	if e.URL != "" {
+		b.WriteString("\n<a href=\"" + html.EscapeString(e.URL) + "\">" + linkText + "</a>")
 	}
 	return b.String()
 }
@@ -269,6 +275,10 @@ func SlackText(e Event) string {
 	}
 	if e.Message != "" {
 		b.WriteString("\n" + slackEscape.Replace(e.Message))
+	}
+	if e.URL != "" {
+		// "|" ends the address in Slack's markup.
+		b.WriteString("\n<" + strings.ReplaceAll(slackEscape.Replace(e.URL), "|", "%7C") + "|" + linkText + ">")
 	}
 	return b.String()
 }
@@ -374,6 +384,9 @@ func PlainText(e Event) string {
 	}
 	if e.Message != "" {
 		b.WriteString("\n" + e.Message)
+	}
+	if e.URL != "" {
+		b.WriteString("\n" + e.URL)
 	}
 	return b.String()
 }

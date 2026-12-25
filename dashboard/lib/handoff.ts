@@ -112,6 +112,24 @@ export function inFlightFor(servingServerId: string, ref: Ref): HandoffRow | und
   return row ? toRow(row) : undefined;
 }
 
+/** The handoff that waits for the one in flight, if any (there is at most one: the newest commit). */
+export function waitingFor(servingServerId: string, ref: Ref): HandoffRow | undefined {
+  const row = db().prepare(`SELECT ${COLUMNS} FROM handoffs WHERE ${WHERE_REF} AND status = 'waiting'`).get(servingServerId, ref.project, ref.service, ref.env);
+  return row ? toRow(row) : undefined;
+}
+
+/** The handoffs whose turn has come: they waited, and nothing of their service is in flight any more. */
+function nextHandoffs(): HandoffRow[] {
+  return db()
+    .prepare(
+      `SELECT ${COLUMNS} FROM handoffs AS w WHERE status = 'waiting' AND NOT EXISTS (
+         SELECT 1 FROM handoffs AS f WHERE f.serving_server_id = w.serving_server_id AND f.project = w.project AND f.service = w.service AND f.env = w.env AND f.${IN_FLIGHT_SQL}
+       ) ORDER BY created_at, id`,
+    )
+    .all()
+    .map(toRow);
+}
+
 /** The newest handoff of a service of a server, in whatever state. */
 export function latestHandoff(servingServerId: string, ref: Ref): HandoffRow | undefined {
   const row = db().prepare(`SELECT ${COLUMNS} FROM handoffs WHERE ${WHERE_REF} ORDER BY created_at DESC, id DESC LIMIT 1`).get(servingServerId, ref.project, ref.service, ref.env);
@@ -172,11 +190,11 @@ function insertHandoff(row: HandoffRow): boolean {
     if (err instanceof Error && /UNIQUE constraint failed/.test(err.message)) return false;
     throw err;
   }
-  db().prepare(`DELETE FROM handoffs WHERE NOT (${IN_FLIGHT_SQL}) AND id NOT IN (SELECT id FROM handoffs ORDER BY created_at DESC, id DESC LIMIT ?)`).run(KEPT);
+  db().prepare(`DELETE FROM handoffs WHERE NOT (${IN_FLIGHT_SQL}) AND status <> 'waiting' AND id NOT IN (SELECT id FROM handoffs ORDER BY created_at DESC, id DESC LIMIT ?)`).run(KEPT);
   return true;
 }
 
-type Patch = Partial<Pick<HandoffRow, "status" | "version" | "servingDeploymentId" | "error">>;
+type Patch = Partial<Pick<HandoffRow, "status" | "createdAt" | "builderDeploymentId" | "version" | "servingDeploymentId" | "error">>;
 
 /** Moves a handoff out of the state it was read in; undefined when it is not in that state any more (somebody else moved it). */
 function move(row: Pick<HandoffRow, "id" | "status">, patch: Patch, now: number): HandoffRow | undefined {
@@ -184,6 +202,8 @@ function move(row: Pick<HandoffRow, "id" | "status">, patch: Patch, now: number)
   const args: (string | number | null)[] = [now];
   for (const [column, value] of [
     ["status", patch.status],
+    ["created_at", patch.createdAt],
+    ["builder_deployment_id", patch.builderDeploymentId],
     ["version", patch.version],
     ["serving_deployment_id", patch.servingDeploymentId],
     ["error", patch.error],
@@ -198,9 +218,9 @@ function move(row: Pick<HandoffRow, "id" | "status">, patch: Patch, now: number)
   return done.changes === 1 ? getHandoff(row.id) : undefined;
 }
 
-/** What the service page says about: the latest handoff if it is in flight, or failed within the day; the page decides how to say it (noticeOf). */
+/** What the service page says about: the handoff in flight, else the latest one if it waits for its turn or failed within the day; the page decides how to say it (noticeOf). */
 export function handoffForPage(servingServerId: string, ref: Ref, now: number): HandoffRow | undefined {
-  const row = latestHandoff(servingServerId, ref);
+  const row = inFlightFor(servingServerId, ref) ?? latestHandoff(servingServerId, ref);
   if (!row) return undefined;
   if (row.status === "failed" && now - row.updatedAt > FAILURE_SHOWN_MS) return undefined;
   return row;
@@ -298,7 +318,11 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
 
   /** Ends a handoff in `failed` with what went wrong and what still serves; writes the audit line. Nothing when it was moved by someone else meanwhile (a cancel). */
   async function fail(row: HandoffRow, what: string): Promise<undefined> {
-    const error = failureText(row, what, await servingNow(row));
+    return failWith(row, failureText(row, what, await servingNow(row)));
+  }
+
+  /** The same, with the whole sentence already made. */
+  function failWith(row: HandoffRow, error: string): undefined {
     const failed = move(row, { status: "failed", error }, env.now());
     if (!failed) return undefined;
     note(row.id, phaseOf(row.status), "error", error, env.now());
@@ -325,9 +349,42 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
 
   // --- The states ---------------------------------------------------------------------------------------------------------------
 
+  /** Its turn has come: from here its build is the one in flight, and its time runs. */
+  function waiting(row: HandoffRow): HandoffRow | undefined {
+    if (inFlightFor(row.servingServerId, row)) return undefined;
+    return move(row, { status: "building", createdAt: env.now() }, env.now());
+  }
+
+  /** Asks for the build of a handoff that waited; the key makes a second ask, after a crash that lost the answer, the same build. */
+  async function startWaited(row: HandoffRow): Promise<undefined> {
+    const started = await startBuild(row.id, {
+      serving: { id: row.servingServerId, name: row.servingServerName },
+      builder: row.builderServerName,
+      ref: { project: row.project, service: row.service, env: row.env },
+      sha: row.sha,
+      ...(row.branch ? { branch: row.branch } : {}),
+      trigger: row.trigger,
+      ...(row.committedAt ? { committedAt: row.committedAt } : {}),
+      actor: row.actor,
+    });
+    if (!started.ok) return failWith(row, started.error.message);
+    const asked = move(row, { builderDeploymentId: started.value.deployment.id }, env.now());
+    // Cancelled while the builder was asked: the build is not wanted any more.
+    if (!asked) await stopBuild({ ...row, builderDeploymentId: started.value.deployment.id });
+    else {
+      noteAsked(asked);
+      env.announce(row.servingServerId);
+    }
+    return undefined;
+  }
+
+  const noteAsked = (row: HandoffRow): void =>
+    note(row.id, "build", "info", `Asked ${row.builderServerName} to build ${row.sha.slice(0, 7)}${row.branch ? ` of ${row.branch}` : ""}: deployment ${row.builderDeploymentId} there. ${row.servingServerName} deploys the image once it is built and moved.`, env.now());
+
   async function building(row: HandoffRow): Promise<HandoffRow | undefined> {
+    if (!row.builderDeploymentId) return startWaited(row);
     const builder = env.agent(row.builderServerId, row.actor);
-    if (!builder || !row.builderDeploymentId) return fail(row, `${row.builderServerName} is not registered any more (or its credentials cannot be read), so the build cannot be followed`);
+    if (!builder) return fail(row, `${row.builderServerName} is not registered any more (or its credentials cannot be read), so the build cannot be followed`);
     let d: Deployment;
     try {
       d = await builder.get("GET /v2/deployments/{id}", { params: { id: row.builderDeploymentId }, fresh: true, signal: AbortSignal.timeout(SHORT_WAIT_MS * 3) });
@@ -453,8 +510,8 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
   /** Runs a handoff as far as it can go now: each state's end is the next one's start. */
   async function advance(first: HandoffRow): Promise<void> {
     let row: HandoffRow | undefined = first;
-    // The states cannot loop: at most building, transferring, deploying, done.
-    for (let step = 0; row && step < 4; step++) {
+    // The states cannot loop: at most waiting, building, transferring, deploying, done.
+    for (let step = 0; row && step < 5; step++) {
       const late = overdue(row, env.now());
       if (late) {
         const note = row.status === "building" ? await stopBuild(row) : undefined;
@@ -462,6 +519,9 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
         return;
       }
       switch (row.status) {
+        case "waiting":
+          row = waiting(row);
+          break;
         case "building":
           row = await building(row);
           break;
@@ -480,7 +540,7 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
   async function tick(): Promise<void> {
     let rows: HandoffRow[];
     try {
-      rows = inFlightHandoffs();
+      rows = [...inFlightHandoffs(), ...nextHandoffs()];
     } catch (err) {
       console.error("handoff: reading the handoffs in flight:", err);
       return;
@@ -525,14 +585,9 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
     return refusal || !found ? { refusal: refusal ?? { code: "conflict", message: "no such server" } } : { id: found.id, name: found.name };
   }
 
-  async function start(request: HandoffRequest): Promise<OpResult<Handoff>> {
+  /** Checks the builder and starts the build of a handoff there, or says why nothing was started. */
+  async function startBuild(id: string, request: HandoffRequest): Promise<OpResult<{ builder: { id: string; name: string }; deployment: Deployment }>> {
     const stays = `${request.serving.name} is untouched: it still serves what it served before.`;
-    const inFlight = inFlightFor(request.serving.id, request.ref);
-    if (inFlight) {
-      // The same request again (a retry whose answer was lost) is the same handoff.
-      if (request.idempotencyKey !== undefined && inFlight.requestKey === request.idempotencyKey) return ok(toView(inFlight));
-      return failure("conflict", `A build of ${refKey(request.ref)} is already being handed over from ${inFlight.builderServerName} (${inFlight.id}, ${inFlight.status}). Wait for it or cancel it first; ${request.serving.name} serves what it served before.`, 409);
-    }
     const checked = await checkBuilder(request);
     if ("refusal" in checked) return failure(checked.refusal.code, checked.refusal.message, checked.refusal.code === "unavailable" ? 503 : 409);
     const builder = env.agent(checked.id, request.actor);
@@ -554,50 +609,83 @@ export function createHandoffs(env: HandoffEnv = defaultEnv): Handoffs {
       return { ok: false, error: { ...refused.error, message: `The files of ${request.ref.project} could not be compared before the build: ${refused.error.message}. ${stays}` } };
     }
 
-    const id = `h-${randomBytes(6).toString("hex")}`;
-    let started: Deployment;
     try {
       // The builder gets the commit and where to download it from, exactly as a server that builds for itself would.
       const source = await env.sourceFor(checked.id)(request.ref, request.sha);
-      started = await builder.send("POST /v2/services/{ref}/deployments", {
+      const deployment = await builder.send("POST /v2/services/{ref}/deployments", {
         params: { ref: refKey(request.ref) },
         body: { sha: request.sha, ...(request.branch ? { branch: request.branch } : {}), ...(source ? { source } : {}), trigger: request.trigger, ...(request.committedAt ? { committed_at: request.committedAt } : {}) },
         idempotencyKey: `${id}-build`,
       });
+      return ok({ builder: checked, deployment });
     } catch (err) {
       const refused = fromError(err);
       if (refused.ok) return refused;
       return { ok: false, error: { ...refused.error, message: `The build could not start on ${checked.name}: ${refused.error.message}. ${stays}` } };
     }
+  }
 
-    const now = env.now();
-    const row: HandoffRow = {
-      id,
-      createdAt: now,
-      updatedAt: now,
-      servingServerId: request.serving.id,
-      servingServerName: request.serving.name,
-      builderServerId: checked.id,
-      builderServerName: checked.name,
-      ...request.ref,
-      sha: request.sha,
-      branch: request.branch ?? null,
-      committedAt: request.committedAt ?? null,
-      trigger: request.trigger,
-      actor: request.actor,
-      requestKey: request.idempotencyKey ?? null,
-      builderDeploymentId: started.id,
-      servingDeploymentId: null,
-      version: null,
-      status: "building",
-      error: null,
-    };
-    if (!insertHandoff(row)) {
-      // Another request got in between the check and the write: the build just started is not wanted.
-      await stopBuild(row).catch(() => undefined);
-      return failure("conflict", `A build of ${refKey(request.ref)} was handed over at the same moment. ${stays}`, 409);
+  const newRow = (id: string, request: HandoffRequest, builder: { id: string; name: string }, over: Pick<HandoffRow, "status" | "builderDeploymentId">): HandoffRow => ({
+    id,
+    createdAt: env.now(),
+    updatedAt: env.now(),
+    servingServerId: request.serving.id,
+    servingServerName: request.serving.name,
+    builderServerId: builder.id,
+    builderServerName: builder.name,
+    ...request.ref,
+    sha: request.sha,
+    branch: request.branch ?? null,
+    committedAt: request.committedAt ?? null,
+    trigger: request.trigger,
+    actor: request.actor,
+    requestKey: request.idempotencyKey ?? null,
+    servingDeploymentId: null,
+    version: null,
+    error: null,
+    ...over,
+  });
+
+  /** The commit that waited is not the newest any more: it will not be built. */
+  function replaceWaiting(row: HandoffRow, by: string): void {
+    const error = `${by.slice(0, 7)} came in before its turn and took its place.`;
+    if (move(row, { status: "cancelled", error }, env.now())) note(row.id, "build", "warn", error, env.now());
+  }
+
+  /** Puts a commit behind the build in flight. One waits at a time: what was waiting for the same turn is older, and is replaced. */
+  async function wait(request: HandoffRequest, waits: HandoffRow | undefined): Promise<OpResult<Handoff>> {
+    const checked = env.servers().find((s) => s.name === request.builder);
+    if (!checked) {
+      const known = await checkBuilder(request);
+      return failure("conflict", "refusal" in known ? known.refusal.message : "No such server.", 409);
     }
-    note(id, "build", "info", `Asked ${checked.name} to build ${request.sha.slice(0, 7)}${request.branch ? ` of ${request.branch}` : ""}: deployment ${started.id} there. ${request.serving.name} deploys the image once it is built and moved.`, now);
+    if (waits) replaceWaiting(waits, request.sha);
+    const row = newRow(`h-${randomBytes(6).toString("hex")}`, request, checked, { status: "waiting", builderDeploymentId: null });
+    if (!insertHandoff(row)) return failure("conflict", `Another commit of ${refKey(request.ref)} was put in line at the same moment. ${request.serving.name} is untouched.`, 409);
+    note(row.id, "build", "info", `${row.sha.slice(0, 7)} waits for the build of ${subjectOf(row)} already running on ${row.builderServerName}.`, row.createdAt);
+    env.announce(request.serving.id);
+    return ok(toView(row));
+  }
+
+  async function start(request: HandoffRequest): Promise<OpResult<Handoff>> {
+    const inFlight = inFlightFor(request.serving.id, request.ref);
+    const waits = waitingFor(request.serving.id, request.ref);
+    // The same request again (a retry whose answer was lost), or the same commit from elsewhere, is the same handoff.
+    const same = [inFlight, waits].find((row) => row && (row.sha === request.sha || (request.idempotencyKey !== undefined && row.requestKey === request.idempotencyKey)));
+    if (same) return ok(toView(same));
+    if (inFlight) return wait(request, waits);
+
+    const id = `h-${randomBytes(6).toString("hex")}`;
+    const started = await startBuild(id, request);
+    if (!started.ok) return started;
+    const row = newRow(id, request, started.value.builder, { status: "building", builderDeploymentId: started.value.deployment.id });
+    if (!insertHandoff(row)) {
+      // Another request got in between the check and the write: the build just started is not wanted now, and has its turn after.
+      await stopBuild(row).catch(() => undefined);
+      return wait(request, waitingFor(request.serving.id, request.ref));
+    }
+    if (waits) replaceWaiting(waits, request.sha);
+    noteAsked(row);
     env.announce(request.serving.id);
     return ok(toView(row));
   }

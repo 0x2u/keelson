@@ -2,7 +2,7 @@ import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { NextResponse } from "next/server";
 import { audit, isLoginBlocked, recordLoginFailure, clearLoginFailures } from "@/lib/auth/store";
 import { finishAuthentication, passkeysAvailable } from "@/lib/auth/webauthn";
-import { clientInfo, createSession } from "@/lib/session";
+import { clientInfo, createSession, takeAskedPage } from "@/lib/session";
 import { ssoOnlyFor } from "@/lib/sso";
 
 export const dynamic = "force-dynamic";
@@ -28,5 +28,5 @@ export async function POST(request: Request) {
   if (sso) return NextResponse.json({ error: `Accounts sign in with ${sso.name} here.` }, { status: 403 });
   clearLoginFailures(ip);
   await createSession(account, "passkey");
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, next: await takeAskedPage() });
 }

@@ -2,19 +2,22 @@ import type { DeploymentSummary, Ref, ReplicasView, ServiceKind, ServiceView, Wa
 import { severityRank, type AttentionItem } from "@/lib/attention-core";
 import { backupState, databaseHref } from "@/lib/database-view-core";
 import { servicesOf, type ServerSnapshot } from "@/lib/fleet-cache-core";
-import { versionOf } from "@/lib/image-ref-core";
+import { commitKey, type CommitInfo, type CommitRef } from "@/lib/github-core";
+import { isInFlight, type HandoffRow } from "@/lib/handoff-core";
+import { commitOf, versionOf } from "@/lib/image-ref-core";
 import { jobHref, jobState, runNowBlocked, JOB_STATES } from "@/lib/job-view-core";
-import { deployVerb } from "@/lib/labels-core";
+import { deployVerb, startedBy } from "@/lib/labels-core";
 import { canRunServices } from "@/lib/machine-core";
 import { deploymentHref, serviceHref } from "@/lib/nav-core";
 import { latestDeploy, latestNote, recentVersions, serviceActions, type LatestDeploy, type ServiceAction } from "@/lib/service-view-core";
+import { githubRepoOf } from "@/lib/source-archive-core";
 import { BACKUP_STATES, deploymentStatus, serviceStatus, type StatusView } from "@/lib/status-core";
 
 // The console, the first page: every service of the fleet as a unit that can be picked and acted on, what is under way, and the
 // alarms, each tied to the unit it is about. Pure, from what the servers last said. The order of the units is theirs (server,
 // project, service, environment) and never the state's: a row does not move under the hand that is about to press.
 
-/** Something under way, or that ended today: a deployment, a run of a job, a backup. */
+/** Something under way, or that ended: a change of a service (its build and its roll out, wherever each ran), a run of a job, a backup. */
 export interface Operation {
   id: string;
   kind: "deployment" | "job" | "backup";
@@ -31,11 +34,24 @@ export interface Operation {
   waitingFor?: WaitingFor;
   version?: string;
   from?: string;
-  actor?: string;
+  /** What the commit is called. */
+  title?: string;
+  /** Who or what started it, to follow "by". */
+  by?: string;
+  /** It ended badly. */
+  failed: boolean;
   error?: string;
   startedAt: string;
   finishedAt?: string;
   href: string;
+  /** The deployment whose log says what happens: on the server that builds while it does. */
+  log?: { serverId: string; id: string };
+  /** The build is made on another server: where, how far, and what stops it. */
+  elsewhere?: { id: string; builder: string; phase: "waiting" | "building" | "transferring" | "deploying" };
+  /** The commit that came in meanwhile and is built after this one. */
+  next?: { version: string; title?: string; href: string };
+  /** How many more like it, before it, it stands for: a folder that is published many times a day is one line. */
+  more?: number;
 }
 
 /** What a run of a job or of a backup says of itself. */
@@ -65,8 +81,12 @@ export interface Unit {
   /** Its server answers: what is shown is current, and it can be acted on. */
   reachable: boolean;
   version?: string;
+  /** What the commit it serves is called, and who wrote it. */
+  commit?: { title: string; author: string };
   previousVersion?: string;
   changedAt?: string;
+  /** Who or what made the last change, to follow "by". */
+  changedBy?: string;
   hosts: string[];
   href: string;
   canDeploy: boolean;
@@ -97,7 +117,7 @@ export const unitKey = (serverId: string, r: Ref): string => `${serverId}:${r.pr
 const refOf = (r: Ref): Ref => ({ project: r.project, service: r.service, env: r.env });
 
 /** The things the alarms can be about that are a unit: their subject is its name. */
-const ABOUT_UNIT: Partial<Record<AttentionItem["kind"], true>> = { service: true, deployment: true, approval: true, job: true, backup: true };
+const ABOUT_UNIT: Partial<Record<AttentionItem["kind"], true>> = { service: true, deployment: true, approval: true, push: true, job: true, backup: true };
 
 function runFacts(serverId: string, s: ServiceView): RunFacts | undefined {
   if (s.kind === "job") {
@@ -136,8 +156,29 @@ function unitView(s: ServiceView): StatusView {
   return serviceStatus(s.state);
 }
 
+type Commits = Readonly<Record<string, CommitInfo>>;
+
+const repoOf = (s: ServerSnapshot, project: string): string | undefined => githubRepoOf(s.projects.find((p) => p.name === project)?.source);
+
+/** What a commit is called, when it is known. */
+function titleOf(repo: string | undefined, sha: string | undefined, commits: Commits): string | undefined {
+  return repo && sha ? commits[commitKey(repo, sha)]?.message || undefined : undefined;
+}
+
+/** The commits the console names, the ones that serve first: what to look up before it is drawn. */
+export function consoleCommits(snapshots: readonly ServerSnapshot[], handoffs: readonly HandoffRow[]): CommitRef[] {
+  const out = new Map<string, CommitRef>();
+  const add = (repo: string | undefined, sha: string | undefined) => {
+    if (repo && sha && !out.has(commitKey(repo, sha))) out.set(commitKey(repo, sha), { repo, sha });
+  };
+  for (const s of snapshots) for (const svc of servicesOf(s)) add(repoOf(s, svc.project), commitOf({ version: svc.version }));
+  for (const h of handoffs.slice(0, 20)) for (const s of snapshots) if (s.server.id === h.servingServerId) add(repoOf(s, h.project), h.sha);
+  for (const s of snapshots) for (const d of s.deployments.slice(0, 20)) add(repoOf(s, d.project), commitOf(d));
+  return [...out.values()];
+}
+
 /** What the console shows of the servers that run services. `githubConnected` words why a push does not deploy. */
-export function consoleUnits(snapshots: readonly ServerSnapshot[], items: readonly AttentionItem[], githubConnected: boolean): Unit[] {
+export function consoleUnits(snapshots: readonly ServerSnapshot[], items: readonly AttentionItem[], githubConnected: boolean, commits: Commits = {}): Unit[] {
   const alarms = new Map<string, "critical" | "warning">();
   for (const i of items) {
     if (!ABOUT_UNIT[i.kind] || i.severity === "info") continue;
@@ -160,6 +201,11 @@ export function consoleUnits(snapshots: readonly ServerSnapshot[], items: readon
       const alarm = alarms.get(`${serverId}:${nameOf(s)}`);
       const offer = latestDeploy(s, snap.projects.find((p) => p.name === s.project)?.source, canDeploy);
       const run = runFacts(serverId, s);
+      const last = snap.deployments.find((d) => d.project === s.project && d.service === s.service && d.env === s.env && d.version === s.version) ?? (s.last_deployment?.version === s.version ? s.last_deployment : undefined);
+      const repo = repoOf(snap, s.project);
+      const sha = last ? commitOf(last) : commitOf({ version: s.version });
+      const commit = repo && sha ? commits[commitKey(repo, sha)] : undefined;
+      const by = startedBy(last?.trigger, last?.actor);
       const changedAt = s.updated_at ?? s.last_deployment?.finished_at ?? s.last_deployment?.started_at;
       units.push({
         key: unitKey(serverId, s),
@@ -172,6 +218,8 @@ export function consoleUnits(snapshots: readonly ServerSnapshot[], items: readon
         ...(alarm ? { alarm } : {}),
         reachable,
         ...(s.version ? { version: s.version } : {}),
+        ...(commit?.message ? { commit: { title: commit.message, author: commit.author } } : {}),
+        ...(by ? { changedBy: by } : {}),
         ...(s.previous_version ? { previousVersion: s.previous_version } : {}),
         ...(changedAt ? { changedAt } : {}),
         hosts: s.hosts,
@@ -207,8 +255,12 @@ export function consoleAlarms(items: readonly AttentionItem[], units: readonly U
 
 const isLive = (d: Pick<DeploymentSummary, "status">): boolean => d.status === "pending" || d.status === "running";
 
-function deploymentOperation(s: ServerSnapshot, d: DeploymentSummary): Operation {
+const FAILED: Partial<Record<DeploymentSummary["status"], true>> = { failed: true, rollback_failed: true, rolled_back: true, blocked: true };
+
+function deploymentOperation(s: ServerSnapshot, d: DeploymentSummary, commits: Commits, handoff?: HandoffRow): Operation {
   const waitingFor = d.status === "pending" ? d.waiting_for : undefined;
+  const title = titleOf(repoOf(s, d.project), handoff?.sha ?? commitOf(d), commits);
+  const by = startedBy(handoff?.trigger ?? d.trigger, handoff?.actor ?? d.actor);
   return {
     id: d.id,
     kind: "deployment",
@@ -222,26 +274,128 @@ function deploymentOperation(s: ServerSnapshot, d: DeploymentSummary): Operation
     ...(waitingFor ? { waitingFor } : {}),
     version: versionOf(d.version),
     ...(d.previous_version ? { from: versionOf(d.previous_version) } : {}),
-    ...(d.actor ? { actor: d.actor } : {}),
+    ...(title ? { title } : {}),
+    ...(by ? { by } : {}),
+    failed: FAILED[d.status] === true,
     ...(d.error ? { error: d.error } : {}),
-    startedAt: d.started_at ?? d.created_at,
+    // One that was built elsewhere began with its build.
+    startedAt: handoff ? new Date(handoff.createdAt).toISOString() : (d.started_at ?? d.created_at),
     ...(d.finished_at ? { finishedAt: d.finished_at } : {}),
     href: deploymentHref(d.id, s.server.id),
+    log: { serverId: s.server.id, id: d.id },
   };
 }
 
-/** How far back the operations that ended are listed. */
-export const OPERATIONS_WINDOW_MS = 24 * 3600_000;
+const HANDOFF_VIEW: Record<HandoffRow["status"], StatusView> = {
+  waiting: { tone: "muted", label: "Next to build", live: true },
+  building: { tone: "info", label: "Building", live: true },
+  transferring: { tone: "info", label: "Sending the image", live: true },
+  deploying: { tone: "info", label: "Starting", live: true },
+  done: deploymentStatus("succeeded"),
+  failed: deploymentStatus("failed"),
+  cancelled: deploymentStatus("cancelled"),
+};
 
-/** What is under way on the servers that answer, then what ended over the last day, each newest first, at most `limit`. */
-export function consoleOperations(snapshots: readonly ServerSnapshot[], now: number, limit = 40): Operation[] {
+/** A build made on another server that is not a deployment of the one that serves yet, or never became one. */
+function handoffOperation(s: ServerSnapshot, h: HandoffRow, commits: Commits): Operation {
+  const title = titleOf(repoOf(s, h.project), h.sha, commits);
+  const by = startedBy(h.trigger, h.actor);
+  return {
+    id: h.id,
+    kind: "deployment",
+    serverId: s.server.id,
+    serverName: s.server.name,
+    unit: unitKey(s.server.id, h),
+    ref: refOf(h),
+    verb: deployVerb(h.trigger),
+    view: HANDOFF_VIEW[h.status],
+    live: isInFlight(h.status),
+    version: h.sha.slice(0, 7),
+    ...(title ? { title } : {}),
+    ...(by ? { by } : {}),
+    failed: h.status === "failed",
+    ...(h.status === "failed" && h.error ? { error: h.error } : {}),
+    startedAt: new Date(h.createdAt).toISOString(),
+    ...(isInFlight(h.status) ? {} : { finishedAt: new Date(h.updatedAt).toISOString() }),
+    href: deploymentHref(h.id),
+    ...(h.builderDeploymentId ? { log: { serverId: h.builderServerId, id: h.builderDeploymentId } } : {}),
+    ...(h.status === "waiting" || h.status === "building" || h.status === "transferring" || h.status === "deploying" ? { elsewhere: { id: h.id, builder: h.builderServerName, phase: h.status } } : {}),
+  };
+}
+
+/** The changes of the services: one per commit that was asked for, whichever servers built it and rolled it out. */
+function changes(snapshots: readonly ServerSnapshot[], handoffs: readonly HandoffRow[], commits: Commits): Operation[] {
   const out: Operation[] = [];
+  const serving = new Map(snapshots.filter((s) => s.reach === "up").map((s) => [s.server.id, s]));
+  const handed = new Map<string, HandoffRow>();
+  for (const h of handoffs) for (const id of [h.servingDeploymentId, h.builderDeploymentId]) if (id) handed.set(id, h);
+  const told = new Set<string>();
+  /** The service a builder's copy is built for: the one that names this builder. */
+  const builtFor = (s: ServerSnapshot, d: Ref): string => {
+    const runner = [...serving.values()].find((o) => servicesOf(o).some((v) => v.build_on === s.server.name && unitKey("", v) === unitKey("", d)));
+    return unitKey(runner?.server.id ?? s.server.id, d);
+  };
+  for (const s of serving.values()) {
+    for (const d of s.deployments) {
+      const h = handed.get(d.id);
+      // The builder's side of a build for another server: it is told below, or with the deployment it became.
+      if (h && h.servingDeploymentId !== d.id && serving.has(h.servingServerId)) continue;
+      if (h) told.add(h.id);
+      out.push({ ...deploymentOperation(s, d, commits, h?.servingDeploymentId === d.id ? h : undefined), unit: builtFor(s, d) });
+    }
+  }
+  const waiting = new Map(handoffs.filter((h) => h.status === "waiting").map((h) => [unitKey(h.servingServerId, h), h]));
+  for (const h of handoffs) {
+    const s = serving.get(h.servingServerId);
+    // One that is done is its deployment, and one that was replaced or cancelled changed nothing.
+    if (!s || !servicesOf(s).some((v) => unitKey("", v) === unitKey("", h)) || told.has(h.id) || h.status === "done" || h.status === "cancelled") continue;
+    const o = handoffOperation(s, h, commits);
+    const next = h.status === "waiting" ? undefined : waiting.get(o.unit);
+    if (h.status === "waiting" && handoffs.some((f) => f !== h && isInFlight(f.status) && unitKey(f.servingServerId, f) === o.unit)) continue;
+    const title = next && titleOf(repoOf(s, next.project), next.sha, commits);
+    out.push({ ...o, ...(next && isInFlight(h.status) ? { next: { version: next.sha.slice(0, 7), ...(title ? { title } : {}), href: deploymentHref(next.id) } } : {}) });
+  }
+  return out;
+}
+
+/** What publishes itself over and over (a folder that is watched) and went well is the latest of it, and how many more. */
+function folded(operations: readonly Operation[]): Operation[] {
+  const first = new Map<string, Operation>();
+  const out: Operation[] = [];
+  for (const o of operations) {
+    const repeats = !o.live && !o.failed && o.kind === "deployment" && o.by === startedBy("watch", undefined);
+    const same = repeats ? first.get(o.unit) : undefined;
+    if (same) same.more = (same.more ?? 0) + 1;
+    else {
+      const kept = { ...o };
+      if (repeats) first.set(o.unit, kept);
+      out.push(kept);
+    }
+  }
+  return out;
+}
+
+/** How far back the runs of jobs and of backups are listed: they come round every day, a change of a service does not. */
+export const RUNS_WINDOW_MS = 24 * 3600_000;
+
+export interface OperationsInput {
+  /** The builds made on another server than the one that serves, newest first. */
+  handoffs?: readonly HandoffRow[];
+  commits?: Commits;
+  limit?: number;
+}
+
+/**
+ * What is under way on the servers that answer, then what ended, each newest first, at most `limit`: the last changes of the
+ * services however old they are, and the runs of the last day.
+ */
+export function consoleOperations(snapshots: readonly ServerSnapshot[], now: number, { handoffs = [], commits = {}, limit = 40 }: OperationsInput = {}): Operation[] {
+  const out = changes(snapshots, handoffs, commits);
   for (const s of snapshots) {
     if (s.reach !== "up") continue;
-    for (const d of s.deployments) if (isLive(d) || Date.parse(d.finished_at ?? d.created_at) >= now - OPERATIONS_WINDOW_MS) out.push(deploymentOperation(s, d));
     for (const svc of servicesOf(s)) {
       const run = svc.job?.last_run ?? svc.database?.backups?.last_run;
-      if (!run || (run.status !== "running" && !(Date.parse(run.finished_at ?? run.started_at) >= now - OPERATIONS_WINDOW_MS))) continue;
+      if (!run || (run.status !== "running" && !(Date.parse(run.finished_at ?? run.started_at) >= now - RUNS_WINDOW_MS))) continue;
       const backup = svc.kind === "database";
       out.push({
         id: run.id,
@@ -253,6 +407,8 @@ export function consoleOperations(snapshots: readonly ServerSnapshot[], now: num
         verb: backup ? "Back up" : "Run",
         view: BACKUP_OR_JOB[run.status] ?? { tone: "muted", label: run.status },
         live: run.status === "running",
+        failed: run.status === "failed" || run.status === "missed",
+        ...(run.trigger === "schedule" ? { by: startedBy("schedule", undefined) } : {}),
         ...(run.status === "failed" && run.detail ? { error: run.detail } : {}),
         startedAt: run.started_at,
         ...(run.finished_at ? { finishedAt: run.finished_at } : {}),
@@ -260,7 +416,13 @@ export function consoleOperations(snapshots: readonly ServerSnapshot[], now: num
       });
     }
   }
-  return out.sort((a, b) => Number(b.live) - Number(a.live) || Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, limit);
+  return folded(out.sort((a, b) => Number(b.live) - Number(a.live) || Date.parse(b.startedAt) - Date.parse(a.startedAt))).slice(0, limit);
+}
+
+/** The last change of a unit, when it came to nothing and nothing else is under way: what the panel explains. */
+export function lastFailure(operations: readonly Operation[], unit: string): Operation | undefined {
+  const last = operations.find((o) => o.unit === unit && o.kind === "deployment");
+  return last?.failed ? last : undefined;
 }
 
 const BACKUP_OR_JOB: Record<string, StatusView> = {

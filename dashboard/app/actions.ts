@@ -24,7 +24,7 @@ import {
   verifyTotpLogin,
   type LoginMethod,
 } from "@/lib/auth/store";
-import { clientInfo, createSession, destroySession, finishPendingLogin, pendingLogin, requireSession, startPendingLogin } from "@/lib/session";
+import { clientInfo, createSession, destroySession, finishPendingLogin, pendingLogin, requireSession, startPendingLogin, takeAskedPage } from "@/lib/session";
 import { probeAgent } from "@/lib/agent";
 import { AgentError } from "@/lib/agent-core";
 import {
@@ -91,7 +91,7 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
   }
   clearLoginFailures(ip);
   await createSession(account, "password");
-  redirect("/");
+  redirect(await takeAskedPage());
 }
 
 /**
@@ -139,7 +139,7 @@ export async function verifySecondFactor(_prev: LoginState, form: FormData): Pro
   clearLoginFailures(ip);
   if (method === "password+recovery") audit("recovery_code_used", `${recoveryCodesLeft(account.id)} left`, ip, actor);
   await createSession(account, method);
-  redirect("/");
+  redirect(await takeAskedPage());
 }
 
 export async function logout(): Promise<void> {

@@ -15,7 +15,7 @@ import { Kbd } from "@/components/ui/code";
 import { Input } from "@/components/ui/form";
 import { SEGMENT, SEGMENTS, segmentTone } from "@/components/ui/segments";
 import type { AsideItem } from "@/lib/attention-aside-core";
-import { firstUnit, grouped, matches, shows, type Alarm, type GroupBy, type Operation, type Show, type Unit } from "@/lib/console-core";
+import { firstUnit, grouped, lastFailure, matches, shows, type Alarm, type GroupBy, type Operation, type Show, type Unit } from "@/lib/console-core";
 import type { ServerRow } from "@/lib/servers-view-core";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +39,7 @@ function setParam(name: string, value: string | null) {
  * board the alarms and the operations. Nothing here leaves the page: an action is pressed, asked again, and its effect is seen
  * in the same place.
  */
-export function Console({ units, rows, alarms, aside, operations, actions, notice }: { units: Unit[]; rows: ServerRow[]; alarms: Alarm[]; aside: AsideItem[]; operations: Operation[]; actions?: ReactNode; notice?: ReactNode }) {
+export function Console({ units, rows, alarms, aside, operations, since, actions, notice }: { units: Unit[]; rows: ServerRow[]; alarms: Alarm[]; aside: AsideItem[]; operations: Operation[]; since: number | null; actions?: ReactNode; notice?: ReactNode }) {
   const router = useRouter();
   const params = useSearchParams();
   const asked = params.get("on") ?? undefined;
@@ -55,6 +55,7 @@ export function Console({ units, rows, alarms, aside, operations, actions, notic
 
   const live = useMemo(() => new Map(operations.filter((o) => o.live).reverse().map((o) => [o.unit, o])), [operations]);
   const moving = useMemo(() => new Set(live.keys()), [live]);
+  const known = useMemo(() => new Set(units.map((u) => u.key)), [units]);
   const groups = useMemo(() => {
     const cut = grouped(units.filter((u) => shows(u, show, moving) && matches(u, query)), by);
     // A server that holds nothing yet, or whose services are not known, still has its line.
@@ -185,7 +186,7 @@ export function Console({ units, rows, alarms, aside, operations, actions, notic
                 </div>
               )}
             </div>
-            <Dock alarms={alarms} aside={aside} operations={operations} selected={selected} onPick={pick} className="shrink-0 max-lg:order-first max-lg:border-t-0 max-lg:border-b" />
+            <Dock alarms={alarms} aside={aside} operations={operations} since={since} known={known} selected={selected} onPick={pick} className="shrink-0 max-lg:order-first max-lg:border-t-0 max-lg:border-b" />
           </div>
           <section
             aria-label="Controls"
@@ -199,7 +200,7 @@ export function Console({ units, rows, alarms, aside, operations, actions, notic
             {picked.length > 0 ? (
               <BulkPanel units={picked} onRemove={(key) => mark([key], false)} onClear={() => setMarked(new Set())} />
             ) : unit ? (
-              <UnitPanel key={unit.key} unit={unit} operation={live.get(unit.key)} alarms={alarms.filter((a) => a.unit === unit.key)} onClose={close} />
+              <UnitPanel key={unit.key} unit={unit} operation={live.get(unit.key)} failure={live.has(unit.key) ? undefined : lastFailure(operations, unit.key)} alarms={alarms.filter((a) => a.unit === unit.key)} onClose={close} />
             ) : row ? (
               <ServerPanel key={row.id} row={row} alarms={alarms.filter((a) => a.item.server.id === row.id)} onClose={close} />
             ) : (

@@ -10,7 +10,7 @@ process.env.KEELSON_DASHBOARD_DATA_DIR = dir;
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 let snapshots: ServerSnapshot[] = [];
-vi.mock("@/lib/fleet-cache", () => ({ fleetSnapshots: async () => snapshots }));
+vi.mock("@/lib/fleet-cache", () => ({ fleetSnapshots: async () => snapshots, fleetSnapshot: async () => undefined, announceChange: () => {} }));
 vi.mock("@/lib/session", () => ({ currentAccount: async () => (await import("./fake-account")).account() }));
 
 const { fleetStatus } = await import("@/lib/fleet");

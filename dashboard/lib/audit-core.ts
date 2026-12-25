@@ -360,6 +360,7 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   ...operation("secrets_set", "Secrets set", "change", "Set secrets of", "Could not set secrets of"),
   ...operation("secrets_delete", "Secrets deleted", "change", "Deleted every secret of", "Could not delete the secrets of"),
   ...operation("notifications_channels", "Notification channels changed", "change", "Changed", "Could not change"),
+  ...operation("notifications_links", "Links of the alerts changed", "change", "Changed", "Could not change"),
   ...operation("notifications_thresholds", "Alert rules changed", "change", "Changed", "Could not change"),
   ...operation("notifications_test", "Test alert", "change", "Sent a", "Could not send a"),
   ...operation("server_backup", "Server backed up", "change", "Backed up", "Could not back up"),

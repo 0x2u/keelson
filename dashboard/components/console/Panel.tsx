@@ -4,7 +4,7 @@ import { ArrowUpRightIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { Keys } from "@/components/console/Keys";
-import { OperationNow } from "@/components/console/OperationNow";
+import { LogTail, OperationNow } from "@/components/console/OperationNow";
 import { LevelList } from "@/components/console/pane";
 import { PutAside } from "@/components/home/AsideControls";
 import { splitMessage } from "@/components/home/NeedsAttention";
@@ -13,7 +13,7 @@ import { lastRunText, nextRunText } from "@/components/jobs/run-text";
 import { MayLink, useAccess, useCan } from "@/components/kit/access";
 import { WithCode } from "@/components/kit/inline-code";
 import { ServerStatusBadge } from "@/components/kit/status";
-import { VersionTag } from "@/components/kit/version";
+import { Version } from "@/components/deployments/Version";
 import { serviceTabHref } from "@/components/service/nav";
 import { LiveLogs } from "@/components/service/LiveLogs";
 import { useServiceControls } from "@/components/service/ServiceActions";
@@ -25,6 +25,7 @@ import { reachable } from "@/lib/access-core";
 import { NO_INTENT } from "@/lib/action-intent-core";
 import { refKey } from "@/lib/agent-core";
 import type { Alarm, Operation, Unit } from "@/lib/console-core";
+import { versionText } from "@/lib/image-ref-core";
 import { serverHref, serverTabHref, type ServerTabId } from "@/lib/nav-core";
 import { REPLICA_STATES, replicaLabel, replicasSummary } from "@/lib/replicas-core";
 import type { ServerRow } from "@/lib/servers-view-core";
@@ -82,6 +83,36 @@ function Alarms({ alarms }: { alarms: readonly Alarm[] }) {
   );
 }
 
+/** Why the last change came to nothing, with the end of its log: what serves is what served before. */
+function Failure({ operation: o, alarm }: { operation: Operation; alarm?: Alarm }) {
+  return (
+    <section aria-label="Last change" className="grid shrink-0 gap-2.5 border-b bg-danger-soft/50 px-4 py-3" data-testid="last-failure">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1 text-[13px] leading-5">
+          <h3 className="font-medium [overflow-wrap:anywhere]">
+            {o.verb} of {o.version ? versionText(o.version) : o.ref.service}: {o.view.label.toLowerCase().replace(/^deploy /, "")}
+          </h3>
+          <p className="text-xs text-muted">
+            {o.title && <span className="block truncate text-[13px] text-fg">{o.title}</span>}
+            <RelativeTime at={o.finishedAt ?? o.startedAt} />
+            {o.by && `, by ${o.by}`}
+          </p>
+        </div>
+        <Link href={o.href} className="shrink-0 text-xs leading-5 font-medium text-accent-text hover:underline hover:underline-offset-4">
+          Steps and log
+        </Link>
+        {alarm && (
+          <span className="-my-1 -mr-2">
+            <PutAside id={alarm.item.id} name={alarm.item.message} />
+          </span>
+        )}
+      </div>
+      {o.error && <p className="line-clamp-4 text-[13px] leading-5 text-danger-text [overflow-wrap:anywhere]"><WithCode text={o.error} /></p>}
+      {o.log && <LogTail key={o.log.id} log={o.log} />}
+    </section>
+  );
+}
+
 function Facts({ rows }: { rows: (readonly [string, ReactNode] | false | undefined)[] }) {
   const shown = rows.filter((r) => r !== false && r !== undefined);
   if (shown.length === 0) return null;
@@ -110,7 +141,7 @@ function UnitLog({ unit }: { unit: Unit }) {
 }
 
 /** A service in the panel: what it does now, everything that can be done to it, and its log to see the effect. */
-export function UnitPanel({ unit, operation, alarms, onClose }: { unit: Unit; operation?: Operation; alarms: readonly Alarm[]; onClose: () => void }) {
+export function UnitPanel({ unit, operation, failure, alarms, onClose }: { unit: Unit; operation?: Operation; failure?: Operation; alarms: readonly Alarm[]; onClose: () => void }) {
   const may = useCan("deploy");
   const { controls, dialogs } = useServiceControls({
     serverId: unit.serverId,
@@ -146,16 +177,29 @@ export function UnitPanel({ unit, operation, alarms, onClose }: { unit: Unit; op
       {operation && <OperationNow key={operation.id} operation={operation} canDeploy={unit.canDeploy} />}
       {may && (controls.length > 0 || run) && (
         <div className="shrink-0 border-b px-4 py-3">
-          {run ? <RunJobButton serverId={unit.serverId} service={unit.ref} kind={run.kind} blocked={run.blocked} canDeploy={unit.canDeploy} variant="primary" size="md" /> : <Keys controls={controls} label={`Controls of ${unit.ref.service}`} />}
+          {run ? <RunJobButton serverId={unit.serverId} service={unit.ref} kind={run.kind} blocked={run.blocked} canDeploy={unit.canDeploy} variant="primary" size="md" /> : <Keys controls={controls} label={`Controls of ${unit.ref.service}`} lead={unit.view.tone === "danger" && controls.some((c) => c.id === "rollback" && c.enabled) ? "rollback" : "deploy"} />}
         </div>
       )}
       {dialogs}
-      <Alarms alarms={alarms.filter((a) => a.item.kind !== "service" && a.item.kind !== "approval")} />
+      {failure && <Failure key={failure.id} operation={failure} alarm={alarms.find((a) => a.item.kind === "deployment")} />}
+      <Alarms alarms={alarms.filter((a) => a.item.kind !== "service" && a.item.kind !== "approval" && !(failure && a.item.kind === "deployment"))} />
       <Facts
         rows={[
-          !!unit.version && ["Serves", <VersionTag key="v" image={unit.version} />],
-          !!unit.previousVersion && ["Before", <VersionTag key="p" image={unit.previousVersion} />],
-          !!unit.changedAt && !run && ["Changed", <RelativeTime key="c" at={unit.changedAt} />],
+          !!unit.version && [
+            "Serves",
+            <span key="v" className="grid gap-0.5">
+              <Version value={unit.version} />
+              {unit.commit && <span className="[overflow-wrap:anywhere]">{unit.commit.title}</span>}
+            </span>,
+          ],
+          !!unit.previousVersion && ["Before", <Version key="p" value={unit.previousVersion} />],
+          !!unit.changedAt && !run && [
+            "Changed",
+            <span key="c">
+              <RelativeTime at={unit.changedAt} />
+              {unit.changedBy && `, by ${unit.changedBy}`}
+            </span>,
+          ],
           unit.hosts.length > 0 && [
             "Answers on",
             <span key="h" className="grid">

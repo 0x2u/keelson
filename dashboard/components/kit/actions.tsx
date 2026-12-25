@@ -176,7 +176,8 @@ export function ConfirmBody({ title, description, confirmLabel, destructive, typ
       <div className="flex flex-wrap items-center justify-end gap-2 border-t px-6 py-3.5">
         <AlertDialogCancel asChild>
           <Button type="button" variant="ghost" disabled={pending}>
-            Cancel
+            {/* Beside "Cancel deployment", a "Cancel" could be either. */}
+            {typeof confirmLabel === "string" && confirmLabel.startsWith("Cancel") ? "Keep it going" : "Cancel"}
           </Button>
         </AlertDialogCancel>
         <Button type="submit" variant={destructive ? "danger" : "primary"} loading={pending} disabled={!enabled}>

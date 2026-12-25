@@ -1,7 +1,8 @@
 import "server-only";
 import { attention } from "@/lib/attention";
 import { summarize } from "@/lib/attention-core";
-import { consoleOperations, operationText } from "@/lib/console-core";
+import { underWay } from "@/lib/console";
+import { operationText } from "@/lib/console-core";
 import { canRunServices } from "@/lib/machine-core";
 import { projectDots, type ProjectDotStatus } from "@/lib/project-dot-core";
 import type { ServerDotStatus } from "@/lib/server-dot-core";
@@ -44,8 +45,7 @@ export async function fleetStatus(now: number = Date.now()): Promise<FleetStatus
     servers,
     projects: projectDots(snapshots.filter((s) => canRunServices(s.server)), now),
     alarms: { critical: count("critical"), warning: count("warning") },
-    operations: consoleOperations(snapshots, now)
-      .filter((o) => o.live)
+    operations: underWay(snapshots, now)
       .slice(0, 5)
       .map((o) => ({ id: o.id, text: operationText(o), server: o.serverName, view: o.view, startedAt: o.startedAt, href: o.href })),
   };

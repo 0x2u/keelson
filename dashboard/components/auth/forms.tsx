@@ -8,6 +8,7 @@ import { useActionState, useState, type ReactNode } from "react";
 import { login, verifySecondFactor, type LoginState } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { Field, Input, TextField, describeField } from "@/components/ui/form";
+import { returnPath } from "@/lib/return-path";
 
 /** A password input with show/hide. Controlled: the form keeps the value. */
 export function PasswordField({
@@ -224,9 +225,9 @@ export function PasskeyLoginButton() {
     try {
       const optionsJSON = (await postJson("/api/auth/passkey/login/options")) as PublicKeyCredentialRequestOptionsJSON;
       const response = await startAuthentication({ optionsJSON });
-      await postJson("/api/auth/passkey/login/verify", { response });
-      // The session cookie is set: go to the app and render with it.
-      router.replace("/");
+      const verified = (await postJson("/api/auth/passkey/login/verify", { response })) as { next?: string };
+      // The session cookie is set: go to the page that was asked for and render with it.
+      router.replace(returnPath(verified.next));
       router.refresh();
       return;
     } catch (err) {

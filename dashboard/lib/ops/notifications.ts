@@ -1,6 +1,6 @@
 import type { ConfigOutcome, Op, TestResult } from "@/contract/types";
 import { splitConnectionRef, typesForSlot } from "@/lib/connections-core";
-import { channelsOps, CERT_DAYS_RANGE, durationSeconds, NOTIFICATIONS_SLOT, PERCENT_RANGE, readNotifications, rulesOps, type ChannelsChange, type NotificationsBlock, type RulesChange } from "@/lib/notifications-core";
+import { channelsOps, CERT_DAYS_RANGE, durationSeconds, linksOps, NOTIFICATIONS_SLOT, PERCENT_RANGE, readNotifications, rulesOps, type ChannelsChange, type NotificationsBlock, type RulesChange } from "@/lib/notifications-core";
 import { audited } from "@/lib/ops/audit";
 import { requireScope, type OpsContext } from "@/lib/ops/context";
 import { patchConfig } from "@/lib/ops/config";
@@ -164,6 +164,32 @@ export async function setThresholds(ctx: OpsContext, input: SetThresholdsInput):
       return edit(ctx, target, (block) => rulesOps(block, change));
     },
     (o) => (o.unchanged ? "(unchanged)" : ""),
+  );
+}
+
+export interface SetLinksInput extends Omit<Target, "scope" | "project"> {
+  /** Where the dashboard answers; null: messages link nowhere. */
+  url: string | null;
+}
+
+/** Says where the dashboard is, so that each message a server sends links to the page of what it is about. */
+export async function setLinks(ctx: OpsContext, input: SetLinksInput): Promise<OpResult<NotificationsOutcome>> {
+  return audited(
+    ctx,
+    "notifications_links",
+    "server alert links",
+    async () => {
+      const refused = requireScope(ctx, "config");
+      if (refused) return refused;
+      const target: Target = { scope: "server", baseHash: input.baseHash, comment: input.comment };
+      const bad = badTarget(target);
+      if (bad) return bad;
+      const result = await edit(ctx, target, (block) => linksOps(block, input.url));
+      // An agent from before the key refuses a file that has it.
+      if (!result.ok && input.url !== null && /dashboard_url/.test(JSON.stringify(result.error)) && /unknown/i.test(JSON.stringify(result.error))) return failure("conflict", "The agent of this server is too old to link its messages. Update it first.", 409);
+      return result;
+    },
+    (o) => (o.unchanged ? "(unchanged)" : input.url === null ? "(none)" : `(${input.url})`),
   );
 }
 

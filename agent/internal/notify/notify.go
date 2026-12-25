@@ -46,6 +46,8 @@ type Event struct {
 	DeploymentID string `json:"deployment_id,omitempty"`
 	// Version is what the event is about when it is a version: an image reference, a build identifier.
 	Version string `json:"version,omitempty"`
+	// URL is the page of the dashboard about what happened, when the configuration says where the dashboard is.
+	URL string `json:"url,omitempty"`
 
 	// Done, when set, is called once when the event is out of the agent's hands: with true when at least one
 	// channel got it, false when none did, it was not selected, or it was dropped. It runs on the delivery
@@ -179,6 +181,9 @@ func (n *Notifier) Emit(e Event) {
 	}
 	if e.Server == "" {
 		e.Server = p.server
+	}
+	if e.URL == "" {
+		e.URL = p.link(e)
 	}
 	if e.Time.IsZero() {
 		e.Time = time.Now().UTC()
@@ -334,6 +339,7 @@ type Result struct {
 func (n *Notifier) Test(ctx context.Context) []Result {
 	p := n.plan.Load()
 	e := testEvent(p.serverName())
+	e.URL = p.link(e)
 	senders := p.all()
 	results := make([]Result, len(senders))
 	var wg sync.WaitGroup

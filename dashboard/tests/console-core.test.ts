@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { attentionItems } from "@/lib/attention-core";
-import { bulkTargets, consoleAlarms, consoleOperations, consoleUnits, firstUnit, grouped, matches, operationText, shows } from "@/lib/console-core";
+import { bulkTargets, consoleAlarms, consoleOperations, consoleUnits, firstUnit, grouped, lastFailure, matches, operationText, shows } from "@/lib/console-core";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import { commitKey } from "@/lib/github-core";
+import type { HandoffRow } from "@/lib/handoff-core";
 import { ago, deployment, HOUR, meta, MIN, NOW, project, service, snapshot } from "./fixtures";
 
 const read = (...snapshots: ServerSnapshot[]) => {
@@ -81,16 +83,66 @@ describe("the operations", () => {
     ],
   });
 
-  it("are what is under way, however old, then what ended over the last day", () => {
+  it("are what is under way, then what ended, each newest first and however old", () => {
     const { operations } = read(moving);
-    expect(operations.map((o) => [o.id, o.live])).toEqual([["live", true], ["gate", true], ["done", false]]);
+    expect(operations.map((o) => [o.id, o.live])).toEqual([["live", true], ["gate", true], ["done", false], ["old", false]]);
     expect(operations[0]).toMatchObject({ unit: "s1:shop/web@staging", from: "v2", version: "v3" });
     expect(operations[1].waitingFor).toBe("approval");
     expect(operationText(operations[0])).toBe("Deploying shop/web@staging");
   });
 
+  it("fold what publishes itself over and over into its latest, and never what failed", () => {
+    const watched = (id: string, minutes: number, over = {}) => deployment({ id, trigger: "watch", version: "20261120T115000Z-local", started_at: ago(minutes * MIN), ...over });
+    const { operations } = read(snapshot({ deployments: [watched("w3", 1), watched("w2", 5, { status: "failed" }), watched("w1", 9), deployment({ id: "p1", trigger: "push", started_at: ago(20 * MIN) })] }));
+    expect(operations.map((o) => [o.id, o.more])).toEqual([["w3", 1], ["w2", undefined], ["p1", undefined]]);
+    expect(operations[0]).toMatchObject({ by: "changed files", version: "20261120T115000Z-local" });
+  });
+
+  it("name the commit and who started it", () => {
+    const sha = "c".repeat(40);
+    const s = snapshot({ projects: [project({ source: { repo: "acme/shop", hosts: [] }, services: [service({ version: `keelson-local/web:${sha}` })] })], deployments: [deployment({ version: `keelson-local/web:${sha}`, trigger: "api", actor: "token:claude" })] });
+    const commits = { [commitKey("acme/shop", sha)]: { message: "Fix the cart", author: "nora", date: "" } };
+    expect(consoleOperations([s], NOW, { commits })[0]).toMatchObject({ title: "Fix the cart", by: "claude" });
+    expect(consoleUnits([s], [], true, commits)[0]).toMatchObject({ commit: { title: "Fix the cart", author: "nora" }, changedBy: "claude" });
+  });
+
   it("say nothing of a server that does not answer", () => {
     expect(read({ ...moving, reach: "down" }).operations).toEqual([]);
+  });
+});
+
+describe("a change built on another server", () => {
+  const row = (over: Partial<HandoffRow>): HandoffRow => ({
+    id: "h-1", createdAt: NOW - 5 * MIN, updatedAt: NOW - MIN, servingServerId: "s1", servingServerName: "prod", builderServerId: "b1", builderServerName: "mac",
+    project: "shop", service: "web", env: "production", sha: "a".repeat(40), branch: "main", committedAt: null, trigger: "push", actor: "github-webhook",
+    status: "building", builderDeploymentId: "b-1", version: null, servingDeploymentId: null, error: null, requestKey: null, ...over,
+  });
+  const servers = (own: Parameters<typeof deployment>[0][] = []) => [
+    snapshot({ server: meta({ id: "s1", name: "prod" }), projects: [project({ services: [service({ build_on: "mac" })] })], deployments: own.map((d) => deployment(d)) }),
+    snapshot({ server: meta({ id: "b1", name: "mac" }), projects: [project({ services: [service({ build_only: true })] })], deployments: [deployment({ id: "b-1", status: "running", finished_at: undefined })] }),
+  ];
+  const shown = (handoffs: HandoffRow[], own?: Parameters<typeof deployment>[0][]) => consoleOperations(servers(own), NOW, { handoffs });
+
+  it("is one line of the service it is for while it builds, with the commit that waits behind it", () => {
+    const out = shown([row({ id: "h-2", status: "waiting", sha: "b".repeat(40), builderDeploymentId: null }), row({})]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ id: "h-1", unit: "s1:shop/web@production", live: true, by: "a push", log: { serverId: "b1", id: "b-1" }, elsewhere: { builder: "mac", phase: "building" }, next: { version: "bbbbbbb" } });
+  });
+
+  it("is still one line once it is a deployment of the server that runs it, which began with its build", () => {
+    const out = shown([row({ status: "deploying", servingDeploymentId: "d-9" })], [{ id: "d-9", status: "running", finished_at: undefined, started_at: ago(MIN) }]);
+    expect(out.map((o) => o.id)).toEqual(["d-9"]);
+    expect(out[0].startedAt).toBe(ago(5 * MIN));
+  });
+
+  it("is what the panel explains when it failed, until something newer went well", () => {
+    const failed = row({ status: "failed", error: "The build failed: exit code 1." });
+    expect(lastFailure(shown([failed]), "s1:shop/web@production")).toMatchObject({ id: "h-1", failed: true, error: "The build failed: exit code 1." });
+    expect(lastFailure(shown([failed], [{ id: "d-9", started_at: ago(MIN) }]), "s1:shop/web@production")).toBeUndefined();
+  });
+
+  it("is not told when it was cancelled or replaced: it changed nothing", () => {
+    expect(shown([row({ status: "cancelled" })])).toEqual([]);
   });
 });
 

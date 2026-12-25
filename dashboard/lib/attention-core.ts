@@ -1,4 +1,4 @@
-import type { ConnectionView, DeploymentSummary, JobRun, ServiceView } from "@/contract/types";
+import type { ConnectionView, DeploymentSummary, JobRun, Ref, ServiceView } from "@/contract/types";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { signals } from "@/lib/health-core";
 import { deployEnding, deployNoun } from "@/lib/labels-core";
@@ -23,6 +23,7 @@ export type AttentionKind =
   | "host"
   | "service"
   | "deployment"
+  | "push"
   | "approval"
   | "connection"
   | "job"
@@ -209,8 +210,66 @@ function runItems(s: ServerSnapshot, svc: ServiceView): AttentionItem[] {
   return out;
 }
 
+/** A push that was told to this dashboard and deployed nothing. */
+export interface RefusedPush {
+  serverId: string;
+  ref: Ref;
+  sha: string;
+  branch: string;
+  detail: string;
+  at: number;
+}
+
+/** How long that is worth a line: whoever pushed believes it is live. */
+const UNDEPLOYED_WINDOW_MS = 7 * 24 * 3600_000;
+
+/** The last build another server made for a service, when it came to nothing. */
+export interface FailedBuild {
+  id: string;
+  serverId: string;
+  ref: Ref;
+  sha: string;
+  builder: string;
+  builderDeploymentId?: string;
+  error: string;
+  at: number;
+}
+
+/** What only the dashboard knows, of the services of any server. */
+export interface DashboardFacts {
+  refused: readonly RefusedPush[];
+  builds: readonly FailedBuild[];
+}
+
+const NO_FACTS: DashboardFacts = { refused: [], builds: [] };
+
+/** What should have changed a service and did not: no deployment of its server says so, and what serves looks fine. Over as soon as something newer is deployed. */
+function undeployedItems(s: ServerSnapshot, facts: DashboardFacts, now: number): AttentionItem[] {
+  const out: AttentionItem[] = [];
+  const pending = (serverId: string, ref: Ref, at: number): ServiceView | undefined => {
+    if (serverId !== s.server.id || now - at > UNDEPLOYED_WINDOW_MS) return undefined;
+    const svc = s.projects.find((p) => p.name === ref.project)?.services.find((v) => v.service === ref.service && v.env === ref.env);
+    if (!svc?.enabled || svc.state === "stopped") return undefined;
+    const newer = [...s.deployments, ...(svc.last_deployment ? [svc.last_deployment] : [])].some((d) => d.project === ref.project && d.service === ref.service && d.env === ref.env && Date.parse(d.created_at) > at);
+    return newer ? undefined : svc;
+  };
+  for (const b of facts.builds) {
+    const svc = pending(b.serverId, b.ref, b.at);
+    if (!svc) continue;
+    const subject = nameOf(svc);
+    out.push({ id: `${s.server.id}:build:${subject}`, severity: "warning", kind: "deployment", server: s.server, subject, message: withCause(`${b.sha.slice(0, 7)} of ${subject} was not deployed`, b.error), since: new Date(b.at).toISOString(), actions: [{ label: "Deployment", href: deploymentHref(b.id) }, { label: "Service", href: serviceHref(svc) }] });
+  }
+  for (const r of facts.refused) {
+    const svc = pending(r.serverId, r.ref, r.at);
+    if (!svc) continue;
+    const subject = nameOf(svc);
+    out.push({ id: `${s.server.id}:push:${subject}`, severity: "warning", kind: "push", server: s.server, subject, message: withCause(`The push of ${r.sha.slice(0, 7)}${r.branch ? ` to ${r.branch}` : ""} did not deploy ${subject}`, r.detail), since: new Date(r.at).toISOString(), actions: [{ label: "Deploy it", href: `${serviceHref(svc)}&deploy=1` }, { label: "Service", href: serviceHref(svc) }] });
+  }
+  return out;
+}
+
 /** Services stopped on purpose (`enabled: false`, or the stop action) raise nothing, not even a failed deployment: they are meant to be down. */
-function serviceItems(s: ServerSnapshot, now: number): AttentionItem[] {
+function serviceItems(s: ServerSnapshot, facts: DashboardFacts, now: number): AttentionItem[] {
   const out: AttentionItem[] = [];
   for (const p of s.projects) {
     for (const svc of p.services) {
@@ -218,7 +277,9 @@ function serviceItems(s: ServerSnapshot, now: number): AttentionItem[] {
       // One line per service: a failed deployment usually is why it is degraded, and both lines link to both pages. The
       // deployment says more (which version, what failed); a service that is down is more urgent than how it got there.
       const state = stateItem(s, svc);
-      const deployment = svc.last_deployment ? deploymentItem(s, svc, svc.last_deployment, now) : [];
+      // A build made for another server is told where the service runs.
+      const elsewhere = svc.build_only && facts.builds.some((b) => b.builderDeploymentId === svc.last_deployment?.id);
+      const deployment = svc.last_deployment && !elsewhere ? deploymentItem(s, svc, svc.last_deployment, now) : [];
       out.push(...(deployment.length > 0 && state[0]?.severity !== "critical" ? deployment : state), ...runItems(s, svc));
     }
   }
@@ -375,9 +436,9 @@ function compare(a: AttentionItem, b: AttentionItem): number {
  * Everything that needs a look across the fleet, most urgent first. Empty means all good. A server that has not answered
  * yet says nothing (it is still loading); one that does not answer is an item of its own and hides nothing else because it
  * shows what it last said as unknown, not as fine. A machine that only builds and connects out is no part of the judgement:
- * a laptop that is closed is not an incident.
+ * a laptop that is closed is not an incident. `facts` is what the servers cannot say: what was asked of them and never reached them.
  */
-export function attentionItems(snapshots: readonly ServerSnapshot[], now: number = Date.now()): AttentionItem[] {
+export function attentionItems(snapshots: readonly ServerSnapshot[], now: number = Date.now(), facts: DashboardFacts = NO_FACTS): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const s of snapshots) {
     if (!canRunServices(s.server)) continue;
@@ -387,7 +448,7 @@ export function attentionItems(snapshots: readonly ServerSnapshot[], now: number
       items.push(unreachableItem(s, now));
       continue;
     }
-    items.push(...hostItems(s), ...serviceItems(s, now), ...approvalItems(s), ...connectionItems(s), ...proxyItems(s));
+    items.push(...hostItems(s), ...serviceItems(s, facts, now), ...undeployedItems(s, facts, now), ...approvalItems(s), ...connectionItems(s), ...proxyItems(s));
   }
   return items.sort(compare);
 }

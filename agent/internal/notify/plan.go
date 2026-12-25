@@ -59,12 +59,14 @@ type override struct {
 // thresholds the watchers judge by. It is built whole and swapped in whole.
 type plan struct {
 	// enabled is false without a notifications section in server.yaml: nothing is selected.
-	enabled  bool
-	server   string
-	events   map[string]bool
-	senders  []Sender
-	projects map[string]override
-	beats    []beat
+	enabled bool
+	server  string
+	// dashboard is where the dashboard answers, with no slash at the end; empty when the configuration does not say.
+	dashboard string
+	events    map[string]bool
+	senders   []Sender
+	projects  map[string]override
+	beats     []beat
 	// unarmed names the channels whose connection has no secret yet: they are skipped, and reported, until it is pushed.
 	unarmed []string
 
@@ -74,6 +76,26 @@ type plan struct {
 
 	// key identifies everything above, secrets included, without keeping them: two plans with the same key behave alike.
 	key string
+}
+
+// link is the page of the dashboard about an event: its deployment, else its service or project, else the first page. Empty
+// when the configuration does not say where the dashboard is.
+func (p *plan) link(e Event) string {
+	switch {
+	case p == nil || p.dashboard == "":
+		return ""
+	case e.DeploymentID != "":
+		return p.dashboard + "/deployments/" + url.PathEscape(e.DeploymentID)
+	case e.Ref.Project == "":
+		return p.dashboard + "/"
+	case e.Ref.Service == "":
+		return p.dashboard + "/projects/" + url.PathEscape(e.Ref.Project)
+	}
+	page := p.dashboard + "/projects/" + url.PathEscape(e.Ref.Project) + "/services/" + url.PathEscape(e.Ref.Service)
+	if e.Ref.Env != "" {
+		page += "?env=" + url.QueryEscape(e.Ref.Env)
+	}
+	return page
 }
 
 // route returns the channels an event goes to, and false when the configuration does not select it. An event of a
@@ -400,6 +422,9 @@ func buildPlan(cfg *model.Config, conns Connections) (*plan, error) {
 	}
 	p := &plan{enabled: n != nil, projects: map[string]override{}}
 	p.server = serverName(srv, n)
+	if n != nil {
+		p.dashboard = strings.TrimRight(n.DashboardURL, "/")
+	}
 	p.disk, p.memory, p.certWarn, p.cooldown = n.DiskAlertPercent(), n.MemoryAlertPercent(), n.CertWarnDaysBefore(), n.CooldownFor()
 	p.trafficPercent, p.trafficMinimum = n.TrafficErrorPercent(), n.TrafficMinRequests()
 	if n == nil {
@@ -498,13 +523,14 @@ func keyOf(p *plan, read map[string]connSpec) string {
 	spec := struct {
 		Enabled     bool
 		Server      string
+		Dashboard   string
 		Events      []string
 		Channels    []string
 		Beats       []string
 		Connections map[string]connSpec
 		Projects    map[string]projectSpec
 		Thresholds  [6]int64
-	}{Enabled: p.enabled, Server: p.server, Connections: read, Projects: map[string]projectSpec{},
+	}{Enabled: p.enabled, Server: p.server, Dashboard: p.dashboard, Connections: read, Projects: map[string]projectSpec{},
 		Thresholds: [6]int64{int64(p.disk), int64(p.memory), int64(p.certWarn), int64(p.cooldown), int64(p.trafficPercent), int64(p.trafficMinimum)}}
 	for _, b := range p.beats {
 		spec.Beats = append(spec.Beats, fmt.Sprintf("%s %s %s", b.name, b.url, b.every))

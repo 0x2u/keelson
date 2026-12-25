@@ -19,6 +19,10 @@ import { Callout } from "@/components/ui/feedback";
 import { MetaItem, PageHeader } from "@/components/ui/page";
 import { RelativeTime } from "@/components/ui/time";
 import { ANY_PROJECT, agentActorOf, maySee } from "@/lib/accounts-core";
+import { commitInfos } from "@/lib/commit-info";
+import { commitKey } from "@/lib/github-core";
+import { commitOf } from "@/lib/image-ref-core";
+import { startedBy } from "@/lib/labels-core";
 import { pipelineOf, focusedJob, type Job } from "@/lib/pipeline-core";
 import { loadPipeline } from "@/lib/pipeline-data";
 import { deploymentActions, deploymentFacts, deploymentLayout, pendingExplanation } from "@/lib/deployment-view-core";
@@ -27,6 +31,7 @@ import { messageOf } from "@/lib/handoff-core";
 import { serviceCrumbs } from "@/lib/nav-core";
 import { loadFleet } from "@/lib/project-data";
 import { requireSession } from "@/lib/session";
+import { githubRepoOf } from "@/lib/source-archive-core";
 
 export const dynamic = "force-dynamic";
 
@@ -74,6 +79,9 @@ export default async function DeploymentPage({ params, searchParams }: { params:
   const project = snapshot?.projects.find((p) => p.name === ref.project);
   const service = project?.services.find((s) => s.service === ref.service && s.env === ref.env);
   const targets = (project?.services ?? []).filter((s) => s.service === ref.service && s.env !== ref.env).map((s) => ({ env: s.env, version: s.version }));
+  const repo = githubRepoOf((project ?? fleet.snapshots.find((s) => s.server.id === handoff?.servingServerId)?.projects.find((p) => p.name === ref.project))?.source);
+  const sha = pipeline.commit?.sha ?? (d && commitOf(d));
+  const commit = repo && sha ? (await commitInfos([{ repo, sha }]))[commitKey(repo, sha)] : undefined;
   const facts = d ? deploymentFacts(d, now) : undefined;
   const actions = d ? deploymentActions(d, { canDeploy: records.canDeploy, me: agentActorOf(account), latest: service?.last_deployment?.id === d.id, previousVersion: service?.previous_version, otherEnvironments: targets.map((t) => t.env) }) : [];
   const failedStep = job?.steps.find((s) => s.view.tone === "danger");
@@ -95,6 +103,7 @@ export default async function DeploymentPage({ params, searchParams }: { params:
         crumbs={serviceCrumbs(ref, { label: `Deployment ${pipeline.id}` })}
         title={`${ref.service}@${ref.env}`}
         status={<StatusBadge view={pipeline.view} />}
+        description={commit?.message}
         meta={
           <>
             {d && <Version value={d.version} />}
@@ -112,7 +121,7 @@ export default async function DeploymentPage({ params, searchParams }: { params:
             )}
             <MetaItem>
               {pipeline.trigger}
-              {pipeline.actor && <span className="text-muted"> · {pipeline.actor}</span>}
+              {pipeline.actor && !pipeline.actor.startsWith("/") && pipeline.actor !== "github-webhook" && <span className="text-muted"> · {startedBy(undefined, pipeline.actor)}</span>}
             </MetaItem>
             <MetaItem>
               <RelativeTime at={pipeline.createdAt} />

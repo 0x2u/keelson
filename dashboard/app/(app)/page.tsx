@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { HomeView } from "@/components/home/HomeView";
@@ -7,10 +8,13 @@ import { ANY_PROJECT, mayRole, type Account } from "@/lib/accounts-core";
 import { secondFactorEnrolled } from "@/lib/auth/store";
 import { resumeConnectRun } from "@/lib/connect-machine-core";
 import { connectAvailable, connectState } from "@/lib/connect-machine";
+import { consoleData } from "@/lib/console";
 import { lastBackupAt } from "@/lib/dashboard-backup";
+import { isTold, NEXT_STEPS_COOKIE } from "@/lib/get-started-core";
 import { githubAppSummary, githubConnection } from "@/lib/integrations";
 import { requireSession } from "@/lib/session";
 import { visibleSnapshots } from "@/lib/visible";
+import { lastVisit } from "@/lib/visits";
 
 export const metadata: Metadata = { title: "Console" };
 export const dynamic = "force-dynamic";
@@ -25,10 +29,14 @@ async function Overview({ account }: { account: Account }) {
     secured: secondFactorEnrolled(account.id),
     github: !admin || githubConnected,
     backedUp: !admin || lastBackupAt() !== null,
+    // A server that does not answer cannot say where its alerts go: that is not "nowhere".
+    told: !admin || isTold(snapshots) || snapshots.some((s) => s.reach !== "up"),
   };
   // The machine that runs the dashboard in one click, where the host can do it (the card itself is only offered while there is no server).
   const thisMachine = admin && connectAvailable() ? { resume: resumeConnectRun(connectState(now), now) } : undefined;
-  return <HomeView snapshots={snapshots} now={now} setup={setup} githubConnected={githubConnected} thisMachine={thisMachine} />;
+  const { operations, commits } = await consoleData(snapshots, now);
+  const settled = (await cookies()).has(NEXT_STEPS_COOKIE);
+  return <HomeView settled={settled} snapshots={snapshots} now={now} operations={operations} commits={commits} since={lastVisit(account.id, now)} setup={setup} githubConnected={githubConnected} thisMachine={thisMachine} />;
 }
 
 /** The shared loading shape of the app is generic; the console streams in behind its own (the board, the panel). */

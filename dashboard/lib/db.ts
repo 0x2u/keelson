@@ -491,6 +491,62 @@ export const migrations: string[] = [
     updated_at  INTEGER NOT NULL
   );
   `,
+  // A handoff may wait for the one before it (status 'waiting', one per service): the CHECK of the table is part of it, so the
+  // table is made again. Its log would go with it (ON DELETE CASCADE), hence the copy.
+  `
+  CREATE TABLE handoffs_new (
+    id                    TEXT PRIMARY KEY,
+    created_at            INTEGER NOT NULL,
+    updated_at            INTEGER NOT NULL,
+    serving_server_id     TEXT NOT NULL,
+    serving_server_name   TEXT NOT NULL,
+    builder_server_id     TEXT NOT NULL,
+    builder_server_name   TEXT NOT NULL,
+    project               TEXT NOT NULL,
+    service               TEXT NOT NULL,
+    env                   TEXT NOT NULL,
+    sha                   TEXT NOT NULL,
+    branch                TEXT,
+    committed_at          TEXT,
+    trigger               TEXT NOT NULL,
+    actor                 TEXT NOT NULL,
+    request_key           TEXT,
+    builder_deployment_id TEXT,
+    serving_deployment_id TEXT,
+    version               TEXT,
+    status                TEXT NOT NULL CHECK (status IN ('waiting', 'building', 'transferring', 'deploying', 'done', 'failed', 'cancelled')),
+    error                 TEXT
+  );
+  INSERT INTO handoffs_new (id, created_at, updated_at, serving_server_id, serving_server_name, builder_server_id, builder_server_name, project, service, env, sha, branch, committed_at, trigger, actor, request_key, builder_deployment_id, serving_deployment_id, version, status, error)
+    SELECT id, created_at, updated_at, serving_server_id, serving_server_name, builder_server_id, builder_server_name, project, service, env, sha, branch, committed_at, trigger, actor, request_key, builder_deployment_id, serving_deployment_id, version, status, error FROM handoffs;
+  CREATE TABLE handoff_events_kept AS SELECT handoff_id, seq, at, phase, level, message FROM handoff_events;
+  DROP TABLE handoffs;
+  ALTER TABLE handoffs_new RENAME TO handoffs;
+  CREATE UNIQUE INDEX handoffs_in_flight ON handoffs (serving_server_id, project, service, env) WHERE status IN ('building', 'transferring', 'deploying');
+  CREATE UNIQUE INDEX handoffs_waiting ON handoffs (serving_server_id, project, service, env) WHERE status = 'waiting';
+  CREATE INDEX handoffs_service ON handoffs (serving_server_id, project, service, env, created_at DESC);
+  INSERT INTO handoff_events (handoff_id, seq, at, phase, level, message) SELECT handoff_id, seq, at, phase, level, message FROM handoff_events_kept;
+  DROP TABLE handoff_events_kept;
+  `,
+  // What a commit is called (lib/commit-info.ts): the title people know a change by. Written by the pushes GitHub tells of and
+  // by what was asked of GitHub; a commit never changes, so a row is never wrong, only absent.
+  `
+  CREATE TABLE commits (
+    repo   TEXT NOT NULL COLLATE NOCASE,
+    sha    TEXT NOT NULL,
+    title  TEXT NOT NULL,
+    author TEXT NOT NULL,
+    at     TEXT NOT NULL,
+    seen   INTEGER NOT NULL,
+    PRIMARY KEY (repo, sha)
+  );
+  -- When each account last had the console before it: at is the latest look, before_at the one before that visit began.
+  CREATE TABLE console_visits (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    at         INTEGER NOT NULL,
+    before_at  INTEGER
+  );
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */

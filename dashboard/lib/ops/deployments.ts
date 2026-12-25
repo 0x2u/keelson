@@ -87,7 +87,7 @@ export async function deploy(ctx: OpsContext, input: DeployInput): Promise<OpRes
         return fromError(err);
       }
     },
-    (d) => (isHandoff(d) ? `building on ${d.builder.name} (${d.id})` : d.version),
+    (d) => (isHandoff(d) ? `${d.status === "waiting" ? "next to build" : "building"} on ${d.builder.name} (${d.id})` : d.version),
     (d) => (isHandoff(d) ? "handoff_start" : undefined),
   );
 }

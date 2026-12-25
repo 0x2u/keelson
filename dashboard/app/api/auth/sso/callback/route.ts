@@ -3,7 +3,7 @@ import { accountOfIdentity } from "@/lib/accounts";
 import { record } from "@/lib/auth/record";
 import { clearLoginFailures, isLoginBlocked, recordLoginFailure } from "@/lib/auth/store";
 import { HOP_HEADERS, hopHtml } from "@/lib/same-site-hop";
-import { clientInfo, createSession, takeSsoFlow } from "@/lib/session";
+import { clientInfo, createSession, takeAskedPage, takeSsoFlow } from "@/lib/session";
 import { SsoError, finishSso, redirectUri, ssoConfig } from "@/lib/sso";
 import type { SsoProblem } from "@/lib/sso-core";
 
@@ -45,5 +45,5 @@ export async function GET(request: Request) {
   clearLoginFailures(ip);
   await createSession(found.account, "sso");
   // This navigation came from the provider's site, so the new cookie (SameSite=Strict) would not go with a redirect.
-  return new NextResponse(hopHtml("/"), { status: 200, headers: HOP_HEADERS });
+  return new NextResponse(hopHtml(await takeAskedPage()), { status: 200, headers: HOP_HEADERS });
 }

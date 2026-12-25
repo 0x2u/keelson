@@ -1,6 +1,6 @@
 import type { Capability, Deployment, DeploymentSummary, HealthKind, ServiceKind, ServiceView, SourceView, StepName, TriggerSummary } from "@/contract/types";
 import { duration } from "@/lib/format";
-import { triggerLabel } from "@/lib/labels-core";
+import { startedBy, triggerLabel } from "@/lib/labels-core";
 import { deploymentHref } from "@/lib/nav-core";
 import { gateWords } from "@/lib/approval-core";
 import { READ_ONLY_REASON } from "@/lib/gate-core";
@@ -103,7 +103,10 @@ export interface RailItem {
   version: string;
   view: StatusView;
   trigger: string;
-  actor?: string;
+  /** Who or what started it, to follow "by". */
+  by?: string;
+  /** What its commit is called. */
+  title?: string;
   at: string;
   took?: string;
   /** This is the version that serves now. */
@@ -112,21 +115,26 @@ export interface RailItem {
 
 const stamp = (d: DeploymentSummary): string => d.finished_at ?? d.started_at ?? d.created_at;
 
-/** The deployments of a service, newest first, the one that put the serving version in place marked. */
-export function deploymentRail(deployments: readonly DeploymentSummary[], serving: string | undefined, now: number): RailItem[] {
+/** The deployments of a service, newest first, the one that put the serving version in place marked. `titleOf` names the commit of one. */
+export function deploymentRail(deployments: readonly DeploymentSummary[], serving: string | undefined, now: number, titleOf: (d: DeploymentSummary) => string | undefined = () => undefined): RailItem[] {
   const sorted = [...deployments].sort((a, b) => b.created_at.localeCompare(a.created_at));
   const current = serving === undefined ? undefined : sorted.find((d) => d.status === "succeeded" && d.version === serving);
-  return sorted.map((d) => ({
-    id: d.id,
-    href: deploymentHref(d.id),
-    version: d.version,
-    view: deploymentStatus(d.status, { waitingFor: d.waiting_for, trigger: d.trigger, version: d.version }),
-    trigger: triggerLabel(d.trigger),
-    ...(d.actor ? { actor: d.actor } : {}),
-    at: stamp(d),
-    ...(d.started_at && d.finished_at ? { took: duration(d.started_at, d.finished_at, now) } : {}),
-    serving: d === current,
-  }));
+  return sorted.map((d) => {
+    const by = startedBy(d.trigger, d.actor);
+    const title = titleOf(d);
+    return {
+      id: d.id,
+      href: deploymentHref(d.id),
+      version: d.version,
+      view: deploymentStatus(d.status, { waitingFor: d.waiting_for, trigger: d.trigger, version: d.version }),
+      trigger: triggerLabel(d.trigger),
+      ...(by ? { by } : {}),
+      ...(title ? { title } : {}),
+      at: stamp(d),
+      ...(d.started_at && d.finished_at ? { took: duration(d.started_at, d.finished_at, now) } : {}),
+      serving: d === current,
+    };
+  });
 }
 
 /** Versions that ran before, newest first and without repeats, to offer in the deploy dialog. */

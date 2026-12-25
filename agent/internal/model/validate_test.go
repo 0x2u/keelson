@@ -298,6 +298,7 @@ func TestServerRefusals(t *testing.T) {
 		{"channel wrong type", "schema: 2\nconnections:\n  s3/b: {type: s3, bucket: b, access_key_id: k}\nnotifications: {channels: [s3/b]}\n", CodeBadValue, "cannot be a notification channel"},
 		{"unknown event", "schema: 2\nnotifications: {events: [deployment.exploded]}\n", CodeUnknown, "unknown event"},
 		{"app event", "schema: 2\nnotifications: {events: [app.down]}\n", CodeUnknown, "unknown event"},
+		{"dashboard address", "schema: 2\nnotifications: {dashboard_url: \"https://me:secret@keelson.example.com\"}\n", CodeBadValue, "not the address of a dashboard"},
 		{"threshold", "schema: 2\nnotifications: {thresholds: {disk_percent: 150}}\n", CodeBadValue, "between 1 and 100"},
 		{"duplicate certificate", "schema: 2\nplatform:\n  proxy:\n    certificates:\n      - {name: a, cert_file: /a, key_file: /b}\n      - {name: a, cert_file: /a, key_file: /b}\n", CodeDuplicate, "twice"},
 		{"backup key of the server", "schema: 2\nplatform: {backups: {recipients: [ssh-ed25519]}}\n", CodeBadValue, "not an age public key"},

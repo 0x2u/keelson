@@ -18,6 +18,7 @@ import {
   signToken,
   verifyToken,
 } from "@/lib/session-token";
+import { RETURN_COOKIE, loginHref, returnPath } from "@/lib/return-path";
 import type { SsoFlow } from "@/lib/sso-core";
 
 export interface ClientInfo {
@@ -48,6 +49,16 @@ export async function createSession(account: Pick<Account, "id" | "login">, meth
   recordAccountLogin(account.id);
   audit("login", method, client.ip, actorOfAccount(account));
   return session.id;
+}
+
+/** The page this browser asked for before it was sent to sign in, or "/". */
+export const askedPage = async (): Promise<string> => returnPath((await cookies()).get(RETURN_COOKIE)?.value);
+
+/** The same, once: a sign-in is over and goes there. */
+export async function takeAskedPage(): Promise<string> {
+  const page = await askedPage();
+  (await cookies()).delete(RETURN_COOKIE);
+  return page;
 }
 
 /** Ends the current session everywhere it is known: the cookie and the database row. */
@@ -133,7 +144,7 @@ export async function sessionSignal(request: AbortSignal): Promise<AbortSignal> 
  */
 export async function requireSession(options: Need & { allowSetupSession?: boolean } = {}): Promise<Account> {
   const session = await currentSession();
-  if (!session) redirect("/login");
+  if (!session) redirect(loginHref((await headers()).get("x-asked")));
   if (recoveryStepOf(session.id)) redirect("/setup/recovery");
   if (isSetupOnly(session) && !options.allowSetupSession) redirect("/settings/security?required=1");
   const account = activeAccount(session.accountId);

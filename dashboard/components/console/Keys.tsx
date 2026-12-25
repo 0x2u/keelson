@@ -37,9 +37,9 @@ export function useLetters(press: (key: string, e: KeyboardEvent) => void): void
 
 /**
  * The controls of what is picked, as keys: each says what it does, on what, and the letter that presses it; one that cannot be
- * used stays in its place and says why, so that the hand finds the others where they were.
+ * used stays in its place and says why, so that the hand finds the others where they were. `lead` is the one to press first.
  */
-export function Keys({ controls, label }: { controls: readonly Control[]; label: string }) {
+export function Keys({ controls, label, lead = "deploy" }: { controls: readonly Control[]; label: string; lead?: Control["id"] }) {
   // Start and Stop share a place: a service has one of the two to offer.
   const stopped = controls.some((c) => c.id === "start" && c.enabled);
   const shown = controls.filter((c) => c.id !== (stopped ? "stop" : "start"));
@@ -53,14 +53,13 @@ export function Keys({ controls, label }: { controls: readonly Control[]; label:
   return (
     <div role="group" aria-label={label} className="grid grid-cols-2 gap-2">
       {shown.map((c) => (
-        <Key key={c.id} control={c} />
+        <Key key={c.id} control={c} primary={c.id === lead} />
       ))}
     </div>
   );
 }
 
-function Key({ control: c }: { control: Control }) {
-  const primary = c.id === "deploy";
+function Key({ control: c, primary }: { control: Control; primary: boolean }) {
   const key = (
     <button
       type="button"

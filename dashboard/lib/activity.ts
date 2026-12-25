@@ -1,12 +1,15 @@
 import "server-only";
 import { mayRole, type Account } from "@/lib/accounts-core";
 import { all } from "@/lib/agent";
-import { buildFeed, WINDOWS, type ActivityFilter, type Feed, type ServerActivity } from "@/lib/activity-core";
+import { buildFeed, WINDOWS, type ActivityEvent, type ActivityFilter, type Feed, type ServerActivity } from "@/lib/activity-core";
 import { recentAudit } from "@/lib/auth/store";
+import { commitInfos } from "@/lib/commit-info";
 import { load, type Loaded } from "@/lib/data";
 import { servicesOf, type ServerSnapshot } from "@/lib/fleet-cache-core";
+import { commitKey } from "@/lib/github-core";
 import { canRunServices } from "@/lib/machine-core";
 import { serverAgent } from "@/lib/server-data";
+import { githubRepoOf } from "@/lib/source-archive-core";
 import { seenFleet } from "@/lib/visible";
 
 // What each agent is asked for, per server, to fill the feed: its deployments and services come from the fleet cache (no call),
@@ -46,5 +49,14 @@ export async function loadActivity(filter: ActivityFilter): Promise<Feed> {
   const { account } = seen;
   const snapshots = seen.snapshots.filter((s) => canRunServices(s.server) || s.reach === "up");
   const servers = await Promise.all(snapshots.map((s) => serverActivity(s, account, WINDOWS[filter.window], now)));
-  return buildFeed({ servers, dashboard: mayRole(account, "admin") && account.projects === null ? recentAudit(DASHBOARD_AUDIT) : [], now, filter });
+  const feed = buildFeed({ servers, dashboard: mayRole(account, "admin") && account.projects === null ? recentAudit(DASHBOARD_AUDIT) : [], now, filter });
+  // What the deployments put in service, by the name of its commit.
+  const repoOf = (e: ActivityEvent): string | undefined => githubRepoOf(snapshots.find((s) => s.server.id === e.server?.id)?.projects.find((p) => p.name === e.project)?.source);
+  const named = feed.events.flatMap((event) => {
+    const repo = event.commit && repoOf(event);
+    return repo ? [{ event, ref: { repo, sha: event.commit as string } }] : [];
+  });
+  const commits = await commitInfos(named.map((n) => n.ref));
+  for (const { event, ref } of named) event.title = commits[commitKey(ref.repo, ref.sha)]?.message;
+  return feed;
 }

@@ -322,6 +322,10 @@
         "cooldown": {
           "$ref": "#/$defs/duration"
         },
+        "dashboard_url": {
+          "description": "DashboardURL is where the dashboard answers (\"https://keelson.example.com\"): each message then links to the page of what it is about. Without it a message links nowhere.",
+          "type": "string"
+        },
         "events": {
           "items": {
             "type": "string"

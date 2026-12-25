@@ -18,14 +18,18 @@ import { Card } from "@/components/ui/card";
 import { ICONS } from "@/components/ui/icons";
 import { PageBody, Section } from "@/components/ui/page";
 import { refKey } from "@/lib/agent-core";
-import { handoffForPage } from "@/lib/handoff";
+import { commitInfos } from "@/lib/commit-info";
+import { commitKey } from "@/lib/github-core";
+import { handoffForPage, waitingFor } from "@/lib/handoff";
 import { noticeOf } from "@/lib/handoff-core";
+import { commitOf } from "@/lib/image-ref-core";
 import { activityHref } from "@/lib/nav-core";
 import { loadCapabilities, loadServiceDeployments } from "@/lib/project-data";
 import { projectDocument } from "@/lib/project-pipeline-data";
 import { serverTraffic, serviceStats } from "@/lib/server-data";
 import { deploymentRail, healthProbe } from "@/lib/service-view-core";
 import { requireSession } from "@/lib/session";
+import { githubRepoOf } from "@/lib/source-archive-core";
 import { runsDatabaseServer, unbackedVolumes, volumeDatabaseName } from "@/lib/volume-backup-core";
 import { volumeBackupSupport } from "@/lib/volume-backup-data";
 
@@ -63,10 +67,14 @@ export default async function ServicePage({ params, searchParams }: { params: Pa
   return servicePage(params, searchParams, "overview", async (ctx) => {
     const { query, generatedAt, serverId, view, ref, canDeploy } = ctx;
     const [deployments, capabilities] = await Promise.all([loadServiceDeployments(serverId, ref), loadCapabilities(serverId)]);
-    const rail = deploymentRail(deployments, view.version, generatedAt);
+    const repo = githubRepoOf(ctx.snapshot.projects.find((p) => p.name === ref.project)?.source);
+    const shas = deployments.map(commitOf).filter((sha) => sha !== undefined);
+    const commits = repo ? await commitInfos(shas.map((sha) => ({ repo, sha }))) : {};
+    const rail = deploymentRail(deployments, view.version, generatedAt, (d) => (repo ? commits[commitKey(repo, commitOf(d) ?? "")]?.message : undefined));
     // A service that builds on another server: where its latest build is, or why it was not deployed (the dashboard's own record).
     const handoff = handoffForPage(serverId, ref, generatedAt);
-    const notice = noticeOf(handoff, generatedAt);
+    const waits = handoff && handoff.status !== "waiting" ? waitingFor(serverId, ref) : undefined;
+    const notice = noticeOf(handoff, generatedAt, waits);
     const server = Array.isArray(query.server) ? query.server[0] : query.server;
     const configHref = serviceTabHref(ref, "configuration", server);
     return {

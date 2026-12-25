@@ -2,6 +2,7 @@ import "server-only";
 import type { NotificationRecord } from "@/contract/types";
 import { agentFor } from "@/lib/agent";
 import { loadPickerData } from "@/lib/connections";
+import { publicUrl } from "@/lib/env";
 import { fleetSnapshots } from "@/lib/fleet-cache";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { buildCard, NOTIFICATIONS_SLOT, orderCards, readNotifications, type CardInput, type ServerCard } from "@/lib/notifications-core";
@@ -28,7 +29,7 @@ export async function loadNotificationsPage(): Promise<ServerCard[]> {
   const cards = await Promise.all(
     snapshots.map(async (snapshot) => {
       const [read, picker] = await Promise.all([readServer(snapshot), loadPickerData(NOTIFICATIONS_SLOT, snapshot.server.id)]);
-      return buildCard({ snapshot, picker, ...read });
+      return buildCard({ snapshot, picker, dashboardUrl: publicUrl()?.origin ?? null, ...read });
     }),
   );
   return orderCards(cards);

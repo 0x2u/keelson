@@ -8,12 +8,15 @@ import { StatusBadge, StatusDot } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/form";
 import { RelativeTime } from "@/components/ui/time";
 import type { GroupBy, Operation, Unit, UnitGroup } from "@/lib/console-core";
-import { versionOf } from "@/lib/image-ref-core";
+import { isStamp, versionOf } from "@/lib/image-ref-core";
 import type { ServerRow } from "@/lib/servers-view-core";
 import { cn } from "@/lib/utils";
 
 /** The choice of a server, among the keys of units. */
 export const serverKey = (id: string): string => `server:${id}`;
+
+/** A commit as a version: as short as people write it. */
+const SHA = /^([0-9a-f]{7})[0-9a-f]{5,}$/;
 
 const HEAD = "narrow sticky top-0 z-10 h-7 border-b bg-surface px-2 text-left text-xs font-normal text-faint";
 const CELL = "border-b px-2";
@@ -115,7 +118,7 @@ function UnitRow({ unit: u, by, operation, selected, marked, onSelect, onMark }:
       <td className={cn(CELL, "relative z-10 pl-3")}>
         <Checkbox checked={marked} onCheckedChange={(next) => onMark([u.key], next === true)} aria-label={`Pick ${u.ref.project}/${u.ref.service} in ${u.ref.env}`} />
       </td>
-      <td className={cn(CELL, "w-[60%] max-w-0 sm:w-[38%]")}>
+      <td className={cn(CELL, "w-[60%] max-w-0 sm:w-[38%] md:w-[30%]")}>
         <button type="button" onClick={() => onSelect(u.key)} className="flex w-full min-w-0 items-center gap-2 text-left outline-none after:absolute after:inset-0 focus-visible:underline focus-visible:underline-offset-4">
           <Icon className="size-3.5 shrink-0 text-faint" aria-hidden />
           <span className="truncate">
@@ -138,7 +141,10 @@ function UnitRow({ unit: u, by, operation, selected, marked, onSelect, onMark }:
           )}
         </span>
       </td>
-      <td className={cn(CELL, "max-w-40 truncate font-mono text-xs text-muted max-md:hidden")}>{u.version && !u.run ? versionOf(u.version) : ""}</td>
+      <td className={cn(CELL, "w-[36%] max-w-0 truncate text-xs text-muted max-md:hidden")} title={u.commit?.title}>
+        {u.version && !u.run && (isStamp(u.version) ? "Files" : <span className="font-mono">{versionOf(u.version).replace(SHA, "$1")}</span>)}
+        {u.commit && <span className="ml-2">{u.commit.title}</span>}
+      </td>
       <td className={cn(CELL, "narrow pr-3 text-right text-xs whitespace-nowrap text-faint max-sm:hidden")}>{u.run ? u.run.lastRun && <RelativeTime at={u.run.lastRun.startedAt} /> : u.changedAt && <RelativeTime at={u.changedAt} />}</td>
     </tr>
   );

@@ -61,7 +61,10 @@ export async function servicePage(
   const { fleet, project: fp } = lookup;
 
   // The same service has one page per environment, `?env=`; production is the one that opens when none is named.
-  const having = fp.environments.filter((e) => e.services.some((s) => s.service === service));
+  // A server that only builds it is no place it runs: its page opens by its address, and is not offered beside the others.
+  const all = fp.environments.filter((e) => e.services.some((s) => s.service === service));
+  const running = all.filter((e) => e.services.some((s) => s.service === service && !s.build_only));
+  const having = running.length > 0 ? running : all;
   const wanted = first(query.env);
   const chosen = wanted ? findEnvironment(fp, wanted, server) : (having.find((e) => e.env.name === DEFAULT_ENVIRONMENT) ?? having[0]);
   const view = chosen?.services.find((s) => s.service === service);

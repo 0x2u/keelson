@@ -2,6 +2,7 @@ import { PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { Console } from "@/components/console/Console";
 import { GetStarted } from "@/components/home/GetStarted";
+import { NextSteps } from "@/components/home/NextSteps";
 import { Allowed } from "@/components/kit/access";
 import { LiveRefresh } from "@/components/kit/live";
 import { UseThisMachine } from "@/components/servers/UseThisMachine";
@@ -10,22 +11,34 @@ import { PageBody, PageHeader } from "@/components/ui/page";
 import { bundledAgentVersion } from "@/lib/agent-binaries";
 import { attention } from "@/lib/attention";
 import type { ConnectRun } from "@/lib/connect-machine-core";
-import { consoleAlarms, consoleOperations, consoleUnits, forBrowser } from "@/lib/console-core";
+import { consoleAlarms, consoleUnits, forBrowser, type Operation } from "@/lib/console-core";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
-import { getStarted, type StartedInput } from "@/lib/get-started-core";
+import type { CommitInfo } from "@/lib/github-core";
+import { getStarted, nextSteps, type StartedInput } from "@/lib/get-started-core";
 import { serverRows } from "@/lib/servers-view-core";
 
 /** The first page: the console, from which everything is watched and acted on. A new installation gets its checklist instead. */
 export function HomeView({
   snapshots,
   now,
+  operations,
+  commits,
+  since,
   setup,
+  settled,
   githubConnected,
   thisMachine,
 }: {
   snapshots: ServerSnapshot[];
   now: number;
-  setup: Pick<StartedInput, "secured" | "github" | "backedUp">;
+  operations: Operation[];
+  /** What the commits that serve are called. */
+  commits: Record<string, CommitInfo>;
+  /** When this account last looked, before this visit. */
+  since: number | null;
+  setup: Pick<StartedInput, "secured" | "github" | "backedUp" | "told">;
+  /** What is left to set up was hidden in this browser. */
+  settled: boolean;
   /** GitHub can tell of a push: it words why one does not deploy a service. */
   githubConnected: boolean;
   /** Set when the host can make this machine a server in one click: the run that was already going, if any. */
@@ -54,7 +67,8 @@ export function HomeView({
     );
   }
 
-  const units = consoleUnits(snapshots, items, githubConnected);
+  const left = settled ? [] : nextSteps({ servers: snapshots.length, projects, ...setup });
+  const units = consoleUnits(snapshots, items, githubConnected, commits);
   return (
     <>
       <LiveRefresh />
@@ -63,7 +77,9 @@ export function HomeView({
         rows={[...serverRows(snapshots, items, bundledAgentVersion())].sort((a, b) => a.name.localeCompare(b.name))}
         alarms={consoleAlarms(items, units)}
         aside={aside.map((a) => ({ ...a, item: forBrowser(a.item) }))}
-        operations={consoleOperations(snapshots, now)}
+        operations={operations}
+        since={since}
+        notice={left.length > 0 && <NextSteps steps={left} />}
         actions={
           <Allowed role="admin">
             <Button asChild>

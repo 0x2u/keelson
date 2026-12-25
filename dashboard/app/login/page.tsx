@@ -8,7 +8,7 @@ import { anyPasskey } from "@/lib/auth/store";
 import { passkeysAvailable } from "@/lib/auth/webauthn";
 import { setupRequired } from "@/lib/env";
 import { LOST_PASSWORD_DOCS_URL } from "@/lib/public-url-help-core";
-import { signedIn } from "@/lib/session";
+import { askedPage, signedIn } from "@/lib/session";
 import { redirectUri, ssoConfig } from "@/lib/sso";
 import { SSO_PROBLEMS, isSsoProblem } from "@/lib/sso-core";
 
@@ -18,7 +18,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   // Nobody can sign in before there is a password: the proxy already sends every page to the setup; this keeps the page honest.
   if (setupRequired()) redirect("/setup");
   // A signed cookie is not enough: the session may have been revoked or expired. Only a live one skips the form.
-  if (await signedIn()) redirect("/");
+  if (await signedIn()) redirect(await askedPage());
   const showPasskey = passkeysAvailable() && anyPasskey();
   const { reason, user, sso: problem } = await searchParams;
   const provider = redirectUri() ? ssoConfig() : null;

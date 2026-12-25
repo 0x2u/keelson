@@ -7,6 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { RelativeTime } from "@/components/ui/time";
 import type { ActivityEvent, FeedUnanswered } from "@/lib/activity-core";
 import { cantTell } from "@/lib/attention-core";
+import { startedBy } from "@/lib/labels-core";
 import { serverHref } from "@/lib/nav-core";
 import { eventStatus, type Tone } from "@/lib/status-core";
 import { cn } from "@/lib/utils";
@@ -44,6 +45,8 @@ function Summary({ event }: { event: ActivityEvent }) {
 export function ActivityRow({ event }: { event: ActivityEvent }) {
   const Icon = KIND_ICONS[event.kind];
   const view = eventStatus(event);
+  // Nobody is behind what a push or a changed file started, nor behind what the dashboard says of itself.
+  const by = event.actor === "github-webhook" || event.actor === "watch" || (event.actor === "dashboard" && !event.server) ? undefined : startedBy(undefined, event.actor);
   const plain = view.tone === "success" || view.tone === "muted";
   const state = plain ? <span className="sr-only">{view.label}</span> : <StatusText view={view} />;
   return (
@@ -59,6 +62,7 @@ export function ActivityRow({ event }: { event: ActivityEvent }) {
             <Summary event={event} />
           </span>
           {event.version !== undefined && (/[/:@]/.test(event.version) ? <ImageRef value={event.version} copy={false} className="max-w-72" /> : <VersionChip tag={event.version} />)}
+          {event.title && <span className="min-w-0 truncate text-muted">{event.title}</span>}
         </p>
         <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
           {event.server ? (
@@ -70,7 +74,7 @@ export function ActivityRow({ event }: { event: ActivityEvent }) {
           )}
           {event.severity !== undefined && <span>· {event.severity}</span>}
           {event.trigger !== undefined && <span>· {event.trigger}</span>}
-          {event.actor !== undefined && <span>· by {event.actor}</span>}
+          {by !== undefined && <span>· by {by}</span>}
           {event.note !== undefined && (
             <span className={cn("max-w-full min-w-0 truncate", event.failed && event.tone !== "muted" ? "text-danger-text" : undefined)} title={event.note}>
               · {event.note}

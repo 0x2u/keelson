@@ -185,6 +185,9 @@ type ServerNotifications struct {
 	Channels   []string    `yaml:"channels"`
 	Thresholds *Thresholds `yaml:"thresholds"`
 	Cooldown   *Duration   `yaml:"cooldown"`
+	// DashboardURL is where the dashboard answers ("https://keelson.example.com"): each message then links to the page of
+	// what it is about. Without it a message links nowhere.
+	DashboardURL string `yaml:"dashboard_url"`
 }
 
 // Thresholds are the percentages and delays that raise a host or a traffic alert.

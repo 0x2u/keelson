@@ -124,11 +124,13 @@ export interface NotificationsBlock {
   memoryPercent: number | null;
   certWarnDays: number | null;
   cooldown: string | null;
+  /** Where the dashboard answers, for the link of each message; null when messages link nowhere. */
+  dashboardUrl: string | null;
 }
 
 export type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 
-const EMPTY_BLOCK: NotificationsBlock = { present: false, has: new Set(), name: null, channels: [], events: null, diskPercent: null, memoryPercent: null, certWarnDays: null, cooldown: null };
+const EMPTY_BLOCK: NotificationsBlock = { present: false, has: new Set(), name: null, channels: [], events: null, diskPercent: null, memoryPercent: null, certWarnDays: null, cooldown: null, dashboardUrl: null };
 
 class Unreadable extends Error {}
 
@@ -286,6 +288,8 @@ export function readNotifications(content: string): Read<NotificationsBlock> {
     const name = map.name ?? null;
     const cooldown = map.cooldown ?? null;
     if (typeof name !== "string" && name !== null) throw new Unreadable("name is not text");
+    const dashboardUrl = map.dashboard_url ?? null;
+    if (typeof dashboardUrl !== "string" && dashboardUrl !== null) throw new Unreadable("dashboard_url is not text");
     if (typeof cooldown !== "string" && cooldown !== null) throw new Unreadable("cooldown is not a duration");
     const has = new Set<string>(Object.keys(map));
     for (const k of Object.keys(thresholds)) has.add(`thresholds.${k}`);
@@ -301,6 +305,7 @@ export function readNotifications(content: string): Read<NotificationsBlock> {
         memoryPercent: asInt(thresholds.memory_percent, "memory_percent"),
         certWarnDays: asInt(thresholds.cert_warn_days, "cert_warn_days"),
         cooldown,
+        dashboardUrl,
       },
     };
   } catch (err) {
@@ -359,6 +364,13 @@ export function channelsOps(scope: "server" | "project", current: NotificationsB
     edits.put("events", drop ? undefined : [...(change.events as readonly string[])], !drop && current.events !== null && sameList(change.events as readonly string[], current.events));
   }
   return edits.finish(scope);
+}
+
+/** The edit that makes messages link to the dashboard at `url`, or to nothing (null). */
+export function linksOps(current: NotificationsBlock, url: string | null): Op[] {
+  const edits = new Edits(current);
+  edits.put("dashboard_url", url ?? undefined, url === current.dashboardUrl);
+  return edits.finish("server");
 }
 
 /** What the server's alert rules say: undefined leaves the key as it is, null removes it (the agent's default). */
@@ -544,6 +556,8 @@ export interface ServerCard {
   overrides: ProjectOverride[];
   history: NotificationRecord[];
   picker: PickerData;
+  /** Where this dashboard answers, when it knows: what the messages can link to. */
+  dashboardUrl: string | null;
 }
 
 export interface CardInput {
@@ -552,6 +566,7 @@ export interface CardInput {
   config?: Read<{ hash: string; block: NotificationsBlock }>;
   history: readonly NotificationRecord[];
   picker: PickerData;
+  dashboardUrl?: string | null;
 }
 
 function overrideOf(project: ProjectView, connections: readonly ConnectionView[], known: boolean): ProjectOverride {
@@ -566,7 +581,7 @@ function overrideOf(project: ProjectView, connections: readonly ConnectionView[]
 }
 
 /** What the page shows of one server, from its snapshot, its file and its history. */
-export function buildCard({ snapshot, config, history, picker }: CardInput): ServerCard {
+export function buildCard({ snapshot, config, history, picker, dashboardUrl = null }: CardInput): ServerCard {
   const { server, reach, info, connections } = snapshot;
   const known = reach === "up";
   return {
@@ -580,6 +595,7 @@ export function buildCard({ snapshot, config, history, picker }: CardInput): Ser
     overrides: snapshot.projects.map((p) => overrideOf(p, connections, known)).sort((a, b) => Number(b.overridden) - Number(a.overridden) || a.project.localeCompare(b.project)),
     history: [...history],
     picker,
+    dashboardUrl,
   };
 }
 

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Disclosure } from "@/components/ui/disclosure";
 import { GatedButton } from "@/components/kit/actions";
 import { ServerStatusBadge } from "@/components/kit/status";
+import { AlertLinks } from "@/components/notifications/AlertLinks";
 import { ChannelChips } from "@/components/notifications/ChannelChips";
 import { NotificationHistory } from "@/components/notifications/NotificationHistory";
 import { RulesDialog } from "@/components/notifications/RulesDialog";
@@ -153,6 +154,12 @@ export function ServerNotificationsCard({ card }: { card: ServerCard }) {
                 <Rules block={config.block} />
               </div>
             </div>
+            {card.channels.length > 0 && (
+              <div>
+                <Heading>Links</Heading>
+                <AlertLinks serverId={card.serverId} hash={config.hash} current={config.block.dashboardUrl} own={card.dashboardUrl} writable={card.writable} />
+              </div>
+            )}
             <div>
               <Heading>Latest notifications</Heading>
               <NotificationHistory records={card.history} />

@@ -87,6 +87,9 @@ func (s *Server) validate() Issues {
 		if n.Cooldown != nil && n.Cooldown.Std() < 0 {
 			v.fail(CodeBadValue, k("notifications", "cooldown"), "cooldown must not be negative")
 		}
+		if n.DashboardURL != "" && !validBaseURL(n.DashboardURL) {
+			v.fail(CodeBadValue, k("notifications", "dashboard_url"), "%q is not the address of a dashboard, such as https://keelson.example.com", n.DashboardURL)
+		}
 		if len(n.Channels) == 0 {
 			v.warn(CodeRequired, k("notifications"), "no channel: events are only logged")
 		}

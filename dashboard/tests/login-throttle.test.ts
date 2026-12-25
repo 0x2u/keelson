@@ -26,6 +26,7 @@ vi.mock("@/lib/session", async () => {
       browser.sessions.push(method);
       return "session-id";
     },
+    takeAskedPage: async () => "/",
     destroySession: async () => {},
     requireSession: async () => {},
   };

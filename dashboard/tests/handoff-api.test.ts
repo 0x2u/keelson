@@ -83,13 +83,13 @@ describe("POST /servers/{server}/services/{ref}/deployments for a commit of a se
     expect(store.recentAudit(5).map((e) => e.event)).toContain("handoff_start");
   });
 
-  it("answers 409 for a second request while one is running, and the other writes keep their usual answers", async () => {
+  it("answers 202 for a second commit while one is running, which waits its turn, and the other writes keep their usual answers", async () => {
     builder.autoFinish(false);
     const token = mint();
     expect((await startBuild(token)).status).toBe(202);
     const again = await startBuild(token, { sha: "d".repeat(40) });
-    expect(again.status).toBe(409);
-    expect((await json<{ error: string }>(again)).error).toContain("already being handed over");
+    expect(again.status).toBe(202);
+    expect(await json(again)).toMatchObject({ status: "waiting", sha: "d".repeat(40) });
     // A version is not a commit: it goes straight to the serving server, handoff or not.
     const version = await startBuild(token, { version: "v3" });
     expect(version.status).toBe(200);
