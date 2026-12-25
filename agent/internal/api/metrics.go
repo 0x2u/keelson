@@ -377,6 +377,14 @@ func (s *Server) lastSuccess(ctx context.Context, ref model.Ref) (store.JobRun, 
 
 // backupMetrics is what an operator wants to be woken for: a database that has a backup section and no recent success.
 func (s *Server) backupMetrics(ctx context.Context, e *exposition) error {
+	if st := s.d.Databases.ServerBackupState(); st.Scheduled {
+		if st.LastRun != nil {
+			e.flag("keelson_server_backup_last_run_success", "1 when the latest backup of the server itself succeeded, 0 when it failed.", st.LastRun.OK)
+		}
+		if st.LastSuccess != nil {
+			e.gauge("keelson_server_backup_last_success_timestamp_seconds", "When the server itself was last backed up (Unix seconds); absent when it never was.", seconds(st.LastSuccess.StartedAt))
+		}
+	}
 	dbs, err := s.d.Databases.Databases(ctx)
 	if err != nil {
 		return err

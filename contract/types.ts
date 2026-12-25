@@ -1050,7 +1050,7 @@ export type HistoryRange =
 
 /** HostCheck is one thing looked at on the machine. */
 export interface HostCheck {
-  /** ID is stable: docker-ports, open-services, amplification, open-ports, container-escape, images, updates, auto-updates, reboot, ssh, firewall, disk, memory. */
+  /** ID is stable: docker-ports, open-services, amplification, open-ports, container-escape, images, server-backup, updates, auto-updates, reboot, ssh, firewall, disk, memory. */
   id: string;
   category: HostCheckCategory;
   /** Title is what it is, in a few words. */
@@ -1864,6 +1864,21 @@ export interface RestoreTimes {
   seconds: number[];
 }
 
+/** RestoredProject is a project a backup of a server holds. */
+export interface RestoredProject {
+  name: string;
+  state: RestoredProjectState;
+}
+
+/** RestoredProjectState is what restoring does to a project's file. */
+export type RestoredProjectState =
+  /** RestoredNew: this server has no such project. */
+  | 'new'
+  /** RestoredReplaced: this server has the project, with another content, which is replaced. */
+  | 'replaced'
+  /** RestoredSame: this server has the very same file. */
+  | 'same';
+
 /** Retention is platform.retention with its defaults applied: nothing is kept forever. */
 export interface Retention {
   /** Deployments is how many deployments are kept per service of an environment. */
@@ -2176,6 +2191,56 @@ export interface SecretsResult {
   stale: Ref[];
 }
 
+/** ServedVersion is what a service ran when the backup was made. */
+export interface ServedVersion extends Ref {
+  kind: string;
+  version: string;
+}
+
+/** ServerBackup is one stored backup of a server. */
+export interface ServerBackup {
+  /** Key is the identifier to restore: pass it back unchanged. */
+  key: string;
+  /** Server is the name of the server it was made on. */
+  server: string;
+  created_at: string;
+  size_bytes: number;
+}
+
+/** ServerBackupRun is one backup of the server as it went. */
+export interface ServerBackupRun {
+  started_at: string;
+  ended_at: string;
+  ok: boolean;
+  /** Error says why it failed; Key and SizeBytes are what a good one stored. */
+  error?: string;
+  key?: string;
+  size_bytes?: number;
+  projects?: number;
+}
+
+/** ServerBackups is GET /v2/server/backups: the copies of what this server is made of (its file, its projects, its secrets), and how making them goes. */
+export interface ServerBackups {
+  /** Scheduled says the server file asks for them (platform.backups.server); Schedule, Timezone and Keep are what it says. */
+  scheduled: boolean;
+  schedule?: string;
+  timezone?: string;
+  keep: number;
+  /** Recipients is how many keys can open a backup: with none, none is made. */
+  recipients: number;
+  /** Destinations names where they go: "local:/dir" or a connection. OffServer is false when every one is on this machine, and lost with it. */
+  destinations: string[];
+  off_server: boolean;
+  next_run?: string;
+  running: boolean;
+  last_run?: ServerBackupRun;
+  last_success?: ServerBackupRun;
+  /** Items are the backups the destinations hold, newest first: those of this server and of the others that write there, so that a new machine can take the place of one that is gone. At most the 200 newest. */
+  items: ServerBackup[];
+  /** Unreachable names the destinations that could not be listed. */
+  unreachable?: string[];
+}
+
 /** ServerCredentials is GET /v2/server/credentials, and the answer of every step of a rotation: what a dashboard needs to know to rotate, or to finish one. It never carries a secret. */
 export interface ServerCredentials {
   /** ClientCertificate is true when a rotation can replace the client certificate: the agent is reached directly, over mutual TLS. */
@@ -2220,6 +2285,36 @@ export interface ServerInfo {
   last_event_seq: number;
   /** Certificates is when the agent's TLS certificates end; absent for an agent that serves none (it connects out). */
   certificates?: CertificateExpiry;
+}
+
+/** ServerRestore is what a backup of a server holds and what restoring it changes, or changed. */
+export interface ServerRestore {
+  server: string;
+  taken_at: string;
+  agent_version: string;
+  /** ServerFileChanges says the server file differs from the one here. */
+  server_file_changes: boolean;
+  projects: RestoredProject[];
+  /** Kept are the projects of this server the backup does not have: they stay. */
+  kept: string[];
+  /** Secrets counts the values the backup holds, Connections names the connections whose credentials it has. */
+  secrets: number;
+  connections: string[];
+  /** Serving is what ran then. The images and the data are not in the backup: a service is deployed again, a database restored from its own backups. */
+  serving: ServedVersion[];
+  /** Issues are what is wrong with the files next to those that stay; an error refuses the restore. */
+  issues: Issue[];
+  applied: boolean;
+  /** SafetyBackup is the backup of this server made before it was changed; absent when it had no project, or no key. */
+  safety_backup?: string;
+}
+
+/** ServerRestoreRequest is the body of POST /v2/server/backups/restore. Without Apply nothing is written: the answer says what the backup holds and what restoring it here would change. */
+export interface ServerRestoreRequest {
+  backup: string;
+  /** Identity is the age secret key that opens the backup. The agent holds it in memory for the request and never stores, logs, audits or echoes it. */
+  identity: string;
+  apply?: boolean;
 }
 
 /** ServiceKind is the kind of a service. */

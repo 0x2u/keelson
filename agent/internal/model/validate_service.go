@@ -838,23 +838,40 @@ func (v *val) sqlitePath(d *Database, sc *scope, keys []any) {
 	}
 }
 
-func (v *val) backups(b *Backups, keys []any) {
-	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
-	if b.Schedule == "" {
+// backupPlan checks what the backups of a database and those of the server share: when they run and how many stay.
+func (v *val) backupPlan(cron, timezone string, keep *int, keys []any) {
+	at := func(key string) []any { return append(slices.Clone(keys), key) }
+	if cron == "" {
 		v.fail(CodeRequired, at("schedule"), "backups need a `schedule`")
-	} else {
-		if _, err := schedule.Parse(b.Schedule, jobLocation(b.Timezone)); err != nil {
-			v.fail(CodeBadValue, at("schedule"), "schedule: %v", err)
+	} else if _, err := schedule.Parse(cron, jobLocation(timezone)); err != nil {
+		v.fail(CodeBadValue, at("schedule"), "schedule: %v", err)
+	}
+	if timezone != "" {
+		if _, err := time.LoadLocation(timezone); err != nil {
+			v.fail(CodeBadValue, at("timezone"), "unknown timezone %q", timezone)
 		}
 	}
-	if b.Timezone != "" {
-		if _, err := time.LoadLocation(b.Timezone); err != nil {
-			v.fail(CodeBadValue, at("timezone"), "unknown timezone %q", b.Timezone)
-		}
-	}
-	if b.Keep != nil && *b.Keep < 1 {
+	if keep != nil && *keep < 1 {
 		v.fail(CodeBadValue, at("keep"), "keep must be at least 1")
 	}
+}
+
+// serverBackups checks the backups of the server itself. What they protect from is the loss of the machine, so a copy that
+// stays on it is worth a warning.
+func (v *val) serverBackups(b *BackupDefaults) {
+	keys := k("platform", "backups", "server")
+	v.backupPlan(b.Server.Schedule, b.Server.Timezone, b.Server.Keep, keys)
+	if len(b.Recipients) == 0 {
+		v.fail(CodeRequired, k("platform", "backups", "recipients"), "the backups of the server hold its secrets and are only kept encrypted: add an age public key to `recipients`")
+	}
+	if !slices.ContainsFunc(b.Destinations, func(d Destination) bool { return d.Connection != "" }) {
+		v.warn(CodeRequired, keys, "the backups of the server stay on this machine, and are lost with it: add an s3 connection to platform.backups.destinations")
+	}
+}
+
+func (v *val) backups(b *Backups, keys []any) {
+	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
+	v.backupPlan(b.Schedule, b.Timezone, b.Keep, keys)
 	if b.KeepDays < 0 {
 		v.fail(CodeBadValue, at("keep_days"), "keep_days must not be negative")
 	}

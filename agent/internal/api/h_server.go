@@ -37,6 +37,9 @@ func (s *Server) serverRoutes(h map[string]http.HandlerFunc) {
 	h["GET /v2/system/image-updates"] = s.systemImageUpdates
 	h["GET /v2/system/images"] = s.systemImages
 	h["GET /v2/system/images/{id}"] = s.systemImage
+	h["GET /v2/server/backups"] = s.serverBackups
+	h["POST /v2/server/backups"] = s.backupServer
+	h["POST /v2/server/backups/restore"] = s.restoreServer
 	h["GET /v2/capabilities"] = s.capabilities
 	h["GET /v2/metrics"] = s.metrics
 	h["GET /v2/events"] = s.events
@@ -341,6 +344,9 @@ func (s *Server) systemHealth(w http.ResponseWriter, r *http.Request) {
 		if check, ok := imagesCheck(st, s.acceptedFixable(c, st.Images)); ok {
 			report.Checks = append(slices.Clip(report.Checks), check)
 		}
+	}
+	if s.d.Databases != nil {
+		report.Checks = append(slices.Clip(report.Checks), serverBackupCheck(s.d.Databases.ServerBackupState(), len(s.d.Config.Current().Projects)))
 	}
 	writeJSON(w, r, http.StatusOK, report)
 }

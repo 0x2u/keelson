@@ -79,6 +79,8 @@ export const AGENT_ACTIONS: Record<string, AgentAction> = {
   "connection.test": action("Connection tested", "info", "change", "Tested connection", "Could not test connection"),
   "agent.update": action("Agent update", "warning", "change", "Accepted an update of the agent to", "Could not accept an update of the agent to"),
   "proxy.enable": action("Proxy enabled", "warning", "change", "Enabled the proxy", "Could not enable the proxy"),
+  "server.backup": action("Server backed up", "info", "change", "Backed up the server", "Could not back up the server"),
+  "server.restore_backup": action("Server restored", "warning", "change", "Opened or restored a backup of the server", "Could not restore the server"),
   "system.cleanup": action("Disk cleaned up", "warning", "change", "Cleaned up the disk", "Could not clean up the disk"),
   "system.prune_build_cache": action("Build cache pruned", "muted", "change", "Pruned the build cache", "Could not prune the build cache"),
   "observed.adopt": action("Container adopted", "warning", "change", "Adopted container", "Could not adopt container"),
@@ -341,6 +343,9 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   ...operation("notifications_channels", "Notification channels changed", "change", "Changed", "Could not change"),
   ...operation("notifications_thresholds", "Alert rules changed", "change", "Changed", "Could not change"),
   ...operation("notifications_test", "Test alert", "change", "Sent a", "Could not send a"),
+  ...operation("server_backup", "Server backed up", "change", "Backed up", "Could not back up"),
+  ...operation("server_restore", "Server restored", "change", "Restored", "Could not restore"),
+  ...operation("server_restore_preview", "Server backup opened", "change", "Opened a backup of", "Could not open the backup of"),
   ...operation("system_cleanup", "Disk cleaned up", "change", "Cleaned up", "Could not clean up"),
 
   // The connections library lives in the dashboard: only the push to a server reaches an agent, which then lists it as its own.

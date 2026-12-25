@@ -77,6 +77,14 @@
       "id": "memory",
       "status": "ok",
       "title": "Memory"
+    },
+    {
+      "category": "system",
+      "detail": "Nothing saves the configuration and the secrets of this server elsewhere: they are lost with the machine.",
+      "fix": "Turn it on in the Backups section of the server's Settings, with a key and an S3 connection.",
+      "id": "server-backup",
+      "status": "info",
+      "title": "Backup of the server"
     }
   ]
 }

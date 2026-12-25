@@ -348,6 +348,8 @@ func (f *fakeJobs) Runs(ctx context.Context, ref model.Ref, cursor string, limit
 	return f.st.JobRuns(ctx, ref, cursor, limit)
 }
 
+const serverBackupKey = "_server/test-20260101T040000Z.tar.gz.age"
+
 type fakeDatabases struct{ st *store.Store }
 
 func (f *fakeDatabases) Backups(context.Context, model.Ref) ([]databases.Backup, error) {
@@ -378,6 +380,25 @@ func (f *fakeDatabases) VerifyKey(_ context.Context, _ model.Ref, identity, _ st
 		return databases.KeyCheck{OK: true, Backup: "db/b2", BackupTime: time.Now()}, nil
 	}
 	return databases.KeyCheck{Reason: databases.ReasonWrongKey}, nil
+}
+func (f *fakeDatabases) ServerBackupState() apitypes.ServerBackups {
+	at := time.Now().UTC()
+	run := &apitypes.ServerBackupRun{StartedAt: at, EndedAt: at, OK: true, Key: serverBackupKey, SizeBytes: 9, Projects: 1}
+	return apitypes.ServerBackups{Scheduled: true, Schedule: "0 4 * * *", Keep: 14, Recipients: 1, Destinations: []string{"s3/backups"}, OffServer: true, LastRun: run, LastSuccess: run, Items: []apitypes.ServerBackup{}}
+}
+func (f *fakeDatabases) ServerBackups(context.Context) (apitypes.ServerBackups, error) {
+	out := f.ServerBackupState()
+	out.Items = append(out.Items, apitypes.ServerBackup{Key: serverBackupKey, Server: "test", CreatedAt: time.Now().UTC(), SizeBytes: 9})
+	return out, nil
+}
+func (f *fakeDatabases) BackupServer(context.Context) (apitypes.ServerBackupRun, error) {
+	return *f.ServerBackupState().LastRun, nil
+}
+func (f *fakeDatabases) RestoreServer(_ context.Context, q apitypes.ServerRestoreRequest, _ string) (apitypes.ServerRestore, []string, error) {
+	if q.Identity != identityKey {
+		return apitypes.ServerRestore{}, nil, &databases.RequestError{Msg: "this key does not open the backup"}
+	}
+	return apitypes.ServerRestore{Server: "test", TakenAt: time.Now().UTC(), Projects: []apitypes.RestoredProject{{Name: "shop", State: apitypes.RestoredNew}}, Kept: []string{}, Connections: []string{}, Serving: []apitypes.ServedVersion{}, Issues: []model.Issue{}, Applied: q.Apply}, []string{"shop"}, nil
 }
 func (f *fakeDatabases) Explore(context.Context, model.Ref) (apitypes.DatabaseOverview, error) {
 	return apitypes.DatabaseOverview{Engine: "postgres", ServerVersion: "16.1", Tables: []apitypes.ExploreTable{{Schema: "public", Name: "customers", Kind: apitypes.TableKindTable, Rows: 2, RowCount: apitypes.RowsEstimated}}}, nil

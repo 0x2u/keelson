@@ -94,6 +94,8 @@ describe("the server's own backup key", () => {
   it("is written with its destination, and destinations the form cannot show are left as they are", () => {
     expect(backupDefaultsOps(["age1abc", " "], "s3/offsite")).toEqual([{ op: "set", path: ["platform", "backups"], value: { recipients: ["age1abc"], destinations: [{ connection: "s3/offsite" }] } }]);
     expect(backupDefaultsOps(["age1abc"], "local")).toEqual([{ op: "set", path: ["platform", "backups"], value: { recipients: ["age1abc"] } }]);
+    // The backups of the server itself live in the same section: they stay.
+    expect(backupDefaultsOps(["age1abc"], "local", { schedule: "@daily" })).toEqual([{ op: "set", path: ["platform", "backups"], value: { recipients: ["age1abc"], server: { schedule: "@daily" } } }]);
     expect(destinationChoice([{ local: "/b" }])).toBe("file");
     expect(backupDefaultsOps(["age1abc"], "file")).toEqual([{ op: "set", path: ["platform", "backups", "recipients"], value: ["age1abc"] }]);
     expect(backupDefaultsOps([""], "s3/offsite")).toEqual([{ op: "delete", path: ["platform", "backups"] }]);

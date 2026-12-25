@@ -63,6 +63,8 @@ Labels: `project`, `environment`, `service` and `kind` for a service; `project`,
 | `keelson_job_last_run_timestamp_seconds` | When its latest run started. |
 | `keelson_job_last_run_success` | 1 when the latest finished run succeeded, 0 when it failed or was missed. Absent while a run is going or when the latest was skipped, which says nothing about whether the job works. |
 | `keelson_job_last_success_timestamp_seconds` | When the job last succeeded, among its 50 latest runs; absent when none did. |
+| `keelson_server_backup_last_run_success` | 1 when the latest [backup of the server itself](./databases.md#the-server-itself) succeeded, 0 when it failed. Only on a server that schedules them. |
+| `keelson_server_backup_last_success_timestamp_seconds` | When the server itself was last backed up; absent when it never was. |
 | `keelson_backup_scheduled` | 1 for a database with a backup schedule that is not paused. Only databases with a `backups` section are listed. |
 | `keelson_backup_last_run_success` | As for a job, for the database's backup runs. |
 | `keelson_backup_last_success_timestamp_seconds` | When a backup of the database last succeeded, among the 50 latest runs; absent when none did. |

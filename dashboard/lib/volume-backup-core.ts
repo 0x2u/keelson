@@ -53,13 +53,19 @@ export function destinationChoice(destinations: readonly Raw[]): string {
   return only || "file";
 }
 
-/** Writes the server's own key and destination; without a key the whole section goes. */
-export function backupDefaultsOps(recipients: readonly string[], destination: string): Op[] {
+/** The backups of the server itself, as `platform.backups.server` of its file writes them; undefined when it asks for none. */
+export function serverBackupSection(doc: unknown): Raw | undefined {
+  const backups = isMap(doc) && isMap(doc.platform) ? doc.platform.backups : undefined;
+  return isMap(backups) && isMap(backups.server) ? backups.server : undefined;
+}
+
+/** Writes the server's own key and destination, and leaves the backups of the server itself as they are; without a key the whole section goes. */
+export function backupDefaultsOps(recipients: readonly string[], destination: string, server?: Raw): Op[] {
   const keys = recipients.map((r) => r.trim()).filter(Boolean);
   const path = ["platform", "backups"];
   if (keys.length === 0) return [{ op: "delete", path }];
   if (destination === "file") return [{ op: "set", path: [...path, "recipients"], value: keys }];
-  return [{ op: "set", path, value: { recipients: keys, ...(destination === "local" ? {} : { destinations: [{ connection: destination }] }) } }];
+  return [{ op: "set", path, value: { recipients: keys, ...(destination === "local" ? {} : { destinations: [{ connection: destination }] }), ...(server ? { server } : {}) } }];
 }
 
 /** The named volumes a container service mounts in an environment that no `volume` database of the project saves. */

@@ -858,6 +858,7 @@ func TestEveryWriteAnswersWithItsDeclaredType(t *testing.T) {
 		"POST /v2/services/{ref}/runs":                 apitypes.RunRequest{},
 		"POST /v2/services/{ref}/backups":              apitypes.BackupRequest{},
 		"POST /v2/services/{ref}/restore":              apitypes.RestoreRequest{Backup: "db/b2", Identity: identityKey},
+		"POST /v2/server/backups/restore":              apitypes.ServerRestoreRequest{Backup: serverBackupKey, Identity: identityKey},
 		"POST /v2/services/{ref}/restore-test":         apitypes.RestoreTestRequest{Identity: identityKey},
 		"POST /v2/services/{ref}/verify-key":           apitypes.VerifyKeyRequest{Identity: identityKey},
 		"POST /v2/server/observed/{container}/adopt":   apitypes.AdoptRequest{Ref: model.Of("shop", "legacy", "production")},

@@ -48,6 +48,13 @@ func (s *Server) validate() Issues {
 			v.fail(CodeBadValue, k("registries", i), "%q is a %s connection, not a registry", r, c.Type)
 		}
 	}
+	if b := s.BackupPlan(); b.Server != nil {
+		for i, d := range b.Destinations {
+			if d.Connection != "" && conns[d.Connection] == nil {
+				v.fail(CodeReference, k("platform", "backups", "destinations", i, "connection"), "connection %q is not defined in this file", d.Connection)
+			}
+		}
+	}
 	if n := s.Notifications; n != nil {
 		for i, ch := range n.Channels {
 			c, ok := conns[ch]
@@ -192,6 +199,9 @@ func (v *val) platform(p *Platform) {
 			}
 		}
 		v.destinations(b.Destinations, k("platform", "backups", "destinations"))
+		if b.Server != nil {
+			v.serverBackups(b)
+		}
 	}
 	if pg := p.Postgres; pg != nil {
 		if pg.Version != nil && (*pg.Version < 12 || *pg.Version > 99) {

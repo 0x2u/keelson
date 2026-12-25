@@ -172,7 +172,8 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// The managed PostgreSQL asks the database service whether a backup or restore runs; the database service reaches
 	// the managed databases through the manager: each is given to the other once both exist.
 	s.pg = postgres.New(postgres.Options{Engine: s.admin, Connections: s.conns, Busy: func(ref model.Ref) bool { return s.dbs.Busy(ref) }, DataDir: c.dataDir, Log: c.log})
-	s.dbs = databases.New(databases.Options{Store: s.st, Engine: s.admin, Connections: s.conns, Managed: s.pg, DataDir: c.dataDir, Log: c.log})
+	s.dbs = databases.New(databases.Options{Store: s.st, Engine: s.admin, Connections: s.conns, Managed: s.pg,
+		Files: s.mgr, Secrets: s.sec, Version: c.version, Emit: s.notifier, DataDir: c.dataDir, Log: c.log})
 	seam := databaseSeam{pg: s.pg}
 
 	runner := steps.New(steps.Deps{Engine: s.admin, Builder: s.builder, Registries: regs, Backups: s.dbs, Log: c.log})
@@ -226,6 +227,8 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	if err := s.dbs.RecoverRestoreTests(ctx); err != nil {
 		return s, fmt.Errorf("recover interrupted restore tests: %w", err)
 	}
+	// The server itself, when the server file asks for it: its configuration and its secrets live nowhere else.
+	s.background(func() { s.dbs.RunServerBackups(ctx, time.Minute) })
 	// Nothing runs until a project declares a managed database; then the instance is brought up at once and kept up,
 	// whatever happened to its container (or to Docker) meanwhile.
 	s.pg.Reload(instances, cfg.Server)

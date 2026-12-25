@@ -32,6 +32,7 @@ import (
 
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/notify"
 	"github.com/0x2u/keelson/agent/internal/postgres"
 	"github.com/0x2u/keelson/agent/internal/schedule"
 	"github.com/0x2u/keelson/agent/internal/secrets"
@@ -148,8 +149,14 @@ type Options struct {
 	Engine      Engine
 	Connections Connections
 	Managed     Managed
-	DataDir     string
-	Log         *slog.Logger
+	// Files and Secrets are what a backup of the server itself saves and restores, Version the agent's, which it records.
+	Files   ServerFiles
+	Secrets SecretFiles
+	Version string
+	// Emit tells of a backup of the server that failed, and of the first that works again; nil for no one.
+	Emit    notify.Emitter
+	DataDir string
+	Log     *slog.Logger
 	// AgentBinary is the path of the keelson-agent executable the containers that read a sqlite file run; empty means the
 	// running executable.
 	AgentBinary string
@@ -196,6 +203,16 @@ type Service struct {
 	// reading counts the clones that are copying a database: it is not restored over meanwhile.
 	reading map[model.Ref]int
 	closed  bool
+	// serverBusy says a backup or a restore of the server itself runs.
+	serverBusy  bool
+	serverFiles ServerFiles
+	secretFiles SecretFiles
+	version     string
+	emit        notify.Emitter
+	// serverState is what is remembered of the backups of the server, read from its file at first use.
+	serverMu     sync.Mutex
+	serverState  serverState
+	serverLoaded bool
 	// explorers bounds the reads of the database explorer that run at once: each is a container.
 	explorers chan struct{}
 }
@@ -228,6 +245,7 @@ func New(o Options) *Service {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
+		serverFiles: o.Files, secretFiles: o.Secrets, version: o.Version, emit: o.Emit,
 		eng: o.Engine, store: o.Store, conns: o.Connections, managed: o.Managed, dir: dir, log: o.Log, now: time.Now, ctx: ctx, cancel: cancel,
 		user: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), agentBin: o.AgentBinary, sweepWait: defaultSweepWait,
 		majors: map[string]cached[int]{}, lives: map[string]cached[Live]{}, liveFlies: map[string]*liveFlight{},

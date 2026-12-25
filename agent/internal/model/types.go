@@ -109,10 +109,22 @@ type PostgresPlatform struct {
 // NoBackupKey is why a backup that no key can read is not made.
 const NoBackupKey = "backups have no key, so every one fails: they are only kept encrypted. Add an age public key to `recipients`, or to platform.backups.recipients of the server for all its databases"
 
-// BackupDefaults are the keys and destinations of a database whose `backups` names none.
+// BackupDefaults are the keys and destinations of a database whose `backups` names none, and of the backups of the server
+// itself.
 type BackupDefaults struct {
 	Recipients   []string      `yaml:"recipients"`
 	Destinations []Destination `yaml:"destinations"`
+	// Server saves the server itself on a schedule: its file, its projects and its secrets. Off without it.
+	Server *ServerBackups `yaml:"server"`
+}
+
+// ServerBackups schedule and keep copies of what the server is made of, to put it back on another machine. They go to the
+// destinations of platform.backups, encrypted to its keys.
+type ServerBackups struct {
+	Schedule string `yaml:"schedule"`
+	Timezone string `yaml:"timezone"`
+	// Keep is how many of the newest stay (default 14).
+	Keep *int `yaml:"keep"`
 }
 
 // BuildLimits are what the server accepts to build for other servers.

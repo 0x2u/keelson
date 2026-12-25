@@ -3,6 +3,7 @@ package model
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func has(is Issues, code, fragment string) bool {
@@ -290,6 +291,9 @@ func TestServerRefusals(t *testing.T) {
 		{"duplicate certificate", "schema: 2\nplatform:\n  proxy:\n    certificates:\n      - {name: a, cert_file: /a, key_file: /b}\n      - {name: a, cert_file: /a, key_file: /b}\n", CodeDuplicate, "twice"},
 		{"backup key of the server", "schema: 2\nplatform: {backups: {recipients: [ssh-ed25519]}}\n", CodeBadValue, "not an age public key"},
 		{"backup destination of the server", "schema: 2\nplatform: {backups: {destinations: [{connection: telegram/x}]}}\n", CodeBadValue, "cannot receive backups"},
+		{"backups of the server without a key", "schema: 2\nplatform: {backups: {server: {schedule: \"@daily\"}}}\n", CodeRequired, "only kept encrypted"},
+		{"backups of the server without a schedule", "schema: 2\nplatform: {backups: {server: {keep: 3}}}\n", CodeRequired, "need a `schedule`"},
+		{"backups of the server to nowhere", "schema: 2\nplatform: {backups: {destinations: [{connection: s3/x}], server: {schedule: \"@daily\"}}}\n", CodeReference, "not defined in this file"},
 		{"retention too small", "schema: 2\nplatform: {retention: {logs: 1m}}\n", CodeBadValue, "at least 1h"},
 	}
 	for _, c := range cases {
@@ -357,6 +361,18 @@ func TestCheckAcrossDocuments(t *testing.T) {
 	elsewhere := project(head + "environments:\n  production: {server: node-b}\nservices:\n  a:\n    kind: container\n    image: x\n    before_activate: [{name: s, host: [ls]}]\n")
 	if is := (&Config{Server: server(""), Projects: []*Project{elsewhere}}).Check(); len(is) != 0 {
 		t.Errorf("an environment on another server is that server's business: %v", is)
+	}
+}
+
+// A backup of the server that stays on it is accepted with a warning: the file is in force, the warning is told.
+func TestServerBackupsThatStayOnTheMachine(t *testing.T) {
+	const doc = "schema: 2\nplatform: {backups: {recipients: [age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p], server: {schedule: \"@daily\"}}}\n"
+	s, is := ParseServer([]byte(doc), "server.yaml")
+	if s == nil || is.Errors() != 0 || !has(is, CodeRequired, "stay on this machine") {
+		t.Fatalf("want the file and one warning, got %v %v", s, is)
+	}
+	if b := s.BackupPlan().Server; b.KeepCount() != DefaultBackupKeep || b.Location() != time.UTC {
+		t.Errorf("defaults: %d %v", b.KeepCount(), b.Location())
 	}
 }
 

@@ -83,7 +83,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeErrorStatus(w, http.StatusRequestEntityTooLarge, apitypes.CodeInvalid, err.Error())
 
 	case errors.Is(err, deploy.ErrBusy), errors.Is(err, deploy.ErrQueueFull), errors.Is(err, jobs.ErrBusy), errors.Is(err, build.ErrBuildQueueFull),
-		errors.Is(err, databases.ErrRestoreBusy), errors.Is(err, databases.ErrTestBusy), errors.Is(err, databases.ErrBackupBusy), errors.Is(err, postgres.ErrBusy):
+		errors.Is(err, databases.ErrRestoreBusy), errors.Is(err, databases.ErrTestBusy), errors.Is(err, databases.ErrBackupBusy), errors.Is(err, databases.ErrServerBackupBusy), errors.Is(err, postgres.ErrBusy):
 		writeError(w, apitypes.CodeBusy, err.Error())
 
 	case errors.Is(err, store.ErrAlreadyDecided), errors.Is(err, store.ErrInvalidTransition), errors.Is(err, store.ErrIdempotencyConflict),

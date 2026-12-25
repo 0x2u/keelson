@@ -214,6 +214,10 @@ type Databases interface {
 	VerifyKey(ctx context.Context, ref model.Ref, identity, backup string) (databases.KeyCheck, error)
 	Explore(ctx context.Context, ref model.Ref) (apitypes.DatabaseOverview, error)
 	ExploreRows(ctx context.Context, ref model.Ref, q apitypes.ExploreRowsRequest) (apitypes.ExploreRows, error)
+	ServerBackupState() apitypes.ServerBackups
+	ServerBackups(ctx context.Context) (apitypes.ServerBackups, error)
+	BackupServer(ctx context.Context) (apitypes.ServerBackupRun, error)
+	RestoreServer(ctx context.Context, req apitypes.ServerRestoreRequest, actor string) (out apitypes.ServerRestore, changed []string, err error)
 }
 
 // Postgres is *postgres.Manager.

@@ -97,7 +97,7 @@ Not tested on real servers:
 - The restore test compares row counts, not content. A dump that needs roles or extensions the target does not have is not checked.
 - The managed PostgreSQL runs one instance per server, has no automatic major upgrade, has a memory cap but no CPU cap, and a managed database writes backups to the same disk by default. Add an S3 destination.
 - Removing a database service from its file does not drop its role and database from the managed instance.
-- Backups cover an application volume only when a `database` service of engine `volume` names it. They do not cover host-mounted data, `/etc/keelson`, the dashboard's data (apart from a manual download) or the agent's own database (beyond its daily copies).
+- Backups cover an application volume only when a `database` service of engine `volume` names it. A server's own files and secrets are saved when [its backup is on](./reference/databases.md#the-server-itself), without the deployment history, the generated environments or what identifies the machine (its token and certificates). Nothing covers host-mounted data, the dashboard's data (apart from a manual download) or the agent's own database (beyond its daily copies).
 
 ## Alerts and monitoring
 

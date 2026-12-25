@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import type { ServerCredentials as AgentRotation, ServerInfo } from "@/contract/types";
 import { BackupDefaultsCard } from "@/components/servers/BackupDefaultsCard";
 import { CredentialsCard, type CredentialsCardProps } from "@/components/servers/CredentialsCard";
 import { DeleteServerButton, AgentCard, PublicAddressCard, ServicesDomainCard } from "@/components/servers/SettingsCards";
+import { ServerBackupCard } from "@/components/servers/ServerBackupCard";
 import { ServerForm } from "@/components/servers/ServerForm";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/feedback";
 import { agentFor } from "@/lib/agent";
 import { agentUpdate } from "@/lib/agent-binaries-core";
 import { bundledAgentVersion } from "@/lib/agent-binaries";
@@ -13,7 +16,7 @@ import { canRunServices } from "@/lib/machine-core";
 import { entityMetadata } from "@/lib/metadata";
 import { isTooOld } from "@/lib/rotation-core";
 import { loadCapabilities } from "@/lib/project-data";
-import { serverSnapshot } from "@/lib/server-data";
+import { serverBackups, serverSnapshot } from "@/lib/server-data";
 import { certificateEnd, pendingRotation, type ServerCredentials } from "@/lib/servers";
 import { backupDefaults, canBackUpVolumes, destinationChoice } from "@/lib/volume-backup-core";
 import { serverDocument } from "@/lib/volume-backup-data";
@@ -55,13 +58,20 @@ async function credentialsProps(server: ServerCredentials, info: ServerInfo | un
   };
 }
 
-/** The backup key of the server, from its file; nothing for an agent that has none to set or a file that cannot be read. */
+/** The backup key of the server, from its file, and the backups of the server itself; nothing for an agent that has none to set or a file that cannot be read. */
 async function BackupDefaults({ server, connections }: { server: ServerCredentials; connections: string[] }) {
   if (!canBackUpVolumes(await loadCapabilities(server.id))) return null;
   const file = await serverDocument(server.id);
   if (!file) return null;
   const target = backupDefaults(file.doc);
-  return <BackupDefaultsCard key={file.hash} serverId={server.id} baseHash={file.hash} recipients={target.recipients} destination={destinationChoice(target.destinations)} connections={connections} canDeploy={server.canDeploy} />;
+  // An agent without them answers that it has no such path: the card is not there.
+  const own = (await serverBackups(server.id)).data;
+  return (
+    <>
+      <BackupDefaultsCard key={file.hash} serverId={server.id} baseHash={file.hash} recipients={target.recipients} destination={destinationChoice(target.destinations)} connections={connections} canDeploy={server.canDeploy} />
+      {own && <ServerBackupCard serverId={server.id} name={server.name} baseHash={file.hash} backups={own} canDeploy={server.canDeploy} />}
+    </>
+  );
 }
 
 /** How the dashboard reaches the server (address and certificates, or the connection it keeps open), its agent, the domain its projects get, and removing it. */
@@ -114,7 +124,11 @@ export default async function SettingsPage({ params }: { params: Promise<{ id: s
               />
             )}
             <ServicesDomainCard serverId={id} current={server.servicesDomain} />
-            {snapshot.info && <BackupDefaults server={server} connections={snapshot.connections.filter((c) => c.type === "s3" && c.defined).map((c) => c.name)} />}
+            {snapshot.info && (
+              <Suspense fallback={<Skeleton aria-hidden className="h-64 w-full rounded-xl" />}>
+                <BackupDefaults server={server} connections={snapshot.connections.filter((c) => c.type === "s3" && c.defined).map((c) => c.name)} />
+              </Suspense>
+            )}
             {credentials}
           </>
         )}

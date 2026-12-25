@@ -51,10 +51,11 @@ func ParseServer(data []byte, file string) (*Server, Issues) {
 		return nil, stamp(issuesFromYAML(err, root), file)
 	}
 	s.node = top
-	if out := s.validate(); len(out) > 0 {
-		return nil, stamp(out, file)
+	out := stamp(s.validate(), file)
+	if out.Errors() > 0 {
+		return nil, out
 	}
-	return &s, nil
+	return &s, out
 }
 
 // ParseProjects reads and validates a project file: one or more documents. Every document is checked, so the issues of

@@ -137,6 +137,27 @@ export const endpoints = {
     rawRequest: 'application/octet-stream',
     summary: 'Replace the agent with the binary in the body: it is kept, checked against its sha256 and installed by the host\'s updater, with a return to the previous version when the new one does not come up.',
   },
+  'GET /v2/server/backups': {
+    method: 'GET',
+    path: '/v2/server/backups',
+    auth: 'read',
+    stream: false,
+    summary: 'The backups of the server itself (its file, its projects, its secrets): the schedule, how the last one went, what the destinations hold.',
+  },
+  'POST /v2/server/backups': {
+    method: 'POST',
+    path: '/v2/server/backups',
+    auth: 'signed',
+    stream: false,
+    summary: 'Back the server up now: its file, its projects and its secrets, encrypted to the keys of platform.backups.',
+  },
+  'POST /v2/server/backups/restore': {
+    method: 'POST',
+    path: '/v2/server/backups/restore',
+    auth: 'signed',
+    stream: false,
+    summary: 'Read a backup of a server and say what restoring it here changes; with apply, write its configuration and its secrets. Nothing is deployed and no data is touched.',
+  },
   'GET /v2/server/credentials': {
     method: 'GET',
     path: '/v2/server/credentials',
@@ -731,6 +752,9 @@ export interface EndpointTypes {
   'GET /v2/capabilities': { query: undefined; request: undefined; response: T.Capabilities };
   'GET /v2/server/update': { query: undefined; request: undefined; response: T.AgentUpdate };
   'PUT /v2/server/update': { query: T.AgentUpdateParams; request: Raw; response: T.AgentUpdate };
+  'GET /v2/server/backups': { query: undefined; request: undefined; response: T.ServerBackups };
+  'POST /v2/server/backups': { query: undefined; request: undefined; response: T.ServerBackupRun };
+  'POST /v2/server/backups/restore': { query: undefined; request: T.ServerRestoreRequest; response: T.ServerRestore };
   'GET /v2/server/credentials': { query: undefined; request: undefined; response: T.ServerCredentials };
   'POST /v2/server/credentials/rotation': { query: undefined; request: T.RotationRequest; response: T.ServerCredentials };
   'POST /v2/server/credentials/rotation/{id}/confirm': { query: undefined; request: undefined; response: T.ServerCredentials };

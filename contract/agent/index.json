@@ -21,6 +21,7 @@
   "projects": "GET /v2/projects",
   "proofs": "GET /v2/proofs",
   "secrets": "GET /v2/secrets",
+  "server-backups": "GET /v2/server/backups",
   "server-config": "GET /v2/server/config",
   "server-config-version": "GET /v2/server/config/versions/1",
   "server-config-versions": "GET /v2/server/config/versions",

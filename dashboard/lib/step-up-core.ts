@@ -122,6 +122,11 @@ export function liveRestore(): StepUp {
   return need("Restoring over the live database replaces its data.");
 }
 
+/** A backup of a server put back: its file, its projects and its secrets decide what runs. */
+export function serverRestore(): StepUp {
+  return need("Restoring a server replaces its configuration and its secrets.");
+}
+
 /** A database's data replaced by a copy of another's. */
 export function databaseClone(target: string, from: string): StepUp {
   return need(`Cloning ${from} over ${target} replaces the data of ${target}.`);

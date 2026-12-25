@@ -246,6 +246,14 @@ func (s *Server) ImageScanEvery() (time.Duration, bool) {
 	return scan.Every.Std(), true
 }
 
+// BackupPlan is the keys and destinations of platform.backups, the zero value when the file has none.
+func (s *Server) BackupPlan() BackupDefaults {
+	if b := s.platform().Backups; b != nil {
+		return *b
+	}
+	return BackupDefaults{}
+}
+
 // ImageUpdatesEvery is how often updates of the images in use are looked for; false when the file does not ask for it.
 func (s *Server) ImageUpdatesEvery() (time.Duration, bool) {
 	up := s.platform().ImageUpdates

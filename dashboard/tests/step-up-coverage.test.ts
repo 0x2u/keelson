@@ -78,6 +78,8 @@ const NO_UNLOCK: Record<string, string> = {
   "preview-actions.ts:deletePreviewAction": "takes a preview down: only removes something",
   "service-actions.ts:serviceAction": "starts, stops or restarts a service's container: it moves what the file declares between running and stopped",
   "system-actions.ts:cleanUpDiskAction": "removes only build cache and images the agent built that no container uses and no rollback needs, after a confirmation that lists them: what a next build makes again",
+  "server-backup-actions.ts:backUpServerAction": "makes one more copy of the server's configuration and secrets, encrypted to the keys its file names, at its configured destinations, and changes nothing else",
+  "server-backup-actions.ts:readServerBackupAction": "a dry run: opens a backup with the key the operator pastes and says what it holds; no value of a secret is answered and nothing is written (restoreServerAction, unlock, does it)",
   "project-config-actions.ts:projectConfigVersionAction": "reads a stored version of the project's file (the restore that puts it back asks for the unlock)",
   "job-actions.ts:runJobAction": "runs a job as configured; what it does is what its project's file says, and that file's edits are guarded",
   "database-actions.ts:backupDatabaseAction": "makes one more copy of the database at its configured destinations and changes nothing else",

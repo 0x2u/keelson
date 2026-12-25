@@ -38,7 +38,7 @@ describe("the table", () => {
     }
   });
 
-  it("leaves out, by name, what is not an API of the dashboard: endless streams, the metrics text, archives and the agent's own binary, the library of connections, and the rows of a database, the start of the proxy, the clean-up of a disk and the rotation of credentials (the session's only)", () => {
+  it("leaves out, by name, what is not an API of the dashboard: endless streams, the metrics text, archives and the agent's own binary, the library of connections, and the rows of a database, the start of the proxy, the clean-up of a disk, the backup of a server and the rotation of credentials (the session's only)", () => {
     const left = Object.entries(endpoints)
       .filter(([, spec]) => !ALL.some((r) => r.method === spec.method && r.pattern === patternOf(spec.path)))
       .map(([key]) => key)
@@ -54,6 +54,8 @@ describe("the table", () => {
         "POST /v2/artifacts/export",
         "POST /v2/connections/{type}/{name}/test",
         "POST /v2/enroll",
+        "POST /v2/server/backups",
+        "POST /v2/server/backups/restore",
         "POST /v2/server/credentials/rotation",
         "POST /v2/server/credentials/rotation/{id}/confirm",
         "POST /v2/server/proxy/enable",

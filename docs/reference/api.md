@@ -178,6 +178,8 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 | `GET /v2/metrics` | read | Prometheus metrics ([Metrics](./metrics.md)). |
 | `GET /v2/events` | read | The server's event stream (SSE, resumes with `Last-Event-ID`). |
 | `POST /v2/enroll` | public | Redeem a one-time enrolment code for a dashboard's credentials. |
+| `GET /v2/server/backups`, `POST /v2/server/backups` | read, signed | The backups of [the server itself](./databases.md#the-server-itself): schedule, last run, what the destinations hold. Back it up now (answers when it ended; `ok: false` says why it failed). |
+| `POST /v2/server/backups/restore` | signed | `{backup, identity, apply?}`: say what a backup of a server holds and what restoring it here changes; with `apply`, restore it. |
 | `GET /v2/server/credentials`, `POST /v2/server/credentials/rotation`, `.../{id}/confirm`, `DELETE .../{id}` | read, signed | [Rotate the server's credentials](./servers.md#rotating-a-servers-credentials). `GET /v2/info` reports the end of the server certificate and of its authority in `certificates`. |
 
 ### Projects and configuration
