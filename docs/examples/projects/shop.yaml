@@ -28,6 +28,10 @@ services:
       soak: 30s
       canary: {steps: [10, 50], hold: 5m}
       verify: [{path: /, status: 200}]
+      vulnerabilities:                           # refuse an image with a fixable critical vulnerability
+        block: critical
+        ignore:
+          - {id: CVE-2026-1234, reason: "not reachable, the parser is not exposed", until: 2027-03-01}
     on: {push: {branches: [main]}}
     uses:
       - {database: db, env: DATABASE_URL}        # shared database and secret, referenced by name

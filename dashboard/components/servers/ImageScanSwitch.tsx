@@ -37,7 +37,7 @@ export function StopImageScan({ serverId, baseHash, canDeploy }: { serverId: str
         </GatedButton>
       }
       title="Stop scanning the images?"
-      description="The results and the database of vulnerabilities are deleted from the server. No service changes."
+      description="The results and the database of vulnerabilities are deleted from the server, unless a service refuses vulnerable images: they stay for its deployments. No service changes."
       confirmLabel="Stop scanning"
       pending={pending}
       error={error}

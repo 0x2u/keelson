@@ -83,7 +83,7 @@ A complete server file is [`docs/examples/server.yaml`](../examples/server.yaml)
 | `platform.retention.logs` | `30d` | How long logs stay (at least 1h): those of deployments and jobs, and the past logs of containers. |
 | `platform.retention.artifacts` | `14d` | How long build artifacts stay. |
 | `platform.retention.stats` | `24h` | How long resource history stays. |
-| `platform.image_scan.every` | off | Looks for known vulnerabilities in the images that run on the server, and again at this interval (at least 1h; `image_scan: {}` is `24h`). Off without `image_scan`. See [Image scanning](./security.md#image-scanning). |
+| `platform.image_scan.every` | off | Looks for known vulnerabilities in the images that run on the server, and again at this interval (at least 1h; `image_scan: {}` is `24h`). Off without `image_scan`. It is also how recent what `run.vulnerabilities` judges by must be. See [Image scanning](./security.md#image-scanning). |
 | `platform.image_updates.every` | off | Asks the registries of the images that run on the server whether they have an update, at this interval (at least 1h; `image_updates: {}` is `24h`). Off without `image_updates`. See [Image updates](./servers.md#image-updates). |
 | `connections` | none | `<type>/<name>` to the non-secret half of a connection. See [Connections](./connections.md). |
 | `registries` | none | Connections of type `registry` the agent pulls private images with. |
@@ -264,6 +264,7 @@ services:
 | `run.verify` | none | Pages requested on the new version during the soak: `{path, status}` (status 0 or absent: any 2xx). At most 10. |
 | `run.analysis` | none | Prometheus queries that judge the version: `address` (`http://127.0.0.1:9090`), `metrics` (`name`, `query`, `max`, `min`), `interval` (`10s`), `failure_limit` (`3`), `no_data` (`pass`, `fail` or `ignore`; default `pass`). |
 | `run.log` | `json-file`, `10m`, `3` | `driver`, `max_size`, `max_file`. |
+| `run.vulnerabilities` | none | `block` (`critical` or `high`: refuse an image with a fixable vulnerability that severe), `on_error` (`fail` or `allow`; default `fail`), `ignore` (`id`, `reason`, `until` as `2027-03-01`). See [Refusing vulnerable images](./security.md#refusing-vulnerable-images). |
 | `run.keep_images` | `3` | Versions kept on the server (1 to 100). |
 | `run.resources` | none | `memory`, `cpus`. |
 | `docker` | none | Pass-through options (a closed list): `user`, `cap_add`, `cap_drop`, `devices`, `extra_hosts`, `dns`, `sysctls`, `init`, `shm_size`, `ulimits`, `tmpfs`, `read_only`, `labels`; and `privileged`, `pid`, `ipc`, which need the matching `platform.allow`. |

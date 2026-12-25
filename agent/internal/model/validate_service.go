@@ -20,9 +20,12 @@ const (
 var (
 	imagePattern   = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?$`)
 	publishPattern = regexp.MustCompile(`^((\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:]+\]):)?\d{1,5}:\d{1,5}(/(tcp|udp))?$`)
-	platformRe     = regexp.MustCompile(`^linux/(amd64|arm64|arm/v7|386)$`)
-	workflowRe     = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
-	restartPolicy  = []string{"", "no", "always", "unless-stopped", "on-failure"}
+	// vulnerabilityPattern is the shape of a public name of a vulnerability: CVE-2026-1234, GHSA-xxxx-xxxx-xxxx, and
+	// those of the distributions (DSA-5000-1, RHSA-2026:1234, TEMP-0290435-0B57B5).
+	vulnerabilityPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9._:]+)+$`)
+	platformRe           = regexp.MustCompile(`^linux/(amd64|arm64|arm/v7|386)$`)
+	workflowRe           = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
+	restartPolicy        = []string{"", "no", "always", "unless-stopped", "on-failure"}
 )
 
 // service checks one service in the scope of its environment.
@@ -275,6 +278,9 @@ func (v *val) container(c *Container, s *Service, sc *scope, keys []any) {
 			v.warn(CodeBadValue, at("run", "analysis"), "an analysis is only evaluated during the soak: with soak 0s it never runs")
 		}
 	}
+	if vu := run.Vulnerabilities; vu != nil {
+		v.vulnerabilities(vu, at("run", "vulnerabilities"))
+	}
 	if r := run.Resources; r != nil {
 		if r.Memory != nil && r.Memory.Bytes() <= 0 {
 			v.fail(CodeBadValue, at("run", "resources", "memory"), "memory must be positive")
@@ -297,6 +303,44 @@ func (v *val) container(c *Container, s *Service, sc *scope, keys []any) {
 		}
 	}
 	v.recipe(&c.Recipe, "container", sc, keys)
+}
+
+func (v *val) vulnerabilities(vu *Vulnerabilities, keys []any) {
+	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
+	switch vu.Block {
+	case "", BlockCritical, BlockHigh:
+	default:
+		v.fail(CodeBadValue, at("block"), "block must be critical or high")
+	}
+	switch vu.OnError {
+	case "", OnErrorFail, OnErrorAllow:
+	default:
+		v.fail(CodeBadValue, at("on_error"), "on_error must be fail or allow")
+	}
+	if vu.OnError != "" && vu.Block == "" {
+		v.warn(CodeBadValue, at("on_error"), "on_error only applies with block: nothing is refused without it")
+	}
+	seen := map[string]bool{}
+	for i, ig := range vu.Ignore {
+		switch id := strings.ToLower(ig.ID); {
+		case id == "":
+			v.fail(CodeRequired, at("ignore", i), "an ignored vulnerability needs its id, such as CVE-2026-1234")
+		case len(id) > 64 || !vulnerabilityPattern.MatchString(ig.ID):
+			v.fail(CodeBadValue, at("ignore", i, "id"), "%q is not the id of a vulnerability, such as CVE-2026-1234", ig.ID)
+		case seen[id]:
+			v.fail(CodeDuplicate, at("ignore", i, "id"), "%s is ignored twice", ig.ID)
+		default:
+			seen[id] = true
+		}
+		if strings.TrimSpace(ig.Reason) == "" {
+			v.fail(CodeRequired, at("ignore", i), "say in `reason` why %s is accepted", ig.ID)
+		}
+		if ig.Until != "" {
+			if _, err := time.Parse(time.DateOnly, ig.Until); err != nil {
+				v.fail(CodeBadValue, at("ignore", i, "until"), "%q is not a date: write it as 2027-03-01", ig.Until)
+			}
+		}
+	}
 }
 
 func (v *val) health(h *Health, keys []any) {

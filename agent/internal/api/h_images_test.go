@@ -1,6 +1,10 @@
 package api
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,5 +89,59 @@ func TestMetricsCountTheVulnerabilitiesOfImages(t *testing.T) {
 	images.state = func(s *imagescan.State) { s.Enabled = false }
 	if strings.Contains(string(r.get("/v2/metrics").body), "keelson_image_vulnerabilities") {
 		t.Error("series on a server that does not scan")
+	}
+}
+
+func TestAVulnerabilityEveryServiceOfAnImageAcceptsAsksNothing(t *testing.T) {
+	images := &fakeImages{}
+	onlyWeb := func(s *imagescan.State) { s.Images[0].UsedBy = s.Images[0].UsedBy[:1] }
+	gated := strings.Replace(shopYAML, "    run: {port: 80}\n", "    run: {port: 80, vulnerabilities: {ignore: [{id: CVE-1, reason: not reachable}]}}\n", 1)
+	r := newRig(t, func(r *rig) {
+		r.deps.Images = images
+		if err := os.WriteFile(filepath.Join(r.dir, "projects.d", "shop.yaml"), []byte(gated), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.cfg.Reload(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	health := func() apitypes.HostCheck {
+		var h apitypes.HostHealth
+		r.get("/v2/system/health").decode(t, &h)
+		i := slices.IndexFunc(h.Checks, func(c apitypes.HostCheck) bool { return c.ID == "images" })
+		return h.Checks[i]
+	}
+	// A container that is no service of a project runs it too, and accepts nothing.
+	if got := health(); got.Status != apitypes.HostCheckWarn {
+		t.Errorf("%+v", got)
+	}
+	images.state = onlyWeb
+	if got := health(); got.Status != apitypes.HostCheckOK || !strings.Contains(got.Detail, "accept") {
+		t.Errorf("%+v", got)
+	}
+	var list apitypes.ImageScans
+	r.get("/v2/system/images").decode(t, &list)
+	if im := list.Items[0]; im.Fixable.Critical != 1 || im.AcceptedFixable.Critical != 1 {
+		t.Errorf("%+v", im)
+	}
+}
+
+func TestAnImageSaysWhichServicesAcceptItsVulnerabilities(t *testing.T) {
+	gated := strings.Replace(shopYAML, "    run: {port: 80}\n", "    run: {port: 80, vulnerabilities: {ignore: [{id: CVE-1, reason: not reachable, until: 2999-01-01}]}}\n", 1)
+	r := newRig(t, func(r *rig) {
+		if err := os.WriteFile(filepath.Join(r.dir, "projects.d", "shop.yaml"), []byte(gated), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.cfg.Reload(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var one apitypes.ImageVulnerabilities
+	r.get("/v2/system/images/"+webImage.ID).decode(t, &one)
+	v := one.Items[0]
+	want := apitypes.VulnerabilityAcceptance{Project: "shop", Service: "web", Env: "production", Reason: "not reachable", Until: "2999-01-01"}
+	// One user of the image accepts it, the other is no service: it is not accepted for the image.
+	if v.Accepted || len(v.Acceptances) != 1 || v.Acceptances[0] != want || one.Image.AcceptedFixable.Critical != 0 {
+		t.Errorf("%+v, %+v", v, one.Image)
 	}
 }

@@ -1,5 +1,5 @@
 // Package deploy puts versions of services into service. One Engine drives every deployment of every kind of service
-// through the same steps (source, before_build, build, before_activate, activate, verify, after_activate, live), records
+// through the same steps (source, before_build, build, scan, before_activate, activate, verify, after_activate, live), records
 // them in the store, computes their status, and leaves what differs between kinds to an Activator.
 //
 // A deployment never changes what serves before its version is on this server and its inputs are read, so the common
@@ -85,6 +85,8 @@ const (
 type Docker interface {
 	Inspect(ctx context.Context, id string) (*docker.Detail, error)
 	ImageRepoDigests(ctx context.Context, id string) ([]string, error)
+	// ImageID is the engine's own identifier of an image: the one a container names its image by.
+	ImageID(ctx context.Context, ref string) (string, error)
 	// ImageEnv is the environment the image sets: adoption leaves those variables out of the service it suggests.
 	ImageEnv(ctx context.Context, id string) ([]string, error)
 	ListByLabel(ctx context.Context, label string) ([]docker.Container, error)
@@ -161,7 +163,9 @@ type Options struct {
 	Workspaces Workspaces
 	Registries Registries
 	Databases  Databases
-	Emitter    notify.Emitter
+	// Scanner finds the known vulnerabilities of an image, for the services that refuse some (run.vulnerabilities).
+	Scanner ImageScanner
+	Emitter notify.Emitter
 	// PastLogs keeps the log of a container the engine removes; nil: it goes with the container.
 	PastLogs PastLogs
 	// DataDir is the agent's data directory: the versions of static sites and files live under it.

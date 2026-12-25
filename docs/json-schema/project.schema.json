@@ -1,5 +1,23 @@
 {
   "$defs": {
+    "AcceptedVulnerability": {
+      "additionalProperties": false,
+      "description": "AcceptedVulnerability is one the service accepts, and why.",
+      "properties": {
+        "id": {
+          "description": "ID is its public name, such as CVE-2026-1234.",
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "until": {
+          "description": "Until is the last day (UTC) it is accepted, such as 2027-03-01. Absent: until the entry is removed.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "Analysis": {
       "additionalProperties": false,
       "description": "Analysis judges a new version by Prometheus queries.",
@@ -813,6 +831,14 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "vulnerabilities": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/Vulnerabilities"
+            }
+          ],
+          "description": "Vulnerabilities refuses an image with known vulnerabilities, before anything of a deployment starts."
         }
       },
       "type": "object"
@@ -1906,6 +1932,28 @@
             "type": "string"
           },
           "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "Vulnerabilities": {
+      "additionalProperties": false,
+      "description": "Vulnerabilities says what the known vulnerabilities of the image mean for the service.",
+      "properties": {
+        "block": {
+          "description": "Block refuses to deploy an image with a vulnerability of this severity or worse that a newer package fixes: critical or high. Absent: nothing is refused.",
+          "type": "string"
+        },
+        "ignore": {
+          "description": "Ignore are the vulnerabilities that were looked at and accepted.",
+          "items": {
+            "$ref": "#/$defs/AcceptedVulnerability"
+          },
+          "type": "array"
+        },
+        "on_error": {
+          "description": "OnError is what a deployment does when the image cannot be checked: fail (the default) or allow.",
+          "type": "string"
         }
       },
       "type": "object"

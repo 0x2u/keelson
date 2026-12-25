@@ -1125,6 +1125,8 @@ export interface ImageScan {
   /** Found counts the vulnerabilities, Fixable those a newer version of the package fixes. */
   found: SeverityCounts;
   fixable: SeverityCounts;
+  /** AcceptedFixable counts those of Fixable that every service running the image accepts (run.vulnerabilities.ignore). */
+  accepted_fixable: SeverityCounts;
 }
 
 /** ImageScans is GET /v2/system/images. */
@@ -2286,6 +2288,7 @@ export type StepName =
   | 'source'
   | 'before_build'
   | 'build'
+  | 'scan'
   | 'before_activate'
   | 'activate'
   | 'verify'
@@ -2553,6 +2556,19 @@ export interface Vulnerability {
   path?: string;
   /** URL is a page about it. */
   url?: string;
+  /** Accepted says every service running the image accepts it; Acceptances are those that do. */
+  accepted?: boolean;
+  acceptances?: VulnerabilityAcceptance[];
+}
+
+/** VulnerabilityAcceptance is a service that accepts a vulnerability of its image in its project's file, and why. */
+export interface VulnerabilityAcceptance {
+  project: string;
+  service: string;
+  env: string;
+  reason: string;
+  /** Until is the last day it is accepted, as 2027-03-01; absent when it has no end. */
+  until?: string;
 }
 
 /** VulnerabilitySeverity is how bad a vulnerability is, as the image's distribution or the NVD rates it. */

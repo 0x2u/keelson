@@ -369,6 +369,8 @@ export interface RolloutDraft {
   health: string;
   soak: string;
   drain: string;
+  /** `run.vulnerabilities.block`: the severity from which an image is refused. */
+  block: "" | "critical" | "high";
   steps: Partial<Record<StepList, StepDraft[]>>;
 }
 
@@ -386,6 +388,7 @@ const HEALTH_PROBES = ["http", "tcp", "exec", "docker", "none"];
 export function rolloutForm(s: ServiceSource): RolloutForm {
   const run = isMap(s.raw.run) ? s.raw.run : {};
   const health = isMap(run.health) ? run.health : undefined;
+  const block = isMap(run.vulnerabilities) ? run.vulnerabilities.block : undefined;
   const lists: StepList[] = ["before_activate", "after_activate"];
   return {
     draft: {
@@ -394,6 +397,7 @@ export function rolloutForm(s: ServiceSource): RolloutForm {
       health: text(health?.path),
       soak: text(run.soak),
       drain: text(run.drain),
+      block: block === "critical" || block === "high" ? block : "",
       steps: Object.fromEntries(lists.map((l) => [l, stepDrafts(s, l)])),
     },
     container: s.kind === "container",
@@ -427,6 +431,12 @@ export function rolloutOps(s: ServiceSource, form: RolloutForm, before: RolloutD
       // A health block that only held the path goes with it; its timings stay when it has some.
       if (!path && health && Object.keys(health).every((k) => k === "path")) ops.push({ op: "delete", path: [...servicePath(s), "run", "health"] });
       else ops.push(...keyOps([...servicePath(s), "run", "health"], health, { path }));
+    }
+    if (before.block !== after.block) {
+      const gate = isMap(run?.vulnerabilities) ? run.vulnerabilities : undefined;
+      // Without `block`, `on_error` says nothing: they go together. The accepted vulnerabilities stay.
+      if (!after.block && gate && Object.keys(gate).every((k) => k === "block" || k === "on_error")) ops.push({ op: "delete", path: [...servicePath(s), "run", "vulnerabilities"] });
+      else ops.push(...keyOps([...servicePath(s), "run", "vulnerabilities"], gate, { block: orUndefined(after.block) }));
     }
   }
   for (const l of form.lists) ops.push(...stepListOps(s, l, before.steps[l] ?? [], after.steps[l] ?? []));

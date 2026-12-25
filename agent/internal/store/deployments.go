@@ -37,6 +37,7 @@ const (
 	StepSource         = "source"
 	StepBeforeBuild    = "before_build"
 	StepBuild          = "build"
+	StepScan           = "scan"
 	StepBeforeActivate = "before_activate"
 	StepActivate       = "activate"
 	StepVerify         = "verify"

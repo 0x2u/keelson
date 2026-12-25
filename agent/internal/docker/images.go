@@ -59,6 +59,20 @@ func (c *Client) ImageRepoDigests(ctx context.Context, id string) ([]string, err
 	return out.RepoDigests, nil
 }
 
+// ImageID is the engine's own identifier of an image, "sha256:..." of its content: what a container names its image by.
+func (c *Client) ImageID(ctx context.Context, ref string) (string, error) {
+	if !imageRef.MatchString(ref) {
+		return "", ErrInvalidImageRef
+	}
+	var out struct {
+		ID string `json:"Id"`
+	}
+	if err := c.getJSON(ctx, "/images/"+ref+"/json", nil, &out); err != nil {
+		return "", err
+	}
+	return out.ID, nil
+}
+
 // ImageEnv returns the environment an image sets (its ENV lines, "NAME=value"): what every container of it has without
 // being told.
 func (c *Client) ImageEnv(ctx context.Context, id string) ([]string, error) {

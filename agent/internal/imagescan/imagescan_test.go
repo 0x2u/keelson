@@ -26,11 +26,15 @@ const report = `{"Metadata":{"OS":{"Family":"alpine","Name":"3.23.4"}},"Results"
 
 // fakeEngine plays the engine and, when a container starts, the scanner.
 type fakeEngine struct {
-	list    []docker.Container
-	present bool // the scanner's image is here
-	pullErr error
-	fail    string // what the scanner says when it fails
-	size    int
+	list     []docker.Container
+	present  bool // the scanner's image is here
+	pullErr  error
+	fail     string // what the scanner says when it fails
+	size     int
+	offline  error     // why the database cannot be downloaded
+	database time.Time // when the database that is downloaded was made
+	// hold, when set, keeps a scan running until its context ends; holding is closed when it starts.
+	hold, holding chan struct{}
 
 	pulled []string
 	specs  []docker.ContainerSpec
@@ -62,18 +66,33 @@ func (f *fakeEngine) Create(_ context.Context, s docker.ContainerSpec) (string, 
 func (f *fakeEngine) Start(context.Context, string) error {
 	s := f.specs[len(f.specs)-1]
 	if slices.Contains(s.Cmd, "--download-db-only") {
+		if f.offline != nil {
+			return f.offline
+		}
+		made := f.database
+		if made.IsZero() {
+			made = time.Date(2026, 12, 24, 19, 11, 3, 0, time.UTC)
+		}
 		db := filepath.Join(strings.TrimSuffix(s.Binds[0], ":/cache"), "db")
 		if err := os.MkdirAll(db, 0o700); err != nil {
 			return err
 		}
-		return os.WriteFile(filepath.Join(db, "metadata.json"), []byte(`{"UpdatedAt":"2026-12-24T19:11:03Z"}`), 0o600)
+		return os.WriteFile(filepath.Join(db, "metadata.json"), []byte(`{"UpdatedAt":"`+made.Format(time.RFC3339)+`"}`), 0o600)
 	}
 	if f.fail != "" {
 		return nil
 	}
 	return os.WriteFile(filepath.Join(strings.TrimSuffix(s.Binds[1], ":/work"), "report.json"), []byte(report), 0o600)
 }
-func (f *fakeEngine) Wait(context.Context, string) (int, error) {
+func (f *fakeEngine) Wait(ctx context.Context, _ string) (int, error) {
+	if f.hold != nil && !slices.Contains(f.specs[len(f.specs)-1].Cmd, "--download-db-only") {
+		close(f.holding)
+		select {
+		case <-f.hold:
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
+	}
 	if f.fail != "" && !slices.Contains(f.specs[len(f.specs)-1].Cmd, "--download-db-only") {
 		return 1, nil
 	}
@@ -100,7 +119,7 @@ func setup(t *testing.T) (*Scanner, *fakeEngine, *clock) {
 		{Name: "shop-web-step", Image: "alpine:3", ImageID: "sha256:" + strings.Repeat("c", 64), Labels: web.Labels(model.RoleStep)},
 	}}
 	c := &clock{at: time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)}
-	s := New(eng, filepath.Join(t.TempDir(), "image-scan"), func() (time.Duration, bool) { return 24 * time.Hour, true }, nil)
+	s := New(eng, filepath.Join(t.TempDir(), "image-scan"), func() (time.Duration, bool) { return 24 * time.Hour, true }, func() bool { return false }, nil)
 	s.now = func() time.Time { return c.at }
 	s.free = func() (uint64, error) { return 100 << 30, nil }
 	return s, eng, c
@@ -189,7 +208,7 @@ func TestTheScannerNeverHasTheNetworkAndAnImage(t *testing.T) {
 func TestReportsSurviveARestartAndLeaveWithTheImage(t *testing.T) {
 	s, eng, c := setup(t)
 	look(t, s)
-	again := New(eng, s.dir, s.every, nil)
+	again := New(eng, s.dir, s.every, s.gated, nil)
 	again.now, again.free = func() time.Time { return c.at.Add(time.Hour) }, s.free
 	eng.list = eng.list[:1]
 	look(t, again)
@@ -273,6 +292,120 @@ func TestTurningItOffForgetsEverything(t *testing.T) {
 	if st := s.State(); st.Enabled || len(st.Images) != 0 {
 		t.Errorf("%+v", st)
 	}
+	if _, err := os.Stat(s.dir); !os.IsNotExist(err) {
+		t.Errorf("the files stay: %v", err)
+	}
+}
+
+// gate sets s up as on a server where only a gated service scans.
+func gate(s *Scanner) {
+	s.every = func() (time.Duration, bool) { return 0, false }
+	s.gated = func() bool { return true }
+}
+
+func check(t *testing.T, s *Scanner, id string) Report {
+	t.Helper()
+	r, err := s.Check(context.Background(), "sha256:"+id, "web:v3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestADeploymentScansWithTheScanOffAndTheNextOneReusesIt(t *testing.T) {
+	s, eng, c := setup(t)
+	gate(s)
+	if r := check(t, s, idA); len(r.Findings) != 4 || r.DatabaseAt.IsZero() || len(eng.images) != 1 {
+		t.Fatalf("%+v after %v", r, eng.images)
+	}
+	look(t, s) // the image runs nowhere and the scan is off: what was found stays for the next deployment
+	c.at = c.at.Add(20 * time.Hour)
+	if r := check(t, s, idA); len(r.Findings) != 4 || len(eng.images) != 1 {
+		t.Fatalf("scanned again: %v", eng.images)
+	}
+	// The database is past the scan period, and it is updated: the answer may differ.
+	c.at = c.at.Add(5 * time.Hour)
+	eng.database = c.at
+	check(t, s, idA)
+	if len(eng.images) != 2 {
+		t.Fatalf("not scanned with the newer database: %v", eng.images)
+	}
+}
+
+func TestADatabaseThatCannotBeUpdated(t *testing.T) {
+	s, eng, c := setup(t)
+	gate(s)
+	check(t, s, idA)
+	eng.offline = errors.New("no route to host")
+
+	c.at = c.at.Add(48 * time.Hour)
+	if r := check(t, s, idA); len(r.Findings) != 4 || len(eng.images) != 1 {
+		t.Errorf("the same database was run again: %v", eng.images)
+	}
+	check(t, s, idB) // another image is judged with the database at hand
+	c.at = c.at.Add(6 * 24 * time.Hour)
+	if _, err := s.Check(context.Background(), "sha256:"+idB, "web:v3"); err == nil || !strings.Contains(err.Error(), "could not be updated") {
+		t.Errorf("a week-old database judged: %v", err)
+	}
+}
+
+func TestADeploymentScanThatCannotBeMadeSaysWhy(t *testing.T) {
+	s, eng, _ := setup(t)
+	gate(s)
+	eng.offline = errors.New("no route to host")
+	if _, err := s.Check(context.Background(), "sha256:"+idA, "web:v3"); err == nil || !strings.Contains(err.Error(), "database of vulnerabilities") {
+		t.Errorf("with no database: %v", err)
+	}
+	eng.offline, eng.fail = nil, "unsupported image"
+	if _, err := s.Check(context.Background(), "sha256:"+idA, "web:v3"); err == nil || !strings.Contains(err.Error(), "unsupported image") {
+		t.Errorf("a scanner that failed: %v", err)
+	}
+	// A failure is no answer to keep: the next deployment tries at once.
+	eng.fail = ""
+	if r := check(t, s, idA); len(r.Findings) != 4 {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestOneScanAtATimeAndAWaitThatCanBeCancelled(t *testing.T) {
+	s, eng, _ := setup(t)
+	gate(s)
+	eng.hold = make(chan struct{})
+	eng.holding = make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	first := make(chan error, 1)
+	go func() {
+		_, err := s.Check(ctx, "sha256:"+idA, "web:v2")
+		first <- err
+	}()
+	<-eng.holding
+	wctx, stop := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer stop()
+	if _, err := s.Check(wctx, "sha256:"+idB, "caddy:2"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the second scan did not wait for its turn: %v", err)
+	}
+	cancel()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Errorf("the scan under way: %v", err)
+	}
+	// The turn is free again, and the cancelled scan kept nothing.
+	eng.hold = nil
+	if r := check(t, s, idA); len(r.Findings) != 4 {
+		t.Errorf("%+v", r)
+	}
+}
+
+func TestWithoutAGateNothingStaysOnceTheScanIsOff(t *testing.T) {
+	s, _, c := setup(t)
+	gate(s)
+	check(t, s, idA)
+	c.at = c.at.Add(25 * time.Hour)
+	look(t, s)
+	if _, err := os.Stat(s.reportFile(idA)); !os.IsNotExist(err) {
+		t.Errorf("an old report of an image nothing runs stays: %v", err)
+	}
+	s.gated = func() bool { return false }
+	look(t, s)
 	if _, err := os.Stat(s.dir); !os.IsNotExist(err) {
 		t.Errorf("the files stay: %v", err)
 	}

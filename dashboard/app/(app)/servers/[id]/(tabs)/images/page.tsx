@@ -125,7 +125,7 @@ export default async function ServerImagesPage({ params, searchParams }: { param
             {open.error === "not found" ? "No container runs it any more." : open.error}
           </Callout>
         ) : (
-          <ImageFindings serverId={id} result={open.data} selection={selection} />
+          <ImageFindings serverId={id} result={open.data} selection={selection} canDeploy={canDeploy} />
         ))}
     </PageBody>
   );
