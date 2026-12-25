@@ -1,6 +1,7 @@
 import type { ConfigOutcome, Op, TestResult } from "@/contract/types";
 import { splitConnectionRef, typesForSlot } from "@/lib/connections-core";
-import { channelsOps, CERT_DAYS_RANGE, durationSeconds, linksOps, NOTIFICATIONS_SLOT, PERCENT_RANGE, readNotifications, rulesOps, type ChannelsChange, type NotificationsBlock, type RulesChange } from "@/lib/notifications-core";
+import { channelsOps, CERT_DAYS_RANGE, durationSeconds, linksOps, NOTIFICATIONS_SLOT, PERCENT_RANGE, rulesOps, type ChannelsChange, type NotificationsBlock, type RulesChange } from "@/lib/notifications-core";
+import { readNotifications } from "@/lib/notifications-read";
 import { audited } from "@/lib/ops/audit";
 import { requireScope, type OpsContext } from "@/lib/ops/context";
 import { patchConfig } from "@/lib/ops/config";

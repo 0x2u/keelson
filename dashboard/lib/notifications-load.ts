@@ -5,7 +5,8 @@ import { loadPickerData } from "@/lib/connections";
 import { publicUrl } from "@/lib/env";
 import { fleetSnapshots } from "@/lib/fleet-cache";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
-import { buildCard, NOTIFICATIONS_SLOT, orderCards, readNotifications, type CardInput, type ServerCard } from "@/lib/notifications-core";
+import { buildCard, NOTIFICATIONS_SLOT, orderCards, type CardInput, type ServerCard } from "@/lib/notifications-core";
+import { readNotifications } from "@/lib/notifications-read";
 import { getCredentials } from "@/lib/servers";
 
 /** How many notifications of a server the page lists: the latest few, the rest is a question for the activity page. */

@@ -6,7 +6,8 @@ import { SlotEditorForm } from "@/components/notifications/SlotEditor";
 import { TestResults } from "@/components/notifications/TestNotificationsButton";
 import { TooltipProvider } from "@/components/ui/overlay";
 import { pickerData } from "@/lib/connections-core";
-import { buildCard, projectSlot, readNotifications, serverSlot } from "@/lib/notifications-core";
+import { buildCard, projectSlot, serverSlot } from "@/lib/notifications-core";
+import { readNotifications } from "@/lib/notifications-read";
 import { CONNECTION_TYPES } from "./connection-types";
 import { project, snapshot } from "./fixtures";
 
