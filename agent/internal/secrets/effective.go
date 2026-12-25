@@ -28,8 +28,19 @@ func (s *Store) Effective(ref model.Ref, declared []string, template string) (ma
 		return nil, ErrBadName
 	}
 	scopes := []Scope{ServerScope(), ProjectScope(ref.Project), EnvScope(ref.Project, ref.Env), ServiceScope(ref)}
+	return s.resolve(scopes, ref.Project, declared, template)
+}
+
+// ForEnv is Effective for what belongs to an environment and to no service, such as the password of a route: the same
+// scopes without the service's.
+func (s *Store) ForEnv(project, env string, names []string, template string) (map[string]Value, error) {
+	return s.resolve([]Scope{ServerScope(), ProjectScope(project), EnvScope(project, env)}, project, names, template)
+}
+
+// resolve reads scopes from the weakest to the strongest, the template's preview scope last.
+func (s *Store) resolve(scopes []Scope, project string, declared []string, template string) (map[string]Value, error) {
 	if template != "" {
-		scopes = append(scopes, PreviewScope(ref.Project, template))
+		scopes = append(scopes, PreviewScope(project, template))
 	}
 	out := map[string]Value{}
 	for _, sc := range scopes {

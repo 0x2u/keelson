@@ -410,9 +410,11 @@ type Route struct {
 	Upstream string       `yaml:"upstream"`
 	Access   *RouteAccess `yaml:"access"`
 
-	DNS   *yaml.Node `yaml:"dns" reserved:"route.dns"`
-	TCP   *yaml.Node `yaml:"tcp" reserved:"route.tcp"`
-	Proxy *yaml.Node `yaml:"proxy" reserved:"route.proxy"`
+	// Proxy tunes how the proxy talks to the service or the upstream of the route.
+	Proxy *RouteProxy `yaml:"proxy"`
+
+	DNS *yaml.Node `yaml:"dns" reserved:"route.dns"`
+	TCP *yaml.Node `yaml:"tcp" reserved:"route.tcp"`
 
 	Line int `yaml:"-"`
 }
@@ -442,13 +444,45 @@ type Redirect struct {
 	Code int    `yaml:"code"`
 }
 
-// RouteAccess restricts who may reach a route.
+// RouteAccess restricts who may reach a route. With both `allow` and `basic_auth`, a visitor must pass both.
 type RouteAccess struct {
+	// Allow lists the IP addresses and CIDR ranges that may reach the route.
 	Allow []string `yaml:"allow"`
+	// BasicAuth asks for a user name and a password.
+	BasicAuth *BasicAuth `yaml:"basic_auth"`
 
-	BasicAuth *yaml.Node `yaml:"basic_auth" reserved:"access.basic_auth"`
-	OIDC      *yaml.Node `yaml:"oidc" reserved:"access.oidc"`
+	OIDC *yaml.Node `yaml:"oidc" reserved:"access.oidc"`
 }
+
+// BasicAuth protects a route with HTTP basic authentication.
+type BasicAuth struct {
+	// Realm is the name the browser shows when it asks.
+	Realm string `yaml:"realm"`
+	// Users maps each user name to the name of the project secret that holds its password. A secret without a value
+	// closes the route.
+	Users map[string]string `yaml:"users"`
+	// Except are path prefixes left open: each matches the path itself and everything below it.
+	Except []string `yaml:"except"`
+	// Forward hands the visitor's Authorization header on to what answers the route. It is removed otherwise.
+	Forward bool `yaml:"forward"`
+}
+
+// RouteProxy tunes the reverse proxy of a route. A key left out keeps the proxy's own default.
+type RouteProxy struct {
+	// DialTimeout is how long to wait for a connection (3s by default).
+	DialTimeout *Duration `yaml:"dial_timeout"`
+	// ReadTimeout is the longest wait for the next bytes of an answer.
+	ReadTimeout *Duration `yaml:"read_timeout"`
+	// WriteTimeout is the longest wait to send the next bytes of a request.
+	WriteTimeout *Duration `yaml:"write_timeout"`
+	// FlushInterval is how often a buffered answer is sent on to the visitor: a duration, or "immediate".
+	FlushInterval string `yaml:"flush_interval"`
+	// MaxBody is the largest request body accepted; a bigger one is answered 413.
+	MaxBody *Size `yaml:"max_body"`
+}
+
+// FlushImmediate is the flush_interval that sends every piece of an answer as it arrives.
+const FlushImmediate = "immediate"
 
 // StringList is a string or a list of strings.
 type StringList []string

@@ -2,7 +2,6 @@ package deploy
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -84,6 +83,8 @@ type desiredInput struct {
 	states   map[model.Ref]store.ServiceState
 	canaries map[model.Ref]proxy.Canary
 	dataDir  string
+	// auth is the password protection of the routes that ask for one, by vhost (see Engine.routeAuth).
+	auth map[string]*proxy.Auth
 }
 
 // ruleRefs says, for each rule of a vhost in order, the service it sends visitors to (the zero Ref for a redirect or a
@@ -98,12 +99,17 @@ func buildDesired(in desiredInput) (proxy.Desired, ruleRefs) {
 	refs := ruleRefs{}
 	for _, g := range in.groups {
 		for i, route := range g.env.Routes {
-			v := proxy.Vhost{ID: fmt.Sprintf("%s@%s#%d", g.project.Name, g.env.Name, i), Hosts: route.AllHosts(), Headers: route.Headers}
+			v := proxy.Vhost{ID: vhostID(g.project.Name, g.env.Name, i), Hosts: route.AllHosts(), Headers: route.Headers, Tuning: tuningOf(route.Proxy)}
 			if route.TLS != nil {
 				v.Certificate = route.TLS.Certificate
 			}
 			if route.Access != nil {
 				v.Allow = route.Access.Allow
+				if route.Access.BasicAuth != nil {
+					if v.Auth = in.auth[v.ID]; v.Auth == nil {
+						v.Auth = &proxy.Auth{Closed: "its passwords were not read"}
+					}
+				}
 			}
 			var rules []proxy.Rule
 			var targets []model.Ref

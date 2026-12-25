@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -522,6 +523,9 @@ func routeViews(env string, routes []model.Route) []apitypes.RouteView {
 		}
 		if r.Access != nil {
 			v.Allow = nonNil(r.Access.Allow)
+			if b := r.Access.BasicAuth; b != nil {
+				v.BasicAuth = &apitypes.BasicAuthView{Users: nonNil(slices.Sorted(maps.Keys(b.Users))), Except: nonNil(b.Except)}
+			}
 		}
 		out = append(out, v)
 	}

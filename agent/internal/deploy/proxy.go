@@ -45,6 +45,10 @@ type proxyState struct {
 	// driftSince is when the proxy was last found drifted and said so: a drift that lasts is reported once per
 	// driftSilence (see reportDrift).
 	driftSince time.Time
+	// closed are the routes last found closed for want of a password, with why; hashFailure the last failure to keep
+	// their hashes. Both are there to say a lasting cause once.
+	closed      map[string]string
+	hashFailure string
 	// pv is the state of the generated environments (see preview.go). It lives here because the engine has one field
 	// for everything that decides what the proxy serves.
 	pv previewState
@@ -85,6 +89,7 @@ func (e *Engine) desired(ctx context.Context, o desiredOpts) (proxy.Desired, rul
 	}
 	d, refs := buildDesired(desiredInput{
 		server: e.config().Server, groups: groups, states: byRef, canaries: e.px.canaries, dataDir: e.o.DataDir,
+		auth: e.routeAuth(groups),
 	})
 	return d, refs, nil
 }
@@ -356,6 +361,7 @@ func (e *Engine) Reconcile(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	e.reportClosed(d)
 	// Drift means the proxy lost what *this* agent had put there: the live configuration is compared with the one applied
 	// last, not with the new one (a change of a file makes those differ, and that is no drift). Before the first apply of
 	// the process there is nothing to have lost: a proxy that serves something else is simply not configured yet.
@@ -483,7 +489,7 @@ func (e *Engine) View(ctx context.Context) (*ProxyView, error) {
 	if err != nil {
 		return nil, err
 	}
-	view := &ProxyView{Inspection: redactKeys(drv.Inspect(ctx, d), d.Platform.Certificates), Routes: []RouteView{}, Unrouted: []Unrouted{}}
+	view := &ProxyView{Inspection: redact(drv.Inspect(ctx, d), d), Routes: []RouteView{}, Unrouted: []Unrouted{}}
 	seen := map[string]int{}
 	for _, rv := range view.Inspection.Routes {
 		i := seen[rv.VhostID]
@@ -555,18 +561,31 @@ func nonNil(s []string) []string {
 	return s
 }
 
-// redactKeys replaces, in the configuration an inspection shows, the path of the private key of every certificate with the
-// certificate's name: a path says where a secret lives on the server, and the view is for the operator's eyes, not for
-// the disk layout.
-func redactKeys(in proxy.Inspection, certs []proxy.Certificate) proxy.Inspection {
-	for _, c := range certs {
-		if c.KeyFile == "" {
+// redact takes out of the configuration an inspection shows what must not leave the server: the hash of every password
+// of a protected route, and the path of the private key of every certificate (the certificate's name stands for it: a
+// path says where a secret lives, and the view is for the operator's eyes, not for the disk layout).
+func redact(in proxy.Inspection, d proxy.Desired) proxy.Inspection {
+	var pairs []string
+	replace := func(secret, by string) {
+		if secret == "" {
+			return
+		}
+		from, _ := json.Marshal(secret)
+		to, _ := json.Marshal(by)
+		pairs = append(pairs, string(from), string(to))
+	}
+	for _, c := range d.Platform.Certificates {
+		replace(c.KeyFile, c.Name)
+	}
+	for _, v := range d.Vhosts {
+		if v.Auth == nil {
 			continue
 		}
-		path, _ := json.Marshal(c.KeyFile)
-		name, _ := json.Marshal(c.Name)
-		in.Generated = strings.ReplaceAll(in.Generated, string(path), string(name))
-		in.Config = strings.ReplaceAll(in.Config, string(path), string(name))
+		for _, u := range v.Auth.Users {
+			replace(u.Hash, "[redacted]")
+		}
 	}
+	r := strings.NewReplacer(pairs...)
+	in.Generated, in.Config = r.Replace(in.Generated), r.Replace(in.Config)
 	return in
 }

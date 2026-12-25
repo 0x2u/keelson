@@ -50,7 +50,15 @@ func vhostRoutes(p Platform, vhosts []Vhost) []any {
 		if len(v.Allow) > 0 {
 			handle = append(handle, allowOnly(v.Allow))
 		}
-		out = append(out, hostRoute(v.Hosts, append(handle, ruleHandlers(p, v.Rules)...)...))
+		switch {
+		case v.Auth == nil:
+			handle = append(handle, ruleHandlers(p, v.Tuning, v.Rules)...)
+		case v.Auth.closed():
+			handle = append(handle, closedRoute())
+		default:
+			handle = append(append(handle, authHandlers(v.Auth)...), ruleHandlers(p, v.Tuning, v.Rules)...)
+		}
+		out = append(out, hostRoute(v.Hosts, handle...))
 	}
 	return out
 }
@@ -106,14 +114,14 @@ func allowOnly(ranges []string) map[string]any {
 
 // ruleHandlers are the handlers that answer for the rules. A lone default rule is its handler as it is; otherwise a
 // subroute tries the rules in order, and answers 404 when none matches.
-func ruleHandlers(p Platform, rules []Rule) []any {
+func ruleHandlers(p Platform, t Tuning, rules []Rule) []any {
 	if len(rules) == 1 && rules[0].matchesAll() {
-		return handlers(p, rules[0].Handler)
+		return handlers(p, t, rules[0].Handler)
 	}
 	routes := make([]any, 0, len(rules)+1)
 	hasDefault := false
 	for _, r := range rules {
-		route := map[string]any{"handle": handlers(p, r.Handler), "terminal": true}
+		route := map[string]any{"handle": handlers(p, t, r.Handler), "terminal": true}
 		if r.matchesAll() {
 			hasDefault = true
 		} else {
@@ -137,17 +145,17 @@ func pathMatcher(prefix string) []any {
 }
 
 // handlers is the handler chain of one rule.
-func handlers(p Platform, h Handler) []any {
+func handlers(p Platform, t Tuning, h Handler) []any {
 	switch h := h.(type) {
 	case Upstream:
-		return []any{upstreamProxy(p, h)}
+		return t.chain(upstreamProxy(p, h))
 	case Proxy:
 		dial, secure, _ := proxyDial(h.URL) // checked
 		rp := reverseProxy(p, dial)
 		if secure {
 			rp["transport"] = map[string]any{"protocol": "http", "tls": map[string]any{}}
 		}
-		return []any{rp}
+		return t.chain(rp)
 	case Down:
 		return []any{map[string]any{
 			"handler":     "static_response",

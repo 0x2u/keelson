@@ -155,6 +155,15 @@ type RouteView struct {
 	Certificate string `json:"certificate,omitempty"`
 	// Allow restricts the route to these IP addresses or ranges.
 	Allow []string `json:"allow"`
+	// BasicAuth is set on a route that asks for a password.
+	BasicAuth *BasicAuthView `json:"basic_auth,omitempty"`
+}
+
+// BasicAuthView is who a protected route lets in: names only, never a password.
+type BasicAuthView struct {
+	Users []string `json:"users"`
+	// Except are the path prefixes left open.
+	Except []string `json:"except"`
 }
 
 // PathRuleView sends one path prefix of a route to services.

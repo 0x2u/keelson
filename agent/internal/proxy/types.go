@@ -68,6 +68,10 @@ type Vhost struct {
 	// Allow lists the IP addresses and CIDR ranges that may reach the vhost; everyone else gets 403. Empty: everyone.
 	// The address is the client's: behind trusted proxies it is the one they report.
 	Allow []string
+	// Auth, when set, asks for a password; behind Allow, so a visitor passes both.
+	Auth *Auth
+	// Tuning adjusts the rules that are proxied.
+	Tuning Tuning
 	// Rules are tried in order and the first that matches answers; a request no rule matches gets 404.
 	Rules []Rule
 }

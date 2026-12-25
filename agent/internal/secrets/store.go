@@ -54,6 +54,10 @@ type Store struct {
 	mu  sync.Mutex // serializes the writers: a change reads, edits and replaces one file
 	now func() time.Time
 
+	hmu         sync.Mutex
+	hashes      map[string]string // the password hashes, by login (see PasswordHashes); nil until read
+	hashesDirty bool              // hashes differs from its file
+
 	rmu      sync.RWMutex
 	reserved map[string]string
 }

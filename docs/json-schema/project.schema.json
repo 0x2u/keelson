@@ -74,6 +74,35 @@
       },
       "type": "object"
     },
+    "BasicAuth": {
+      "additionalProperties": false,
+      "description": "BasicAuth protects a route with HTTP basic authentication.",
+      "properties": {
+        "except": {
+          "description": "Except are path prefixes left open: each matches the path itself and everything below it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "forward": {
+          "description": "Forward hands the visitor's Authorization header on to what answers the route. It is removed otherwise.",
+          "type": "boolean"
+        },
+        "realm": {
+          "description": "Realm is the name the browser shows when it asks.",
+          "type": "string"
+        },
+        "users": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Users maps each user name to the name of the project secret that holds its password. A secret without a value closes the route.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
     "Bearer": {
       "additionalProperties": false,
       "description": "Bearer names where an Authorization token comes from.",
@@ -663,10 +692,10 @@
         "proxy": {
           "allOf": [
             {
-              "$ref": "#/$defs/reserved"
+              "$ref": "#/$defs/RouteProxy"
             }
           ],
-          "description": "Reserved (planned): proxy tuning: timeouts, flush interval."
+          "description": "Proxy tunes how the proxy talks to the service or the upstream of the route."
         },
         "redirect": {
           "$ref": "#/$defs/Redirect"
@@ -699,9 +728,10 @@
     },
     "RouteAccess": {
       "additionalProperties": false,
-      "description": "RouteAccess restricts who may reach a route.",
+      "description": "RouteAccess restricts who may reach a route. With both `allow` and `basic_auth`, a visitor must pass both.",
       "properties": {
         "allow": {
+          "description": "Allow lists the IP addresses and CIDR ranges that may reach the route.",
           "items": {
             "type": "string"
           },
@@ -710,10 +740,10 @@
         "basic_auth": {
           "allOf": [
             {
-              "$ref": "#/$defs/reserved"
+              "$ref": "#/$defs/BasicAuth"
             }
           ],
-          "description": "Reserved (planned): HTTP basic authentication on a route."
+          "description": "BasicAuth asks for a user name and a password."
         },
         "oidc": {
           "allOf": [
@@ -722,6 +752,49 @@
             }
           ],
           "description": "Reserved (planned): OpenID Connect in front of a route."
+        }
+      },
+      "type": "object"
+    },
+    "RouteProxy": {
+      "additionalProperties": false,
+      "description": "RouteProxy tunes the reverse proxy of a route. A key left out keeps the proxy's own default.",
+      "properties": {
+        "dial_timeout": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/duration"
+            }
+          ],
+          "description": "DialTimeout is how long to wait for a connection (3s by default)."
+        },
+        "flush_interval": {
+          "description": "FlushInterval is how often a buffered answer is sent on to the visitor: a duration, or \"immediate\".",
+          "type": "string"
+        },
+        "max_body": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/size"
+            }
+          ],
+          "description": "MaxBody is the largest request body accepted; a bigger one is answered 413."
+        },
+        "read_timeout": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/duration"
+            }
+          ],
+          "description": "ReadTimeout is the longest wait for the next bytes of an answer."
+        },
+        "write_timeout": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/duration"
+            }
+          ],
+          "description": "WriteTimeout is the longest wait to send the next bytes of a request."
         }
       },
       "type": "object"

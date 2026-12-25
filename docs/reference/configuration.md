@@ -350,6 +350,8 @@ routes:
 | `redirect` | `to` and `code` (301, 302, 303, 307 or 308). |
 | `upstream` | An http(s) address that is not a Keelson service. |
 | `access.allow` | IP addresses or CIDR ranges allowed to reach the route. |
+| `access.basic_auth` | `{realm, users: {name: SECRET}, except: [/path], forward}`: [password protection](./proxy.md#password-protection). |
+| `proxy` | `{dial_timeout, read_timeout, write_timeout, flush_interval, max_body}`: [proxy tuning](./proxy.md#proxy-tuning). |
 
 A route takes one of `to`, `redirect` or `upstream`. A route reaches services on one server only. See [Reverse proxy](./proxy.md).
 

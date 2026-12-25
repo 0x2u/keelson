@@ -29,6 +29,10 @@ type RouteView struct {
 	Target string `json:"target,omitempty"`
 	// Canary is the share of visitors sent to the new version of an upstream, 0 when there is no canary.
 	Canary int `json:"canary,omitempty"`
+	// Protected says a password is asked for.
+	Protected bool `json:"protected,omitempty"`
+	// Closed says why the route lets nobody in, empty when it serves.
+	Closed string `json:"closed,omitempty"`
 }
 
 // Describe lists the rules of d as the proxy tries them: vhosts in the order their routes are generated, rules in
@@ -38,6 +42,9 @@ func Describe(d Desired) []RouteView {
 	for _, v := range sortedVhosts(d.Vhosts) {
 		for _, r := range v.Rules {
 			rv := RouteView{VhostID: v.ID, Hosts: v.Hosts, PathPrefix: pathBase(r.PathPrefix)}
+			if v.Auth != nil {
+				rv.Protected, rv.Closed = true, v.Auth.Closed
+			}
 			switch h := r.Handler.(type) {
 			case Upstream:
 				rv.Kind, rv.Target = KindUpstream, h.Address
