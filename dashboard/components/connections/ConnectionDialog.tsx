@@ -2,12 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
-import { createConnectionAction, rotateConnectionAction, updateConnectionAction } from "@/app/connections-actions";
+import { toast } from "sonner";
+import { createConnectionAction, rotateConnectionAction, testConnectionAction, updateConnectionAction } from "@/app/connections-actions";
 import { ConnectionFields } from "@/components/connections/ConnectionFields";
 import { GithubConnectForm } from "@/components/connections/GithubConnectForm";
+import { TelegramConnect } from "@/components/connections/TelegramConnect";
 import { TypeIcon } from "@/components/connections/parts";
 import { reportOutcome } from "@/components/connections/report";
-import { StepUpAction } from "@/components/kit/actions";
+import { StepUpAction, toastActionError } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
@@ -36,6 +38,14 @@ const sameFields = (a: Readonly<Record<string, string>>, b: Readonly<Record<stri
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
 };
+
+/** Says how the test of a connection just added went. The connection is kept either way. */
+async function sendTest(type: string, name: string): Promise<void> {
+  const r = await testConnectionAction({ type, name }).catch(() => null);
+  if (!r?.ok) toastActionError(`Could not test ${type}/${name}`, r?.error ?? "The request failed before the dashboard answered.");
+  else if (r.value.ok) toast.success("Test message sent", { description: r.value.detail });
+  else toast.error(`${type}/${name} failed its test`, { description: r.value.detail });
+}
 
 /**
  * Adds or edits a connection. The form is generated from the registry's description of the type; a secret already held is
@@ -118,6 +128,15 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
     );
   }
 
+  // So is Telegram: the token is enough, the chat is found by asking the bot.
+  if (creating && type.name === "telegram" && !manual) {
+    return (
+      <Dialog open onOpenChange={close}>
+        <TelegramConnect typeSelect={typeSelect} servers={props.servers} assignTo={props.assignTo} onManual={() => setManual(true)} onClose={props.onClose} onDone={props.onDone} />
+      </Dialog>
+    );
+  }
+
   const visible = (field: string): string | undefined => (submitted ? errors[field] : undefined);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -151,6 +170,7 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
       }
       if (result?.ok) {
         reportOutcome(creating ? `Added ${ref}` : `Saved ${ref}`, result.value);
+        if (creating && type.name === "slack_webhook") await sendTest(type.name, name);
         props.onDone?.(ref);
         props.onClose();
         router.refresh();
@@ -254,7 +274,7 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
               Cancel
             </Button>
             <Button type="submit" variant="primary" loading={pending}>
-              {pending ? "Saving…" : creating ? "Add connection" : "Save"}
+              {pending ? "Saving…" : creating ? (type.name === "slack_webhook" ? "Add and send a test" : "Add connection") : "Save"}
             </Button>
           </DialogFooter>
         </form>

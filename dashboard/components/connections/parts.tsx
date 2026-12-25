@@ -33,6 +33,8 @@ export function GithubMark({ className }: { className?: string }) {
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
   telegram: SendIcon,
+  slack: MessageSquareIcon,
+  slack_webhook: MessageSquareIcon,
   discord: MessageSquareIcon,
   webhook: WebhookIcon,
   heartbeat: HeartPulseIcon,
