@@ -84,6 +84,16 @@ func Open(dir string, deploySecret []byte) (*Store, error) {
 	return s, nil
 }
 
+// SetDeploySecret follows a rotation of the deploy secret: fingerprints are made with the new one from now on.
+func (s *Store) SetDeploySecret(deploySecret []byte) {
+	if len(deploySecret) == 0 {
+		return
+	}
+	s.rmu.Lock()
+	defer s.rmu.Unlock()
+	s.key = fingerprintKey(deploySecret)
+}
+
 // tidy makes every directory under root 0700 and every file 0600, and removes the temporary files of an interrupted
 // write.
 func tidy(root string) error {

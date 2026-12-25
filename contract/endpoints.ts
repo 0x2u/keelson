@@ -130,6 +130,34 @@ export const endpoints = {
     rawRequest: 'application/octet-stream',
     summary: 'Replace the agent with the binary in the body: it is kept, checked against its sha256 and installed by the host\'s updater, with a return to the previous version when the new one does not come up.',
   },
+  'GET /v2/server/credentials': {
+    method: 'GET',
+    path: '/v2/server/credentials',
+    auth: 'read',
+    stream: false,
+    summary: 'Whether a rotation waits for its confirmation and what one can replace. Never a secret.',
+  },
+  'POST /v2/server/credentials/rotation': {
+    method: 'POST',
+    path: '/v2/server/credentials/rotation',
+    auth: 'signed',
+    stream: false,
+    summary: 'Take new credentials, valid next to the current ones until confirmed; unconfirmed, they expire after 30 minutes.',
+  },
+  'POST /v2/server/credentials/rotation/{id}/confirm': {
+    method: 'POST',
+    path: '/v2/server/credentials/rotation/{id}/confirm',
+    auth: 'signed',
+    stream: false,
+    summary: 'Make the new credentials the only ones. Signed with the new deploy secret, over the new client certificate and relay credential when there are any.',
+  },
+  'DELETE /v2/server/credentials/rotation/{id}': {
+    method: 'DELETE',
+    path: '/v2/server/credentials/rotation/{id}',
+    auth: 'signed',
+    stream: false,
+    summary: 'Drop the new credentials that wait for their confirmation.',
+  },
   'GET /v2/metrics': {
     method: 'GET',
     path: '/v2/metrics',
@@ -695,6 +723,10 @@ export interface EndpointTypes {
   'GET /v2/capabilities': { query: undefined; request: undefined; response: T.Capabilities };
   'GET /v2/server/update': { query: undefined; request: undefined; response: T.AgentUpdate };
   'PUT /v2/server/update': { query: T.AgentUpdateParams; request: Raw; response: T.AgentUpdate };
+  'GET /v2/server/credentials': { query: undefined; request: undefined; response: T.ServerCredentials };
+  'POST /v2/server/credentials/rotation': { query: undefined; request: T.RotationRequest; response: T.ServerCredentials };
+  'POST /v2/server/credentials/rotation/{id}/confirm': { query: undefined; request: undefined; response: T.ServerCredentials };
+  'DELETE /v2/server/credentials/rotation/{id}': { query: undefined; request: undefined; response: T.ServerCredentials };
   'GET /v2/metrics': { query: undefined; request: undefined; response: Raw };
   'GET /v2/events': { query: T.EventsQuery; request: undefined; response: T.ServerEvent };
   'POST /v2/enroll': { query: undefined; request: T.EnrollRequest; response: T.EnrollResponse };

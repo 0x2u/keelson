@@ -8,6 +8,7 @@ import (
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/confmgr"
+	"github.com/0x2u/keelson/agent/internal/credentials"
 	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
@@ -36,6 +37,13 @@ type Deps struct {
 	// Token authenticates reads; DeploySecret signs writes (see Sign). Both are at least MinTokenLength long and differ.
 	Token        string
 	DeploySecret string
+	// Credentials holds Token and DeploySecret and their rotation (POST /v2/server/credentials/rotation). Nil: the two
+	// above, which cannot be rotated. When set, they are not read.
+	Credentials *credentials.Manager
+	// OnRotated is called after a rotation is confirmed, for what else was made of the old credentials.
+	OnRotated func()
+	// Certificates says when the certificates the agent serves with end, for /v2/info; nil when it serves none.
+	Certificates func() *apitypes.CertificateExpiry
 
 	// Version is the agent's release, reported by /v2/info and /v2/metrics.
 	Version string

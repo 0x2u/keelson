@@ -52,6 +52,8 @@ type ServerInfo struct {
 	// LastEventSeq is the sequence number of the newest event of the stream: a client that read its snapshots now resumes
 	// from it.
 	LastEventSeq int64 `json:"last_event_seq"`
+	// Certificates is when the agent's TLS certificates end; absent for an agent that serves none (it connects out).
+	Certificates *CertificateExpiry `json:"certificates,omitempty"`
 }
 
 // System is GET /v2/system: the machine, the engine, the build capacity and what the agent keeps. A part the agent could

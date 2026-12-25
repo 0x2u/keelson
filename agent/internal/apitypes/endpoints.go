@@ -120,6 +120,10 @@ var Endpoints = []Endpoint{
 	get("/capabilities", "The registry of capabilities (implemented and reserved) and the connection types.", of[Capabilities]()),
 	get("/server/update", "Whether this server can update its own agent, and how the last update went.", of[AgentUpdate]()),
 	put("/server/update", "Replace the agent with the binary in the body: it is kept, checked against its sha256 and installed by the host's updater, with a return to the previous version when the new one does not come up.", nil, of[AgentUpdate]()).query(of[AgentUpdateParams]()).raw("application/octet-stream", ""),
+	get("/server/credentials", "Whether a rotation waits for its confirmation and what one can replace. Never a secret.", of[ServerCredentials]()),
+	post("/server/credentials/rotation", "Take new credentials, valid next to the current ones until confirmed; unconfirmed, they expire after 30 minutes.", of[RotationRequest](), of[ServerCredentials]()),
+	post("/server/credentials/rotation/{id}/confirm", "Make the new credentials the only ones. Signed with the new deploy secret, over the new client certificate and relay credential when there are any.", nil, of[ServerCredentials]()),
+	del("/server/credentials/rotation/{id}", "Drop the new credentials that wait for their confirmation.", of[ServerCredentials]()),
 	get("/metrics", "Prometheus metrics of the server.", nil).raw("", "text/plain; version=0.0.4"),
 	get("/events", "The server's event stream: what happens to services, deployments, configuration and secrets. Resumes with Last-Event-ID.", of[ServerEvent]()).
 		query(of[EventsQuery]()).stream(),

@@ -24,6 +24,7 @@
   "server-config": "GET /v2/server/config",
   "server-config-version": "GET /v2/server/config/versions/1",
   "server-config-versions": "GET /v2/server/config/versions",
+  "server-credentials": "GET /v2/server/credentials",
   "server-observed": "GET /v2/server/observed",
   "server-postgres": "GET /v2/server/postgres",
   "server-proxy": "GET /v2/server/proxy",

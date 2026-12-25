@@ -12,15 +12,18 @@ import (
 	"math/big"
 	"net"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/credentials"
 )
 
-// The validity periods are long on purpose: a certificate that expires silently takes the agent off the dashboard,
-// and renewing one means touching the server. The CA key stays on the server (root only) so new client certificates
-// can be issued without reinstalling.
+// The validity periods are long on purpose: a certificate that expires silently takes the agent off the dashboard.
+// The server certificate is renewed by `keelson-agent sync-host` (run daily by systemd), which needs the CA key: it
+// stays on the server, root only. renewBefore is well ahead of the 60 days at which the dashboard warns, so a warning
+// means a renewal did not happen. The client certificate is replaced by rotating the server's credentials.
 const (
 	caValidity     = 10 * 365 * 24 * time.Hour
 	leafValidity   = 5 * 365 * 24 * time.Hour
-	renewBefore    = 60 * 24 * time.Hour
+	renewBefore    = 90 * 24 * time.Hour
 	clientCertName = "keelson-dashboard"
 )
 
@@ -37,6 +40,10 @@ func newSerial() (*big.Int, error) {
 
 // NewCA creates a certificate authority for one server.
 func NewCA(name string, now time.Time) (*CA, []byte, error) {
+	return newCA("Keelson agent CA ("+name+")", now)
+}
+
+func newCA(commonName string, now time.Time) (*CA, []byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, nil, err
@@ -47,7 +54,7 @@ func NewCA(name string, now time.Time) (*CA, []byte, error) {
 	}
 	tpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "Keelson agent CA (" + name + ")"},
+		Subject:               pkix.Name{CommonName: commonName},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.Add(caValidity),
 		IsCA:                  true,
@@ -91,11 +98,7 @@ type Leaf struct {
 
 // IssueServer signs the agent's TLS certificate for the given host names and addresses.
 func (ca *CA) IssueServer(hosts []string, now time.Time) (Leaf, error) {
-	tpl := &x509.Certificate{
-		Subject:     pkix.Name{CommonName: "keelson-agent"},
-		KeyUsage:    x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}
+	tpl := serverTemplate()
 	for _, h := range hosts {
 		if ip := net.ParseIP(h); ip != nil {
 			tpl.IPAddresses = append(tpl.IPAddresses, ip)
@@ -109,13 +112,52 @@ func (ca *CA) IssueServer(hosts []string, now time.Time) (Leaf, error) {
 	return ca.issue(tpl, now)
 }
 
+func serverTemplate() *x509.Certificate {
+	return &x509.Certificate{
+		Subject:     pkix.Name{CommonName: "keelson-agent"},
+		KeyUsage:    x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+}
+
 // IssueClient signs a certificate the dashboard presents to this agent.
 func (ca *CA) IssueClient(now time.Time) (Leaf, error) {
-	return ca.issue(&x509.Certificate{
+	return ca.issue(clientTemplate(), now)
+}
+
+func clientTemplate() *x509.Certificate {
+	return &x509.Certificate{
 		Subject:     pkix.Name{CommonName: clientCertName},
 		KeyUsage:    x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
-	}, now)
+	}
+}
+
+// PinnedClient certifies a client key the dashboard made (a PEM "PUBLIC KEY", ECDSA P-256) for a rotation. The agent
+// does not have the server CA's key, and does not need it: the authority is made for this one certificate, its key is
+// thrown away, and the agent pins the certificate.
+func PinnedClient(publicKeyPEM []byte, now time.Time) (certPEM, caPEM []byte, err error) {
+	block, _ := pem.Decode(publicKeyPEM)
+	if block == nil || block.Type != "PUBLIC KEY" {
+		return nil, nil, errors.New("no public key in PEM data")
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse public key: %w", err)
+	}
+	pub, ok := parsed.(*ecdsa.PublicKey)
+	if !ok || pub.Curve != elliptic.P256() {
+		return nil, nil, errors.New("the public key is not an ECDSA P-256 key")
+	}
+	ca, _, err := newCA(credentials.RotationCA, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	der, err := ca.sign(clientTemplate(), pub, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	return encodeCert(der), ca.PEM, nil
 }
 
 func (ca *CA) issue(tpl *x509.Certificate, now time.Time) (Leaf, error) {
@@ -123,17 +165,7 @@ func (ca *CA) issue(tpl *x509.Certificate, now time.Time) (Leaf, error) {
 	if err != nil {
 		return Leaf{}, err
 	}
-	serial, err := newSerial()
-	if err != nil {
-		return Leaf{}, err
-	}
-	tpl.SerialNumber = serial
-	tpl.NotBefore = now.Add(-time.Hour)
-	tpl.NotAfter = now.Add(leafValidity)
-	if tpl.NotAfter.After(ca.Cert.NotAfter) {
-		tpl.NotAfter = ca.Cert.NotAfter
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tpl, ca.Cert, &key.PublicKey, ca.Key)
+	der, err := ca.sign(tpl, &key.PublicKey, now)
 	if err != nil {
 		return Leaf{}, err
 	}
@@ -142,6 +174,20 @@ func (ca *CA) issue(tpl *x509.Certificate, now time.Time) (Leaf, error) {
 		return Leaf{}, err
 	}
 	return Leaf{CertPEM: encodeCert(der), KeyPEM: keyPEM}, nil
+}
+
+func (ca *CA) sign(tpl *x509.Certificate, pub *ecdsa.PublicKey, now time.Time) ([]byte, error) {
+	serial, err := newSerial()
+	if err != nil {
+		return nil, err
+	}
+	tpl.SerialNumber = serial
+	tpl.NotBefore = now.Add(-time.Hour)
+	tpl.NotAfter = now.Add(leafValidity)
+	if tpl.NotAfter.After(ca.Cert.NotAfter) {
+		tpl.NotAfter = ca.Cert.NotAfter
+	}
+	return x509.CreateCertificate(rand.Reader, tpl, ca.Cert, pub, ca.Key)
 }
 
 // ServerCertCovers reports whether an existing server certificate is valid for at least renewBefore longer and
