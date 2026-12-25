@@ -71,7 +71,7 @@ Services can also be static sites, scheduled jobs and versioned files. More in [
 
 ## Is it for you?
 
-Keelson fits one operator running Docker hosts who wants each server to own its deploys, rollbacks and backups. If you want one-click app catalogues, Docker Compose or several users, look at Coolify, Dokploy or CapRover. If you want deploys over SSH with nothing left on the server, look at Kamal.
+Keelson fits a person or a small team running Docker hosts who want each server to own its deploys, rollbacks and backups. If you want one-click app catalogues or Docker Compose, look at Coolify, Dokploy or CapRover. If you want deploys over SSH with nothing left on the server, look at Kamal.
 
 ## Where it is going
 

@@ -83,6 +83,9 @@ type ServiceView struct {
 	Triggers TriggerSummary `json:"triggers"`
 	// Gate is "manual" when a deployment waits for an approval.
 	Gate string `json:"gate,omitempty"`
+	// Approvals is how many people must approve when there is a gate, NoSelfApproval that the one who asked cannot be one.
+	Approvals      int  `json:"approvals,omitempty"`
+	NoSelfApproval bool `json:"no_self_approval,omitempty"`
 	// BuildOn is the server that builds this service when it is not the one that answers (`build.on`): a deployment of a
 	// commit is built there, and the image is handed to this server. Empty when this server builds its own.
 	BuildOn string `json:"build_on,omitempty"`

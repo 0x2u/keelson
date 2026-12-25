@@ -1,3 +1,4 @@
+import { gateWords } from "@/lib/approval-core";
 import type { RolloutPlan, RouteView, ServicePlan, ServiceView, SourceView, StepPlan, TriggerSummary } from "@/contract/types";
 import type { JobKey, Pipeline } from "@/lib/pipeline-core";
 import { serviceStatus, type StatusView } from "@/lib/status-core";
@@ -88,8 +89,8 @@ function buildStage(plan: ServicePlan, kind: ServiceView["kind"], server: string
   return stage("build", "Build", { where: server, before: steps, facts: steps.length === 0 ? ["The source folder as it is"] : [] });
 }
 
-function rolloutFacts(r: RolloutPlan | undefined, plan: ServicePlan, kind: ServiceView["kind"], gate: string | undefined): string[] {
-  const out: string[] = gate === "manual" ? ["Waits for an approval"] : [];
+function rolloutFacts(r: RolloutPlan | undefined, plan: ServicePlan, kind: ServiceView["kind"], gate: Pick<ServiceView, "gate" | "approvals" | "no_self_approval">): string[] {
+  const out: string[] = gate.gate === "manual" ? [`Waits for ${gateWords(gate)}`] : [];
   if (r) {
     const port = r.port ? ` on ${r.port}` : "";
     out.push(r.strategy === "switch" ? `Blue/green${port}` : `Replace${r.order === "stop_first" ? ", stop first" : ""}${port}`);
@@ -169,7 +170,7 @@ export function servicePipeline(s: ServiceView, ctx: { server: string; source?: 
       where: ctx.server,
       before: plan.before_activate,
       after: plan.after_activate,
-      facts: rolloutFacts(plan.rollout, plan, s.kind, s.gate),
+      facts: rolloutFacts(plan.rollout, plan, s.kind, s),
       ...(ran("rollout") ? { last: ran("rollout") } : {}),
     }),
   );

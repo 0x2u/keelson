@@ -276,8 +276,13 @@ type Environment struct {
 	TTL *Duration `yaml:"ttl"`
 	Max *int      `yaml:"max"`
 
-	On   *Triggers `yaml:"on"`
-	Gate string    `yaml:"gate"`
+	On *Triggers `yaml:"on"`
+	// Gate "manual" makes every deployment to the environment wait for an approval.
+	Gate string `yaml:"gate"`
+	// Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.
+	Approvals *int `yaml:"approvals"`
+	// SelfApproval false refuses the approval of whoever asked for the deployment. Default true.
+	SelfApproval *bool `yaml:"self_approval"`
 	// Routes REPLACE the project's routes in this environment.
 	Routes []Route `yaml:"routes"`
 	// Services holds patches, merged deeply over the project's services. A patch is not a service: it only needs the

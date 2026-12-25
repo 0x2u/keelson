@@ -126,8 +126,8 @@ Gaps today: no watching of the base images of a build; updating an agent is a co
 
 | Item | Detail |
 |---|---|
-| Access | Accounts, roles, per-service and per-environment token scopes, single sign-on (OIDC), enforced two-factor |
-| Approvals | Gates that ask for N approvers, with notification and expiry |
+| Access | *Shipped*: accounts, roles, projects, single sign-on (OIDC), enforced two-factor. Still to do: per-service and per-environment scopes |
+| Approvals | *Shipped*: gates that ask for several people, or for somebody other than who asked. Still to do: expiry |
 | Change history | Who changed what in the files, with diff and a required comment; configuration as code from a Git repository |
 | On-call | *Shipped*: mail through SMTP as a channel, putting items of *Needs attention* aside. Still to do: notification routing by severity and schedule, PagerDuty, Opsgenie |
 | Incidents | A timeline of one incident across deployments, alerts and log lines |

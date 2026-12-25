@@ -230,7 +230,7 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 | `GET /v2/deployments/{id}/events?after=` | read | The log of a deployment (SSE). |
 | `POST /v2/services/{ref}/deployments` | signed | Deploy a version. Body: at most one of `version`, `tag`, `digest`, `sha` (none means what the file names), plus `branch`, `trigger`, `change_id`, `committed_at`, and with `sha` a `source` (`{url, token}`, or `{url, public: true}` with no token for a public repository: the archive of the commit, see [Builds](./builds.md#where-the-source-comes-from)). Answers `202`. |
 | `POST /v2/deployments/{id}/cancel` | signed | Cancel a pending or running deployment. |
-| `POST /v2/deployments/{id}/approve` | signed | Approve a deployment behind a manual gate (`{"comment"}`). |
+| `POST /v2/deployments/{id}/approve` | signed | Approve a deployment behind a manual gate (`{"comment"}`). It stays `pending` until the gate has all its `approvals`; `409` for a second approval by the same person, or by who asked where the gate refuses it. |
 | `POST /v2/deployments/{id}/reject` | signed | Reject one. |
 | `POST /v2/deployments/{id}/retry` | signed | Deploy the same version again as a new deployment. |
 | `POST /v2/services/{ref}/rollback` | signed | Roll back to the version served before the last deployment. |

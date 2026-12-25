@@ -18,7 +18,7 @@ import { CopyButton } from "@/components/ui/code";
 import { Callout } from "@/components/ui/feedback";
 import { MetaItem, PageHeader } from "@/components/ui/page";
 import { RelativeTime } from "@/components/ui/time";
-import { ANY_PROJECT, maySee } from "@/lib/accounts-core";
+import { ANY_PROJECT, agentActorOf, maySee } from "@/lib/accounts-core";
 import { pipelineOf, focusedJob, type Job } from "@/lib/pipeline-core";
 import { loadPipeline } from "@/lib/pipeline-data";
 import { deploymentActions, deploymentFacts, deploymentLayout, pendingExplanation } from "@/lib/deployment-view-core";
@@ -75,7 +75,7 @@ export default async function DeploymentPage({ params, searchParams }: { params:
   const service = project?.services.find((s) => s.service === ref.service && s.env === ref.env);
   const targets = (project?.services ?? []).filter((s) => s.service === ref.service && s.env !== ref.env).map((s) => ({ env: s.env, version: s.version }));
   const facts = d ? deploymentFacts(d, now) : undefined;
-  const actions = d ? deploymentActions(d, { canDeploy: records.canDeploy, latest: service?.last_deployment?.id === d.id, previousVersion: service?.previous_version, otherEnvironments: targets.map((t) => t.env) }) : [];
+  const actions = d ? deploymentActions(d, { canDeploy: records.canDeploy, me: agentActorOf(account), latest: service?.last_deployment?.id === d.id, previousVersion: service?.previous_version, otherEnvironments: targets.map((t) => t.env) }) : [];
   const failedStep = job?.steps.find((s) => s.view.tone === "danger");
   // The containers of the roll out, as the agent recorded them: none for another kind or a deployment made before it did.
   const rollout = job?.key === "rollout" && d ? rolloutView(d) : undefined;
@@ -136,7 +136,7 @@ export default async function DeploymentPage({ params, searchParams }: { params:
       <div className="space-y-6">
         {d && facts ? (
           deploymentLayout(d) === "deciding" ? (
-            <ApprovalBlock facts={facts} env={d.env} />
+            <ApprovalBlock facts={facts} env={d.env} approve={actions.find((a) => a.id === "approve")} />
           ) : (
             <DeploymentSummary facts={facts} status={d.status} env={d.env} waiting={pendingExplanation(d)} failedStep={failedStep?.label} traffic={d.rollout?.traffic} />
           )

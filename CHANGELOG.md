@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 What is meant to become 1.0: project and server files, the HTTP API and the command line now have a compatibility promise ([Stability](docs/stability.md)). Update the agents along with the dashboard: most of what follows needs both.
 
 ### Added
+- **Accounts.** *Settings, Accounts* lets others sign in, each with a role (viewer, deployer, admin), the projects they see, and their own password, second factor and sessions. The logs say who did what ([how](docs/accounts.md)).
+- **Single sign-on.** Accounts can sign in with an OpenID Connect provider (Google, Microsoft Entra, Okta, Keycloak), as another way in or as the only one. The owner's password always works.
+- **Approvals by several people.** With `gate: manual`, `approvals: 2` asks for two different people and `self_approval: false` for somebody other than who asked ([how](docs/reference/deployments.md#gates-concurrency-and-approvals)).
 - **A backup key for the whole server.** `platform.backups`, or *Backups* on a server's *Settings* tab, gives the age key and the destinations of every database whose own `backups` name none. The forms that add a database ask for a key when the server has none, and a file whose backups have no key gets a warning ([how](docs/reference/databases.md#encryption)).
 - **Backups of application volumes.** A `database` service of engine `volume` saves the files of a named volume like any database: scheduled, encrypted, verified, restore-tested. A container whose volume nothing backs up says so and adds it in one action, and templates with data include it when the server already has a backup key ([how](docs/reference/databases.md#volumes)).
 - **Restore a SQLite file or a volume from the dashboard or the API.** A safety backup is taken, the services that use the files are stopped, the files are swapped, and the services start again, also when it fails.

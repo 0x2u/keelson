@@ -141,7 +141,10 @@ func (s *Server) serviceView(ctx context.Context, snap *snapshot, in model.Insta
 	v := apitypes.ServiceView{
 		Ref: in.Ref, Kind: apitypes.ServiceKind(in.Service.Kind), Enabled: in.Enabled(), State: apitypes.StateUnknown,
 		Hosts: hostsOf(in.Env, in.Ref.Service), Uses: usesOf(c.Uses), Stale: []apitypes.StaleReason{},
-		Triggers: triggersOf(effectiveTriggers(c, in.Env), fromRegistry(in)), Gate: firstNonEmpty(c.Gate, in.Env.Gate),
+		Triggers: triggersOf(effectiveTriggers(c, in.Env), fromRegistry(in)),
+	}
+	if a, gated := model.ApprovalsOf(c, in.Env); gated {
+		v.Gate, v.Approvals, v.NoSelfApproval = model.GateManual, a.Needed, !a.Self
 	}
 	if known {
 		v.State = apitypes.ServiceState(st.State)
@@ -423,8 +426,11 @@ func environmentsOf(snap *snapshot, p *model.Project) []apitypes.Environment {
 		if eff == nil {
 			continue
 		}
-		e := apitypes.Environment{Name: name, Kind: apitypes.EnvDeclared, Server: eff.Server, Enabled: eff.Enabled, Gate: eff.Gate,
+		e := apitypes.Environment{Name: name, Kind: apitypes.EnvDeclared, Server: eff.Server, Enabled: eff.Enabled,
 			Services: []string{}, Hosts: []string{}, State: stateOf(name)}
+		if a, gated := model.ApprovalsOf(&model.Common{}, eff); gated {
+			e.Gate, e.Approvals, e.NoSelfApproval = model.GateManual, a.Needed, !a.Self
+		}
 		if decl := p.Environments[name]; decl != nil {
 			e.From, e.Per = decl.From, decl.Per
 			if decl.Per != "" {

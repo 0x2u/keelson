@@ -62,11 +62,6 @@ func (e *Engine) activator(in Instance) (Activator, error) {
 	return a, nil
 }
 
-// gated says a deployment of the instance waits for an approval.
-func gated(in Instance) bool {
-	return in.Env.Gate == "manual" || in.Common().Gate == "manual"
-}
-
 // Deploy asks for a deployment of a service. It returns once the deployment is recorded: id is its identifier and done
 // closes when it has reached its final status. The deployment runs in the background, independent of the caller's
 // context: a dropped HTTP connection must not abort a half-finished swap. It runs at once when nothing else of the
@@ -138,14 +133,14 @@ func (e *Engine) start(ctx context.Context, in Instance, req Request, res *Resol
 	e.mu.Unlock()
 	e.publish(apitypes.EventDeploymentCreated, dep)
 
-	if gated(in) && !in.BuildOnly && req.Trigger != TriggerRollback {
-		if err := e.st.RequestApproval(ctx, dep.ID, e.now()); err != nil {
+	if gate, gated := model.ApprovalsOf(in.Common(), in.Env); gated && !in.BuildOnly && req.Trigger != TriggerRollback {
+		if err := e.st.RequestApproval(ctx, dep.ID, gate, e.now()); err != nil {
 			e.finishCancelled(dep.ID, "the approval could not be requested: "+err.Error())
 			return "", nil, err
 		}
-		e.event(dep.ID, "info", "waiting for an approval")
+		e.event(dep.ID, "info", "waiting for %s", approvalsText(gate.Needed))
 		e.publishMoved(dep.ID)
-		e.emitPendingApproval(in, dep)
+		e.emitPendingApproval(dep, gate)
 		return dep.ID, done, nil
 	}
 	enqueue := e.enqueue

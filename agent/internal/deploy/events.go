@@ -63,16 +63,33 @@ func label(ref model.Ref) string {
 	return ref.String()
 }
 
+// approvalsText is "an approval", "2 approvals".
+func approvalsText(n int) string {
+	if n == 1 {
+		return "an approval"
+	}
+	return fmt.Sprintf("%d approvals", n)
+}
+
 // emitPendingApproval tells the channels a deployment waits for somebody to approve it.
-func (e *Engine) emitPendingApproval(in Instance, dep store.Deployment) {
+func (e *Engine) emitPendingApproval(dep store.Deployment, gate model.Approvals) {
 	by := ""
 	if dep.Actor != "" {
 		by = " asked by " + dep.Actor
 	}
+	whom := "somebody"
+	switch {
+	case gate.Needed > 1 && gate.Self:
+		whom = fmt.Sprintf("%d people", gate.Needed)
+	case gate.Needed > 1:
+		whom = fmt.Sprintf("%d other people", gate.Needed)
+	case !gate.Self:
+		whom = "somebody else"
+	}
 	e.emit(notify.Event{
 		Type: "deployment.pending_approval", Severity: notify.SeverityInfo, Ref: dep.Ref, DeploymentID: dep.ID, Version: dep.Version,
-		Title:   label(dep.Ref) + ": " + versionOf(dep.Version) + " waits for an approval",
-		Message: "A deployment" + by + " waits for somebody to approve or reject it.",
+		Title:   label(dep.Ref) + ": " + versionOf(dep.Version) + " waits for " + approvalsText(gate.Needed),
+		Message: "A deployment" + by + " waits for " + whom + " to approve or reject it.",
 	})
 }
 

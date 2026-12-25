@@ -79,6 +79,13 @@ describe("the triggers form", () => {
     const form = triggerForm(s);
     expect(triggerOps(s, form.draft, { ...form.draft, push: false })).toEqual([{ op: "delete", path: ["environments", "staging", "on"] }]);
     const site = source("site", "production", "static");
+    const strict: ServiceSource = { ...s, env: "production", envRaw: undefined, raw: { ...s.raw, gate: "manual", approvals: 2, self_approval: false } };
+    const f3 = triggerForm(strict);
+    expect(f3.draft).toMatchObject({ gate: true, approvals: "2", selfApproval: false });
+    expect(triggerOps(strict, f3.draft, { ...f3.draft, approvals: "3" })).toEqual([{ op: "set", path: ["services", "web", "approvals"], value: 3 }]);
+    // Without the gate, the other two would have the file refused.
+    expect(triggerOps(strict, f3.draft, { ...f3.draft, gate: false }).map((o) => [o.op, o.path[2]])).toEqual([["delete", "gate"], ["delete", "approvals"], ["delete", "self_approval"]]);
+    for (const approvals of ["0", "11", "", "two"]) expect(triggerErrors({ ...f3.draft, approvals })).toHaveProperty("approvals");
     const f2 = triggerForm(site);
     expect(f2.canWatch).toBe(true);
     expect(triggerOps(site, f2.draft, { ...f2.draft, watch: true, gate: true })).toEqual([

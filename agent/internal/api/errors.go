@@ -86,7 +86,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, databases.ErrRestoreBusy), errors.Is(err, databases.ErrTestBusy), errors.Is(err, databases.ErrBackupBusy), errors.Is(err, databases.ErrServerBackupBusy), errors.Is(err, postgres.ErrBusy):
 		writeError(w, apitypes.CodeBusy, err.Error())
 
-	case errors.Is(err, store.ErrAlreadyDecided), errors.Is(err, store.ErrInvalidTransition), errors.Is(err, store.ErrIdempotencyConflict),
+	case errors.Is(err, store.ErrAlreadyDecided), errors.Is(err, store.ErrAlreadyApproved), errors.Is(err, store.ErrOwnDeployment), errors.Is(err, store.ErrInvalidTransition), errors.Is(err, store.ErrIdempotencyConflict),
 		errors.Is(err, deploy.ErrNoRollbackTarget), errors.Is(err, deploy.ErrNoVersion), errors.Is(err, deploy.ErrNoBuild), errors.Is(err, deploy.ErrBuildOnly), errors.Is(err, deploy.ErrBuiltElsewhere),
 		errors.Is(err, deploy.ErrNotPending), errors.Is(err, deploy.ErrNotFinished), errors.Is(err, deploy.ErrNoKind),
 		errors.Is(err, deploy.ErrNotManaged), errors.Is(err, deploy.ErrManaged), errors.Is(err, deploy.ErrNotControllable),

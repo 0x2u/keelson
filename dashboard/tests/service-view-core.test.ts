@@ -68,7 +68,10 @@ describe("the actions", () => {
     expect(acts.every((a) => !a.enabled && a.note !== undefined)).toBe(true);
   });
   it("notes a manual gate on deploy", () => {
-    expect(byId(serviceActions(service({ gate: "manual" }), ctx)).deploy.note).toMatch(/approval/);
+    expect(byId(serviceActions(service({ gate: "manual" }), ctx)).deploy.note).toMatch(/an approval before/);
+    expect(byId(serviceActions(service({ gate: "manual", approvals: 2, no_self_approval: true }), ctx)).deploy.note).toMatch(/2 approvals by other people/);
+    // Rolling back does not wait: the version was approved when it went out.
+    expect(byId(serviceActions(service({ gate: "manual", previous_version: "v1" }), ctx)).rollback.note).toBeUndefined();
   });
 });
 

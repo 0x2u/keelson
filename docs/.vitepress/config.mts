@@ -59,6 +59,7 @@ const sidebar = [
     items: [
       { text: 'The dashboard', link: '/dashboard' },
       { text: 'Hosting the dashboard', link: '/hosting' },
+      { text: 'Accounts and single sign-on', link: '/accounts' },
       { text: 'Templates', link: '/templates' },
       { text: 'Builds', link: '/reference/builds' },
       { text: 'Databases and backups', link: '/reference/databases' },
@@ -129,11 +130,12 @@ export default defineConfig({
       { text: 'Getting started', link: '/getting-started', activeMatch: '^/(getting-started|concepts)' },
       {
         text: 'Guides',
-        activeMatch: '^/(dashboard|hosting|github-action|mcp|build-on|templates)',
+        activeMatch: '^/(dashboard|hosting|accounts|github-action|mcp|build-on|templates)',
         items: [
           { text: 'Concepts', link: '/concepts' },
           { text: 'The dashboard', link: '/dashboard' },
           { text: 'Hosting the dashboard', link: '/hosting' },
+          { text: 'Accounts and single sign-on', link: '/accounts' },
           { text: 'Templates', link: '/templates' },
           { text: 'Builds', link: '/reference/builds' },
           { text: 'Databases and backups', link: '/reference/databases' },

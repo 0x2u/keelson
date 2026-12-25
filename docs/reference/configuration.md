@@ -158,6 +158,8 @@ environments:
 | `max` | `5` | Generated environments at once, 1 to 100: one more removes the oldest. |
 | `on` | the services' | Triggers for this environment. |
 | `gate` | none | `manual`: a deployment waits for an approval. |
+| `approvals` | `1` | With `gate`: how many people must approve, 1 to 10, each counted once. The higher of the environment's and the service's holds. |
+| `self_approval` | `true` | With `gate`: `false` refuses the approval of who asked for the deployment, if either the environment or the service says so. |
 | `routes` | the project's | **Replace** the project's routes in this environment. A route of a generated environment needs `{pr}` in its host. |
 | `services` | none | Patches merged deeply over the project's services. A patch needs only the keys it changes; the merged result is checked like any service. |
 | `uses`, `secrets` | none | Added to those of the services. |
@@ -179,6 +181,8 @@ Every service has `kind` and the common keys; the rest depends on the kind.
 | `env_file` | none | A `KEY=VALUE` file on the server, no interpolation. `env` wins over it. |
 | `accepts` | none | Connection types the dashboard offers first. |
 | `gate` | none | `manual`: a deployment waits for an approval. |
+| `approvals` | `1` | With `gate`: how many people must approve, 1 to 10, each counted once. The higher of the environment's and the service's holds. |
+| `self_approval` | `true` | With `gate`: `false` refuses the approval of who asked for the deployment, if either the environment or the service says so. |
 | `concurrency.cancel_pending` | `true` | A newer waiting deployment replaces an older waiting one; `false` queues (at most 10). |
 
 The variables of a service are, in this order, the last winning: `env_file`, `env`, the secrets, the variables of what it `uses`; the agent sets a few itself (the port). See [Environment variables and secrets](./environment.md).

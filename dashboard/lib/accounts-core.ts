@@ -131,3 +131,6 @@ export function passwordError(password: string, confirm: string): NewPasswordErr
   if (password !== confirm) return { confirm: "The two passwords are not the same" };
   return null;
 }
+
+/** What the agents are told of who asks: the username, "dashboard" for the owner. */
+export const agentActorOf = (account: Pick<Account, "id" | "login">): string => actorOfAccount(account) ?? "dashboard";

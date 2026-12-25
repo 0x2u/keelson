@@ -2,6 +2,7 @@ import type { Capability, Deployment, DeploymentSummary, HealthKind, ServiceKind
 import { duration } from "@/lib/format";
 import { triggerLabel } from "@/lib/labels-core";
 import { deploymentHref } from "@/lib/nav-core";
+import { gateWords } from "@/lib/approval-core";
 import { READ_ONLY_REASON } from "@/lib/gate-core";
 import { githubRepoOf } from "@/lib/source-archive-core";
 import { deploymentStatus, type StatusView } from "@/lib/status-core";
@@ -157,7 +158,7 @@ export function serviceActions(s: ServiceView, ctx: { canDeploy: boolean; otherE
   const runs = s.kind === "container";
   const stopped = s.state === "stopped";
   const off = (reason: string): { enabled: false; note: string } => ({ enabled: false, note: reason });
-  const gate = (): { note?: string } => (s.gate === "manual" ? { note: "Waits for an approval before it goes out." } : {});
+  const gate = (): { note?: string } => (s.gate === "manual" ? { note: `Waits for ${gateWords(s)} before it goes out.` } : {});
   const list: ServiceAction[] = [];
   if (runs) {
     list.push({ id: "start", label: "Start", ...(stopped ? (s.enabled ? { enabled: true } : off(STOPPED_BY_FILE)) : off("It is not stopped.")) });
@@ -165,7 +166,7 @@ export function serviceActions(s: ServiceView, ctx: { canDeploy: boolean; otherE
     list.push({ id: "restart", label: "Restart", ...(!stopped && s.version !== undefined ? { enabled: true } : off(stopped ? "It is stopped: start it." : "Nothing is deployed yet.")) });
   }
   list.push({ id: "deploy", label: "Deploy", ...(s.enabled ? { enabled: true, ...gate() } : off(STOPPED_BY_FILE)) });
-  list.push({ id: "rollback", label: "Roll back", ...(s.previous_version !== undefined ? { enabled: true, ...gate() } : off("There is no earlier version to go back to.")) });
+  list.push({ id: "rollback", label: "Roll back", ...(s.previous_version !== undefined ? { enabled: true } : off("There is no earlier version to go back to.")) });
   list.push({
     id: "promote",
     label: "Promote",

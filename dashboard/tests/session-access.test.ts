@@ -165,7 +165,8 @@ describe("managing accounts", () => {
     const calls = [
       () => accountActions.createAccountAction(input, ""),
       () => accountActions.updateAccountAction(alice.id, input, ""),
-      () => accountActions.setAccountDisabledAction(alice.id, false),
+      () => accountActions.disableAccountAction(alice.id),
+      () => accountActions.enableAccountAction(alice.id, ""),
       () => accountActions.deleteAccountAction("owner"),
       () => accountActions.issueLinkAction(alice.id, ""),
       () => accountActions.clearFactorsAction(alice.id, ""),
@@ -186,10 +187,15 @@ describe("managing accounts", () => {
     expect(events()).toContainEqual(["account_created", "alice"]);
     expect(JSON.stringify(store.recentAudit())).not.toContain(made.link!.token);
     for (const id of ["owner", admin.id]) {
-      for (const call of [accountActions.deleteAccountAction, accountActions.issueLinkAction, accountActions.clearFactorsAction]) expect(await call(id, mine)).toHaveProperty("error");
+      for (const call of [accountActions.deleteAccountAction, accountActions.disableAccountAction, accountActions.enableAccountAction, accountActions.issueLinkAction, accountActions.clearFactorsAction]) expect(await call(id, mine)).toHaveProperty("error");
       expect(await accountActions.updateAccountAction(id, input, mine)).toHaveProperty("error");
-      expect(await accountActions.setAccountDisabledAction(id, true)).toHaveProperty("error");
     }
+    const bob = accounts.accountByLogin("bob")!.id;
+    expect(await accountActions.disableAccountAction(bob)).toEqual({ ok: true });
+    expect(await accountActions.enableAccountAction(bob, "wrong")).toEqual({ password: "Wrong password." });
+    expect(accounts.activeAccount(bob)).toBeNull();
+    expect(await accountActions.enableAccountAction(bob, mine)).toEqual({ ok: true });
+    expect(accounts.activeAccount(bob)).not.toBeNull();
     expect(await accountActions.createAccountAction(input, mine)).toEqual({ errors: { login: "That username is taken" } });
   });
 });

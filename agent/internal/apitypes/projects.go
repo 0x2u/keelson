@@ -104,6 +104,9 @@ type Environment struct {
 	Max        *int   `json:"max,omitempty"`
 	// Gate is "manual" when a deployment to the environment waits for an approval.
 	Gate string `json:"gate,omitempty"`
+	// Approvals is how many people must approve when there is a gate, NoSelfApproval that the one who asked cannot be one.
+	Approvals      int  `json:"approvals,omitempty"`
+	NoSelfApproval bool `json:"no_self_approval,omitempty"`
 	// Template is the template an instance was generated from, Key what generated it (the pull request number).
 	Template string `json:"template,omitempty"`
 	Key      string `json:"key,omitempty"`

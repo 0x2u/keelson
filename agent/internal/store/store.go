@@ -417,6 +417,18 @@ CREATE TABLE host_disk (
   free  INTEGER NOT NULL
 );
 INSERT INTO host_disk SELECT (ts / 3600000) * 3600000 AS hour, disk_total, disk_free FROM host_stats WHERE disk_total > 0 GROUP BY hour HAVING ts = MIN(ts);
+`, `
+-- A gate may ask for several people, and not for the one who asked for the deployment. approval_votes has who approved so
+-- far: the last one needed is the decision.
+ALTER TABLE approvals ADD COLUMN needed INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE approvals ADD COLUMN self_approval INTEGER NOT NULL DEFAULT 1;
+CREATE TABLE approval_votes (
+  deployment_id TEXT NOT NULL REFERENCES approvals (deployment_id) ON DELETE CASCADE,
+  who           TEXT NOT NULL,
+  at            INTEGER NOT NULL,
+  PRIMARY KEY (deployment_id, who)
+);
+INSERT INTO approval_votes SELECT deployment_id, decided_by, decided_at FROM approvals WHERE decision = 'approved' AND decided_at IS NOT NULL;
 `}
 
 // Open opens (creating if needed) the database at path.

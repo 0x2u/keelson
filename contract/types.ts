@@ -80,6 +80,10 @@ export interface Approval {
   decided_by?: string;
   /** Decision is empty until somebody decides: DecisionApproved or DecisionRejected. */
   decision?: string;
+  /** Needed is how many people must approve, Approvals who did so far, in order. SelfApproval says whether the one who asked for the deployment may be one of them. */
+  needed: number;
+  approvals: Vote[];
+  self_approval: boolean;
 }
 
 /** ApprovalRequest is the body of approving or rejecting a deployment that waits behind a manual gate. */
@@ -806,6 +810,9 @@ export interface Environment {
   max?: number;
   /** Gate is "manual" when a deployment to the environment waits for an approval. */
   gate?: string;
+  /** Approvals is how many people must approve when there is a gate, NoSelfApproval that the one who asked cannot be one. */
+  approvals?: number;
+  no_self_approval?: boolean;
   /** Template is the template an instance was generated from, Key what generated it (the pull request number). */
   template?: string;
   key?: string;
@@ -2520,6 +2527,9 @@ export interface ServiceView extends Ref {
   triggers: TriggerSummary;
   /** Gate is "manual" when a deployment waits for an approval. */
   gate?: string;
+  /** Approvals is how many people must approve when there is a gate, NoSelfApproval that the one who asked cannot be one. */
+  approvals?: number;
+  no_self_approval?: boolean;
   /** BuildOn is the server that builds this service when it is not the one that answers (`build.on`): a deployment of a commit is built there, and the image is handed to this server. Empty when this server builds its own. */
   build_on?: string;
   /** BuildOnly is true on the server that builds a service it does not run: a deployment of it there builds the image and stops (nothing is activated), so that the image can be exported to the server that runs the service. */
@@ -2904,6 +2914,12 @@ export interface VolumesUsage {
   count: number;
   unused: number;
   size: number;
+}
+
+/** Vote is one person's approval. */
+export interface Vote {
+  by: string;
+  at: string;
 }
 
 /** Vulnerability is one known vulnerability of one package of an image. */

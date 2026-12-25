@@ -1,5 +1,6 @@
 import { ArrowUpRightIcon } from "lucide-react";
 import Link from "next/link";
+import { gateWords } from "@/lib/approval-core";
 import type { ReactNode } from "react";
 import { BackupBadge, JobBadge } from "@/components/kit/status";
 import { VersionTag } from "@/components/kit/version";
@@ -72,7 +73,7 @@ export function ServingCard({ service, probe, serverId, usage }: { service: Serv
                 <VersionTag image={service.previous_version} />
               </Fact>
             )}
-            {service.gate === "manual" && <Fact label="Gate">A deployment waits for an approval</Fact>}
+            {service.gate === "manual" && <Fact label="Gate">A deployment waits for {gateWords(service)}</Fact>}
             {service.build_on && <Fact label="Built on">{service.build_on}</Fact>}
           </Facts>
         </Card>

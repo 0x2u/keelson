@@ -6,7 +6,7 @@ Keelson has one maintainer. This page lists what it does not do, what is reserve
 
 - It manages Docker hosts only. There is no Kubernetes, Nomad or Swarm support, and one agent manages one Docker host.
 - There is no catalogue of one-click applications, and Docker Compose files are not accepted as input.
-- There is one operator. No accounts or roles.
+- [Accounts](./accounts.md) have three roles and a list of projects. There are no custom roles, no rights per environment, no groups, and API tokens belong to the dashboard, not to an account. Single sign-on is OpenID Connect only (no SAML, no SCIM), creates no account, and does not end open sessions when the provider closes an account.
 - Databases are PostgreSQL and SQLite; the files of any volume can be backed up too. There is no driver for MySQL, MongoDB or Redis, and copying the files of a running database server is not a backup of it.
 - Build presets exist for Next.js, Node.js, Vite and static sites. Any other stack needs a Dockerfile.
 - Business notifications (a new order, a new review) are the application's job, not Keelson's.

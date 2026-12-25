@@ -88,11 +88,22 @@ export async function updateAccountAction(id: string, input: Omit<AccountInput, 
   return { ok: true };
 }
 
-export async function setAccountDisabledAction(id: string, disabled: boolean): Promise<AccountState> {
+export async function disableAccountAction(id: string): Promise<AccountState> {
   const found = await target(id);
   if ("error" in found) return found;
-  if (!setAccountDisabled(id, disabled === true)) return { error: GONE };
-  await record(disabled === true ? "account_disabled" : "account_enabled", found.account.login);
+  if (!setAccountDisabled(id, true)) return { error: GONE };
+  await record("account_disabled", found.account.login);
+  revalidatePath(PAGE);
+  return { ok: true };
+}
+
+export async function enableAccountAction(id: string, password: string): Promise<AccountState> {
+  const found = await target(id);
+  if ("error" in found) return found;
+  const refused = await confirm(password);
+  if (refused) return { password: refused };
+  if (!setAccountDisabled(id, false)) return { error: GONE };
+  await record("account_enabled", found.account.login);
   revalidatePath(PAGE);
   return { ok: true };
 }

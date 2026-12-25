@@ -85,9 +85,27 @@ func (v *val) common(c *Common, sc *scope, keys []any) {
 	if c.Gate != "" && c.Gate != "manual" {
 		v.fail(CodeBadValue, append(slices.Clone(keys), "gate"), "gate must be \"manual\"")
 	}
+	v.approvals(c.Gate, c.Approvals, c.SelfApproval, keys)
 	v.triggers(c.On, c, append(slices.Clone(keys), "on"))
 	v.uses(c.Uses, sc, nil, append(slices.Clone(keys), "uses"))
 	v.envConflicts(c, sc, keys)
+}
+
+// approvals checks who must let a gated deployment go; keys is where the gate is.
+func (v *val) approvals(gate string, n *int, self *bool, keys []any) {
+	at := func(key string) []any { return append(slices.Clone(keys), key) }
+	if n != nil && (*n < 1 || *n > MaxApprovals) {
+		v.fail(CodeBadValue, at("approvals"), "approvals must be between 1 and %d", MaxApprovals)
+	}
+	if gate != "" {
+		return
+	}
+	if n != nil {
+		v.fail(CodeConflict, at("approvals"), "approvals counts who lets a gated deployment go: add `gate: manual`")
+	}
+	if self != nil {
+		v.fail(CodeConflict, at("self_approval"), "self_approval is about a gated deployment: add `gate: manual`")
+	}
 }
 
 func (v *val) triggers(t *Triggers, c *Common, keys []any) {

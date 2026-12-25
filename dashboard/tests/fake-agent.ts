@@ -651,7 +651,7 @@ export class FakeAgent {
       version,
       ...(svc.version ? { previous_version: svc.version } : {}),
       status: gated ? "pending" : "running",
-      ...(gated ? { waiting_for: "approval" as const, approval: { deployment_id: "", requested_at: iso(Date.now()) } } : { started_at: iso(Date.now()) }),
+      ...(gated ? { waiting_for: "approval" as const, approval: { deployment_id: "", requested_at: iso(Date.now()), needed: svc.approvals ?? 1, approvals: [], self_approval: !svc.no_self_approval } } : { started_at: iso(Date.now()) }),
       trigger,
       actor,
       created_at: iso(Date.now()),
@@ -1172,6 +1172,15 @@ export class FakeAgent {
   private decide(id: string, decision: "approved" | "rejected", comment: string | undefined, actor: string): Deployment {
     const d = this.deploymentOf(id);
     if (d.status !== "pending" || d.waiting_for !== "approval" || !d.approval) throw new Fail("conflict", "the deployment does not wait for approval");
+    if (decision === "approved") {
+      if (!d.approval.self_approval && d.actor === actor) throw new Fail("conflict", "you asked for this deployment: somebody else must approve it");
+      if (d.approval.approvals.some((v) => v.by === actor)) throw new Fail("conflict", "you have approved this deployment: the other approvals must come from other people");
+      d.approval = { ...d.approval, approvals: [...d.approval.approvals, { by: actor, at: iso(Date.now()) }] };
+      if (d.approval.approvals.length < d.approval.needed) {
+        this.emit("deployment.updated", d, summary(d), d.id);
+        return d;
+      }
+    }
     d.approval = { ...d.approval, decided_at: iso(Date.now()), decided_by: actor, decision: comment ? `${decision}: ${comment}` : decision };
     if (decision === "rejected") this.finish(d, "cancelled", "rejected");
     else {

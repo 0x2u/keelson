@@ -174,7 +174,7 @@ function EnvironmentCard({ e, project, placement, now }: { e: ProjectEnvironment
           <span className="ml-auto flex items-center gap-2">
             {e.env.gate === "manual" && (
               <Badge tone="outline">
-                <LockIcon aria-hidden /> Approval
+                <LockIcon aria-hidden /> {(e.env.approvals ?? 1) > 1 ? `${e.env.approvals} approvals` : "Approval"}
               </Badge>
             )}
             {!e.env.enabled && <Badge>Disabled</Badge>}

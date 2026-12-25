@@ -44,7 +44,7 @@ export type EditableStage = "trigger" | "build" | "rollout";
 const TITLE: Record<EditableStage, string> = { trigger: "What starts a deployment", build: "Build", rollout: "Roll out" };
 const LIST_LABEL: Record<StepList, string> = { before_build: "Steps before the build", steps: "Steps that make the files", before_activate: "Steps before the new version serves", after_activate: "Steps after it serves" };
 /** The keys of a service each form writes: an environment that patches one of them may override what is set here. */
-const KEYS: Record<EditableStage, string[]> = { trigger: ["on", "gate"], build: ["image", "build", "before_build", "steps"], rollout: ["run", "before_activate", "after_activate"] };
+const KEYS: Record<EditableStage, string[]> = { trigger: ["on", "gate", "approvals", "self_approval"], build: ["image", "build", "before_build", "steps"], rollout: ["run", "before_activate", "after_activate"] };
 const DEFAULT = "default";
 const NEVER = "never";
 const DAY_LABEL: Record<(typeof WEEKDAYS)[number], string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
@@ -189,6 +189,12 @@ function TriggerFields({ source, onChange }: FieldsProps) {
         disabled={form.envGate}
         onCheckedChange={(v) => set({ ...d, gate: v === true })}
       />
+      {d.gate && (
+        <div className="ml-7 grid gap-4">
+          <TextField id={`${id}-approvals`} label="People who must approve" hint="Each one counts once. Rejecting takes one." error={errors.approvals} value={d.approvals} onChange={(e) => set({ ...d, approvals: e.target.value })} inputMode="numeric" className="max-w-56" />
+          <CheckboxField id={`${id}-self`} label="Not by who asked for the deployment" checked={!d.selfApproval} onCheckedChange={(v) => set({ ...d, selfApproval: v !== true })} />
+        </div>
+      )}
       {form.others.length > 0 && <p className="text-xs text-muted">Kept as written: {form.others.join(", ")}.</p>}
     </div>
   );

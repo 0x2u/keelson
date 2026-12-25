@@ -363,6 +363,10 @@
       "additionalProperties": false,
       "description": "Environment is a copy of the project: production, staging, one preview per pull request. It may patch services, replace the routes and live on another server.",
       "properties": {
+        "approvals": {
+          "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+          "type": "integer"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -371,6 +375,7 @@
           "type": "string"
         },
         "gate": {
+          "description": "Gate \"manual\" makes every deployment to the environment wait for an approval.",
           "type": "string"
         },
         "max": {
@@ -395,6 +400,10 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "self_approval": {
+          "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
+          "type": "boolean"
         },
         "server": {
           "type": "string"
@@ -1029,6 +1038,10 @@
               },
               "type": "object"
             },
+            "approvals": {
+              "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+              "type": "integer"
+            },
             "artifacts": {
               "allOf": [
                 {
@@ -1157,6 +1170,10 @@
               "description": "Self marks the dashboard itself: it replaces itself only once the new version is healthy.",
               "type": "boolean"
             },
+            "self_approval": {
+              "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
+              "type": "boolean"
+            },
             "server": {
               "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
               "type": "string"
@@ -1205,6 +1222,10 @@
                 "type": "string"
               },
               "type": "object"
+            },
+            "approvals": {
+              "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+              "type": "integer"
             },
             "backups": {
               "$ref": "#/$defs/Backups"
@@ -1292,6 +1313,10 @@
               },
               "type": "array"
             },
+            "self_approval": {
+              "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
+              "type": "boolean"
+            },
             "server": {
               "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
               "type": "string"
@@ -1346,6 +1371,10 @@
                 "type": "string"
               },
               "type": "object"
+            },
+            "approvals": {
+              "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+              "type": "integer"
             },
             "artifacts": {
               "allOf": [
@@ -1461,6 +1490,10 @@
               },
               "type": "array"
             },
+            "self_approval": {
+              "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
+              "type": "boolean"
+            },
             "server": {
               "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
               "type": "string"
@@ -1518,6 +1551,10 @@
                 "type": "string"
               },
               "type": "object"
+            },
+            "approvals": {
+              "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+              "type": "integer"
             },
             "backup": {
               "description": "Backup names a database service of the project.",
@@ -1613,6 +1650,10 @@
               },
               "type": "array"
             },
+            "self_approval": {
+              "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
+              "type": "boolean"
+            },
             "server": {
               "description": "Server places the service on a server other than the one of its environment. Only meaningful in an environment's patch.",
               "type": "string"
@@ -1657,6 +1698,10 @@
                 "type": "string"
               },
               "type": "object"
+            },
+            "approvals": {
+              "description": "Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.",
+              "type": "integer"
             },
             "artifacts": {
               "allOf": [
@@ -1778,6 +1823,10 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "self_approval": {
+              "description": "SelfApproval false refuses the approval of whoever asked for the deployment. Default true.",
+              "type": "boolean"
             },
             "serve": {
               "$ref": "#/$defs/Serve"

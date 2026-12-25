@@ -114,7 +114,7 @@ Writes (`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`)
 | `keelson_deploy` | `POST …/services/{ref}/deployments` | `deploy` | `server`, `project`, `service`, `env`, and at most one of `version`, `tag`, `digest` (`sha256:` + 64 hex) or `sha` (a commit); none deploys the version the project file names. Sent with `trigger: "mcp"`. |
 | `keelson_rollback` | `POST …/services/{ref}/rollback` | `deploy` | The four service fields. Back to the version served before the last deployment. |
 | `keelson_promote` | `POST …/services/{ref}/promote` | `deploy` | The four service fields and `to`, an environment. Deploys what serves here, with no rebuild. |
-| `keelson_approve_deployment` | `POST …/deployments/{id}/approve` | `deploy` | `server`, `deployment`, optional `comment`. For a deployment behind a manual gate. |
+| `keelson_approve_deployment` | `POST …/deployments/{id}/approve` | `deploy` | `server`, `deployment`, optional `comment`. For a deployment behind a manual gate. Refused where the gate asks for several people, or for somebody other than who asked. |
 | `keelson_reject_deployment` | `POST …/deployments/{id}/reject` | `deploy` | `server`, `deployment`, optional `comment`. |
 | `keelson_cancel_deployment` | `POST …/deployments/{id}/cancel` | `deploy` | `server`, `deployment`. |
 | `keelson_retry_deployment` | `POST …/deployments/{id}/retry` | `deploy` | `server`, `deployment`. Deploys the same version again as a new deployment. |

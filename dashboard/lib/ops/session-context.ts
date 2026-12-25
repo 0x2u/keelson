@@ -1,5 +1,5 @@
 import "server-only";
-import { ROLE_SCOPE, actorOfAccount } from "@/lib/accounts-core";
+import { ROLE_SCOPE, agentActorOf } from "@/lib/accounts-core";
 import { agentFor } from "@/lib/agent";
 import { audit } from "@/lib/auth/store";
 import { followOtherCopies } from "@/lib/builder-copies";
@@ -19,7 +19,7 @@ import { clientInfo, currentAccount } from "@/lib/session";
 export async function sessionContext(serverId: string): Promise<OpsContext | undefined> {
   const [server, account] = [getCredentials(serverId), await currentAccount()];
   if (!server || !account) return undefined;
-  const actor = actorOfAccount(account) ?? "dashboard";
+  const actor = agentActorOf(account);
   const agent = agentFor(server, actor);
   const { ip } = await clientInfo();
   return {

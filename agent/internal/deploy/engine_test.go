@@ -560,6 +560,28 @@ func TestManualGate(t *testing.T) {
 	}
 }
 
+func TestAGateWithTwoApprovals(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{stagingExtra: "    gate: manual\n    approvals: 2\n    self_approval: false\n"}))
+	ctx := context.Background()
+	id, _, err := r.e.Deploy(ctx, stagingRef, Request{Tag: "v1", Actor: "ana"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Approve(ctx, id, "ana"); !errors.Is(err, store.ErrOwnDeployment) {
+		t.Errorf("who asked approved: %v", err)
+	}
+	if err := r.e.Approve(ctx, id, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if d := r.get(id); d.Status != store.StatusPending || d.WaitingFor != store.WaitApproval || len(r.dk.names()) != 0 {
+		t.Fatalf("after one approval of two: %s waiting for %q, containers %v", d.Status, d.WaitingFor, r.dk.names())
+	}
+	if err := r.e.Approve(ctx, id, "eve"); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.await(id), store.StatusSucceeded)
+}
+
 func TestACancelledGateIsCancelled(t *testing.T) {
 	r := newRig(t, shopYAML(shopOpts{stagingExtra: "    gate: manual\n"}))
 	id, _, err := r.e.Deploy(context.Background(), stagingRef, Request{Tag: "v1"})
@@ -1109,7 +1131,7 @@ func TestRecoverResumesWhatWaitedForItsTurn(t *testing.T) {
 	if err := r.st.CreateDeployment(ctx, store.Deployment{ID: gated, Ref: stagingRef, Kind: "container", Version: webV1, Trigger: "api", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.st.RequestApproval(ctx, gated, time.Now()); err != nil {
+	if err := r.st.RequestApproval(ctx, gated, model.Approvals{Needed: 1, Self: true}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

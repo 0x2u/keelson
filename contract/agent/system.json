@@ -53,7 +53,7 @@
   "os": "linux",
   "storage": {
     "artifacts_bytes": 0,
-    "database_bytes": 233472,
+    "database_bytes": 241664,
     "retention": {
       "artifacts_seconds": 1209600,
       "deployments": 100,
@@ -94,6 +94,11 @@
       {
         "bytes": 12288,
         "name": "restore_tests",
+        "rows": 0
+      },
+      {
+        "bytes": 8192,
+        "name": "approval_votes",
         "rows": 0
       },
       {

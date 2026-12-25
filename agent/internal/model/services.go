@@ -41,7 +41,12 @@ type Common struct {
 	// Accepts hints which connection types the dashboard offers first.
 	Accepts []string `yaml:"accepts"`
 	// Gate "manual" makes a deployment wait for an approval.
-	Gate        string       `yaml:"gate"`
+	Gate string `yaml:"gate"`
+	// Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.
+	Approvals *int `yaml:"approvals"`
+	// SelfApproval false refuses the approval of whoever asked for the deployment. Default true.
+	SelfApproval *bool `yaml:"self_approval"`
+
 	Concurrency *Concurrency `yaml:"concurrency"`
 
 	Needs    *yaml.Node `yaml:"needs" reserved:"service.needs"`

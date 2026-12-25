@@ -1,6 +1,6 @@
 # The dashboard
 
-The dashboard is a web application (Next.js, React, TypeScript) for one operator to control and observe every server. Agents deploy, health-gate, roll back, run jobs and send alerts on their own, so nothing breaks when the dashboard is off. This page describes what the dashboard shows and does, page by page. The words it uses (project, service, environment, deployment, connection, route) are defined in [Concepts](./concepts.md). Installing and securing it is in [Hosting](./hosting.md), and the interface rules are in [UI guidelines](./design.md).
+The dashboard is a web application (Next.js, React, TypeScript) to control and observe every server, alone or with [several people](./accounts.md). Agents deploy, health-gate, roll back, run jobs and send alerts on their own, so nothing breaks when the dashboard is off. This page describes what the dashboard shows and does, page by page. The words it uses (project, service, environment, deployment, connection, route) are defined in [Concepts](./concepts.md). Installing and securing it is in [Hosting](./hosting.md), and the interface rules are in [UI guidelines](./design.md).
 
 ## Layout
 
@@ -93,7 +93,7 @@ A deployment page (`/deployments/[id]`) opens from a service's history, Home, Ac
 - **Steps.** A vertical timeline of what the deployment planned: fetch the source, before the build, build, before activation, activate, verify it is healthy, after activation, live. Each step has its status and duration, a failed step is open with what the engine said, and the ones never reached are muted. A deployment that went well collapses to one line.
 - **Log.** Streamed while the deployment runs and grouped by step, with copy and download.
 - **Facts.** Trigger, who, commit, version, previous version, the version serving after it, times and, when asked, the approval.
-- **Approval.** A deployment held by a manual gate shows who asked to deploy what, what keeps serving until then, and *Approve* and *Reject* (each with an optional comment, kept in the audit log).
+- **Approval.** A deployment held by a manual gate shows who asked to deploy what, what keeps serving until then, and *Approve* and *Reject* (each with an optional comment, kept in the audit log). Where the gate asks for several people it says who approved so far, and *Approve* is off, with the reason, for who already did or may not.
 
 Actions follow the state. One button leads: *Approve* while a decision is owed, *Cancel* while it runs, *Roll back* or *Retry* once it is over. The menu holds the rest: *Retry* (deploys the same version again as a new deployment), *Roll back* and *Promote* (offered on the deployment that is the service's latest). See [Deployments](./reference/deployments.md) for what the agent does.
 
@@ -157,6 +157,7 @@ The bell in the top bar counts what is new and lists it for the last seven days:
 
 - **Appearance**: the theme of this browser.
 - **Security**: an authenticator app, passkeys, recovery codes, and the signed-in sessions, each of which can be revoked. *Revoke all access*, after a suspected leak, ends the other sessions and every API token and then rotates the servers' credentials ([Security](./reference/security.md#suspected-leak)).
+- **Accounts**: who else may sign in, with which role and for which projects, and single sign-on ([Accounts](./accounts.md)).
 - **API tokens**: scoped, expiring tokens for scripts, CI and the [MCP server](./mcp.md) ([Hosting](./hosting.md#api-tokens-rest-api-and-mcp)).
 - **Connections**: the library above.
 - **Notifications**: one place for where each server reports deployments, services going down and failing jobs. The channels are connections from the library, and a server's file names the ones it uses ([Notifications](./reference/notifications.md)).

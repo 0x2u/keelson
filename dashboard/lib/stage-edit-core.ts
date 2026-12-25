@@ -125,6 +125,9 @@ export interface TriggerDraft {
   paths: string[];
   watch: boolean;
   gate: boolean;
+  /** With the gate: how many people must approve, and whether who asked may be one. */
+  approvals: string;
+  selfApproval: boolean;
   /** `on.image_update`: "" for none. */
   imagePolicy: "" | ImagePolicyName;
   /** Its window: all empty for any time. */
@@ -179,6 +182,8 @@ export function triggerForm(s: ServiceSource): TriggerForm {
       paths: isMap(push) ? list(push.paths) : [],
       watch: on?.watch === true,
       gate: s.raw.gate === "manual",
+      approvals: String(typeof s.raw.approvals === "number" ? s.raw.approvals : 1),
+      selfApproval: s.raw.self_approval !== false,
       imagePolicy: policy,
       windowDays: list(window?.days),
       windowFrom: text(window?.from),
@@ -207,12 +212,13 @@ function imageUpdateValue(d: TriggerDraft): Raw | undefined {
   return { policy: d.imagePolicy, ...(Object.keys(window).length > 0 ? { window } : {}), ...(d.minAge.trim() ? { min_age: d.minAge.trim() } : {}) };
 }
 
-export type TriggerErrors = Partial<Record<"window" | "timezone" | "minAge", string>>;
+export type TriggerErrors = Partial<Record<"approvals" | "window" | "timezone" | "minAge", string>>;
 
 /** What the agent would refuse, said at the field. */
 export function triggerErrors(d: TriggerDraft): TriggerErrors {
-  if (!d.imagePolicy) return {};
   const errors: TriggerErrors = {};
+  if (d.gate && !/^([1-9]|10)$/.test(d.approvals.trim())) errors.approvals = "From 1 to 10 people.";
+  if (!d.imagePolicy) return errors;
   const from = d.windowFrom.trim();
   const to = d.windowTo.trim();
   const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -259,7 +265,11 @@ export function triggerOps(s: ServiceSource, before: TriggerDraft, after: Trigge
       ops.push(...keyOps(path, on, { push: next.push, watch: next.watch, image_update: next.image_update }));
     }
   }
-  if (before.gate !== after.gate) ops.push(...keyOps(servicePath(s), s.raw, { gate: after.gate ? "manual" : undefined }));
+  if (before.gate !== after.gate || before.approvals !== after.approvals || before.selfApproval !== after.selfApproval) {
+    // The two others mean nothing without the gate, and the file is refused with them.
+    const people = Number(after.approvals);
+    ops.push(...keyOps(servicePath(s), s.raw, { gate: after.gate ? "manual" : undefined, approvals: after.gate && people > 1 ? people : undefined, self_approval: after.gate && !after.selfApproval ? false : undefined }));
+  }
   return ops;
 }
 

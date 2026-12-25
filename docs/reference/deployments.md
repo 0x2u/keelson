@@ -257,6 +257,10 @@ Nothing is started or served. A deployment records that the definition is in for
 ## Gates, concurrency and approvals
 
 - **Manual gate.** `gate: manual` (on a service or an environment) makes a deployment wait, `pending` with `waiting_for: approval`, and raises the `deployment.pending_approval` notification. `POST /v2/deployments/{id}/approve` lets it run; `reject` cancels it. A rollback skips the gate, since it goes back to something that already passed it.
+- **Several approvals.** With `gate: manual`, `approvals: 2` asks for two different people and `self_approval: false` refuses the approval of who asked for the deployment. Set on both the environment and the service, the stricter holds. The deployment starts with the last approval needed; one rejection cancels it. What the gate asked for is recorded with the deployment, so changing the file does not loosen one that waits.
+  - The names are those the dashboard gives: the username of an [account](../accounts.md), `dashboard` for the owner. An API token or an assistant is nobody in particular, so the dashboard refuses its approval on such a gate; it can still reject.
+  - A push names its author on GitHub, which is not an account: `self_approval: false` then stops the author only where both names are the same. Ask for two approvals to be sure that somebody else looked.
+  - The agent believes the name in the signed request. Whoever holds a server's deploy secret, or may change the project's file, is above the gate.
 - **One at a time.** One deployment per service and environment runs at a time. A new one waits (`waiting_for: slot`); by default a newer waiting deployment replaces an older waiting one (`concurrency.cancel_pending: true`). With `false` they queue, at most 10.
 - **Cancel.** `POST /v2/deployments/{id}/cancel` stops a pending or running deployment.
 

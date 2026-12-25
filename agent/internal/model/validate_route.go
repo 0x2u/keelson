@@ -265,13 +265,16 @@ type Env struct {
 	PullRequest int
 	Enabled     bool
 	Gate        string
-	On          *Triggers
-	TTL         *Duration
-	Max         *int
-	Services    map[string]*Service
-	Routes      []Route
-	Uses        []Use
-	Secrets     []string
+	// Approvals and SelfApproval are the environment's own (see ApprovalsOf for what holds for a service).
+	Approvals    *int
+	SelfApproval *bool
+	On           *Triggers
+	TTL          *Duration
+	Max          *int
+	Services     map[string]*Service
+	Routes       []Route
+	Uses         []Use
+	Secrets      []string
 }
 
 // EnvNames lists the environments of the project, "production" alone when none is declared.
@@ -305,6 +308,7 @@ func (v *val) environments(p *Project, sc *scope) {
 		if e.Gate != "" && e.Gate != "manual" {
 			v.fail(CodeBadValue, at("gate"), "gate must be \"manual\"")
 		}
+		v.approvals(e.Gate, e.Approvals, e.SelfApproval, at())
 		switch e.Per {
 		case "", PerPullRequest:
 		default:
@@ -496,7 +500,7 @@ func (p *Project) resolve(name string, visiting map[string]bool) (*Env, Issues) 
 		env.Enabled = *e.Enabled && p.IsEnabled()
 	}
 	if e.Gate != "" {
-		env.Gate = e.Gate
+		env.Gate, env.Approvals, env.SelfApproval = e.Gate, e.Approvals, e.SelfApproval
 	}
 	if e.On != nil {
 		env.On = e.On

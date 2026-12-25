@@ -3,9 +3,9 @@
 import { MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
-import { clearFactorsAction, createAccountAction, deleteAccountAction, issueLinkAction, setAccountDisabledAction, updateAccountAction, type AccountState } from "@/app/account-actions";
+import { clearFactorsAction, createAccountAction, deleteAccountAction, disableAccountAction, enableAccountAction, issueLinkAction, updateAccountAction, type AccountState } from "@/app/account-actions";
 import { PasswordField } from "@/components/auth/forms";
-import { ActionError, ConfirmDialog, toastActionError } from "@/components/kit/actions";
+import { ActionError, ConfirmDialog } from "@/components/kit/actions";
 import { PickList } from "@/components/security/PickList";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -125,7 +125,7 @@ export function AccountsSection({ accounts, projects, me, sso }: { accounts: Acc
   );
 }
 
-type Ask = "disable" | "delete" | "factors" | "link";
+type Ask = "disable" | "enable" | "delete" | "factors" | "link";
 
 function RowMenu({ account: a, onEdit, onLink }: { account: AccountView; onEdit: () => void; onLink: (link: Link) => void }) {
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -139,7 +139,6 @@ function RowMenu({ account: a, onEdit, onLink }: { account: AccountView; onEdit:
       const refused = state.error ?? state.password;
       setPassword("");
       if (refused) {
-        if (ask === null) toastActionError("Nothing was changed", refused);
         setError(refused);
         return;
       }
@@ -173,7 +172,7 @@ function RowMenu({ account: a, onEdit, onLink }: { account: AccountView; onEdit:
           {a.disabledAt === null && <MenuItem onSelect={() => setAsk("link")}>{linkName}</MenuItem>}
           {a.secondFactor && <MenuItem onSelect={() => setAsk("factors")}>Remove second factor</MenuItem>}
           <MenuSeparator />
-          {a.disabledAt === null ? <MenuItem onSelect={() => setAsk("disable")}>Disable</MenuItem> : <MenuItem onSelect={() => run(() => setAccountDisabledAction(a.id, false), `${a.login} can sign in again`)}>Enable</MenuItem>}
+          {a.disabledAt === null ? <MenuItem onSelect={() => setAsk("disable")}>Disable</MenuItem> : <MenuItem onSelect={() => setAsk("enable")}>Enable</MenuItem>}
           <MenuItem tone="danger" onSelect={() => setAsk("delete")}>
             Delete
           </MenuItem>
@@ -207,8 +206,18 @@ function RowMenu({ account: a, onEdit, onLink }: { account: AccountView; onEdit:
         description="It is signed out everywhere at once and cannot sign in until it is enabled again. API tokens are not tied to an account: revoke the ones this person had."
         confirmLabel="Disable"
         destructive
-        onConfirm={() => run(() => setAccountDisabledAction(a.id, true), `${a.login} disabled`)}
+        onConfirm={() => run(() => disableAccountAction(a.id), `${a.login} disabled`)}
       />
+      <ConfirmDialog
+        {...dialog}
+        open={ask === "enable"}
+        title={`Enable ${a.login}?`}
+        description="It can sign in again, with the role, the projects and the second factor it had."
+        confirmLabel="Enable"
+        onConfirm={() => run(() => enableAccountAction(a.id, password), `${a.login} can sign in again`)}
+      >
+        {confirmation}
+      </ConfirmDialog>
       <ConfirmDialog
         {...dialog}
         open={ask === "delete"}

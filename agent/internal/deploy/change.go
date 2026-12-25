@@ -115,7 +115,8 @@ func (e *Engine) DeployChange(ctx context.Context, ch Change) ([]ChangeResult, e
 			out = append(out, res)
 			continue
 		}
-		res.DeploymentID, res.Done, res.Pending = id, done, gated(inst)
+		_, gated := model.ApprovalsOf(inst.Common(), inst.Env)
+		res.DeploymentID, res.Done, res.Pending = id, done, gated
 		out = append(out, res)
 	}
 	return out, nil
