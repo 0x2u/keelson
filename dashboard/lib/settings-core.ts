@@ -2,7 +2,7 @@ import type { ConfigDocument, Retention } from "@/contract/types";
 import type { TokenStatus } from "@/lib/api-tokens-core";
 import type { Loaded } from "@/lib/data";
 import { spanText } from "@/lib/attention-core";
-import { readNotifications } from "@/lib/notifications-core";
+import { readNotifications } from "@/lib/notifications-read";
 import { spanLabel } from "@/lib/retention-core";
 import type { ReadinessItem } from "@/lib/readiness-core";
 import type { Tone } from "@/lib/status-core";

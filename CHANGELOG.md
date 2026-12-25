@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- **The notification settings of a server are shown however its file is written.** With `thresholds: {disk_percent: 85}`, or another short form the agent accepts, *Settings, Notifications* said that the settings could not be shown, and the channels and rules could only be changed in the configuration editor.
+
 ## [1.0.0-rc.1] - 2026-12-25
 
 What is meant to become 1.0: project and server files, the HTTP API and the command line now have a compatibility promise ([Stability](docs/stability.md)). Update the agents along with the dashboard: most of what follows needs both.
