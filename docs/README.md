@@ -43,6 +43,7 @@ The agent, one page per area. Each page has the YAML keys, the behaviour and the
 | Page | What it covers |
 |---|---|
 | [Architecture](./architecture.md) | Components, state, how servers are reached |
+| [Versions and compatibility](./stability.md) | What an update never breaks, how the dashboard and the agents go together, how something is removed |
 | [Known limits](./limitations.md) | What is planned, not supported or not verified |
 | [Roadmap](./roadmap.md) | Where Keelson should go: logs and observability, security audits, automatic updates, teams |
 | [Building on another machine](./build-on.md) | The design of `build.on`: where a build runs, how it reaches a database, how the image moves |

@@ -93,6 +93,7 @@ const sidebar = [
     items: [
       { text: 'Architecture', link: '/architecture' },
       { text: 'UI guidelines', link: '/design' },
+      { text: 'Versions and compatibility', link: '/stability' },
       { text: 'Known limits', link: '/limitations' },
       { text: 'Roadmap', link: '/roadmap' },
       { text: 'Development', link: '/development' },
@@ -154,6 +155,7 @@ export default defineConfig({
         items: [
           { text: 'Architecture', link: '/architecture' },
           { text: 'UI guidelines', link: '/design' },
+          { text: 'Versions and compatibility', link: '/stability' },
           { text: 'Known limits', link: '/limitations' },
           { text: 'Roadmap', link: '/roadmap' },
           { text: 'Development', link: '/development' },
