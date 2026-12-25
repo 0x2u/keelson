@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
 import { PageBody } from "@/components/ui/page";
 import { loadProjectFile } from "@/lib/project-data";
+import { requireSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,8 @@ export async function generateMetadata({ params }: { params: Promise<{ project: 
 }
 
 /** The project's file as text: edited with the agent's live check, its versions, and the deletion of the project. */
-export default function ProjectConfigPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function ProjectConfigPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   return projectTabPage(params, searchParams, "config", async ({ placement, canDeploy }, query) => {
     const file = await loadProjectFile(placement.server.id, placement.project.name);
     // `?line=` opens the file where a service starts (the project page links each service there).

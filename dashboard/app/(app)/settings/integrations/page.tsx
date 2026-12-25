@@ -19,11 +19,13 @@ import { connectBase } from "@/lib/github-connect";
 import { FAILURES, isFailureCode, staleHook, type StaleHook } from "@/lib/github-connect-core";
 import { webhookUrl } from "@/lib/github-webhook-core";
 import { cloudflareSummary, cloudflareToken, githubAppSummary, githubConnection, webhookSecretSince } from "@/lib/integrations";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Integrations" };
 export const dynamic = "force-dynamic";
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   const query = await searchParams;
   const one = (name: string) => (typeof query[name] === "string" ? query[name] : undefined);
   const returned = one("github") === "installed";

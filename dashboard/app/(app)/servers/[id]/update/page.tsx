@@ -18,6 +18,7 @@ import { serverCrumbs } from "@/lib/nav-core";
 import { releaseCheck } from "@/lib/release-check";
 import { updateCommand } from "@/lib/release-check-core";
 import { serverSnapshot } from "@/lib/server-data";
+import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -25,6 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 export default async function UpdateAgentPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireSession();
   const { id } = await params;
   const server = loadServer(id);
   // A machine that does not serve traffic is updated on the machine itself: nothing to offer here.

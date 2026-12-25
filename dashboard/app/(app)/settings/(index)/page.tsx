@@ -17,6 +17,7 @@ import { fleetSnapshots } from "@/lib/fleet-cache";
 import { cloudflareSummary, githubAppSummary, githubConnection } from "@/lib/integrations";
 import { dashboardBackupItem } from "@/lib/readiness-core";
 import { getCredentials, listServers } from "@/lib/servers";
+import { requireSession } from "@/lib/session";
 import { notificationState, settingsCards, type NotificationState } from "@/lib/settings-core";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -29,6 +30,7 @@ async function notificationsOf(id: string): Promise<NotificationState> {
 }
 
 export default async function SettingsPage() {
+  await requireSession();
   const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
   const [capabilities, snapshots] = await Promise.all([loadCapabilities(), fleetSnapshots()]);
   const app = githubAppSummary();

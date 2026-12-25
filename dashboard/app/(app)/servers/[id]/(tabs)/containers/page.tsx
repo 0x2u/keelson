@@ -5,8 +5,10 @@ import { Card } from "@/components/ui/card";
 import { entityMetadata } from "@/lib/metadata";
 import { serverServices } from "@/lib/server-containers-core";
 import { serverSnapshot } from "@/lib/server-data";
+import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  await requireSession();
   const { id } = await params;
   const { server } = await serverSnapshot(id);
   return entityMetadata("Containers", server.name);
@@ -14,6 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /** What runs on the server: the services its projects' files place on it, and the containers no file declares. Reads the snapshot and nothing else. */
 export default async function ContainersPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireSession();
   const { id } = await params;
   const snapshot = await serverSnapshot(id);
   if (snapshot.reach !== "up" && snapshot.projects.length === 0) {

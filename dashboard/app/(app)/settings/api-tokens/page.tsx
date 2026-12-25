@@ -7,11 +7,13 @@ import { listApiTokensWithStatus } from "@/lib/api-tokens";
 import { publicUrl, secureCookies, trustProxy } from "@/lib/env";
 import { dashboardOrigin } from "@/lib/github-webhook-core";
 import { listServers } from "@/lib/servers";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "API tokens" };
 export const dynamic = "force-dynamic";
 
 export default async function ApiTokensPage() {
+  await requireSession();
   const h = await headers();
   const origin = dashboardOrigin({
     publicUrl: publicUrl(),

@@ -9,13 +9,14 @@ import { MetaItem, PageBody, PageHeader, Section, TextLink } from "@/components/
 import { listLiveSessions, listPasskeys, recoveryCodesLeft, secondFactorEnrolled, totpEnabled } from "@/lib/auth/store";
 import { passkeysAvailable } from "@/lib/auth/webauthn";
 import { activityHref } from "@/lib/nav-core";
-import { currentSession } from "@/lib/session";
+import { currentSession, requireSession } from "@/lib/session";
 import { securityStatus } from "@/lib/settings-core";
 
 export const metadata: Metadata = { title: "Security" };
 export const dynamic = "force-dynamic";
 
 export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ required?: string }> }) {
+  await requireSession({ allowSetupSession: true });
   const query = await searchParams;
   const required = query.required === "1";
   const current = await currentSession();

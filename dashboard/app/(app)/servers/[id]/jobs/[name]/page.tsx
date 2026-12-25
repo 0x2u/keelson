@@ -26,6 +26,7 @@ import { serverCrumbs, serviceHref } from "@/lib/nav-core";
 import { anyRunning, highlightedRun } from "@/lib/run-core";
 import { serverSnapshot } from "@/lib/server-data";
 import { serviceRuns } from "@/lib/service-data";
+import { requireSession } from "@/lib/session";
 
 const RUNS_SHOWN = 50;
 
@@ -36,6 +37,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /** One job: what its file says of it, and its runs with their output. `name` is the service's reference, "project/service@env". */
 export default async function JobPage({ params, searchParams }: { params: Promise<{ id: string; name: string }>; searchParams: Promise<{ run?: string | string[] }> }) {
+  await requireSession();
   const [{ id, name: raw }, { run }] = await Promise.all([params, searchParams]);
   const ref = parseRef(routeName(raw));
   if (!ref) notFound();

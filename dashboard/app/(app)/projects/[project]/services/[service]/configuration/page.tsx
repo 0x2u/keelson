@@ -11,6 +11,7 @@ import { clientOf, loadCapabilities, loadSecrets, loadServiceDeployments, orFall
 import { serviceConnections } from "@/lib/project-view-core";
 import { secretsPanel } from "@/lib/secrets-panel-core";
 import { plannedPhases, publishTargets, recipeTriggers, stepTypes } from "@/lib/service-view-core";
+import { requireSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /** How a service is set up: its variables and secrets, the connections it takes, what starts a deployment and what one goes through. */
-export default function ServiceConfigurationPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function ServiceConfigurationPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   return servicePage(params, searchParams, "configuration", async (ctx) => {
     const { query, serverId, snapshot, placement, chosen, view, ref, canDeploy } = ctx;
     const client = clientOf(serverId);

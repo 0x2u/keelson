@@ -14,6 +14,7 @@ import { load } from "@/lib/data";
 import { PAST_LINES, parsePastLog, pastLogsProblem } from "@/lib/past-logs-core";
 import { loadServiceDeployments } from "@/lib/project-data";
 import { serverAgent } from "@/lib/server-data";
+import { requireSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 /** The log of the container that serves, as it is written, then those of the containers that deployments replaced; opening one of these puts it first. */
-export default function ServiceLogsPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function ServiceLogsPage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   return servicePage(params, searchParams, "logs", async (ctx) => {
     const { query, serverId, view, ref } = ctx;
     if (view.kind !== "container") notFound();

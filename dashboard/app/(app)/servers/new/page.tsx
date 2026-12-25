@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/ui/page";
 import { resumeConnectRun } from "@/lib/connect-machine-core";
 import { connectAvailable, connectState } from "@/lib/connect-machine";
 import { enrolParam } from "@/lib/enroll-core";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Add server" };
 
@@ -13,6 +14,7 @@ const one = (v: Param) => (typeof v === "string" ? v : undefined);
 export const dynamic = "force-dynamic"; // what the host says about this machine is read from a file, per request
 
 export default async function NewServerPage({ searchParams }: { searchParams: Promise<Record<string, Param>> }) {
+  await requireSession();
   const q = await searchParams;
   // An import hands over the address of a server that has no agent yet; the installer opens with it filled in.
   const prefill = { name: one(q.name), host: one(q.host), port: one(q.port), user: one(q.user) };

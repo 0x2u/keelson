@@ -22,6 +22,7 @@ import { activityHref } from "@/lib/nav-core";
 import { loadCapabilities, loadServiceDeployments } from "@/lib/project-data";
 import { serverTraffic, serviceStats } from "@/lib/server-data";
 import { deploymentRail, healthProbe } from "@/lib/service-view-core";
+import { requireSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +37,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * A service in one environment, at a glance: its container (where it answers, what it takes, its log, restart and stop), what
  * its visitors got today, its latest deployments. Metrics, Logs and Configuration have the rest.
  */
-export default function ServicePage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function ServicePage({ params, searchParams }: { params: Params; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   return servicePage(params, searchParams, "overview", async (ctx) => {
     const { query, generatedAt, serverId, view, ref, canDeploy } = ctx;
     const [deployments, capabilities] = await Promise.all([loadServiceDeployments(serverId, ref), loadCapabilities(serverId)]);
