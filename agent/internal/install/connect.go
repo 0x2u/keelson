@@ -114,6 +114,7 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 	prevUnit, unitErr := os.ReadFile(p.Unit())
 	hadUnit := unitErr == nil
 	hadUpdater := fileExists(p.UpdatePathUnit())
+	hadHostUnits := fileExists(p.HostPathUnit())
 	prevBinary := p.Binary() + ".prev"
 	hadBinary := fileExists(p.Binary()) && copyBinary(p.Binary(), prevBinary) == nil
 	dbBefore := snapshotsOf(p)
@@ -124,6 +125,9 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 		return Connected{}, err
 	}
 	if err := ensureUpdater(sys, p); err != nil {
+		return Connected{}, err
+	}
+	if err := ensureHostUnits(sys, p); err != nil {
 		return Connected{}, err
 	}
 
@@ -167,6 +171,7 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 			}
 			restoreDatabase(sys, p, dbBefore, o.Log)
 			dropUpdater(sys, p, hadUpdater)
+			dropHostUnits(sys, p, hadHostUnits)
 			_ = sys.Systemctl("daemon-reload")
 			_ = sys.Systemctl("restart", unitName)
 			return Connected{}, rolledBack{fmt.Errorf("%w (the previous version was restored; see: journalctl -u keelson-agent)", err)}
@@ -178,6 +183,7 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 	}
 	_ = os.Remove(prevBinary)
 	_ = enableUpdater(sys, o.Log)
+	_ = enableHostUnits(sys, o.Log)
 	return Connected{Name: reg.Name, ServerID: reg.ServerID, Dashboard: reg.Dashboard, AgentVersion: o.Version}, nil
 }
 

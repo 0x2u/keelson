@@ -133,6 +133,20 @@ export function agentFor(s: ServerCredentials, actor = "dashboard"): AgentClient
   return new AgentClient(s, agent, actor, cache);
 }
 
+/**
+ * Runs `run` with a client made of exactly these credentials (the old or the new ones of a rotation, not what is cached):
+ * no ETag cache, and a connection pool of its own, closed after.
+ */
+export async function withAgent<T>(c: AgentConnection & Pick<ServerCredentials, "id" | "transport">, actor: string, run: (client: AgentClient) => Promise<T>): Promise<T> {
+  if (c.transport === "relay") return run(new AgentClient(c, { relayServerId: c.id }, actor));
+  const dispatcher = newDispatcher(c);
+  try {
+    return await run(new AgentClient(c, dispatcher, actor));
+  } finally {
+    await dispatcher.close();
+  }
+}
+
 /** Checks that an agent answers with these credentials, using a throwaway connection pool. Used before a server is saved. */
 export async function probeAgent(c: AgentConnection): Promise<void> {
   const dispatcher = newDispatcher(c);

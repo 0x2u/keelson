@@ -73,7 +73,8 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 	hasUnit, hasBinary := fileExists(p.Unit()), fileExists(p.Binary())
 	hasConf, hasData := fileExists(p.ConfDir()), fileExists(p.DataDir())
 	hasUpdater := fileExists(p.UpdatePathUnit()) || fileExists(p.UpdateServiceUnit())
-	rep.Installed = hasUnit || hasBinary || hasConf || hasData || hasUpdater
+	hasHostUnits := fileExists(p.HostPathUnit()) || fileExists(p.HostTimerUnit()) || fileExists(p.HostServiceUnit())
+	rep.Installed = hasUnit || hasBinary || hasConf || hasData || hasUpdater || hasHostUnits
 	rep.Service = hasUnit
 	if !rep.Installed {
 		return rep, nil
@@ -86,6 +87,12 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 	if hasUpdater && !uo.DryRun {
 		if err := sys.Systemctl("disable", "--now", selfupdate.PathUnit); err != nil {
 			problem("stop the updater ("+selfupdate.PathUnit+")", err)
+		}
+	}
+
+	if hasHostUnits && !uo.DryRun {
+		if err := sys.Systemctl("disable", "--now", hostPath, hostTimer); err != nil {
+			problem("stop "+hostPath+" and "+hostTimer, err)
 		}
 	}
 
@@ -107,7 +114,7 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 	// server refuses it, and keeping the file would stop it from being connected again.
 	// The updater's units go with it, and so does a request or a staged binary it has not installed: a later install
 	// must not find an update to run.
-	for _, f := range []string{p.Unit(), p.UpdatePathUnit(), p.UpdateServiceUnit(), p.Binary(), p.Binary() + ".prev", p.Relay(), p.UpdateRequest(), p.UpdateStaged()} {
+	for _, f := range append(p.hostUnits(), p.Unit(), p.UpdatePathUnit(), p.UpdateServiceUnit(), p.Binary(), p.Binary()+".prev", p.Relay(), p.UpdateRequest(), p.UpdateStaged()) {
 		if !fileExists(f) {
 			continue
 		}
@@ -117,7 +124,7 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 		}
 		did(displayPath(o.Root, f))
 	}
-	if (hasUnit || hasUpdater) && !uo.DryRun {
+	if (hasUnit || hasUpdater || hasHostUnits) && !uo.DryRun {
 		_ = sys.Systemctl("daemon-reload")
 		_ = sys.Systemctl("reset-failed", unitName)
 	}

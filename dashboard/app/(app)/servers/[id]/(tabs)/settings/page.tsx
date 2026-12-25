@@ -1,17 +1,54 @@
 import type { Metadata } from "next";
+import type { ServerCredentials as AgentRotation, ServerInfo } from "@/contract/types";
+import { CredentialsCard, type CredentialsCardProps } from "@/components/servers/CredentialsCard";
 import { DeleteServerButton, AgentCard, PublicAddressCard, ServicesDomainCard } from "@/components/servers/SettingsCards";
 import { ServerForm } from "@/components/servers/ServerForm";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { agentFor } from "@/lib/agent";
 import { agentUpdate } from "@/lib/agent-binaries-core";
 import { bundledAgentVersion } from "@/lib/agent-binaries";
 import { loadServer } from "@/lib/data";
 import { canRunServices } from "@/lib/machine-core";
 import { entityMetadata } from "@/lib/metadata";
+import { isTooOld } from "@/lib/rotation-core";
 import { serverSnapshot } from "@/lib/server-data";
+import { certificateEnd, pendingRotation, type ServerCredentials } from "@/lib/servers";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   return entityMetadata("Server settings", loadServer(id).name);
+}
+
+/** What the Credentials card shows, asked of the server itself: an agent too old to rotate has no such path. */
+async function credentialsProps(server: ServerCredentials, info: ServerInfo | undefined): Promise<CredentialsCardProps> {
+  let rotation: AgentRotation | "old" | null = null;
+  if (info) {
+    try {
+      rotation = await agentFor(server).get("GET /v2/server/credentials", { fresh: true });
+    } catch (err) {
+      if (isTooOld(err)) rotation = "old";
+    }
+  }
+  const clientEnd = certificateEnd(server.clientCert);
+  const ends = [
+    ["Server certificate", info?.certificates?.server_not_after],
+    ["Certificate authority", info?.certificates?.ca_not_after],
+    ["Dashboard certificate", clientEnd === undefined ? undefined : new Date(clientEnd).toISOString()],
+  ] as const;
+  let unavailable: string | null = null;
+  if (server.unreadable) unavailable = "The stored credentials cannot be read with this master key: remove the server and add it again.";
+  else if (server.deploySecret === null) unavailable = "The dashboard has no deploy secret for this server, and only a request signed with it can rotate: add it first.";
+  else if (rotation === "old") unavailable = "Update the agent on this server to rotate its credentials from here.";
+  else if (rotation === null) unavailable = "The server does not answer: credentials are rotated while it does.";
+  return {
+    serverId: server.id,
+    name: server.name,
+    direct: server.transport === "direct",
+    unavailable,
+    unfinished: pendingRotation(server.id) !== null,
+    rotatedAt: rotation === null || rotation === "old" ? undefined : (rotation.rotated_at ?? null),
+    certificates: ends.flatMap(([label, expires]) => (expires === undefined ? [] : [{ label, expires }])),
+  };
 }
 
 /** How the dashboard reaches the server (address and certificates, or the connection it keeps open), its agent, the domain its projects get, and removing it. */
@@ -25,20 +62,25 @@ export default async function SettingsPage({ params }: { params: Promise<{ id: s
   const carried = bundledAgentVersion();
   const link = machine ? "machine" : relay ? "server" : "direct";
 
+  const credentials = <CredentialsCard {...await credentialsProps(server, snapshot.info)} />;
+
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="grid min-w-0 gap-6">
         {machine ? (
-          <Card>
-            <CardHeader
-              title="A computer that connects to Keelson"
-              description={
-                <>
-                  This machine opened the connection itself and keeps it open, so it has no address, certificates, public IP or services domain here. It does not serve traffic. To update its agent, download the new one on the machine and run <span className="font-mono text-fg">keelson-agent connect</span> again; there is nothing to install over SSH.
-                </>
-              }
-            />
-          </Card>
+          <>
+            <Card>
+              <CardHeader
+                title="A computer that connects to Keelson"
+                description={
+                  <>
+                    This machine opened the connection itself and keeps it open, so it has no address, certificates, public IP or services domain here. It does not serve traffic. To update its agent, download the new one on the machine and run <span className="font-mono text-fg">keelson-agent connect</span> again; there is nothing to install over SSH.
+                  </>
+                }
+              />
+            </Card>
+            {credentials}
+          </>
         ) : (
           <>
             <AgentCard serverId={id} running={running} carried={carried} state={agentUpdate(running ?? "", carried)} relay={relay} />
@@ -47,7 +89,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ id: s
                 <Card>
                   <CardHeader
                     title="Connects to Keelson"
-                    description="This server opened the connection itself and keeps it open, so it has no URL, certificates or token to manage here. It runs what you deploy to it and receives images built on other servers."
+                    description="This server opened the connection itself and keeps it open, so it has no URL or certificates to enter here. It runs what you deploy to it and receives images built on other servers."
                   />
                 </Card>
                 <PublicAddressCard serverId={id} current={server.publicIp} />
@@ -59,6 +101,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ id: s
               />
             )}
             <ServicesDomainCard serverId={id} current={server.servicesDomain} />
+            {credentials}
           </>
         )}
       </div>

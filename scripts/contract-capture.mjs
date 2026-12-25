@@ -176,6 +176,7 @@ const reads = [
   ["server-proxy", "/v2/server/proxy"],
   ["server-proxy-status", "/v2/server/proxy/status"],
   ["server-update", "/v2/server/update"],
+  ["server-credentials", "/v2/server/credentials"],
   ["system-health", "/v2/system/health", fixHealth],
   ["system-images", "/v2/system/images"],
   ["system-image-updates", "/v2/system/image-updates"],

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
+	"github.com/0x2u/keelson/agent/internal/credentials"
 	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
 )
@@ -39,6 +40,13 @@ type Server struct {
 	idem      keyedLock
 	// updating is held while a binary is received for the host's updater: one update at a time.
 	updating sync.Mutex
+
+	creds *credentials.Manager
+	// generation ends when a rotation is confirmed, and with it the reads the old credentials opened (a log or event
+	// stream would otherwise go on for as long as its holder likes).
+	genMu      sync.Mutex
+	generation context.Context
+	rotated    context.CancelFunc
 
 	// The engine's disk accounting is slow and serialised on its side: one answer is shared for diskUsageTTL.
 	dfMu   sync.Mutex
@@ -64,7 +72,12 @@ func CheckCredentials(token, deploySecret string) error {
 // New builds the API. It fails when a credential is too short, when the two credentials are the same, when enrolment is
 // asked without mutual TLS, and when the table of endpoints and the handlers do not match.
 func New(d Deps) (*Server, error) {
-	if err := CheckCredentials(d.Token, d.DeploySecret); err != nil {
+	creds := d.Credentials
+	if creds == nil {
+		creds = credentials.Static(credentials.Set{Token: d.Token, DeploySecret: d.DeploySecret})
+	}
+	cur := creds.Current()
+	if err := CheckCredentials(cur.Token, cur.DeploySecret); err != nil {
 		return nil, err
 	}
 	if d.Enroller != nil && !d.RequireClientCert {
@@ -74,7 +87,8 @@ func New(d Deps) (*Server, error) {
 	if d.Store == nil || d.Config == nil || d.Secrets == nil {
 		return nil, errors.New("the API needs a store, a configuration manager and a secrets store")
 	}
-	s := &Server{d: d, log: d.Logger, now: d.Now, started: d.StartedAt, host: d.Host, hostCheck: d.HostCheck}
+	s := &Server{d: d, creds: creds, log: d.Logger, now: d.Now, started: d.StartedAt, host: d.Host, hostCheck: d.HostCheck}
+	s.generation, s.rotated = context.WithCancel(context.Background())
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -128,6 +142,7 @@ func (s *Server) handlers() map[string]http.HandlerFunc {
 	s.activityRoutes(h)
 	s.artifactRoutes(h)
 	s.updateRoutes(h)
+	s.credentialRoutes(h)
 	return h
 }
 

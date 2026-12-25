@@ -54,6 +54,9 @@ var auditActions = map[string]string{
 	"PUT /v2/server/update":                                    "agent.update",
 	"POST /v2/server/proxy/enable":                             "proxy.enable",
 	"POST /v2/system/cleanup":                                  "system.cleanup",
+	"POST /v2/server/credentials/rotation":                     "credentials.rotate",
+	"POST /v2/server/credentials/rotation/{id}/confirm":        "credentials.confirm",
+	"DELETE /v2/server/credentials/rotation/{id}":              "credentials.abort",
 }
 
 type auditNoteKey struct{}

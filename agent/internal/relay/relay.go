@@ -34,6 +34,7 @@ import (
 	"net/url"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -85,6 +86,11 @@ type Options struct {
 	Dashboard string
 	// Credential is what proves this machine to the dashboard (the one it was given at enrolment).
 	Credential string
+	// Candidates, when not nil, replaces Credential: the credentials to connect with, the preferred one first, asked at
+	// every connection (a rotation adds the new one in front). The dashboard refusing all of them stops the agent.
+	Candidates func() []string
+	// Accepted is told the credential of a connection the dashboard greeted; optional.
+	Accepted func(credential string)
 	// Name is how the machine is called in the dashboard, for the messages.
 	Name string
 	// Handler is the agent's API.
@@ -155,7 +161,8 @@ func (t timing) withDefaults() timing {
 
 type runner struct {
 	base       string
-	credential string
+	candidates func() []string
+	accepted   func(credential string)
 	name       string
 	handler    http.Handler
 	client     *http.Client
@@ -173,8 +180,15 @@ type runner struct {
 // with 20 % of jitter, started over once a connection lasted a minute.
 func Run(ctx context.Context, opt Options) error {
 	r := &runner{
-		base: strings.TrimRight(opt.Dashboard, "/"), credential: opt.Credential, name: opt.Name, handler: opt.Handler,
+		base: strings.TrimRight(opt.Dashboard, "/"), candidates: opt.Candidates, accepted: opt.Accepted, name: opt.Name, handler: opt.Handler,
 		client: opt.Client, logf: opt.Logf, onUp: opt.OnUp, onDown: opt.OnDown, t: opt.timing.withDefaults(),
+	}
+	if r.candidates == nil {
+		only := []string{opt.Credential}
+		r.candidates = func() []string { return only }
+	}
+	if r.accepted == nil {
+		r.accepted = func(string) {}
 	}
 	if r.client == nil {
 		transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -190,14 +204,20 @@ func Run(ctx context.Context, opt Options) error {
 	backoff := r.t.minBackoff
 	for {
 		started := r.t.now()
-		hello, err := r.session(ctx)
+		creds := r.candidates()
+		hello, err := r.connect(ctx, creds)
 		if ctx.Err() != nil {
 			return nil
+		}
+		changed := !slices.Equal(creds, r.candidates())
+		if errors.Is(err, ErrRevoked) && changed {
+			continue // the credentials were replaced while these were being refused
 		}
 		if errors.Is(err, ErrReplaced) || errors.Is(err, ErrRevoked) {
 			return err
 		}
-		if r.t.now().Sub(started) >= r.t.stableAfter {
+		// A connection closed because of a rotation is made again at once: the dashboard waits for the new credential.
+		if changed || r.t.now().Sub(started) >= r.t.stableAfter {
 			backoff = r.t.minBackoff
 		}
 		wait := time.Duration(float64(backoff) * r.t.jitter())
@@ -260,14 +280,26 @@ type message struct {
 type session struct {
 	*runner
 	ctx context.Context
+	// credential is the one this connection was made with: the bodies and the answers of its requests use it.
+	credential string
 
 	mu      sync.Mutex
 	cancels map[string]context.CancelCauseFunc
 }
 
+// connect serves one connection, made with the first of the credentials the dashboard takes.
+func (r *runner) connect(ctx context.Context, creds []string) (hello bool, err error) {
+	for _, c := range creds {
+		if hello, err = r.session(ctx, c); !errors.Is(err, ErrRevoked) {
+			break
+		}
+	}
+	return hello, err
+}
+
 // session connects and serves one connection. hello reports whether the dashboard greeted us, which is what makes a
 // later end a disconnection rather than a failure to connect.
-func (r *runner) session(ctx context.Context) (hello bool, err error) {
+func (r *runner) session(ctx context.Context, credential string) (hello bool, err error) {
 	connCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var idled atomic.Bool
@@ -285,7 +317,7 @@ func (r *runner) session(ctx context.Context) (hello bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	req.Header.Set("Authorization", "Bearer "+r.credential)
+	req.Header.Set("Authorization", "Bearer "+credential)
 	req.Header.Set("Accept", "application/x-ndjson")
 	req.Header.Set("X-Relay-Features", features)
 	resp, err := r.client.Do(req)
@@ -300,7 +332,7 @@ func (r *runner) session(ctx context.Context) (hello bool, err error) {
 		return false, fmt.Errorf("the dashboard answered %s", resp.Status)
 	}
 
-	s := &session{runner: r, ctx: connCtx, cancels: map[string]context.CancelCauseFunc{}}
+	s := &session{runner: r, ctx: connCtx, credential: credential, cancels: map[string]context.CancelCauseFunc{}}
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
 	for sc.Scan() {
@@ -312,6 +344,7 @@ func (r *runner) session(ctx context.Context) (hello bool, err error) {
 		switch m.Type {
 		case "hello":
 			hello = true
+			r.accepted(credential)
 			r.logf("connected to %s as %s", r.base, r.name)
 			if r.onUp != nil {
 				r.onUp()
@@ -465,12 +498,12 @@ func (s *session) newRequest(ctx context.Context, m message) (*http.Request, err
 }
 
 // postChunk sends one chunk of an answer and returns when the dashboard took it: that is the backpressure.
-func (r *runner) postChunk(ctx context.Context, id string, c chunk) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.base+"/api/relay/response/"+id, bytes.NewReader(c.body))
+func (s *session) postChunk(ctx context.Context, id string, c chunk) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.base+"/api/relay/response/"+id, bytes.NewReader(c.body))
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+r.credential)
+	req.Header.Set("Authorization", "Bearer "+s.credential)
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("X-Relay-Seq", strconv.Itoa(c.seq))
 	if c.seq == 0 {
@@ -481,7 +514,7 @@ func (r *runner) postChunk(ctx context.Context, id string, c chunk) error {
 	if c.end {
 		req.Header.Set("X-Relay-End", "1")
 	}
-	resp, err := r.client.Do(req)
+	resp, err := s.client.Do(req)
 	if err != nil {
 		return err
 	}

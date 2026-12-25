@@ -288,6 +288,13 @@ export type CapabilityState =
   | 'I'
   | 'R';
 
+/** CertificateExpiry is when the certificates the agent serves with end. */
+export interface CertificateExpiry {
+  server_not_after?: string;
+  /** CANotAfter is the end of the server's authority: nothing renews it, a new installation does. */
+  ca_not_after?: string;
+}
+
 /** ChannelResult is the outcome of a test notification on one channel. */
 export interface ChannelResult {
   /** Channel is the connection, "<type>/<name>". */
@@ -1498,6 +1505,14 @@ export interface PathRuleView {
   to: string[];
 }
 
+/** PendingRotation is new credentials that work next to the current ones until they are confirmed or they expire. */
+export interface PendingRotation {
+  id: string;
+  expires_at: string;
+  /** ClientCertPEM is the certificate the agent made of the key the rotation sent. It is not secret: the key never left the dashboard. */
+  client_cert_pem?: string;
+}
+
 /** Port is a port of a container. */
 export interface Port {
   ip?: string;
@@ -2004,6 +2019,19 @@ export interface RotatePasswordResult {
   stale: Ref[];
 }
 
+/** RotationRequest is the body of POST /v2/server/credentials/rotation: the new credentials, which the dashboard made and already keeps. Sending the same one again is answered the same way. */
+export interface RotationRequest {
+  /** ID names the rotation: 16 to 64 hex digits, never used before. */
+  id: string;
+  /** Token and DeploySecret are 32 to 256 characters of base64url, different from each other and from the current ones. */
+  token: string;
+  deploy_secret: string;
+  /** RelayCredential replaces the relay credential of an agent that connects out. */
+  relay_credential?: string;
+  /** ClientPublicKeyPEM asks for a new client certificate of this key (ECDSA P-256), for an agent reached over mutual TLS. */
+  client_public_key_pem?: string;
+}
+
 /** RouteKind is what a route of the proxy serves. */
 export type RouteKind =
   /** RouteService proxies to a container service. */
@@ -2090,6 +2118,19 @@ export interface SecretsResult {
   stale: Ref[];
 }
 
+/** ServerCredentials is GET /v2/server/credentials, and the answer of every step of a rotation: what a dashboard needs to know to rotate, or to finish one. It never carries a secret. */
+export interface ServerCredentials {
+  /** ClientCertificate is true when a rotation can replace the client certificate: the agent is reached directly, over mutual TLS. */
+  client_certificate: boolean;
+  /** RelayCredential is true when the agent connects out to a dashboard: a rotation can replace its relay credential. */
+  relay_credential: boolean;
+  /** RotationID and RotatedAt are of the last confirmed rotation. */
+  rotation_id?: string;
+  rotated_at?: string;
+  /** Pending is the rotation that waits for its confirmation. */
+  pending?: PendingRotation;
+}
+
 /** ServerEvent is one frame of GET /v2/events. Seq orders the stream and is the SSE id: a client resumes with Last-Event-ID. */
 export interface ServerEvent extends Ref {
   seq: number;
@@ -2119,6 +2160,8 @@ export interface ServerInfo {
   labels: Record<string, string>;
   /** LastEventSeq is the sequence number of the newest event of the stream: a client that read its snapshots now resumes from it. */
   last_event_seq: number;
+  /** Certificates is when the agent's TLS certificates end; absent for an agent that serves none (it connects out). */
+  certificates?: CertificateExpiry;
 }
 
 /** ServiceKind is the kind of a service. */

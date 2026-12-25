@@ -17,7 +17,8 @@
     "test:contract": "vitest run tests/contract",
     "hash-password": "node scripts/hash-password.ts",
     "agent-bin": "sh ../scripts/build-agent.sh \"\" ./agent-bin",
-    "generate-key": "node scripts/generate-key.ts"
+    "generate-key": "node scripts/generate-key.ts",
+    "revoke-access": "node scripts/revoke-access.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

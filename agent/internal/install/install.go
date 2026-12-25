@@ -227,6 +227,11 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 		return Bundle{}, err
 	}
 
+	// A rotation the files do not show yet must not be lost to the bundle printed below.
+	if err := syncCredentials(sys, p, o.Log); err != nil {
+		return Bundle{}, fmt.Errorf("bring the credential files up to date: %w", err)
+	}
+
 	o.Log("generating secrets")
 	token, err := keepOrCreateSecret(sys, p.Token())
 	if err != nil {
@@ -260,6 +265,7 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 	prevUnit, unitErr := os.ReadFile(p.Unit())
 	hadUnit := unitErr == nil
 	hadUpdater := fileExists(p.UpdatePathUnit())
+	hadHostUnits := fileExists(p.HostPathUnit())
 	prevBinary := p.Binary() + ".prev"
 	hadBinary := fileExists(p.Binary()) && copyBinary(p.Binary(), prevBinary) == nil
 	dbBefore := snapshotsOf(p)
@@ -271,6 +277,9 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 		return Bundle{}, err
 	}
 	if err := ensureUpdater(sys, p); err != nil {
+		return Bundle{}, err
+	}
+	if err := ensureHostUnits(sys, p); err != nil {
 		return Bundle{}, err
 	}
 
@@ -319,6 +328,7 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 			}
 			restoreDatabase(sys, p, dbBefore, o.Log)
 			dropUpdater(sys, p, hadUpdater)
+			dropHostUnits(sys, p, hadHostUnits)
 			_ = sys.Systemctl("daemon-reload")
 			_ = sys.Systemctl("restart", unitName)
 			return Bundle{}, rolledBack{fmt.Errorf("the agent did not come up: %w (the previous version was restored; see: journalctl -u keelson-agent)", err)}
@@ -328,6 +338,9 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 	_ = os.Remove(prevBinary)
 	if enableUpdater(sys, o.Log) != nil {
 		notes = append(notes, "the updater ("+selfupdate.PathUnit+") could not be started: the agent cannot update itself from the dashboard until it runs")
+	}
+	if enableHostUnits(sys, o.Log) != nil {
+		notes = append(notes, hostPath+" and "+hostTimer+" could not be started: the server certificate is not renewed and /etc/keelson is not updated after a rotation until they run")
 	}
 
 	b := Bundle{

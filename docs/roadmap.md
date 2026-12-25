@@ -88,7 +88,7 @@ Gaps today: no search across the logs of a service, nor by level; no disk trend.
 
 ## 2. Security audits
 
-Gaps today: the audit trail stays on the server; images are scanned only once they run; no scanning of certificates; no revoke-all or credential rotation.
+Gaps today: the audit trail stays on the server; no scanning of certificates as a visitor sees them.
 
 | Item | Detail |
 |---|---|
@@ -99,7 +99,8 @@ Gaps today: the audit trail stays on the server; images are scanned only once th
 | TLS and exposure | Certificate expiry and chain as a visitor sees it, security headers per route, open ports compared to what the file declares |
 | Findings | *Shipped*: a vulnerability is accepted with a reason and an end date, and an item of *Needs attention* is put aside until it changes or for a time. Still to do: one page of findings with first seen and owner; new findings raise a notification; export as JSON and SARIF |
 | Supply chain | Verify image signatures (cosign) and digests; pin by digest |
-| Audit trail | Ship it (syslog, S3, webhook), hash-chain it so a gap is detectable; a command to revoke all tokens and sessions and rotate agent credentials, and renewal of the agent's CA and client certificates |
+| Audit trail | Ship it (syslog, S3, webhook), hash-chain it so a gap is detectable |
+| Credentials | *Shipped*: revoke every session and token at once, rotate a server's credentials from the dashboard, the agent renews its server certificate. Still to do: renewal of the agent's certificate authority |
 
 ## 3. Updates
 

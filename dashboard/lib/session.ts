@@ -2,7 +2,7 @@ import "server-only";
 import { clientIpConfig, clientIpFrom } from "@/lib/client-ip";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { audit, createPendingLogin, createSessionRecord, endPendingLogin, liveSession, pendingLoginOpen, revokeSession, type LoginMethod, type SessionRecord } from "@/lib/auth/store";
+import { audit, createPendingLogin, createSessionRecord, endPendingLogin, liveSession, pendingLoginOpen, revokeSession, sessionStands, type LoginMethod, type SessionRecord } from "@/lib/auth/store";
 import { recoveryStepOf } from "@/lib/auth/setup";
 import { requireSecondFactor, secureCookies } from "@/lib/env";
 import {
@@ -67,6 +67,27 @@ function isSetupOnly(session: SessionRecord): boolean {
 export async function hasSession(): Promise<boolean> {
   const session = await currentSession();
   return session !== null && !isSetupOnly(session);
+}
+
+/** How often an open stream asks whether its session still stands. */
+const STREAM_RECHECK_MS = 5000;
+
+/**
+ * For a stream: aborted when the request ends, or once its session is revoked (signed out, "Revoke all access"). The
+ * check made when a stream opens does not hold for as long as the stream does.
+ */
+export async function sessionSignal(request: AbortSignal): Promise<AbortSignal> {
+  const sid = await sessionIdFromToken((await cookies()).get(SESSION_COOKIE)?.value);
+  const revoked = new AbortController();
+  const timer = setInterval(() => {
+    if (!sid || !sessionStands(sid)) {
+      clearInterval(timer);
+      revoked.abort();
+    }
+  }, STREAM_RECHECK_MS);
+  timer.unref();
+  request.addEventListener("abort", () => clearInterval(timer), { once: true });
+  return AbortSignal.any([request, revoked.signal]);
 }
 
 /**

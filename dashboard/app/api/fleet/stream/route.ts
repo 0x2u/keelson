@@ -1,6 +1,6 @@
 import { SSE_KEEP_ALIVE, sseFrame } from "@/lib/fleet-cache-core";
 import { subscribeFleet } from "@/lib/fleet-cache";
-import { hasSession } from "@/lib/session";
+import { hasSession, sessionSignal } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +14,7 @@ const KEEP_ALIVE_MS = 15_000;
 export async function GET(request: Request) {
   if (!(await hasSession())) return Response.json({ error: "unauthorized" }, { status: 401 });
 
+  const signal = await sessionSignal(request.signal);
   const encoder = new TextEncoder();
   let stop = () => {};
   const body = new ReadableStream<Uint8Array>({
@@ -33,9 +34,14 @@ export async function GET(request: Request) {
         stopped = true;
         unsubscribe();
         clearInterval(keepAlive);
-        request.signal.removeEventListener("abort", stop);
+        signal.removeEventListener("abort", end);
       };
-      request.signal.addEventListener("abort", stop);
+      // The session was revoked while the browser is still there: its stream ends.
+      const end = () => {
+        stop();
+        if (!request.signal.aborted) controller.close();
+      };
+      signal.addEventListener("abort", end);
       send(sseFrame("ready", {}));
     },
     cancel() {

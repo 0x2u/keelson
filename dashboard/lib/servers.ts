@@ -1,5 +1,5 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
+import { randomBytes, X509Certificate } from "node:crypto";
 import { db } from "@/lib/db";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { SERVER_NAME_MAX, normalizeUrl } from "@/lib/server-input";
@@ -87,6 +87,16 @@ interface Row {
 
 const COLUMNS =
   "id, name, url, transport, serves, token_enc, deploy_secret_enc, ca_cert, client_cert, client_key_enc, public_ip, services_domain, created_at, updated_at";
+
+/** When a PEM certificate ends, in milliseconds since the epoch; undefined without one, or when it cannot be read. */
+export function certificateEnd(pem: string | null): number | undefined {
+  if (pem === null) return undefined;
+  try {
+    return Date.parse(new X509Certificate(pem).validTo);
+  } catch {
+    return undefined;
+  }
+}
 
 function toSummary(r: Row): ServerSummary {
   return {
@@ -215,10 +225,104 @@ export function createRelayServer(input: RelayServerCreate): { id: string; name:
   }
 }
 
-/** The relay server that presents this credential (by its SHA-256), or null when none does (it was removed). */
+/**
+ * The relay server that presents this credential (by its SHA-256), or null when none does (it was removed). While a
+ * rotation is under way the new credential is one too.
+ */
 export function serverByCredentialHash(hash: string): ServerSummary | null {
-  const row = db().prepare(`SELECT ${COLUMNS} FROM servers WHERE relay_credential_hash = ?`).get(hash) as unknown as Row | undefined;
+  const row = db()
+    .prepare(`SELECT ${COLUMNS} FROM servers WHERE relay_credential_hash = ? OR id = (SELECT server_id FROM server_rotations WHERE relay_credential_hash = ?)`)
+    .get(hash, hash) as unknown as Row | undefined;
   return row ? toSummary(row) : null;
+}
+
+// ---- Rotation of a server's credentials (lib/rotation.ts) ------------------------------------------------------------
+
+/** The new credentials of a rotation that is not over. */
+export interface PendingCredentials {
+  id: string;
+  createdAt: number;
+  token: string;
+  deploySecret: string;
+  /** The key of the new client certificate; null when the certificate is not replaced. */
+  clientKey: string | null;
+  /** The certificate the agent made of that key, once it was received. */
+  clientCert: string | null;
+  /** SHA-256 of the new relay credential; null for a server reached directly. */
+  relayCredentialHash: string | null;
+}
+
+interface RotationRow {
+  rotation_id: string;
+  created_at: number;
+  token_enc: string;
+  deploy_secret_enc: string;
+  client_key_enc: string | null;
+  client_cert: string | null;
+  relay_credential_hash: string | null;
+}
+
+/** Records the new credentials before the agent hears of them. One rotation per server: throws when another is there. */
+export function beginRotation(serverId: string, r: Omit<PendingCredentials, "createdAt" | "clientCert">): void {
+  db()
+    .prepare(
+      `INSERT INTO server_rotations (server_id, rotation_id, created_at, token_enc, deploy_secret_enc, client_key_enc, relay_credential_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(serverId, r.id, Date.now(), encrypt(r.token), encrypt(r.deploySecret), r.clientKey === null ? null : encrypt(r.clientKey), r.relayCredentialHash);
+}
+
+/** The server's unfinished rotation; null when there is none, or when it cannot be decrypted (the server's row cannot either). */
+export function pendingRotation(serverId: string): PendingCredentials | null {
+  const row = db().prepare("SELECT * FROM server_rotations WHERE server_id = ?").get(serverId) as unknown as RotationRow | undefined;
+  if (!row) return null;
+  try {
+    return {
+      id: row.rotation_id,
+      createdAt: row.created_at,
+      token: decrypt(row.token_enc),
+      deploySecret: decrypt(row.deploy_secret_enc),
+      clientKey: row.client_key_enc === null ? null : decrypt(row.client_key_enc),
+      clientCert: row.client_cert,
+      relayCredentialHash: row.relay_credential_hash,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function serversWithPendingRotation(): string[] {
+  return (db().prepare("SELECT server_id FROM server_rotations ORDER BY created_at").all() as { server_id: string }[]).map((r) => r.server_id);
+}
+
+export function setRotationCertificate(serverId: string, rotationId: string, clientCert: string): void {
+  db().prepare("UPDATE server_rotations SET client_cert = ? WHERE server_id = ? AND rotation_id = ?").run(clientCert, serverId, rotationId);
+}
+
+export function dropRotation(serverId: string, rotationId: string): void {
+  db().prepare("DELETE FROM server_rotations WHERE server_id = ? AND rotation_id = ?").run(serverId, rotationId);
+}
+
+/** The new credentials become the server's and the old ones are gone, in one transaction. False when the rotation is not there. */
+export function commitRotation(serverId: string, rotationId: string): boolean {
+  const connection = db();
+  connection.exec("BEGIN IMMEDIATE");
+  try {
+    const moved = connection
+      .prepare(
+        `UPDATE servers SET token_enc = r.token_enc, deploy_secret_enc = r.deploy_secret_enc,
+           client_key_enc = COALESCE(r.client_key_enc, servers.client_key_enc), client_cert = COALESCE(r.client_cert, servers.client_cert),
+           relay_credential_hash = COALESCE(r.relay_credential_hash, servers.relay_credential_hash), updated_at = ?
+         FROM server_rotations r WHERE servers.id = ? AND r.server_id = servers.id AND r.rotation_id = ?`,
+      )
+      .run(Date.now(), serverId, rotationId);
+    connection.prepare("DELETE FROM server_rotations WHERE server_id = ? AND rotation_id = ?").run(serverId, rotationId);
+    connection.exec("COMMIT");
+    return Number(moved.changes) > 0;
+  } catch (err) {
+    connection.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 export function updateServer(id: string, input: ServerUpdate): boolean {
@@ -257,6 +361,10 @@ export function updateServer(id: string, input: ServerUpdate): boolean {
   } catch (err) {
     if (isUniqueViolation(err)) throw new DuplicateServerError();
     throw err;
+  }
+  // Credentials typed by hand replace whatever a rotation was bringing.
+  if (orNull(input.token) !== null || orNull(input.deploySecret) !== null || input.removeDeploySecret || newKey !== null) {
+    db().prepare("DELETE FROM server_rotations WHERE server_id = ?").run(id);
   }
   return true;
 }

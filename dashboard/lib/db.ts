@@ -305,6 +305,22 @@ const migrations: string[] = [
     until    INTEGER
   );
   `,
+  `
+  -- The new credentials of a server whose rotation is not over (lib/rotation.ts): written before the agent is asked to take
+  -- them, so that no crash can leave the agent accepting something this dashboard does not hold. The server's own row keeps
+  -- the old ones until the agent confirmed. The secrets are encrypted like the server's; of a relay credential only the
+  -- SHA-256, as for the current one.
+  CREATE TABLE server_rotations (
+    server_id             TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+    rotation_id           TEXT NOT NULL,
+    created_at            INTEGER NOT NULL,
+    token_enc             TEXT NOT NULL,
+    deploy_secret_enc     TEXT NOT NULL,
+    client_key_enc        TEXT,
+    client_cert           TEXT,
+    relay_credential_hash TEXT UNIQUE
+  );
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */

@@ -4,7 +4,7 @@ import type { FleetChange } from "@/lib/fleet-cache-core";
 let signedIn = true;
 let listener: ((change: FleetChange) => void) | undefined;
 let unsubscribed = 0;
-vi.mock("@/lib/session", () => ({ hasSession: async () => signedIn }));
+vi.mock("@/lib/session", () => ({ hasSession: async () => signedIn, sessionSignal: async (signal: AbortSignal) => signal }));
 vi.mock("@/lib/fleet-cache", () => ({
   subscribeFleet: (l: (change: FleetChange) => void) => {
     listener = l;

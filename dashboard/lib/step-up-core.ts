@@ -152,6 +152,16 @@ export function agentSelfUpdate(server: string, version: string): StepUp {
   return need(`Updating the agent of "${server}" to ${version} replaces the program that deploys to it and restarts it.`);
 }
 
+/** New credentials for a server: the old ones stop working, for whatever else of the operator's used them too. */
+export function rotateCredentials(server: string): StepUp {
+  return need(`Rotating the credentials of "${server}" replaces what this dashboard and your scripts use to reach it.`);
+}
+
+/** "Revoke all access": every other session and every API token stops. */
+export function revokeEverything(): StepUp {
+  return need("Revoking all access signs every other session out and stops every API token.");
+}
+
 /** Moving the dashboard to another address: the name every browser, agent and webhook reaches it by changes, and the old one stops working. */
 export function changeAddress(domain: string): StepUp {
   return need(`Moving the dashboard to ${domain} changes the address every browser, server and webhook reaches it by, and the old address stops working.`);

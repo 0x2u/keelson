@@ -71,6 +71,9 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.LastEventSeq = seq
+	if s.d.Certificates != nil {
+		out.Certificates = s.d.Certificates()
+	}
 	writeJSON(w, r, http.StatusOK, out)
 }
 

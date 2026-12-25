@@ -47,7 +47,7 @@ What `install` does, and the only thing the dashboard asks a server to do over S
 |---|---|
 | Account | A system user `keelson`, no login, member of the `docker` group. **Docker group membership is root-equivalent on the host**, so treat the agent as root. |
 | Files | `/usr/local/bin/keelson-agent`; `/etc/keelson` (`root:keelson 0750`) with `token` and `deploy-secret` (mode `0640`, group `keelson`) and `install.json` (what `--upgrade` remembers); `/etc/keelson/config/server.yaml` and `/etc/keelson/config/projects.d/` (owned by `keelson`: the agent rewrites them when you edit configuration through the API; a starter `server.yaml` is written only when none exists); `/etc/keelson/tls`; `/etc/keelson/enroll` (pending one-time enrolment codes, `root:keelson 0770`); `/var/lib/keelson` (`0700`, the database and secrets). |
-| Certificates | A certificate authority **per server** (ECDSA P-256, 10 years), a server certificate for the `--host` names (5 years) and a client certificate for the dashboard (5 years). The CA key stays in `/etc/keelson/tls/ca.key`, readable by root only, so the agent, which faces the network, never holds it. The agent requires a client certificate signed by that CA (TLS 1.3). |
+| Certificates | A certificate authority **per server** (ECDSA P-256, 10 years), a server certificate for the `--host` names (5 years, [renewed by the server itself](#certificate-renewal)) and a client certificate for the dashboard (5 years, replaced by a [rotation](#rotating-a-servers-credentials)). The CA key stays in `/etc/keelson/tls/ca.key`, readable by root only, so the agent, which faces the network, never holds it. The agent requires a client certificate signed by that CA (TLS 1.3). |
 | Service | `keelson-agent.service` runs `keelson-agent run --listen ... --token-file --deploy-secret-file --config-dir /etc/keelson/config --data-dir /var/lib/keelson --tls-cert --tls-key --tls-client-ca --enroll-dir`. `Restart=always`, `TimeoutStopSec=180`, `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `ProtectHome=read-only`, writes allowed only to the config, enrolment-code and data directories. |
 
 It prints the **connection bundle** as JSON on standard output (progress goes to standard error): `version`, `name`, `url`, `token`, `deploy_secret`, `ca_cert`, `client_cert`, `client_key`, `agent_version`, any `notes` (a closed firewall, say) and, on a fresh install, an `enrolment` string with `enrolment_expires`, which is also printed on standard error. The client key exists only in that output. Keep it as secret as the token, and delete the file once the dashboard has it.
@@ -56,7 +56,7 @@ Re-running `install` upgrades the agent: the binary and unit are replaced and th
 
 A server that already connects out refuses a direct install, and the other way round: uninstall first.
 
-Limits: certificates expire after 5 years and are not renewed automatically (re-running `install` reissues the server certificate when it is within 60 days of expiry and issues a new client certificate). Only Linux with systemd is supported.
+Limits: nothing renews the certificate authority, which lasts 10 years; before it ends, install the agent again from nothing. Only Linux with systemd is supported.
 
 ### Enrolling the dashboard with a one-time code
 
@@ -86,6 +86,34 @@ Every redeemed code, and every refused code that was once valid, is a line in th
 The CA key is `root:root 0600` and the agent runs as the unprivileged `keelson` account, so the agent **cannot sign** certificates at run time, and enrolment does not change that. `enroll-code` runs as root. When it creates the code it signs the dashboard's client certificate (the same call `install` makes: CN `keelson-dashboard`, client authentication only, 5 years) and leaves the certificate and key in `/etc/keelson/enroll/<SHA-256 of the code>.json` (owner `root`, group `keelson`, mode `0640`). The agent only reads that file and deletes it: when the code is redeemed, when it is tried after its expiry, and in a sweep every minute (and at start). The directory is `root:keelson 0770` and writable in the unit's `ReadWritePaths`, because deleting a file needs write access to its directory.
 
 The trade-off: for up to the code's lifetime, an unredeemed client key sits on disk, readable by root and the `keelson` account. That account already holds the token and the deploy secret and is root-equivalent through the Docker group. The alternative, where the agent signs when the code is redeemed, would need the CA key readable by the agent. Keep `--ttl` short. A redemption inserts the code's hash in the agent's database **before** anything is read or returned, and the primary key lets exactly one of any number of concurrent redemptions through, so a file that could not be deleted still cannot be redeemed twice.
+
+## Rotating a server's credentials
+
+A server and the dashboard know each other by a read token and a deploy secret, plus a client certificate for a directly reached server or a connection credential for one that connects out. *Rotate credentials* on the server's *Settings* tab replaces them all, without a login on the server.
+
+It works in two steps, so that no crash, timeout or lost answer can lock either side out:
+
+1. The dashboard makes the new values and stores them next to the old ones, then gives them to the agent in a request signed with the current deploy secret. The private key of the new client certificate never leaves the dashboard: the agent signs the public key. The agent accepts both sets.
+2. The dashboard proves the new ones with a real call (a server that connects out reconnects with its new credential first) and confirms with a request signed by the new secret. The agent then refuses the old ones and ends the streams they had opened.
+
+A rotation that is interrupted is finished or undone: the dashboard retries every few minutes (*Finish rotation* does it at once), and it only forgets the new values after proving that the old ones still work. A rotation the agent hears nothing more about expires after 30 minutes. Both sides write it to their audit logs.
+
+What else used the old values needs the new ones: a CI job or the [GitHub Action](../github-action.md) that calls the server (the token and deploy secret are in `/etc/keelson/token` and `/etc/keelson/deploy-secret`, updated a few seconds after the rotation; a new client certificate comes with `sudo keelson-agent install --upgrade`, in the bundle it prints), and a second dashboard (add the server again). A client certificate of an earlier installation or enrolment is refused from then on; one made afterwards works. A copy of the dashboard's database taken before a rotation holds values that no longer work.
+
+The files under `/etc/keelson` belong to root, and the agent does not run as root: `keelson-agent-host.path` runs `keelson-agent sync-host` when a rotation changes `<data-dir>/credentials.json`. The agent itself reads the new values from that file at once.
+
+A server with an agent from before this cannot rotate: update it first.
+
+| Request | Auth | What it does |
+|---|---|---|
+| `GET /v2/server/credentials` | read | `{client_certificate, relay_credential, rotation_id, rotated_at, pending}`: what a rotation can replace on this server, the last one confirmed, and the one waiting (`{id, expires_at, client_cert_pem}`). Never a secret. |
+| `POST /v2/server/credentials/rotation` | signed | `{id, token, deploy_secret, relay_credential, client_public_key_pem}`: take these next to the current ones for 30 minutes. `id` is 16 to 64 hex characters; the secrets 32 to 256 characters of `A-Z a-z 0-9 _ -`, never used before; `relay_credential` only for a server that connects out, `client_public_key_pem` (ECDSA P-256) only with mutual TLS. |
+| `POST /v2/server/credentials/rotation/{id}/confirm` | signed | The new values become the only ones. `409` unless the request is signed with the new deploy secret, presents the new client certificate, and the new connection credential was used, where there are any. |
+| `DELETE /v2/server/credentials/rotation/{id}` | signed | Drop a rotation that waits. |
+
+## Certificate renewal
+
+`keelson-agent-host.timer` runs `keelson-agent sync-host` daily. When the server certificate ends within 90 days it is issued again by the server's authority, for the same names and key, and the running agent takes it up without a restart. It is on by default; `systemctl disable --now keelson-agent-host.timer` turns it off. It needs the CA key in `/etc/keelson/tls/ca.key`: with the key kept elsewhere, renew by hand. The dashboard shows the end of each certificate on the server's *Settings* tab and lists a server in *Needs attention* when one ends within 60 days. Servers installed before this get the units with their next agent update.
 
 ## Removing the agent
 

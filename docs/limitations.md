@@ -56,7 +56,8 @@ Not tested on real servers:
 ## Certificates and DNS
 
 - A Let's Encrypt certificate was issued once, on one server (HTTP-01 behind Cloudflare). Renewal, including after a reboot, and the dashboard installer's own ACME setup have not been checked. Other runs used Caddy's internal CA.
-- The certificate watch reads what the proxy serves on `127.0.0.1:443`. A name served elsewhere, a proxy on another port, or TLS terminated by a CDN in front is not watched; the agent has no view of the certificate a visitor is given. The agent's CA and client certificates last 5 years and are not renewed automatically.
+- The certificate watch reads what the proxy serves on `127.0.0.1:443`. A name served elsewhere, a proxy on another port, or TLS terminated by a CDN in front is not watched; the agent has no view of the certificate a visitor is given.
+- The agent renews its server certificate by itself and the dashboard's client certificate is replaced by rotating the server's credentials; the certificate authority (10 years) is never renewed. The renewal and the rotation have been run against a real agent process, not under systemd on a real server.
 - Cloudflare behaviour (account-scoped tokens, rate limits, propagation, IPv6) comes from Cloudflare's documentation, not from tests.
 
 ## GitHub
@@ -111,7 +112,8 @@ Not tested on real servers:
 
 ## Security and API
 
-- The audit trail is not shipped off the server. There is no command to revoke everything or to rotate credentials.
+- The audit trail is not shipped off the server.
+- Rotating a server's credentials does not replace its certificate authority, the dashboard's master key or the secrets of connections, and CI jobs or a second dashboard need the new values by hand ([Suspected leak](./reference/security.md#suspected-leak) lists what is left to do).
 - The [image scan](./reference/security.md#image-scanning) covers the packages of the distribution and those of most languages, not Java archives (`.jar`), and so does the [gate](./reference/security.md#refusing-vulnerable-images). The gate judges when a deployment is made: a vulnerability published later does not stop an image that serves. A finding is accepted per service in a project's file, so an image of a container that is no service cannot be acknowledged. A finding sends no notification of its own: alert on `keelson_image_vulnerabilities` for that.
 - A route's [password protection](./reference/proxy.md#password-protection) is HTTP basic authentication: one shared list per route, no session, no logout, no second factor. It needs Caddy 2.8 or later.
 - API tokens have three scopes: `read`, `deploy` and `config`. A `deploy` token can deploy any service on its servers, with no per-service limit, and a `config` token can also edit configuration and write secrets.
