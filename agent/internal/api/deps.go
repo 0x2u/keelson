@@ -230,4 +230,5 @@ type Postgres interface {
 type Notifier interface {
 	Events(limit int) []notify.Record
 	Test(ctx context.Context) ([]notify.ChannelResult, error)
+	Tell(e notify.Event) []string
 }

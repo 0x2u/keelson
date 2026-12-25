@@ -2338,6 +2338,25 @@ export interface ServerInfo {
   certificates?: CertificateExpiry;
 }
 
+/** ServerReport is the body of POST /v2/notifications/server: another server stopped answering the dashboard, or answers again. The agent sends it on its own channels as server.unreachable or server.recovered. */
+export interface ServerReport {
+  /** Server is the name of that server. */
+  server: string;
+  state: ServerReportState;
+  /** Since is when it stopped answering. */
+  since: string;
+}
+
+/** ServerReportResult is the answer: the channels ("telegram/ops") the message goes to. None when this server's notifications leave the event out or have no channel: the caller asks another server. */
+export interface ServerReportResult {
+  channels: string[];
+}
+
+/** ServerReportState is what the dashboard sees of a server. */
+export type ServerReportState =
+  | 'unreachable'
+  | 'recovered';
+
 /** ServerRestore is what a backup of a server holds and what restoring it changes, or changed. */
 export interface ServerRestore {
   server: string;

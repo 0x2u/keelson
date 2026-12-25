@@ -272,7 +272,7 @@ var defaultEvents = []string{
 	"deployment.failed", "deployment.rolled_back", "deployment.rollback_failed", "deployment.pending_approval",
 	"service.down", "service.recovered", "job.failed", "job.recovered",
 	"certificate.expiring", "certificate.renewed", "proxy.drifted", "traffic.errors", "traffic.recovered",
-	"image.outdated", "disk.filling",
+	"image.outdated", "disk.filling", "server.unreachable", "server.recovered",
 }
 
 // DefaultEvents lists the events sent when none is chosen.

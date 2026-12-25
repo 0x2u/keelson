@@ -102,7 +102,7 @@ Not tested on real servers:
 ## Alerts and monitoring
 
 - An event raised while the agent is not running is never raised at all, and one still queued when the agent is killed is lost. What reached the history unsent (`failed`, `dropped`, `no_channel`) is sent again when channels come back, within 24 hours and three attempts. The agent cannot report its own death: use the heartbeat.
-- `dashboard.unreachable` is raised by an agent that connects out and loses the link for three minutes. It says nothing about an agent on a listener, or about a server that is gone altogether: the heartbeat, or `up == 0` on a Prometheus scraping `/metrics`, is what covers those.
+- `dashboard.unreachable` is raised by an agent that connects out and loses the link for three minutes. It says nothing about an agent on a listener, and an agent that is gone cannot raise anything: with two servers or more another one tells ([`server.unreachable`](./reference/notifications.md#a-server-that-is-gone)), as long as the dashboard runs; with one, the heartbeat or `up == 0` on a Prometheus scraping `/metrics` does.
 - `proxy.drifted` says that the proxy no longer served what the agent had applied and was put right. It does not say what changed it, and a drift that lasts is reported once an hour.
 - The Telegram and Slack APIs and SMTP relays have only been exercised against fakes. The secret half of a channel must be written on each agent before it can send.
 - A [status page](./dashboard.md#status-pages) is as available as the dashboard that serves it, covers container services only, and says about an incident only what its one message says: there is no list of updates, and nobody can subscribe to it.

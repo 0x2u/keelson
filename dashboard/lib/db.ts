@@ -332,6 +332,14 @@ const migrations: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
+  `
+  -- The servers that do not answer (lib/server-watch.ts): since when (milliseconds), and the server whose channels were told.
+  CREATE TABLE server_outages (
+    server_id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+    since     INTEGER NOT NULL,
+    told_by   TEXT
+  );
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */

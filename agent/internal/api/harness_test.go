@@ -468,7 +468,15 @@ func (fakePostgres) Status(context.Context) (postgres.Status, error) {
 }
 func (fakePostgres) RotatePassword(context.Context, model.Ref) error { return nil }
 
-type fakeNotifier struct{ records []notify.Record }
+type fakeNotifier struct {
+	records []notify.Record
+	told    []notify.Event
+}
+
+func (f *fakeNotifier) Tell(e notify.Event) []string {
+	f.told = append(f.told, e)
+	return []string{"telegram/ops"}
+}
 
 func (f *fakeNotifier) Events(int) []notify.Record { return f.records }
 func (f *fakeNotifier) Test(context.Context) ([]notify.ChannelResult, error) {

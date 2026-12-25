@@ -306,6 +306,7 @@ See [Proxy](./proxy.md).
 | Route | Auth | Summary |
 |---|---|---|
 | `GET /v2/notifications/history` | read | The notifications raised and how their delivery ended, newest first. |
+| `POST /v2/notifications/server` | signed | Tell this server's channels that another one, `{server, state, since}`, stopped answering (`unreachable`) or answers again (`recovered`). Answers `{channels}`, those the message goes to: none when this server does not send the event. |
 | `POST /v2/notifications/test` | signed | Send a test notification on every channel. |
 | `GET /v2/audit?project=&actor=&since=` | read | The audit log: every write the agent acted on, newest first. |
 | `GET /v2/delivery?project=&service=&env=&days=` | read | Delivery performance ([Delivery](./delivery.md)). |

@@ -27,4 +27,6 @@ const (
 	EventTrafficErrors             = "traffic.errors"
 	EventTrafficRecovered          = "traffic.recovered"
 	EventImageOutdated             = "image.outdated"
+	EventServerUnreachable         = "server.unreachable"
+	EventServerRecovered           = "server.recovered"
 )

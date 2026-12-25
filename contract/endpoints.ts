@@ -705,6 +705,13 @@ export const endpoints = {
     stream: false,
     summary: 'The notifications raised, with how their delivery ended, newest first.',
   },
+  'POST /v2/notifications/server': {
+    method: 'POST',
+    path: '/v2/notifications/server',
+    auth: 'signed',
+    stream: false,
+    summary: 'Tell this server\'s channels that another server stopped answering, or answers again.',
+  },
   'POST /v2/notifications/test': {
     method: 'POST',
     path: '/v2/notifications/test',
@@ -840,6 +847,7 @@ export interface EndpointTypes {
   'GET /v2/server/observed': { query: T.PageQuery; request: undefined; response: T.Page<T.Observed> };
   'POST /v2/server/observed/{container}/adopt': { query: undefined; request: T.AdoptRequest; response: T.AdoptResult };
   'GET /v2/notifications/history': { query: T.PageQuery; request: undefined; response: T.Page<T.NotificationRecord> };
+  'POST /v2/notifications/server': { query: undefined; request: T.ServerReport; response: T.ServerReportResult };
   'POST /v2/notifications/test': { query: undefined; request: undefined; response: T.TestResult };
   'GET /v2/audit': { query: T.AuditQuery; request: undefined; response: T.Page<T.AuditEntry> };
   'GET /v2/delivery': { query: T.DeliveryQuery; request: undefined; response: T.Delivery };

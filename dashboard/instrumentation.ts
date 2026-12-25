@@ -9,6 +9,9 @@ export async function register() {
   // Rotations of a server's credentials that a stop left unfinished.
   const { startRotationWorker } = await import("@/lib/rotation");
   startRotationWorker();
+  // A server that stops answering is told about by another one.
+  const { startServerWatch } = await import("@/lib/server-watch");
+  startServerWatch();
   const { deploymentWarnings } = await import("@/lib/deployment-warnings-core");
   for (const line of deploymentWarnings(process.env)) console.warn(`Keelson: ${line}`);
 }

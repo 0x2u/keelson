@@ -227,6 +227,7 @@ var Endpoints = []Endpoint{
 
 	// ---- notifications, activity
 	list[NotificationRecord, PageQuery]("/notifications/history", "The notifications raised, with how their delivery ended, newest first."),
+	post("/notifications/server", "Tell this server's channels that another server stopped answering, or answers again.", of[ServerReport](), of[ServerReportResult]()),
 	post("/notifications/test", "Send a test notification on every channel.", nil, of[TestResult]()),
 	list[store.AuditEntry, AuditQuery]("/audit", "The audit log: every write the agent acted on, newest first."),
 	get("/delivery", "Delivery performance: frequency, failure ratio, restore and lead times.", of[store.Delivery]()).query(of[DeliveryQuery]()),

@@ -129,6 +129,7 @@ What is about the server itself (disk, memory, engine, the agent, the dashboard 
 | `proxy.drifted` | The proxy no longer served what the agent had applied (it restarted empty, or something edited it) and the agent applied its routes again. At most one message an hour while the drift lasts. | on |
 | `traffic.errors` / `traffic.recovered` | A host answers `traffic_error_percent` or more of its requests over 5 minutes with a 5xx (critical from 50 %) / is back under half of it, or served nothing for 5 minutes. Needs the proxy's access log. | on |
 | `image.outdated` | Images that run here have an update, all in one message. The same image is not told again within a week. Needs [`platform.image_updates`](./servers.md#image-updates). | on |
+| `server.unreachable` / `server.recovered` | **Another** server has not answered the dashboard for three minutes / answers again ([below](#a-server-that-is-gone)). | on |
 | `engine.down` / `engine.recovered` | The Docker engine stopped answering for three probes 15 s apart / answers again. | off |
 | `disk.high` / `disk.recovered` | The filesystem that holds Docker's data or the agent's is more than `disk_percent` full, and back 5 points below. | off |
 | `disk.filling` | The disk that holds the agent's data will be full within 7 days if it keeps filling as it did over the last week. Not raised by one large copy, nor when a regular clean-up gives the room back. Needs two days of measures; it re-arms when the disk has two weeks again. | on |
@@ -143,6 +144,12 @@ Without `events`, the events marked *on* are sent. An event marked *off* is sent
 Every six hours (and two minutes after the agent starts) the agent opens a TLS handshake on `127.0.0.1:443` for each name this server serves, and reads the date on the certificate it is given. That is the certificate a visitor gets, without DNS, Cloudflare or the network in the way. It is not verified, since the watch is about the date. A name the proxy does not answer for (TLS somewhere else, a server with no proxy) raises nothing: a proxy that is down is what `service.down` and `proxy.drifted` are for.
 
 This catches what Caddy's own renewal cannot tell you about: a certificate file you installed yourself (a Cloudflare origin certificate), an ACME renewal that keeps failing, a name whose DNS moved away.
+
+### A server that is gone
+
+A machine that is down cannot say so. The dashboard looks at every server once a minute, and when one has been silent for three minutes while another answers, it asks that other one to tell its channels: *helios: The server does not answer*. The first server that answers, may be deployed to and sends the event is the one that does it, and what comes back is told the same way.
+
+Nothing is concluded while no server answers: it is then the dashboard that is cut off. With a single server, or a dashboard that runs on the machine that went down, there is nobody to ask, and the `heartbeat` [channel](#channels) is what tells.
 
 ### Alert cooldown
 

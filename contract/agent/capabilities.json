@@ -1004,6 +1004,8 @@
     "dashboard.recovered",
     "traffic.errors",
     "traffic.recovered",
-    "image.outdated"
+    "image.outdated",
+    "server.unreachable",
+    "server.recovered"
   ]
 }

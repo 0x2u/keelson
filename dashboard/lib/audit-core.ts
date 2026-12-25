@@ -84,6 +84,7 @@ export const AGENT_ACTIONS: Record<string, AgentAction> = {
   "system.cleanup": action("Disk cleaned up", "warning", "change", "Cleaned up the disk", "Could not clean up the disk"),
   "system.prune_build_cache": action("Build cache pruned", "muted", "change", "Pruned the build cache", "Could not prune the build cache"),
   "observed.adopt": action("Container adopted", "warning", "change", "Adopted container", "Could not adopt container"),
+  "notifications.server": { label: "Server report", tone: "info", kind: "change", done: () => "Told its channels about another server", failed: () => "Could not tell its channels about another server" },
   "notifications.test": { label: "Test alert", tone: "info", kind: "change", done: () => "Sent a test alert", failed: () => "Could not send a test alert" },
   "job.run": action("Job run", "muted", "job", "Ran job", "Could not run job"),
   "database.backup": action("Backup", "info", "backup", "Backed up", "Could not back up"),

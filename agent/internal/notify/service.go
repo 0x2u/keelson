@@ -96,6 +96,20 @@ func NewService(ctx context.Context, src Source, log *slog.Logger) *Service {
 // Emit implements Emitter.
 func (s *Service) Emit(e Event) { s.n.Emit(e) }
 
+// Tell queues an event and names the channels it goes to; none when the configuration does not select it or has no channel for it.
+func (s *Service) Tell(e Event) []string {
+	senders, ok := s.n.plan.Load().route(e)
+	if !ok || len(senders) == 0 {
+		return []string{}
+	}
+	s.n.Emit(e)
+	names := make([]string, len(senders))
+	for i, c := range senders {
+		names[i] = c.Name()
+	}
+	return names
+}
+
 // Prepare builds the notifications of the configuration now, where a connection that is not defined or is badly written
 // can still be refused, and returns the function that puts them in force. A configuration that changes nothing the
 // notifications use returns a function that does nothing.

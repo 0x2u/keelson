@@ -68,6 +68,31 @@ type TestResult struct {
 	Channels []ChannelResult `json:"channels"`
 }
 
+// ServerReportState is what the dashboard sees of a server.
+type ServerReportState string
+
+// The states a server is reported in.
+const (
+	ServerUnreachable ServerReportState = "unreachable"
+	ServerRecovered   ServerReportState = "recovered"
+)
+
+// ServerReport is the body of POST /v2/notifications/server: another server stopped answering the dashboard, or answers
+// again. The agent sends it on its own channels as server.unreachable or server.recovered.
+type ServerReport struct {
+	// Server is the name of that server.
+	Server string            `json:"server"`
+	State  ServerReportState `json:"state"`
+	// Since is when it stopped answering.
+	Since time.Time `json:"since"`
+}
+
+// ServerReportResult is the answer: the channels ("telegram/ops") the message goes to. None when this server's notifications
+// leave the event out or have no channel: the caller asks another server.
+type ServerReportResult struct {
+	Channels []string `json:"channels"`
+}
+
 // AuditQuery is the query of GET /v2/audit, newest first.
 type AuditQuery struct {
 	PageQuery

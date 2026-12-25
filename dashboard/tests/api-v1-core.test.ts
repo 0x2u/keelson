@@ -54,6 +54,7 @@ describe("the table", () => {
         "POST /v2/artifacts/export",
         "POST /v2/connections/{type}/{name}/test",
         "POST /v2/enroll",
+        "POST /v2/notifications/server",
         "POST /v2/server/backups",
         "POST /v2/server/backups/restore",
         "POST /v2/server/credentials/rotation",
