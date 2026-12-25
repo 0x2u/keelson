@@ -189,6 +189,7 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 |---|---|---|
 | `GET /v2/projects` | read | The projects of this server. |
 | `GET /v2/projects/{project}` | read | One project: source, environments, services, routes, notifications, issues. |
+| `GET /v2/projects/{project}/review` | read | `{items: [{rule, severity, service, envs, title, detail, fix}]}`: what is [missing or risky](../dashboard.md#the-review-of-a-project) in the way the project runs, the warnings first. |
 | `GET /v2/projects/{project}/config` | read | The project's file, with its hash. |
 | `PUT /v2/projects/{project}/config` | signed | Replace the project's file (or create it without a `base_hash`). |
 | `PATCH /v2/projects/{project}/config` | signed | Edit the project's file by a list of operations, comments kept. |

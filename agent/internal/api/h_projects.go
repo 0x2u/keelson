@@ -21,6 +21,7 @@ import (
 func (s *Server) projectRoutes(h map[string]http.HandlerFunc) {
 	h["GET /v2/projects"] = s.listProjects
 	h["GET /v2/projects/{project}"] = s.getProject
+	h["GET /v2/projects/{project}/review"] = s.reviewProject
 	h["GET /v2/projects/{project}/config"] = s.projectConfig
 	h["PUT /v2/projects/{project}/config"] = s.putProjectConfig
 	h["PATCH /v2/projects/{project}/config"] = s.patchProjectConfig
@@ -127,6 +128,17 @@ func (s *Server) projectSummary(ctx context.Context, snap *snapshot, f confmgr.F
 	}
 	out.State = worst(states)
 	return out
+}
+
+// reviewProject reads the file in force: one that is refused is not what runs.
+func (s *Server) reviewProject(w http.ResponseWriter, r *http.Request) {
+	cfg := s.d.Config.Current()
+	p := projectOf(cfg, r.PathValue("project"))
+	if p == nil {
+		writeError(w, apitypes.CodeNotFound, "no such project in force")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, apitypes.ProjectReview{Items: nonNil(cfg.Review(p))})
 }
 
 func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {

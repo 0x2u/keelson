@@ -109,6 +109,7 @@ const READS: Case[] = [
     query: { q: "refused", level: "error", since: "2026-01-02T03:04:05Z", limit: "200" },
     reply: { lines: [{ time: "t", stream: "stdout", line: "refused", level: "error", log: "7" }], logs: 2, of: 2, more: false },
   },
+  { tool: "keelson_review_project", args: { server: "s1", project: "shop" }, method: "GET", path: "/api/v1/servers/s1/projects/shop/review", reply: { items: [] } },
   { tool: "keelson_list_jobs", args: { server: "s1" }, method: "GET", path: "/api/v1/servers/s1", reply: { projects: [] } },
   { tool: "keelson_job_runs", args: SERVICE, method: "GET", path: `${SVC}/runs` },
   {
@@ -297,6 +298,7 @@ describe("tool list", () => {
         "keelson_list_secrets",
         "keelson_list_servers",
         "keelson_proxy_status",
+        "keelson_review_project",
         "keelson_server_overview",
         "keelson_search_logs",
         "keelson_service_logs",

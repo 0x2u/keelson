@@ -73,7 +73,7 @@ func jsonName(f reflect.StructField) (name string, tagged bool) {
 // every endpoint of section 7 of the runtime contract, plus the ones the dashboard needs that the table does not name.
 var wanted = []string{
 	"GET /v2/info", "GET /v2/system", "GET /v2/system/disk", "GET /v2/capabilities", "GET /v2/metrics", "GET /v2/events", "POST /v2/enroll",
-	"GET /v2/projects", "GET /v2/projects/{project}", "GET /v2/projects/{project}/config", "PUT /v2/projects/{project}/config",
+	"GET /v2/projects", "GET /v2/projects/{project}", "GET /v2/projects/{project}/review", "GET /v2/projects/{project}/config", "PUT /v2/projects/{project}/config",
 	"PATCH /v2/projects/{project}/config", "POST /v2/projects/{project}/config/validate", "DELETE /v2/projects/{project}",
 	"GET /v2/projects/{project}/config/versions", "POST /v2/projects/{project}/config/versions/{id}/restore",
 	"GET /v2/server/config", "PUT /v2/server/config", "POST /v2/server/config/validate", "GET /v2/server/config/versions",

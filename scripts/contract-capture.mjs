@@ -153,6 +153,7 @@ const reads = [
   ["capabilities", "/v2/capabilities"],
   ["projects", "/v2/projects"],
   ["project-blog", "/v2/projects/blog"],
+  ["project-blog-review", "/v2/projects/blog/review"],
   ["project-blog-config", "/v2/projects/blog/config"],
   ["project-blog-config-versions", "/v2/projects/blog/config/versions", renumber],
   ["project-blog-services", "/v2/projects/blog/services"],

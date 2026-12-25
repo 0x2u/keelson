@@ -1,5 +1,5 @@
 import "server-only";
-import type { Capability, ConfigDocument, ConfigVersion, Deployment, DeploymentSummary, SecretInfo } from "@/contract/types";
+import type { Capability, ConfigDocument, ConfigVersion, Deployment, DeploymentSummary, ReviewItem, SecretInfo } from "@/contract/types";
 import { agentFor, all, type AgentClient } from "@/lib/agent";
 import { isNotFound } from "@/lib/agent-core";
 import { fleetSnapshots } from "@/lib/fleet-cache";
@@ -71,6 +71,13 @@ export async function loadProjectFile(serverId: string, project: string): Promis
     orFallback(client.get("GET /v2/projects/{project}/config/versions", { params: { project }, query: { limit: 50 } }).then((p) => p.items), []),
   ]);
   return doc ? { doc, versions } : undefined;
+}
+
+/** What a review of the project's setup finds; undefined when the server could not say (an agent from before it, or no answer). */
+export async function loadProjectReview(serverId: string, project: string): Promise<ReviewItem[] | undefined> {
+  const client = clientOf(serverId);
+  if (!client) return undefined;
+  return orFallback(client.get("GET /v2/projects/{project}/review", { params: { project }, fresh: true }).then((r): ReviewItem[] | undefined => r.items), undefined);
 }
 
 // --- A project's secrets and the registry ------------------------------------------------------------------------------------

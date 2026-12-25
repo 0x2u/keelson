@@ -1701,6 +1701,12 @@ export interface ProjectDeleted {
   volume_policy: VolumePolicy;
 }
 
+/** ProjectReview is GET /v2/projects/{project}/review. */
+export interface ProjectReview {
+  /** Items are what a review of the file in force finds, the warnings first; empty when it finds nothing. */
+  items: ReviewItem[];
+}
+
 /** ProjectSummary is one line of the list of projects. */
 export interface ProjectSummary {
   name: string;
@@ -1959,6 +1965,36 @@ export interface Retention {
   /** BuildCacheBytes is the limit the build cache is pruned to; absent when nothing prunes it. */
   build_cache_bytes?: number;
 }
+
+/** ReviewItem is something the file of a project allows and that production usually does not want. Unlike an Issue it is never wrong: the file is in force as it is. */
+export interface ReviewItem {
+  rule: ReviewRule;
+  severity: ReviewSeverity;
+  /** Service is empty for what is about the whole project. Envs are the environments it is so in. */
+  service?: string;
+  envs: string[];
+  title: string;
+  /** Detail says what may happen, Fix what to write in the file. */
+  detail: string;
+  fix: string;
+}
+
+/** ReviewRule names one thing a review looks at. */
+export type ReviewRule =
+  | 'open-port'
+  | 'host-access'
+  | 'no-health'
+  | 'no-memory-limit'
+  | 'no-backup'
+  | 'backup-on-this-server'
+  | 'volume-not-backed-up'
+  | 'nobody-told';
+
+/** ReviewSeverity is how much a ReviewItem matters. */
+export type ReviewSeverity =
+  /** ReviewWarning is what can lose data, opens the server or goes unseen. */
+  | 'warning'
+  | 'info';
 
 /** Rollout is how a container deployment puts its new version into service, as it happens: the container that served and the new one, where the visitors go, the health checks of the new container, the canary steps, the drain and the soak, and every transition with its time. The agent writes it at each transition while the deployment runs (and its progress every couple of seconds), so that a reader follows the roll out live; a deployment that never reached its activation, or that ran before the agent recorded roll outs, has none. */
 export interface Rollout {

@@ -141,6 +141,7 @@ var Endpoints = []Endpoint{
 	// ---- projects and configuration
 	list[ProjectSummary, PageQuery]("/projects", "The projects of this server."),
 	get("/projects/{project}", "One project: source, environments, services, routes, notifications, issues.", of[ProjectView]()),
+	get("/projects/{project}/review", "What is missing or risky in the way the project runs: no backup, no health check, a port open to everyone.", of[ProjectReview]()),
 	get("/projects/{project}/config", "The project's file, with its hash.", of[ConfigDocument]()),
 	put("/projects/{project}/config", "Replace the project's file (or create it without a base_hash); validated, versioned, applied.", of[ConfigPutRequest](), of[ConfigOutcome]()),
 	patch("/projects/{project}/config", "Edit the project's file by a list of operations, comments kept.", of[ConfigPatchRequest](), of[ConfigOutcome]()),

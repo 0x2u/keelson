@@ -430,6 +430,15 @@ export const TOOLS: Tool[] = [
     run: async (a, client) => shape(await client.get(configAt(a)), { maxString: 60_000 }),
   }),
   defineTool({
+    name: "keelson_review_project",
+    title: "Review a project's setup",
+    description:
+      "What is missing or risky in the way a project runs on a server, the warnings first: a database without backups or with backups on the same disk, a volume nothing saves, a port open to everyone, a container that reaches the host, no health check, no memory limit, no notification channel. Each item says what may happen and what to write in the file. An empty list means the review found nothing." +
+      untrustedNote(),
+    input: z.object({ server: serverId, project: projectName }).strict(),
+    run: async (a, client) => shape(await client.get(api(a.server, `/projects/${enc(a.project)}/review`))),
+  }),
+  defineTool({
     name: "keelson_delivery",
     title: "Delivery performance",
     description:

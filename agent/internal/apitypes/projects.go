@@ -57,6 +57,12 @@ type ProjectView struct {
 	Error string `json:"error,omitempty"`
 }
 
+// ProjectReview is GET /v2/projects/{project}/review.
+type ProjectReview struct {
+	// Items are what a review of the file in force finds, the warnings first; empty when it finds nothing.
+	Items []model.ReviewItem `json:"items"`
+}
+
 // SourceView is where a project's code comes from.
 type SourceView struct {
 	Provider string `json:"provider,omitempty"`

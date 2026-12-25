@@ -50,8 +50,24 @@ Each door asks for the project's name and the server it goes to. A project goes 
 | Routes | The hosts of the project, their environment and kind, where they go and their restrictions; a lock marks a host behind a password. A route is added or edited here, and *Password protection* in its form asks visitors for a user name and a password ([Password protection](./reference/proxy.md#password-protection)). A password typed there is stored as a project secret and never shown again. |
 | Resources | Databases (engine, state), volumes and declared secrets. |
 | Connections | The connections the project's services use, whether the server holds them in full, and who uses them. |
-| Configuration | The project's file as text with a live check, its versions, and *Delete the project*. |
+| Configuration | [The review](#the-review-of-a-project), the project's file as text with a live check, its versions, and *Delete the project*. |
 | Activity | The Activity feed filtered to this project. |
+
+### The review of a project
+
+On its *Configuration* tab, a project's setup is reviewed: what its file allows and production usually does not want, with what may happen and what to write instead. Nothing is refused or changed: the file is valid as it is.
+
+| Finding | Severity |
+|---|---|
+| A database without backups, or whose backups are paused | warning |
+| Backups that stay on the disk they protect | warning |
+| A port published on every address of the server, past the proxy and ufw | warning |
+| A container that reaches the host: the Docker socket, `docker.privileged`, the processes or the network of the host | warning |
+| No notification channel, on the project or on the server | warning |
+| A volume that no `database` service of engine `volume` or `sqlite` saves | info |
+| No health check, no memory limit | info |
+
+Services that are disabled and previews are left out. Data that is not saved counts in `production` only, or in every environment when none has that name. It reads the file, not what runs: whether a process runs as root inside its container is not looked at. The same list is `GET /api/v1/servers/{server}/projects/{project}/review` and the MCP tool `keelson_review_project`.
 
 ## Services
 

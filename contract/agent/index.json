@@ -14,6 +14,7 @@
   "project-blog-config-version": "GET /v2/projects/blog/config/versions/1",
   "project-blog-config-versions": "GET /v2/projects/blog/config/versions",
   "project-blog-environments": "GET /v2/projects/blog/environments",
+  "project-blog-review": "GET /v2/projects/blog/review",
   "project-blog-routes": "GET /v2/projects/blog/routes",
   "project-blog-services": "GET /v2/projects/blog/services",
   "project-blog-validate": "POST /v2/projects/blog/config/validate",

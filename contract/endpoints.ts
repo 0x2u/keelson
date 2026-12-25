@@ -230,6 +230,13 @@ export const endpoints = {
     stream: false,
     summary: 'One project: source, environments, services, routes, notifications, issues.',
   },
+  'GET /v2/projects/{project}/review': {
+    method: 'GET',
+    path: '/v2/projects/{project}/review',
+    auth: 'read',
+    stream: false,
+    summary: 'What is missing or risky in the way the project runs: no backup, no health check, a port open to everyone.',
+  },
   'GET /v2/projects/{project}/config': {
     method: 'GET',
     path: '/v2/projects/{project}/config',
@@ -787,6 +794,7 @@ export interface EndpointTypes {
   'POST /v2/enroll': { query: undefined; request: T.EnrollRequest; response: T.EnrollResponse };
   'GET /v2/projects': { query: T.PageQuery; request: undefined; response: T.Page<T.ProjectSummary> };
   'GET /v2/projects/{project}': { query: undefined; request: undefined; response: T.ProjectView };
+  'GET /v2/projects/{project}/review': { query: undefined; request: undefined; response: T.ProjectReview };
   'GET /v2/projects/{project}/config': { query: undefined; request: undefined; response: T.ConfigDocument };
   'PUT /v2/projects/{project}/config': { query: undefined; request: T.ConfigPutRequest; response: T.ConfigOutcome };
   'PATCH /v2/projects/{project}/config': { query: undefined; request: T.ConfigPatchRequest; response: T.ConfigOutcome };

@@ -93,6 +93,7 @@ Reads (`readOnlyHint: true`, `idempotentHint: true`). Paths are under `/api/v1`;
 | `keelson_list_deployments` | `GET /deployments` or `GET …/deployments` | Latest deployments, newest first, filtered by project, service, environment and status. With `server` it is that server's list and pages with `cursor`. |
 | `keelson_get_deployment` | `GET …/deployments/{id}` and `…/events` | One deployment with its steps and approval, and its first 500 events as one block of text. |
 | `keelson_service_logs` | `GET …/services/{ref}/logs` | Last lines of a service's container log (tail 1 to 1000, default 200; `stream`, `since`; no streaming). |
+| `keelson_review_project` | `GET …/projects/{project}/review` | What is missing or risky in a project's setup, and what to write in its file: see [the review](./dashboard.md#the-review-of-a-project). |
 | `keelson_search_logs` | `GET …/services/{ref}/logs/search` | The newest lines that match in every log of a service, past ones included: `text`, `level` (at least), `stream`, `since`, `until`, `limit` (1 to 1000, default 200). |
 | `keelson_list_jobs` | `GET /servers/{server}` | The job services of a server (or one project): schedule, paused, next and last run. |
 | `keelson_job_runs` | `GET …/services/{ref}/runs` | Recent runs of a job, or the backups and restores of a database (limit, cursor). |
