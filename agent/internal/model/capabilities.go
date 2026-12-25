@@ -150,6 +150,8 @@ var registry = func() map[Family]map[string]Capability {
 		[2]string{"headers", "response headers"},
 		[2]string{"tls", "serve a certificate from platform.proxy.certificates"},
 		[2]string{"access.allow", "restrict a route to IP ranges"},
+		[2]string{"access.basic_auth", "HTTP basic authentication on a route"},
+		[2]string{"proxy", "proxy tuning: timeouts, flush interval, largest request body"},
 	))
 
 	add(capEntries(FamRuntime, Implemented, [2]string{"docker", "a Docker engine on the server"}))
@@ -171,8 +173,6 @@ var registry = func() map[Family]map[string]Capability {
 		[2]string{"step.parallel", "run steps in parallel"},
 		[2]string{"route.dns", "manage the DNS record of a route"},
 		[2]string{"route.tcp", "layer 4 routing for raw TCP"},
-		[2]string{"route.proxy", "proxy tuning: timeouts, flush interval"},
-		[2]string{"access.basic_auth", "HTTP basic authentication on a route"},
 		[2]string{"access.oidc", "OpenID Connect in front of a route"},
 		[2]string{"resources.gpu", "a GPU for a container or a job"},
 		[2]string{"project.owner", "the owner of a project, for access control"},

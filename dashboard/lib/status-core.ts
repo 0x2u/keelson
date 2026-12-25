@@ -202,6 +202,7 @@ export const PROXY_STATES = {
   drift: { tone: "warning", label: "Out of sync" },
   routeRunning: { tone: "success", label: "Running" },
   routeDown: { tone: "danger", label: "Not running" },
+  routeClosed: { tone: "danger", label: "Closed" },
 } as const satisfies Record<string, StatusView>;
 
 /** A capability of the platform: implemented, or reserved for later. A reserved one is shown, never hidden, and never offered as active. */

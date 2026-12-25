@@ -6,13 +6,14 @@ import { useEffect, useId, useState } from "react";
 import { saveRoutesAction } from "@/app/project-config-actions";
 import { serverHasNoProxyAction } from "@/app/proxy-actions";
 import { toastSaved } from "@/components/config/saved-toast";
+import { Fold } from "@/components/servers/parts";
 import { KeyValueField, keyValueRows, SaveProblems, StringListField, type KeyValueRow } from "@/components/config/FormParts";
 import { ConfirmDialog, useOpAction } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTrigger } from "@/components/ui/dialog";
 import { Field, SelectField, TextField } from "@/components/ui/form";
 import { serverTabHref } from "@/lib/nav-core";
-import { describeRouteOps, newRouteDraft, REDIRECT_CODES, routeDraft, routeErrors, routeOps, TARGET_KINDS, type RouteDraft, type TargetKind } from "@/lib/routes-edit-core";
+import { describeRouteOps, nameSecrets, newRouteDraft, passwordWrites, REDIRECT_CODES, routeDraft, routeErrors, routeOps, TARGET_KINDS, type RouteDraft, type TargetKind, type UserDraft } from "@/lib/routes-edit-core";
 import { isMap, same, type Path, type Raw } from "@/lib/stage-edit-core";
 
 /** A service a route can send traffic to, with its kind: only static and files services make an ordered list. */
@@ -32,10 +33,21 @@ interface Common {
   project: string;
   baseHash: string;
   services: readonly RoutableService[];
+  /** The secrets the project declares: a new password gets a name none of them has. */
+  declared: readonly string[];
+  /** Whether the agent protects routes with a password; an older one refuses the key. */
+  passwords: boolean;
 }
 
-/** The keys of a route the form edits; any other one (reserved ones, access.basic_auth) is kept as written. */
+/** The keys of a route the form edits; any other one (proxy, reserved ones) is kept as written, as is what of `access` it does not show. */
 const KNOWN: Record<string, true> = { host: true, hosts: true, to: true, paths: true, headers: true, tls: true, redirect: true, upstream: true, access: true };
+
+/** The parts of `access` and of `access.basic_auth` the form does not show. */
+function keptAccess(access: unknown): string[] {
+  if (!isMap(access)) return [];
+  const basic = isMap(access.basic_auth) ? Object.keys(access.basic_auth).filter((k) => k !== "users").map((k) => `access.basic_auth.${k}`) : [];
+  return [...Object.keys(access).filter((k) => k !== "allow" && k !== "basic_auth").map((k) => `access.${k}`), ...basic];
+}
 const DEFAULT = "default";
 const FILES_KINDS: Record<string, true> = { static: true, files: true };
 
@@ -75,7 +87,7 @@ export function AddRouteButton({ lists, service, defaultOpen = false, ...common 
 }
 
 /** Removes a route from the file, once confirmed. */
-export function RemoveRouteButton({ serverId, project, baseHash, list, index, hosts }: { serverId: string; project: string; baseHash: string; list: Path; index: number; hosts: readonly string[] }) {
+export function RemoveRouteButton({ serverId, project, baseHash, list, index, hosts }: Pick<Common, "serverId" | "project" | "baseHash"> & { list: Path; index: number; hosts: readonly string[] }) {
   const [open, setOpen] = useState(false);
   const save = useOpAction();
   const what = hosts.join(", ");
@@ -107,7 +119,7 @@ export function RemoveRouteButton({ serverId, project, baseHash, list, index, ho
   );
 }
 
-function RouteDialog({ serverId, project, baseHash, services, lists, index, raw, service, onDone }: Common & { lists: readonly RouteListChoice[]; index?: number; raw?: Raw; service?: string; onDone: () => void }) {
+function RouteDialog({ serverId, project, baseHash, services, declared, passwords, lists, index, raw, service, onDone }: Common & { lists: readonly RouteListChoice[]; index?: number; raw?: Raw; service?: string; onDone: () => void }) {
   const id = useId();
   const save = useOpAction();
   const [initial] = useState(() => (raw ? routeDraft(raw) : newRouteDraft(service)));
@@ -127,16 +139,19 @@ function RouteDialog({ serverId, project, baseHash, services, lists, index, raw,
   const isNew = index === undefined;
   const errors = routeErrors(d);
   const touched = !same(initial, d);
-  const ops = touched ? routeOps({ list, ...(isNew ? {} : { index }) }, raw, d) : [];
-  const changes = describeRouteOps(ops, list);
-  const kept = raw ? [...Object.keys(raw).filter((k) => !KNOWN[k]), ...(isMap(raw.access) ? Object.keys(raw.access).filter((k) => k !== "allow").map((k) => `access.${k}`) : [])] : [];
+  // The users added here get the name of the secret their password goes to; the file holds that name, never the value.
+  const named = nameSecrets(d, declared);
+  const ops = touched ? routeOps({ list, ...(isNew ? {} : { index }) }, raw, named) : [];
+  const writes = passwordWrites(named);
+  const changes = [...describeRouteOps(ops, list), ...named.users.filter((u) => u.password).map((u) => `Set the password of ${u.name.trim()}`)];
+  const kept = raw ? [...Object.keys(raw).filter((k) => !KNOWN[k]), ...keptAccess(raw.access)] : [];
   // An ordered list holds static and files services only: a container answers alone (paths put one next to files).
   const fallbacks = d.to.length > 0 && d.to.every((n) => FILES_KINDS[services.find((s) => s.name === n)?.kind ?? ""] === true);
   const set = (patch: Partial<RouteDraft>) => setDraft({ ...d, ...patch });
   const hosts = d.hosts.filter((h) => h.trim()).join(", ");
   const submit = () =>
     save.run(
-      () => saveRoutesAction(serverId, project, baseHash, isNew ? `add ${hosts}` : `edit ${hosts}`, ops),
+      () => saveRoutesAction(serverId, project, baseHash, isNew ? `add ${hosts}` : `edit ${hosts}`, ops, writes),
       (o) => {
         toastSaved(o, isNew ? `Route of ${hosts} added` : `Route of ${hosts} saved`);
         onDone();
@@ -250,6 +265,7 @@ function RouteDialog({ serverId, project, baseHash, services, lists, index, raw,
           />
           <StringListField id={`${id}-allow`} label="Only from" help="IP addresses or ranges; empty: anyone." values={d.allow} onChange={(allow) => set({ allow })} placeholder="203.0.113.0/24" addLabel="Add an address" />
         </div>
+        {(passwords || initial.users.length > 0) && <Users id={`${id}-users`} users={d.users} error={touched ? errors.users : undefined} onChange={(users) => set({ users })} />}
         {kept.length > 0 && <p className="text-xs text-muted">Kept as written: {kept.join(", ")}.</p>}
         <SaveProblems issues={save.failure?.issues ?? []} message={save.error ?? undefined} />
       </DialogBody>
@@ -257,11 +273,52 @@ function RouteDialog({ serverId, project, baseHash, services, lists, index, raw,
         <p className="min-w-0 flex-1 truncate text-xs text-muted" title={changes.join("\n")}>
           {changes.length === 0 ? "No change yet." : changes.length === 1 ? changes[0] : `${changes.length} changes: ${changes.join(" · ")}`}
         </p>
-        <Button type="button" variant="primary" disabled={ops.length === 0 || Object.keys(errors).length > 0} loading={save.pending} onClick={submit}>
+        <Button type="button" variant="primary" disabled={(ops.length === 0 && writes.length === 0) || Object.keys(errors).length > 0} loading={save.pending} onClick={submit}>
           Save
         </Button>
       </DialogFooter>
     </>
+  );
+}
+
+/** Who is asked for a password. A password is typed to be stored: the current one is never shown. */
+function Users({ id, users, error, onChange }: { id: string; users: readonly UserDraft[]; error?: string; onChange: (users: UserDraft[]) => void }) {
+  const change = (i: number, patch: Partial<UserDraft>) => onChange(users.map((u, j) => (j === i ? { ...u, ...patch } : u)));
+  const summary = users.length === 0 ? "Off" : users.map((u) => u.name || "new user").join(", ");
+  return (
+    <Fold title="Password protection" summary={summary} testId="route-passwords">
+      <div className="space-y-3 px-5 py-4">
+        <p className="text-xs text-muted">Visitors are asked for one of these users and its password. Without a user, anyone gets in.</p>
+        {users.map((u, i) => (
+          <div key={i} className="flex items-start gap-2">
+            <TextField id={`${id}-${i}-name`} label={<span className="sr-only">User {i + 1}</span>} placeholder="User name" autoComplete="off" value={u.name} onChange={(e) => change(i, { name: e.target.value })} className="min-w-0 flex-1" />
+            <TextField
+              id={`${id}-${i}-password`}
+              type="password"
+              autoComplete="new-password"
+              label={<span className="sr-only">Password of user {i + 1}</span>}
+              placeholder={u.secret ? "Unchanged" : "Password"}
+              hint={u.secret ? `Stored as ${u.secret}` : undefined}
+              value={u.password}
+              onChange={(e) => change(i, { password: e.target.value })}
+              className="min-w-0 flex-1"
+            />
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove user ${i + 1}`} onClick={() => onChange(users.filter((_, j) => j !== i))}>
+              <XIcon />
+            </Button>
+          </div>
+        ))}
+        {error && (
+          <p role="alert" className="text-xs font-medium text-danger-text">
+            {error}
+          </p>
+        )}
+        <Button type="button" size="sm" onClick={() => onChange([...users, { name: "", secret: "", password: "" }])}>
+          <PlusIcon />
+          Add a user
+        </Button>
+      </div>
+    </Fold>
   );
 }
 

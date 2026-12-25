@@ -197,6 +197,13 @@ export interface BackupRequest {
   note?: string;
 }
 
+/** BasicAuthView is who a protected route lets in: names only, never a password. */
+export interface BasicAuthView {
+  users: string[];
+  /** Except are the path prefixes left open. */
+  except: string[];
+}
+
 /** Build is the build capacity of the server and how busy it is. The queue is shared by the deployments that build and by the build steps of other pipelines. */
 export interface Build {
   /** Parallel is how many builds run at once (platform.builds.parallel). */
@@ -1639,6 +1646,10 @@ export interface ProxyRoute {
   /** Running is false when the route is up but what it serves is not running. */
   running: boolean;
   updated_at?: string;
+  /** Protected is true when the route asks for a password (`access.basic_auth`). */
+  protected?: boolean;
+  /** Closed says why a protected route lets nobody in (a password without a value); absent when it serves. */
+  closed?: string;
 }
 
 /** ProxyStatus is GET /v2/server/proxy/status: whether this server can serve routes, and whether Keelson started the Caddy that does. It answers on a server that has no proxy yet, which GET /v2/server/proxy does not. */
@@ -1993,6 +2004,8 @@ export interface RouteView {
   certificate?: string;
   /** Allow restricts the route to these IP addresses or ranges. */
   allow: string[];
+  /** BasicAuth is set on a route that asks for a password. */
+  basic_auth?: BasicAuthView;
 }
 
 /** RowCount says how a number of rows was found. */

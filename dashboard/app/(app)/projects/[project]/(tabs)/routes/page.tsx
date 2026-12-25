@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { projectTabPage } from "@/components/projects/project-tab-page";
 import { RoutesTab } from "@/components/projects/RoutesTab";
+import { loadCapabilities } from "@/lib/project-data";
 import { projectDocument } from "@/lib/project-pipeline-data";
 
 export const dynamic = "force-dynamic";
@@ -13,8 +14,9 @@ export default function ProjectRoutesPage({ params, searchParams }: { params: Pr
   return projectTabPage(params, searchParams, "routes", async ({ placement, canDeploy }, query) => {
     // The forms start from the file as written; without it (unreadable, or no right to write) the routes are only shown.
     const file = canDeploy ? await projectDocument(placement.server.id, placement.project.name) : undefined;
+    const passwords = file ? (await loadCapabilities(placement.server.id)).some((c) => c.family === "route_feature" && c.name === "access.basic_auth" && c.state === "I") : false;
     const service = typeof query.service === "string" ? query.service : undefined;
     const env = typeof query.env === "string" ? query.env : undefined;
-    return <RoutesTab placement={placement} file={file} {...(service && env ? { focus: { service, env } } : {})} />;
+    return <RoutesTab placement={placement} file={file} passwords={passwords} {...(service && env ? { focus: { service, env } } : {})} />;
   });
 }

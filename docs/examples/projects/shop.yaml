@@ -8,7 +8,12 @@ environments:
   staging:
     server: node-b                               # a different server, same file
     on: {push: {branches: [develop]}}
-    routes: [{host: staging.shop.example.com, to: web}]
+    routes:
+      - host: staging.shop.example.com
+        to: web
+        access:                                    # asks for a password; the value is set with the project's secrets
+          basic_auth: {realm: Staging, users: {alice: STAGING_PASSWORD_ALICE}, except: [/api/health]}
+        proxy: {read_timeout: 2m, max_body: 25m}   # slow reports, large uploads
     services:
       web: {env: {FEATURE_FLAGS: all}}           # a patch merged over the base service
   previews:                                      # one generated environment per pull request
@@ -60,7 +65,7 @@ services:
     run: {image: ghcr.io/example/shop-tools, command: [node, fix-orders.js]}
     uses: [{database: db, env: DATABASE_URL}]
 
-secrets: [SESSION_SECRET, CRON_SECRET]
+secrets: [SESSION_SECRET, CRON_SECRET, STAGING_PASSWORD_ALICE]
 routes:
   - {host: shop.example.com, to: web}
   - {host: www.shop.example.com, redirect: {to: "https://shop.example.com{uri}", code: 308}}

@@ -44,12 +44,6 @@
     },
     {
       "family": "field",
-      "name": "access.basic_auth",
-      "state": "R",
-      "summary": "HTTP basic authentication on a route"
-    },
-    {
-      "family": "field",
       "name": "access.oidc",
       "state": "R",
       "summary": "OpenID Connect in front of a route"
@@ -113,12 +107,6 @@
       "name": "route.dns",
       "state": "R",
       "summary": "manage the DNS record of a route"
-    },
-    {
-      "family": "field",
-      "name": "route.proxy",
-      "state": "R",
-      "summary": "proxy tuning: timeouts, flush interval"
     },
     {
       "family": "field",
@@ -374,6 +362,12 @@
     },
     {
       "family": "route_feature",
+      "name": "access.basic_auth",
+      "state": "I",
+      "summary": "HTTP basic authentication on a route"
+    },
+    {
+      "family": "route_feature",
       "name": "headers",
       "state": "I",
       "summary": "response headers"
@@ -383,6 +377,12 @@
       "name": "paths",
       "state": "I",
       "summary": "rules by path prefix"
+    },
+    {
+      "family": "route_feature",
+      "name": "proxy",
+      "state": "I",
+      "summary": "proxy tuning: timeouts, flush interval, largest request body"
     },
     {
       "family": "route_feature",

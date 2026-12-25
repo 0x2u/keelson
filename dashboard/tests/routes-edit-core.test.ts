@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import type { RouteView } from "@/contract/types";
-import { describeRouteOps, listOfEnv, newRouteDraft, routeDraft, routeErrors, routeLists, routeOps, routeRows, type RouteDraft } from "@/lib/routes-edit-core";
+import { describeRouteOps, listOfEnv, nameSecrets, newRouteDraft, passwordScopes, passwordWrites, routeDraft, routeErrors, routeLists, routeOps, routeRows, type RouteDraft } from "@/lib/routes-edit-core";
 import type { Raw } from "@/lib/stage-edit-core";
 
 const DOC = parse(`
@@ -14,7 +14,7 @@ routes:
   - host: api.shop.example
     upstream: http://127.0.0.1:3140
     tls: {certificate: origin}
-    access: {allow: [10.0.0.0/8], basic_auth: {user: x}}
+    access: {allow: [10.0.0.0/8], basic_auth: {users: {alice: PASSWORD_ALICE}, except: [/healthz]}}
 environments:
   production: {server: builder}
   staging:
@@ -116,7 +116,7 @@ describe("the edits of a route", () => {
   it("keeps what the form does not show in tls and access", () => {
     expect(edit(1, () => ({ certificate: "", allow: [] }))).toEqual([
       { op: "delete", path: ["routes", 1, "tls"] },
-      // access.basic_auth stays: the form has no field for it.
+      // access.basic_auth stays: its users were not touched.
       { op: "delete", path: ["routes", 1, "access", "allow"] },
     ]);
   });
@@ -155,5 +155,68 @@ describe("what is wrong with a route", () => {
     expect(routeErrors({ ...newRouteDraft("web"), hosts: ["a.example"], paths: [{ path: "api", to: "api" }] }).paths).toBe("A path rule starts with /.");
     expect(routeErrors({ ...newRouteDraft(), hosts: ["a.example"], target: "upstream", upstream: "127.0.0.1:3140" }).upstream).toMatch(/http/);
     expect(routeErrors({ ...newRouteDraft(), hosts: ["a.example"], target: "redirect", redirectTo: "https://b.example", headers: [{ key: "X Bad", value: "1" }] })).toEqual({ headers: "A header name has no space and no colon." });
+  });
+});
+
+describe("password protection", () => {
+  const withBob = (d: RouteDraft): RouteDraft => ({ ...d, users: [...d.users, { name: "bob", secret: "", password: "hunter2-hunter2" }] });
+
+  it("writes the name of a secret in the file and keeps the password out of the edits", () => {
+    const d = nameSecrets(withBob({ ...newRouteDraft("web"), hosts: ["staging.shop.example"] }), []);
+    const ops = routeOps({ list: ["routes"] }, undefined, d);
+    expect(ops).toEqual([{ op: "insert", path: ["routes"], index: -1, value: { host: "staging.shop.example", to: "web", access: { basic_auth: { users: { bob: "PASSWORD_STAGING_SHOP_EXAMPLE_BOB" } } } } }]);
+    expect(JSON.stringify(ops)).not.toContain("hunter2");
+    expect(passwordWrites(d)).toEqual([{ secret: "PASSWORD_STAGING_SHOP_EXAMPLE_BOB", value: "hunter2-hunter2" }]);
+  });
+
+  it("never names a new secret like a declared one, whose value it would overwrite", () => {
+    const d = nameSecrets(withBob({ ...newRouteDraft("web"), hosts: ["a.example"] }), ["PASSWORD_A_EXAMPLE_BOB", "PASSWORD_A_EXAMPLE_BOB_2"]);
+    expect(d.users[0].secret).toBe("PASSWORD_A_EXAMPLE_BOB_3");
+    const two = nameSecrets({ ...newRouteDraft(), hosts: ["*.a.example"], users: ["a.b", "a-b"].map((name) => ({ name, secret: "", password: "x" })) }, []);
+    expect(two.users.map((u) => u.secret)).toEqual(["PASSWORD_A_EXAMPLE_A_B", "PASSWORD_A_EXAMPLE_A_B_2"]);
+  });
+
+  it("adds, changes and removes users one by one, keeping the open paths", () => {
+    expect(edit(1, withBob).length).toBe(1);
+    expect(routeOps({ list: ["routes"], index: 1 }, raw(1), nameSecrets(withBob(routeDraft(raw(1))), []))).toEqual([
+      { op: "set", path: ["routes", 1, "access", "basic_auth", "users", "bob"], value: "PASSWORD_API_SHOP_EXAMPLE_BOB" },
+    ]);
+    // A new password alone changes no line of the file.
+    const changed = { ...routeDraft(raw(1)), users: [{ name: "alice", secret: "PASSWORD_ALICE", password: "new" }] };
+    expect(routeOps({ list: ["routes"], index: 1 }, raw(1), changed)).toEqual([]);
+    expect(passwordWrites(changed)).toEqual([{ secret: "PASSWORD_ALICE", value: "new" }]);
+    // The last user takes the whole protection with it; the IP rule stays.
+    expect(edit(1, () => ({ users: [] }))).toEqual([{ op: "delete", path: ["routes", 1, "access", "basic_auth"] }]);
+    expect(edit(1, () => ({ users: [], allow: [] }))).toEqual([{ op: "delete", path: ["routes", 1, "access"] }]);
+  });
+
+  it("protects a route that had no access rule, and ignores a row left empty", () => {
+    expect(edit(0, () => ({ users: [{ name: "", secret: "", password: "" }] }))).toEqual([]);
+    const ops = routeOps({ list: ["routes"], index: 0 }, raw(0), nameSecrets(withBob(routeDraft(raw(0))), []));
+    expect(ops).toEqual([{ op: "set", path: ["routes", 0, "access"], value: { basic_auth: { users: { bob: "PASSWORD_SHOP_EXAMPLE_BOB" } } } }]);
+    expect(describeRouteOps(ops, ["routes"])).toEqual(["Set access to basic_auth: bob"]);
+  });
+
+  it("refuses what the agent or bcrypt would", () => {
+    const errors = (name: string, password: string) => routeErrors({ ...newRouteDraft("web"), hosts: ["a.example"], users: [{ name, secret: "", password }] }).users;
+    expect(errors("alice", "correct horse")).toBeUndefined();
+    expect(errors("a:b", "x")).toMatch(/user name/);
+    expect(errors("", "x")).toMatch(/user name/);
+    expect(errors("alice", "")).toMatch(/password/);
+    expect(errors("alice", "é".repeat(37))).toMatch(/72 bytes/);
+    expect(errors("alice", "a\nb")).toMatch(/line break/);
+  });
+
+  it("writes a new password wherever it would otherwise be shadowed", () => {
+    const held = [
+      { name: "PW", scope: "server" },
+      { name: "PW", scope: "env:shop/@staging" },
+      { name: "PW", scope: "env:other/@staging" },
+      { name: "PW", scope: "service:shop/web@staging" },
+      { name: "PW", scope: "preview:shop/@previews" },
+      { name: "OTHER", scope: "env:shop/@production" },
+    ];
+    expect(passwordScopes("shop", "PW", held)).toEqual(["project:shop", "env:shop/@staging", "preview:shop/@previews"]);
+    expect(passwordScopes("shop", "NEW", [])).toEqual(["project:shop"]);
   });
 });

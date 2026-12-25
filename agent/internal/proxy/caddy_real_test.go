@@ -225,6 +225,8 @@ type echoUpstream struct {
 }
 
 func (u *echoUpstream) serve(w http.ResponseWriter, r *http.Request) {
+	// Read before answering: a body over the limit of a route is only found while it is read.
+	_, _ = io.Copy(io.Discard, r.Body)
 	u.mu.Lock()
 	u.last = r.Header.Clone()
 	u.mu.Unlock()
