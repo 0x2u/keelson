@@ -97,7 +97,8 @@ Not tested on real servers:
 - The restore test compares row counts, not content. A dump that needs roles or extensions the target does not have is not checked.
 - The managed PostgreSQL runs one instance per server, has no automatic major upgrade, has a memory cap but no CPU cap, and a managed database writes backups to the same disk by default. Add an S3 destination.
 - Removing a database service from its file does not drop its role and database from the managed instance.
-- Backups cover an application volume only when a `database` service of engine `volume` names it. A server's own files and secrets are saved when [its backup is on](./reference/databases.md#the-server-itself), without the deployment history, the generated environments or what identifies the machine (its token and certificates). Nothing covers host-mounted data, the dashboard's data (apart from a manual download) or the agent's own database (beyond its daily copies).
+- Backups cover an application volume only when a `database` service of engine `volume` names it. A server's own files and secrets are saved when [its backup is on](./reference/databases.md#the-server-itself), without the deployment history, the generated environments or what identifies the machine (its token and certificates). Nothing covers host-mounted data, the dashboard's data unless its [automatic copies](./hosting.md#what-to-back-up) are on or the agent's own database (beyond its daily copies).
+- The [automatic copies of the dashboard](./hosting.md#what-to-back-up) hold 256 MiB compressed at most, and are restored by hand on the host. The master key is not in them: keep it apart.
 
 ## Alerts and monitoring
 
@@ -119,6 +120,7 @@ Not tested on real servers:
 - The [image scan](./reference/security.md#image-scanning) covers the packages of the distribution and those of most languages, not Java archives (`.jar`), and so does the [gate](./reference/security.md#refusing-vulnerable-images). The gate judges when a deployment is made: a vulnerability published later does not stop an image that serves. A finding is accepted per service in a project's file, so an image of a container that is no service cannot be acknowledged. Only a critical one that an update fixes is [notified](./reference/notifications.md#events): alert on `keelson_image_vulnerabilities` for the others.
 - A route's [password protection](./reference/proxy.md#password-protection) is HTTP basic authentication: one shared list per route, no session, no logout, no second factor. It needs Caddy 2.8 or later.
 - API tokens have three scopes: `read`, `deploy` and `config`. A token can be limited to projects, not to a service or an environment, and a `config` token can also edit configuration and write secrets.
+- The [review of a project](./dashboard.md#the-review-of-a-project) reads its file, not the containers that run, and a finding cannot be put aside.
 - A service on the host network may listen on all interfaces and bypass a CDN unless the firewall closes the ports.
 - The disk forecast follows one disk, the one that holds the agent's data, over the last 7 days and in a straight line: a disk that starts to fill suddenly is told by `disk.high`, not by the forecast.
 - A full disk makes signed requests fail with `507`.

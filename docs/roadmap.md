@@ -26,7 +26,7 @@ How the Operate layer acts on a machine, so that no layer needs a shell:
 
 ## 1.0
 
-The first release with a [compatibility promise](./stability.md): files, API and command line written for it keep working in every 1.x. It closes what kept the *Run* layer from being trusted alone in production: data (volumes backed up, restores and clones without a shell, one backup key per server), updates (images that update themselves, a gate on vulnerable ones), access (credentials rotated and revoked from the dashboard, a password in front of a site) and alerts (Telegram, Slack, mail, items put aside, a disk about to fill). A server can be rebuilt on another machine from its own backup, its logs are searched together, and what runs has a public status page.
+The first release with a [compatibility promise](./stability.md): files, API and command line written for it keep working in every 1.x. It closes what kept the *Run* layer from being trusted alone in production: data (volumes backed up, restores and clones without a shell, one backup key per server), updates (images that update themselves, a gate on vulnerable ones), access (credentials rotated and revoked from the dashboard, a password in front of a site) and alerts (Telegram, Slack, mail, items put aside, a disk about to fill, a server that is gone). A server can be rebuilt on another machine from its own backup, its logs are searched together, and what runs has a public status page.
 
 Accounts and single sign-on, other databases, log shipping and other runtimes are for 1.x.
 
@@ -72,8 +72,8 @@ Done: the Graphite interface (one sidebar for all the navigation, a phone layout
 | Metrics | `GET /v2/metrics` (Prometheus text), requests, errors and latency per host, CPU and memory per service, tested alert rules, DORA numbers |
 | Gates | `run.analysis` against a Prometheus-compatible API, canary, soak, rollback |
 | Audit | Local audit trail of the dashboard and of each server |
-| Alerts | Events, Telegram, Slack and mail channels, thresholds, heartbeat, items put aside with an end |
-| Backups | Encrypted backups of PostgreSQL, SQLite, volumes and the server's own files, one key per server, S3, restore tests, restore and clone from the dashboard |
+| Alerts | Events, Telegram, Slack and mail channels, thresholds, heartbeat, a server that is gone told by another one, a new critical vulnerability, items put aside with an end |
+| Backups | Encrypted backups of PostgreSQL, SQLite, volumes, the server's own files and the dashboard's own data, one key per server, S3, restore tests, restore and clone from the dashboard |
 | Updates | One-click dashboard update (pinned version), agent update by command |
 
 ## 1. Logs and observability

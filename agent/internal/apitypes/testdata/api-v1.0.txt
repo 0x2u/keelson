@@ -606,6 +606,15 @@ GET /v2/projects/{project}/environments < next? string
 GET /v2/projects/{project}/environments > query cursor? string
 GET /v2/projects/{project}/environments > query limit? number
 GET /v2/projects/{project}/environments [read]
+GET /v2/projects/{project}/review < items[] object
+GET /v2/projects/{project}/review < items[].detail string
+GET /v2/projects/{project}/review < items[].envs[] string
+GET /v2/projects/{project}/review < items[].fix string
+GET /v2/projects/{project}/review < items[].rule string
+GET /v2/projects/{project}/review < items[].service? string
+GET /v2/projects/{project}/review < items[].severity string
+GET /v2/projects/{project}/review < items[].title string
+GET /v2/projects/{project}/review [read]
 GET /v2/projects/{project}/routes < items[] object
 GET /v2/projects/{project}/routes < items[].allow[] string
 GET /v2/projects/{project}/routes < items[].basic_auth.except[]? string
@@ -2047,6 +2056,11 @@ POST /v2/enroll < deploy_secret string
 POST /v2/enroll < token string
 POST /v2/enroll > body code string
 POST /v2/enroll [public]
+POST /v2/notifications/server < channels[] string
+POST /v2/notifications/server > body server string
+POST /v2/notifications/server > body since string
+POST /v2/notifications/server > body state string
+POST /v2/notifications/server [signed]
 POST /v2/notifications/test < channels[] object
 POST /v2/notifications/test < channels[].channel string
 POST /v2/notifications/test < channels[].ok bool
@@ -2917,6 +2931,14 @@ PUT /v2/server/config > body comment? string
 PUT /v2/server/config > body content string
 PUT /v2/server/config > body force? bool
 PUT /v2/server/config [signed]
+PUT /v2/server/dashboard-backup < destinations[] string
+PUT /v2/server/dashboard-backup < key string
+PUT /v2/server/dashboard-backup < off_server bool
+PUT /v2/server/dashboard-backup < size_bytes number
+PUT /v2/server/dashboard-backup > query keep? number
+PUT /v2/server/dashboard-backup > query name? string
+PUT /v2/server/dashboard-backup > query sha256? string
+PUT /v2/server/dashboard-backup [signed]
 PUT /v2/server/update < available bool
 PUT /v2/server/update < finished_at? string
 PUT /v2/server/update < from? string
