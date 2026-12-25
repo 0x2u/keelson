@@ -147,6 +147,8 @@ type Engine interface {
 	RestartService(ctx context.Context, ref model.Ref) error
 	Status(ctx context.Context) ([]deploy.ServiceStatus, error)
 	StatusOf(ctx context.Context, ref model.Ref) (deploy.ServiceStatus, error)
+	// ImagePlans says what the image update policies do next, and names the services that could have one.
+	ImagePlans(ctx context.Context) ([]deploy.ImagePlan, error)
 	PutPreview(ctx context.Context, project, template string, pr int, req deploy.Request) (deploy.PreviewResult, error)
 	RemovePreview(ctx context.Context, project, template string, pr int) error
 	Observed(ctx context.Context) ([]deploy.ObservedContainer, error)

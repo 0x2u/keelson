@@ -2,7 +2,7 @@
 
 import type { ConfigOutcome, Op } from "@/contract/types";
 import { acceptanceProblems, acceptOps, imageScanOps, type Acceptance, type AcceptTarget } from "@/lib/image-scan-core";
-import { imageUpdatesOps } from "@/lib/image-updates-core";
+import { imagePolicyOps, imageUpdatesOps } from "@/lib/image-updates-core";
 import { serverTabHref } from "@/lib/nav-core";
 import { runOp } from "@/lib/ops/action";
 import { patchConfig } from "@/lib/ops/config";
@@ -55,6 +55,25 @@ export async function acceptVulnerabilityAction(serverId: string, target: Accept
   const locked = await stepUpError(stepUp.configEdit(ops), `accept ${acceptance.id} for ${service} of ${project}`);
   if (locked) return refusal(locked);
   return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash: file.hash, comment: `${service}: accept ${acceptance.id}, from the images page` }), {
+    refresh: [{ kind: "project", project }],
+    paths: [serverTabHref(serverId, "images")],
+  });
+}
+
+/**
+ * Has a service take the updates of its image: `services.<name>.on.image_update` of its project's file. The file is read
+ * here, so the edit goes onto what it says now.
+ */
+export async function setImagePolicyAction(serverId: string, project: string, service: string, policy: string): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  const ops = imagePolicyOps(service, policy);
+  if (!ops) return refusal("Pick how far an update may go.", "invalid");
+  const what = `have ${service} update its image by itself`;
+  const locked = await stepUpError(stepUp.configEdit(ops), `${what} in ${project}`);
+  if (locked) return refusal(locked);
+  const file = await projectDocument(serverId, project);
+  if (!file) return refusal(`The file of ${project} could not be read.`);
+  return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash: file.hash, comment: `${service}: image updates, from the images page` }), {
     refresh: [{ kind: "project", project }],
     paths: [serverTabHref(serverId, "images")],
   });

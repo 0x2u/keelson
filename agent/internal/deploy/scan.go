@@ -22,6 +22,8 @@ const (
 	scanTimeout = 30 * time.Minute
 	// maxListed is how many vulnerabilities that refuse an image the log names.
 	maxListed = 20
+	// refusedByGate starts the error of a deployment whose image was checked and refused (see neverRan).
+	refusedByGate = "refused by run.vulnerabilities.block"
 )
 
 // ImageScanner finds the known vulnerabilities of an image of the engine (*imagescan.Scanner).
@@ -176,5 +178,5 @@ func (e *Engine) judge(r *Run, gate *model.Vulnerabilities, rep imagescan.Report
 	if n == 1 {
 		vulns = "vulnerability"
 	}
-	return fmt.Errorf("refused by run.vulnerabilities.block: %d fixable %s %s in the image%s: update it, or accept them in run.vulnerabilities.ignore", n, worse, vulns, named)
+	return fmt.Errorf(refusedByGate+": %d fixable %s %s in the image%s: update it, or accept them in run.vulnerabilities.ignore", n, worse, vulns, named)
 }

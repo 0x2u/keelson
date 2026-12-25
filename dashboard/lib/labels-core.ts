@@ -13,6 +13,7 @@ const TRIGGERS: Record<string, string> = {
   tag: "Tag",
   workflow: "CI workflow",
   watch: "Change in the source folder",
+  image_update: "New image in the registry",
   preview: "Pull request preview",
   promotion: "Promote",
   rollback: "Roll back",

@@ -9,11 +9,12 @@ A deployment is one attempt to put a version of a service into service. It has a
 | A push, a tag, a pull request or a CI workflow matching the service's `on:` (see [Triggers](./configuration.md#triggers)), received by the dashboard's GitHub App | `push`, `tag`, `pull_request`, `workflow` |
 | A change of the files of a `static` or `files` service in the project's `source.dir`, with `on: {watch: true}`; the actor is the directory | `watch` |
 | The dashboard, the API (`POST /v2/services/{ref}/deployments`), the CLI of CI, the [GitHub Action](../github-action.md) or the [MCP server](../mcp.md) | `api`, `cli` |
+| A newer image in the registry, for a service with `on.image_update`; the actor is `agent` (see [Automatic image updates](#automatic-image-updates)) | `image_update` |
 | Rollback (`POST /v2/services/{ref}/rollback`) | `rollback` |
 | Promotion (`POST /v2/services/{ref}/promote`) | `promotion` |
 | Retry of a deployment (`POST /v2/deployments/{id}/retry`) | `retry` |
 
-A request chooses the version: exactly one of `version`, `tag`, `digest` or `sha` (a commit of the project's repository to build and deploy). With none, the service's own: the tag of its `image`, or the head of the branch. It never chooses the repository, so an API caller cannot make the agent run an arbitrary image: a `source` is accepted only when it is an https archive of the repository the project's file names (`source.repo`), and it goes with the commit it holds. A digest is asked for, never written in a file. One push that touches several services starts one deployment per service, grouped by a `change_id`.
+A request chooses the version: exactly one of `version`, `tag`, `digest` or `sha` (a commit of the project's repository to build and deploy). With none, the service's own: the tag of its `image` (but see [Automatic image updates](#automatic-image-updates)), or the head of the branch. It never chooses the repository, so an API caller cannot make the agent run an arbitrary image: a `source` is accepted only when it is an https archive of the repository the project's file names (`source.repo`), and it goes with the commit it holds. A digest is asked for, never written in a file. One push that touches several services starts one deployment per service, grouped by a `change_id`.
 
 A service that is stopped (`enabled: false`) refuses a deployment.
 
@@ -253,9 +254,32 @@ Nothing is started or served. A deployment records that the definition is in for
 
 ## Rollback and promote
 
-**Rollback** redeploys the most recent successful version that is not the one serving. It is a full deployment with its own record (trigger `rollback`), health gate and soak. For a container the previous image, for a static service the link, for a files service the previous set.
+**Rollback** redeploys the most recent successful version that is not the one serving. It is a full deployment with its own record (trigger `rollback`), health gate and soak. For a container the previous image, for a static service the link, for a files service the previous set. A tag of a registry can be moved to another image: once the history shows one that did (or the service runs `tag@sha256:…`), a rollback asks for the image by the digest it ran as, so it goes back to that image and not to what the tag names now.
 
 **Promote** (`POST /v2/services/{ref}/promote` with `{"to": "production"}`) deploys to another environment exactly what serves here, by digest or version identifier, with no rebuild. It is recorded with the trigger `promotion`.
+
+## Automatic image updates
+
+A container run from an image of a registry (`image`, no `build`) takes newer images by itself when its triggers say so ([`on.image_update`](./configuration.md#triggers)). It is off without it. The agent does it alone, with the dashboard down, as an ordinary deployment: the same queue, steps, health gate, canary and metric gates, automatic return to the previous version, notifications and history, and an entry in the audit log. It asks the registry of that image once a day even when [`platform.image_updates`](./servers.md#image-updates) is off.
+
+**What is deployed.** `repository:tag@sha256:…`, for a rebuild of the same tag as for a later tag. The tag is what the policy follows, the digest is the image that ran: a rebuild is a version of its own in the history, and a rollback goes back to the image that served before it. Only tags of the same form are followed (`1.29-alpine` is followed by `1.31-alpine`, never by `1.31`). A policy starts from the tag that serves. A tag with fewer than three numbers (`7.4`) has no patch versions: its patches are new builds of it.
+
+**The file and the policy.** The file is not rewritten. After an update to a later tag, a deployment that names no version (a redeploy after a secret changed, for instance) keeps the image that serves, as long as the file still names the tag it named then. Change the tag in the file, or name a `tag`, `version` or `digest`, and that is deployed. A deployment of the file's own tag pulls what the tag names now, as always.
+
+**When a service is left alone.**
+
+- It is stopped, or its container does not run.
+- A deployment of it runs, waits for its turn or waits for an approval. With `gate: manual` the update waits for the approval like any deployment; the window says when the agent asks, not when an approved deployment runs. Rejecting it refuses that update.
+- It was deployed by digest only (a `digest` request, a promotion) or from another repository than the file's: deploy a tag to have it follow again.
+- The update failed, was rolled back, was cancelled or was rejected: that image is not tried again, a later one is. So is one the [vulnerability gate](./security.md#refusing-vulnerable-images) refused: deploy it by hand once you accepted what it found.
+- The update ended before its image ran, because the image could not be fetched or checked or because a secret was missing: it is tried again a day later.
+- A person went back: after a rollback, or a deployment of an earlier version, the agent takes neither the image gone back from nor anything it had already seen on offer. What is published afterwards is taken. A failed manual deployment of an image refuses it too.
+
+**One at a time.** One update runs at a time on a server; the others wait for it, inside their windows.
+
+**Window and age.** An update starts inside the window (it may end after). The hours are those of the clock of `timezone`, so they stay through a change of daylight saving time: a window that lies entirely in the skipped hour does not open that day. `min_age` counts from when the agent first saw the image, and is remembered across restarts. An image published again more often than `min_age` is not taken until it stops moving.
+
+What a policy remembers is in `image-update-policy.json` in the agent's data directory. `GET /v2/system/image-updates` says for each image what each service does next and when, or why not.
 
 ## Routes
 

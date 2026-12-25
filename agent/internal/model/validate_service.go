@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
@@ -113,6 +114,42 @@ func (v *val) triggers(t *Triggers, c *Common, keys []any) {
 	if t.Watch && c.Kind != "static" && c.Kind != "files" {
 		v.fail(CodeBadValue, append(slices.Clone(keys), "watch"), "watch publishes the files of a static or files service, not a %s: put it in the `on` of such a service", c.Kind)
 	}
+	if t.ImageUpdate != nil {
+		v.imageUpdate(t.ImageUpdate, c, append(slices.Clone(keys), "image_update"))
+	}
+}
+
+func (v *val) imageUpdate(u *ImageUpdateTrigger, c *Common, keys []any) {
+	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
+	if c.Kind != "container" {
+		v.fail(CodeBadValue, keys, "image_update deploys a newer image of a container, not of a %s", c.Kind)
+	}
+	switch u.Policy {
+	case UpdateDigest, UpdatePatch, UpdateMinor:
+	case "":
+		v.fail(CodeRequired, keys, "say how far an update may go by itself: policy digest, patch or minor")
+	default:
+		v.fail(CodeBadValue, at("policy"), "policy must be digest, patch or minor")
+	}
+	if u.MinAge != nil && u.MinAge.Std() < 0 {
+		v.fail(CodeBadValue, at("min_age"), "min_age must not be negative")
+	}
+	w := u.Window
+	if w == nil {
+		return
+	}
+	if _, err := w.Parse(); err != nil {
+		v.fail(CodeBadValue, at("window"), "%v", err)
+	}
+}
+
+// Parse reads the window.
+func (w *UpdateWindow) Parse() (schedule.Window, error) {
+	loc, err := time.LoadLocation(w.Timezone) // "" is UTC
+	if err != nil {
+		return schedule.Window{}, fmt.Errorf("unknown timezone %q", w.Timezone)
+	}
+	return schedule.ParseWindow(w.Days, w.From, w.To, loc)
 }
 
 // watch checks `on: {watch: true}` of a static or files service: it publishes the files of the project's source directory
@@ -154,6 +191,9 @@ func (v *val) container(c *Container, s *Service, sc *scope, keys []any) {
 	}
 	if c.Build != nil {
 		v.build(c.Build, at("build"))
+	}
+	if c.On != nil && c.On.ImageUpdate != nil && (c.Image == "" || c.Build != nil) {
+		v.fail(CodeConflict, at("on", "image_update"), "image_update takes the newer image of a registry: this service is built from source")
 	}
 	run := c.Run
 	if run == nil {

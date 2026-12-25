@@ -31,7 +31,7 @@ import { serviceSource } from "@/lib/stage-edit-core";
  * each with its container's log and controls and opening on its pipeline, its jobs and its databases. With the file at hand and the right to deploy, a job, the backups
  * of a database and a new service are edited here too (`connections`: the server's, for a backup's destination).
  */
-export function ServicesTab({ project, placement, last, canDeploy, file, connections }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; canDeploy: boolean; file?: ProjectDocument; connections: readonly ConnectionView[] }) {
+export function ServicesTab({ project, placement, last, canDeploy, file, connections, imageUpdates }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; canDeploy: boolean; file?: ProjectDocument; connections: readonly ConnectionView[]; imageUpdates?: boolean }) {
   const p = placement.project;
   const server = placement.server;
   const stale = p.services.filter((s) => s.stale.length > 0);
@@ -80,7 +80,10 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
           serverId: server.id,
           project: p.name,
           baseHash: file.hash,
-          sourceOf: (sp: ServicePipeline) => serviceSource(file.doc, sp.service, sp.env, sp.kind, sp.routed),
+          sourceOf: (sp: ServicePipeline) => {
+            const source = serviceSource(file.doc, sp.service, sp.env, sp.kind, sp.routed);
+            return source && { ...source, imageUpdates };
+          },
         }
       : undefined;
   // So do the forms of a job, of a database's backups and of a new service.

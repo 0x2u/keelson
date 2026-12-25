@@ -61,7 +61,8 @@ func (c *containerActivator) Resolve(ctx context.Context, in Instance, req Reque
 	switch {
 	case req.Version != "":
 		r, tagOrDigest := splitImage(req.Version)
-		if r != repo || !validTagOrDigest(tagOrDigest) {
+		tag := imageTag(req.Version)
+		if r != repo || !validTagOrDigest(tagOrDigest) || (tag != "" && !tagPattern.MatchString(tag)) {
 			return Resolution{}, fmt.Errorf("%w: %q is not a version of %s", ErrInvalidTarget, req.Version, repo)
 		}
 		res.Version = req.Version
@@ -93,6 +94,17 @@ func (c *containerActivator) Resolve(ctx context.Context, in Instance, req Reque
 		return res, nil
 	case defTag != "":
 		res.Version = repo + ":" + defTag
+		// An image update took the service to a later tag than the file's: a deployment that names no version must not
+		// take it back. A tag changed in the file since wins.
+		if ct.Build == nil {
+			s, err := c.e.served(ctx, in.Ref)
+			switch {
+			case err != nil && !errors.Is(err, store.ErrNotFound):
+				return Resolution{}, err
+			case err == nil && s.detail.Follows == defTag && s.tag != defTag && s.repo == repo:
+				res.Version = s.state.Version
+			}
+		}
 	default:
 		return Resolution{}, fmt.Errorf("%w: name a tag, a digest or a commit to build: the file's image has no tag", ErrInvalidTarget)
 	}

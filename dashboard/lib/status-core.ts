@@ -169,6 +169,9 @@ export const IMAGE_UPDATES = {
   rebuilt: { tone: "warning", label: "New build" },
   major: { tone: "info", label: "Next major version" },
   failed: { tone: "warning", label: "Not checked" },
+  // Of an image listed only because a service takes its updates by itself.
+  current: { tone: "muted", label: "Up to date" },
+  unknown: { tone: "muted", label: "Not checked" },
 } as const satisfies Record<string, StatusView>;
 
 /** What an action's outcome reads as in the activity feed when it has no state of its own. */

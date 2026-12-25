@@ -234,6 +234,12 @@ func (f *fakeEngine) RemovePreview(ctx context.Context, project, template string
 	}
 	return f.st.DeleteEnvironment(ctx, project, model.PreviewEnvName(pr))
 }
+func (f *fakeEngine) ImagePlans(context.Context) ([]deploy.ImagePlan, error) {
+	return []deploy.ImagePlan{{
+		Ref: webImage.UsedBy[0].Ref, Policy: "patch", Status: apitypes.PolicyScheduled, Version: "web:v2.0.1@sha256:" + strings.Repeat("d", 64),
+		At: time.Date(2026, 12, 26, 3, 0, 0, 0, time.UTC),
+	}}, f.err
+}
 func (f *fakeEngine) Observed(context.Context) ([]deploy.ObservedContainer, error) {
 	return []deploy.ObservedContainer{{Name: "legacy", ID: "c-legacy", Image: "redis:7", State: "running", Status: "Up"}, {Name: "ghost", Missing: true}}, f.err
 }

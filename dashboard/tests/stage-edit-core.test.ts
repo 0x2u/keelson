@@ -11,6 +11,7 @@ import {
   serviceSource,
   splitWords,
   stepErrors,
+  triggerErrors,
   triggerForm,
   triggerOps,
   type ServiceSource,
@@ -84,6 +85,43 @@ describe("the triggers form", () => {
       { op: "set", path: ["services", "site", "on"], value: { watch: true } },
       { op: "set", path: ["services", "site", "gate"], value: "manual" },
     ]);
+  });
+});
+
+describe("the image updates of a service", () => {
+  const web = (on?: unknown): ServiceSource => ({ service: "web", env: "production", kind: "container", raw: { kind: "container", image: "nginx:1.29.3", ...(on ? { on } : {}) }, databases: [], routed: true, imageUpdates: true });
+
+  it("is offered to a container of a registry only, by an agent that can", () => {
+    expect(triggerForm(web()).canUpdate).toBe(true);
+    expect(triggerForm(source("web")).canUpdate).toBe(false);
+    expect(triggerForm({ ...web(), imageUpdates: false }).canUpdate).toBe(false);
+    // What the file already says stays editable whatever the agent told.
+    expect(triggerForm({ ...web({ image_update: { policy: "patch" } }), imageUpdates: false }).canUpdate).toBe(true);
+  });
+
+  it("writes the policy with only what was given, and leaves the other triggers alone", () => {
+    const s = web({ push: { branches: ["main"] } });
+    const { draft } = triggerForm(s);
+    expect(triggerOps(s, draft, { ...draft, imagePolicy: "patch", windowDays: ["sun", "sat"], windowFrom: "03:00", windowTo: "05:00", timezone: " Europe/Paris " })).toEqual([
+      { op: "set", path: ["services", "web", "on", "image_update"], value: { policy: "patch", window: { days: ["sat", "sun"], from: "03:00", to: "05:00", timezone: "Europe/Paris" } } },
+    ]);
+  });
+
+  it("does not rewrite a policy the form did not touch, and removes one turned off", () => {
+    const s = web({ image_update: { policy: "minor", min_age: "48h" } });
+    const { draft } = triggerForm(s);
+    expect(draft).toMatchObject({ imagePolicy: "minor", minAge: "48h", windowDays: [] });
+    expect(triggerOps(s, draft, { ...draft, gate: true })).toEqual([{ op: "set", path: ["services", "web", "gate"], value: "manual" }]);
+    expect(triggerOps(s, draft, { ...draft, imagePolicy: "" })).toEqual([{ op: "delete", path: ["services", "web", "on"] }]);
+  });
+
+  it("says at the field what the agent would refuse", () => {
+    const { draft } = triggerForm(web({ image_update: { policy: "patch" } }));
+    expect(triggerErrors({ ...draft, windowFrom: "3h" })).toHaveProperty("window");
+    expect(triggerErrors({ ...draft, windowFrom: "03:00", windowTo: "03:00" })).toHaveProperty("window");
+    expect(triggerErrors({ ...draft, timezone: "Paris", minAge: "2 days" })).toMatchObject({ timezone: expect.any(String), minAge: expect.any(String) });
+    expect(triggerErrors({ ...draft, windowFrom: "23:00", windowTo: "01:00", timezone: "Europe/Paris", minAge: "48h" })).toEqual({});
+    expect(triggerErrors({ ...draft, imagePolicy: "", windowFrom: "3h" })).toEqual({});
   });
 });
 

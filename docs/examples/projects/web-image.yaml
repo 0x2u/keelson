@@ -10,6 +10,15 @@ services:
     kind: container
     image: ghcr.io/example/blog-mailer
     secrets: [SMTP_PASSWORD]
+  cache:                             # a public image that takes its own patches, at night at the weekend
+    kind: container
+    image: redis:7.4.1-alpine
+    on:
+      image_update:
+        policy: patch                  # digest | patch | minor; never a later major
+        window: {days: [sat, sun], from: "03:00", to: "05:00", timezone: Europe/Paris}
+        min_age: 48h                   # only what has been out for two days
+    run: {health: {exec: [redis-cli, ping]}}
 secrets: [SMTP_PASSWORD]
 routes:
   - {host: blog.example.com, to: web}

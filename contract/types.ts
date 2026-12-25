@@ -1152,6 +1152,58 @@ export interface HostPoint {
   disk_percent_max?: number;
 }
 
+/** ImagePolicy is what one service does with the updates of its image (on.image_update). */
+export interface ImagePolicy {
+  project: string;
+  service: string;
+  env: string;
+  /** Policy is digest, patch or minor; absent for a service that takes no update by itself and could. */
+  policy?: string;
+  /** Status says what the policy does next, or why it does nothing; absent without a policy. */
+  status?: ImagePolicyStatus;
+  /** Version is the image it is about: the one that is or was to be deployed, or the tag beyond the policy. */
+  version?: string;
+  /** At is when it takes it: the next opening of the window, once the update is old enough. */
+  at?: string;
+  /** DeploymentID is the deployment the status speaks of: the one that failed or waits, or the one a person went back with. */
+  deployment_id?: string;
+}
+
+/** ImagePolicyStatus is what a policy does next, or why it does nothing. */
+export type ImagePolicyStatus =
+  /** PolicyCurrent: nothing newer is within its reach. */
+  | 'current'
+  /** PolicyDue: Version is deployed at the next look, within a minute. */
+  | 'due'
+  /** PolicyScheduled: Version is deployed at At, when the window opens. */
+  | 'scheduled'
+  /** PolicyYoung: Version is younger than min_age; it is deployed at At. */
+  | 'young'
+  /** PolicyRetry: the deployment of Version (DeploymentID) ended before the image ran: it could not be fetched or checked, or an input was missing. It is tried again at At. */
+  | 'retry'
+  /** PolicyQueued: Version follows the update of another service: one runs at a time. */
+  | 'queued'
+  /** PolicyUpdating: the update DeploymentID runs. */
+  | 'updating'
+  /** PolicyApproval: a deployment of the service (DeploymentID) waits for an approval. */
+  | 'approval'
+  /** PolicyBusy: the service is being deployed, started or stopped. */
+  | 'busy'
+  /** PolicyFailed: Version was tried and failed (DeploymentID); it is not tried again, a later one is. */
+  | 'failed'
+  /** PolicyHeld: a person went back from, or past, Version (DeploymentID); it is not taken, a later one is. */
+  | 'held'
+  /** PolicyBeyond: what is out (Version, a tag) is further than the policy goes. */
+  | 'beyond'
+  /** PolicyStopped: the service is stopped or does not run. */
+  | 'stopped'
+  /** PolicyNotDeployed: nothing was deployed yet. */
+  | 'not_deployed'
+  /** PolicyPinned: what serves is no tag of the file's image to follow (a digest, another repository). */
+  | 'pinned'
+  /** PolicyUnchecked: the registry has not said what it has. */
+  | 'unchecked';
+
 /** ImageScan is one image that runs here, and how many known vulnerabilities its last scan found. */
 export interface ImageScan {
   /** ID is the image's digest without its "sha256:". */
@@ -1212,6 +1264,8 @@ export interface ImageUpdate {
   /** Newer is the latest tag of the same form and major version, Major the latest of a later major version; absent when there is none. */
   newer?: string;
   major?: string;
+  /** Policies are the services that run the image and are pulled from a registry: what each does with its updates, or that it could (no policy). Absent from an agent that only reports. */
+  policies?: ImagePolicy[];
 }
 
 /** ImageUpdates is GET /v2/system/image-updates. */
@@ -2565,6 +2619,8 @@ export interface TriggerSummary {
   workflow?: string;
   /** Watch is true when a change of the files in the project's source directory publishes them again. Absent from an agent that does not have the trigger. */
   watch?: boolean;
+  /** ImageUpdate is how far the agent updates the image by itself (digest, patch or minor); absent without. */
+  image_update?: string;
 }
 
 /** Unrouted is a service that is meant to be reached through the proxy and is not. */

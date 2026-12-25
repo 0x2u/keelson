@@ -24,6 +24,7 @@ type stateDetail struct {
 	Built    bool   `json:"built,omitempty"`
 	Adopted  bool   `json:"adopted,omitempty"`
 	ID       string `json:"id,omitempty"`
+	Follows  string `json:"follows,omitempty"`
 }
 
 // Activate puts the new version into service with the strategy of the service: blue/green behind the proxy (switch), or
@@ -41,7 +42,7 @@ func (c *containerActivator) Activate(ctx context.Context, r *Run) (Undo, error)
 
 // stateOf is the state to record for the container that now serves.
 func (c *containerActivator) stateOf(r *Run, name string, port int) store.ServiceState {
-	raw, _ := json.Marshal(stateDetail{Digest: r.Detail.Digest, Strategy: r.Detail.Strategy, Built: r.Detail.Built})
+	raw, _ := json.Marshal(stateDetail{Digest: r.Detail.Digest, Strategy: r.Detail.Strategy, Built: r.Detail.Built, Follows: r.Detail.Follows})
 	return store.ServiceState{Ref: r.Ref, Kind: "container", Version: r.Version, Container: name, HostPort: port, Detail: raw}
 }
 

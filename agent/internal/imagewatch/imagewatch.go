@@ -1,6 +1,7 @@
 // Package imagewatch says which of the images that run on this server have an update: the tag they were pulled by names
 // another image now, or a later version has a tag of the same form. It is off until the server file says
-// platform.image_updates, and it only reports: nothing is pulled, and no service is changed.
+// platform.image_updates, except for the images of the services that take their updates by themselves (Follow). It only
+// reports: nothing is pulled, and no service is changed here.
 package imagewatch
 
 import (
@@ -20,6 +21,7 @@ import (
 
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/imagescan"
+	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
 )
 
@@ -48,6 +50,12 @@ type answer struct {
 	Digest string `json:"digest,omitempty"`
 	Newer  string `json:"newer,omitempty"`
 	Major  string `json:"major,omitempty"`
+	// Followed says the name was asked about for a service that takes its updates: the digests of the later tags are then
+	// known, with Patch the latest of the same minor version.
+	Followed    bool   `json:"followed,omitempty"`
+	Patch       string `json:"patch,omitempty"`
+	PatchDigest string `json:"patch_digest,omitempty"`
+	NewerDigest string `json:"newer_digest,omitempty"`
 	// Told is the update last notified, and ToldAt when.
 	Told   string    `json:"told,omitempty"`
 	ToldAt time.Time `json:"told_at,omitzero"`
@@ -99,9 +107,12 @@ type Watcher struct {
 
 	// seen are the images of the containers of the last look, by container.
 	seen map[string]image
+	// followedNames lists the image names of the services that take their updates, nil for none (see Follow).
+	followedNames func(context.Context) []string
 
 	mu      sync.Mutex
 	inUse   []image
+	follows []string          // the followed names of the last look
 	answers map[string]answer // nil until the file is read
 	// quietUntil is when an update that reached nobody is told again; unsaved says the answers are not what the file has.
 	quietUntil time.Time
@@ -141,13 +152,12 @@ func (w *Watcher) Run(ctx context.Context) {
 func (w *Watcher) State() State {
 	every, on := w.every()
 	st := State{Enabled: on, Every: every}
-	if !on {
-		return st
-	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, im := range w.inUse {
-		st.Images = append(st.Images, w.view(im))
+		if on || slices.Contains(w.follows, im.name) {
+			st.Images = append(st.Images, w.view(im))
+		}
 	}
 	return st
 }
@@ -169,9 +179,16 @@ func (w *Watcher) view(im image) Image {
 // look brings the list of the images in use up to date, asks the registries that are due, and tells of what is new.
 func (w *Watcher) look(ctx context.Context) error {
 	every, on := w.every()
+	var follows []string
+	if w.followedNames != nil {
+		follows = w.followedNames(ctx)
+	}
 	if !on {
+		every = model.DefaultImageUpdatesEvery
+	}
+	if !on && len(follows) == 0 {
 		w.mu.Lock()
-		w.inUse, w.answers = nil, nil
+		w.inUse, w.follows, w.answers = nil, nil, nil
 		w.mu.Unlock()
 		if err := os.Remove(w.file); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -190,8 +207,8 @@ func (w *Watcher) look(ctx context.Context) error {
 	if w.answers == nil {
 		w.answers = w.load()
 	}
-	w.inUse = images
-	due := w.due(every)
+	w.inUse, w.follows = images, follows
+	due := w.due(every, on)
 	w.mu.Unlock()
 
 	for _, name := range due {
@@ -206,7 +223,9 @@ func (w *Watcher) look(ctx context.Context) error {
 		w.answers[name], w.unsaved = a, true
 		w.mu.Unlock()
 	}
-	w.tell()
+	if on {
+		w.tell()
+	}
 	return w.save()
 }
 
@@ -245,7 +264,8 @@ func (w *Watcher) follow(ctx context.Context, list []docker.Container) ([]image,
 	return out, nil
 }
 
-// identify finds the name and the digests of the image a container runs.
+// identify finds the name and the digests of the image a container runs. A container the agent made from "name:tag@digest"
+// (an update it deployed, a rollback to the image that served) still follows its tag.
 func (w *Watcher) identify(ctx context.Context, c docker.Container, id string) (image, error) {
 	im := image{id: id, name: c.Image}
 	// The list names an image whose tag has moved on by its digest: only the container still knows the tag.
@@ -255,6 +275,9 @@ func (w *Watcher) identify(ctx context.Context, c docker.Container, id string) (
 			return im, err
 		}
 		im.name = det.Image
+	}
+	if name, _, pinned := strings.Cut(im.name, "@"); pinned && c.Labels[model.LabelManaged] == "true" && strings.LastIndex(name, ":") > strings.LastIndex(name, "/") {
+		im.name = name
 	}
 	refs, err := w.eng.ImageRepoDigests(ctx, "sha256:"+id)
 	if err != nil && !docker.IsNotFound(err) {
@@ -268,19 +291,27 @@ func (w *Watcher) identify(ctx context.Context, c docker.Container, id string) (
 	return im, nil
 }
 
-// due lists the names to ask about now. The caller holds the lock.
-func (w *Watcher) due(every time.Duration) []string {
+// due lists the names to ask about now: the followed ones, and with all those of the images in use. A name that became
+// followed is asked at once. The caller holds the lock.
+func (w *Watcher) due(every time.Duration, all bool) []string {
+	names := slices.Clone(w.follows)
+	if all {
+		for _, im := range w.inUse {
+			names = append(names, im.name)
+		}
+	}
 	var out []string
-	for _, im := range w.inUse {
-		if _, ok := parseReference(im.name); !ok || slices.Contains(out, im.name) {
+	for _, name := range names {
+		if _, ok := parseReference(name); !ok || slices.Contains(out, name) {
 			continue
 		}
-		a, wait := w.answers[im.name], every
+		a, wait := w.answers[name], every
 		if a.Error != "" {
 			wait = min(every, retryAfter)
 		}
-		if w.now().Sub(a.TriedAt) >= wait {
-			out = append(out, im.name)
+		unasked := !a.Followed && a.Error == "" && slices.Contains(w.follows, name)
+		if unasked || w.now().Sub(a.TriedAt) >= wait {
+			out = append(out, name)
 		}
 	}
 	return out
@@ -291,28 +322,38 @@ func (w *Watcher) ask(ctx context.Context, name string) (answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
 	w.mu.Lock()
-	a := w.answers[name]
+	a, followed := w.answers[name], slices.Contains(w.follows, name)
 	w.mu.Unlock()
 	a.TriedAt, a.Error = w.now().UTC(), ""
 	ref, _ := parseReference(name)
 	s := &session{hc: w.hc, creds: w.creds, ref: ref}
 	digest, err := s.digest(ctx)
-	var newer, major string
+	var patch, newer, major string
 	if _, ok := parseVersion(ref.tag); ok && err == nil {
 		var tags []string
 		if tags, err = s.tags(ctx); err == nil {
 			newer, major = newerTags(ref.tag, tags)
+			patch = patchTag(ref.tag, tags)
 		}
 	}
-	a.Unlisted = errors.Is(err, errUnlisted)
+	unlisted := errors.Is(err, errUnlisted)
+	later := make([]string, 2)
+	if followed && err == nil {
+		later, err = s.digests(ctx, patch, newer)
+	}
+	a.Unlisted = unlisted
 	switch {
-	case a.Unlisted:
-		digest, newer, major, err = "", "", "", nil
+	case unlisted:
+		digest, patch, newer, major, later, err = "", "", "", "", make([]string, 2), nil
 	case err != nil:
 		a.Error = err.Error()
 		return a, err
 	}
 	a.CheckedAt, a.Digest, a.Newer, a.Major = a.TriedAt, digest, newer, major
+	a.Followed, a.Patch, a.PatchDigest, a.NewerDigest = followed, "", "", ""
+	if followed {
+		a.Patch, a.PatchDigest, a.NewerDigest = patch, later[0], later[1]
+	}
 	return a, nil
 }
 

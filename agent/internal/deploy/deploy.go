@@ -79,6 +79,8 @@ const (
 	TriggerPromotion = "promotion"
 	TriggerPreview   = "preview"
 	TriggerRetry     = "retry"
+	// TriggerImageUpdate: the agent took a newer image of the registry, as the service's on.image_update says.
+	TriggerImageUpdate = "image_update"
 )
 
 // Docker is the part of the container engine the deployments need.
@@ -220,6 +222,8 @@ type Engine struct {
 	cfg atomic.Pointer[model.Config]
 	// activators are the kinds this engine can deploy.
 	activators map[string]Activator
+	// images is what the image update policies go by (image_update.go).
+	images imageUpdates
 
 	// PollEvery is how often a container's health is looked at.
 	PollEvery time.Duration
@@ -358,14 +362,25 @@ func (e *Engine) done(id string) <-chan struct{} {
 // splitImage splits "repo", "repo:tag" or "repo@sha256:..." into the repository and the tag or digest ("" for none).
 // A colon is a tag only after the last slash: "localhost:5000/app" has none.
 func splitImage(ref string) (repo, tagOrDigest string) {
-	if i := strings.Index(ref, "@"); i >= 0 {
-		return ref[:i], ref[i+1:]
+	// "repository:tag@sha256:…" is the repository at that digest: the tag only says what is followed.
+	if name, digest, ok := strings.Cut(ref, "@"); ok {
+		repo, _ = splitImage(name)
+		return repo, digest
 	}
 	slash := strings.LastIndex(ref, "/")
 	if i := strings.LastIndex(ref, ":"); i > slash {
 		return ref[:i], ref[i+1:]
 	}
 	return ref, ""
+}
+
+// imageTag is the tag a reference names, "" when it has none ("repository@sha256:…" says an image and no tag).
+func imageTag(ref string) string {
+	name, _, _ := strings.Cut(ref, "@")
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
+		return name[i+1:]
+	}
+	return ""
 }
 
 // registryHost is the registry an image is pulled from.

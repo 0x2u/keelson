@@ -516,6 +516,33 @@
       },
       "type": "object"
     },
+    "ImageUpdateTrigger": {
+      "additionalProperties": false,
+      "description": "ImageUpdateTrigger takes the updates of the image of a container pulled from a registry.",
+      "properties": {
+        "min_age": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/duration"
+            }
+          ],
+          "description": "MinAge only takes an update the agent first saw at least this long ago."
+        },
+        "policy": {
+          "description": "Policy says how far it may go by itself: digest (the same tag built again), patch or minor (a later tag of the same minor or major version, and rebuilds). Never a later major version.",
+          "type": "string"
+        },
+        "window": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/UpdateWindow"
+            }
+          ],
+          "description": "Window is when an update may start. Without it, any time."
+        }
+      },
+      "type": "object"
+    },
     "LogOpts": {
       "additionalProperties": false,
       "description": "LogOpts sets how Docker keeps the container's output.",
@@ -1915,6 +1942,14 @@
       "additionalProperties": false,
       "description": "Triggers say what starts a deployment of a service. A service without any is deployed on demand only.",
       "properties": {
+        "image_update": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/ImageUpdateTrigger"
+            }
+          ],
+          "description": "ImageUpdate has the agent deploy by itself the newer image a container's registry has. Off without it."
+        },
         "poll": {
           "allOf": [
             {
@@ -1954,6 +1989,31 @@
         },
         "workflow": {
           "description": "Workflow is the CI workflow whose success deploys (existing behaviour: deploy_on).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "UpdateWindow": {
+      "additionalProperties": false,
+      "description": "UpdateWindow is a span of the wall clock, on some days of the week.",
+      "properties": {
+        "days": {
+          "description": "Days are mon, tue, wed, thu, fri, sat, sun. Default: every day.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "from": {
+          "description": "From and To are times of day, HH:MM. To before From crosses midnight. Both left out: the whole day.",
+          "type": "string"
+        },
+        "timezone": {
+          "description": "Timezone is an IANA name. Default: UTC.",
+          "type": "string"
+        },
+        "to": {
           "type": "string"
         }
       },
