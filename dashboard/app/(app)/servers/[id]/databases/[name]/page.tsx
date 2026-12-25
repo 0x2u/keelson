@@ -25,12 +25,15 @@ import { MetaItem, PageBody, PageHeader, Section } from "@/components/ui/page";
 import { refKey } from "@/lib/agent-core";
 import { parseRef } from "@/lib/api-v1-core";
 import { loadServer } from "@/lib/data";
-import { addressOf, cloneSources, databasesHref, engineLabel, findDatabase, needsPassword } from "@/lib/database-view-core";
+import { stopText } from "@/lib/database-restore-core";
+import { addressOf, cloneSources, databasesHref, engineLabel, findDatabase, hostingLabel, isFileEngine, needsPassword } from "@/lib/database-view-core";
 import { entityMetadata, routeName } from "@/lib/metadata";
 import { serverCrumbs, serviceHref } from "@/lib/nav-core";
+import { loadCapabilities } from "@/lib/project-data";
 import { anyRunning, highlightedRun, latestRun, splitRuns } from "@/lib/run-core";
 import { serverSnapshot } from "@/lib/server-data";
 import { databaseExplore, databaseLive, serviceRuns } from "@/lib/service-data";
+import { canBackUpVolumes } from "@/lib/volume-backup-core";
 
 const RUNS_SHOWN = 30;
 
@@ -62,6 +65,10 @@ export default async function DatabasePage({ params, searchParams }: { params: P
   const db = row.database;
   const canDeploy = snapshot.server.canDeploy;
   const address = addressOf(db);
+  const files = isFileEngine(db.engine);
+  const stops = db.services ?? [];
+  // An agent from before volume backups restores a SQLite file by hand only.
+  const restorable = db.engine !== "sqlite" || canBackUpVolumes(await loadCapabilities(id));
 
   // Each of these can be slow or fail on its own (the database server, the backup destination): they stream in separately and
   // show their own error. The runs are read first: they decide whether the page keeps refreshing.
@@ -90,7 +97,7 @@ export default async function DatabasePage({ params, searchParams }: { params: P
             <MetaItem>
               <Badge tone="accent">{engineLabel(db)}</Badge>
             </MetaItem>
-            <MetaItem>{db.managed ? "Managed" : "External"}</MetaItem>
+            <MetaItem>{hostingLabel(db)}</MetaItem>
             <MetaItem className="font-mono text-xs">
               {address || "No address"}
             </MetaItem>
@@ -104,7 +111,7 @@ export default async function DatabasePage({ params, searchParams }: { params: P
               </Link>
             </Button>
             <Suspense fallback={null}>
-              <BackupActions serverId={id} row={row} canDeploy={canDeploy} only="restore" />
+              <BackupActions serverId={id} row={row} canDeploy={canDeploy} only="restore" restorable={restorable} />
             </Suspense>
             {db.backups && (
               <RunJobButton
@@ -167,7 +174,7 @@ export default async function DatabasePage({ params, searchParams }: { params: P
               <CardBody className="pt-5">
                 <Facts columns={2}>
                   <Fact label="Engine">{engineLabel(db)}</Fact>
-                  <Fact label="Managed">{db.managed ? "Yes: on the platform's PostgreSQL" : db.engine === "sqlite" ? "No: a file on the server" : "No: declared from outside"}</Fact>
+                  <Fact label="Managed">{db.managed ? "Yes: on the platform's PostgreSQL" : db.engine === "sqlite" ? "No: a file on the server" : db.engine === "volume" ? "No: a volume on the server" : "No: declared from outside"}</Fact>
                   <Fact label="Address" className="sm:col-span-2">
                     {address ? (
                       <span className="flex min-w-0 items-center gap-1">
@@ -191,16 +198,21 @@ export default async function DatabasePage({ params, searchParams }: { params: P
           </Section>
         </div>
 
-        <Section title="Data" description="Its tables and their rows, read in a read-only session. Columns that look like secrets stay hidden until you reveal them.">
-          <Suspense fallback={<DatabaseDataSkeleton />}>
-            <DatabaseData serverId={id} dbRef={ref} overview={databaseExplore(id, ref)} canDeploy={canDeploy} />
-          </Suspense>
-        </Section>
+        {db.engine !== "volume" && (
+          <Section title="Data" description="Its tables and their rows, read in a read-only session. Columns that look like secrets stay hidden until you reveal them.">
+            <Suspense fallback={<DatabaseDataSkeleton />}>
+              <DatabaseData serverId={id} dbRef={ref} overview={databaseExplore(id, ref)} canDeploy={canDeploy} />
+            </Suspense>
+          </Section>
+        )}
 
         {db.backups && (
-          <Section title="Backups" description="What is at the destinations, newest first. Restore one into a new database, or over this one.">
+          <Section
+            title="Backups"
+            description={`What is at the destinations, newest first. ${!files ? "Restore one into a new database, or over this one." : restorable ? "Restore one over the live files." : "This server's agent restores them by hand only: update it to restore from here."}`}
+          >
             <Suspense fallback={<Skeleton className="h-40 rounded-xl" />}>
-              <BackupList serverId={id} row={row} canDeploy={canDeploy} />
+              <BackupList serverId={id} row={row} canDeploy={canDeploy} restorable={restorable} />
             </Suspense>
           </Section>
         )}
@@ -221,18 +233,18 @@ export default async function DatabasePage({ params, searchParams }: { params: P
 
         <RunsSection
           title="Backup runs"
-          description={`The ${RUNS_SHOWN} most recent runs of the database, newest first. A clone is listed with the backups.`}
+          description={`The ${RUNS_SHOWN} most recent runs of the database, newest first.`}
           error={runs.error}
           list={split.backups}
           empty="No backup has run yet."
           highlight={highlight}
         />
         <RunsSection
-          title="Restores"
-          description="Recent restores, newest first. A finished restore ends with the row counts of each table, to compare with the source."
+          title="Restores and clones"
+          description={`Recent ones, newest first.${files ? "" : " A finished restore ends with the row counts of each table, to compare with the source."}`}
           error={runs.error}
           list={split.restores}
-          empty="No restore yet."
+          empty="No restore or clone yet."
           openFirst
           highlight={highlight}
         />
@@ -243,9 +255,11 @@ export default async function DatabasePage({ params, searchParams }: { params: P
               <CardRow className="flex-wrap justify-between gap-y-2 py-4">
                 <div className="min-w-0 max-w-xl">
                   <p className="text-[13px] font-medium text-fg">Clone from another database</p>
-                  <p className="mt-0.5 text-[13px] text-muted">Replaces the data of {refKey(ref)} with a copy of another database of the same engine on this server, dumped now.</p>
+                  <p className="mt-0.5 text-[13px] text-muted">
+                    Replaces the data of {refKey(ref)} with a copy of another database of the same engine on this server, taken now.{files && ` ${stopText(stops)}`}
+                  </p>
                 </div>
-                <CloneDialog serverId={id} service={ref} sources={cloneSources(snapshot.projects, ref)} canDeploy={canDeploy} />
+                <CloneDialog serverId={id} service={ref} engine={db.engine} stops={stops} sources={cloneSources(snapshot.projects, ref)} canDeploy={canDeploy} />
               </CardRow>
               {db.managed && db.has_password && (
                 <CardRow className="flex-wrap justify-between gap-y-2 py-4">

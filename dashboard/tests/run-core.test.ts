@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JobRun } from "@/contract/types";
-import { anyRunning, highlightedRun, latestRun, parseRowCounts, runAnchor } from "@/lib/run-core";
+import { anyRunning, highlightedRun, latestRun, parseRowCounts, runAnchor, splitRuns } from "@/lib/run-core";
 
 const run = (id: string, started_at: string, status: JobRun["status"] = "succeeded"): JobRun => ({ id, project: "shop", service: "backup", env: "production", trigger: "manual", status, started_at });
 
@@ -13,6 +13,12 @@ describe("run-core", () => {
     expect(highlightedRun(["a", "b"])).toBe("a");
     expect(highlightedRun("")).toBeUndefined();
     expect(highlightedRun(undefined)).toBeUndefined();
+  });
+  it("lists a clone with the restores, newest first: it replaced the data", () => {
+    const by = (id: string, day: string, trigger: string): JobRun => ({ ...run(id, `2026-11-${day}T00:00:00Z`), trigger: trigger as JobRun["trigger"] });
+    const split = splitRuns([by("b", "01", "schedule"), by("r", "02", "restore"), by("c", "03", "clone"), by("m", "04", "manual")]);
+    expect(split.backups.map((r) => r.id)).toEqual(["m", "b"]);
+    expect(split.restores.map((r) => r.id)).toEqual(["c", "r"]);
   });
   it("parses the row counts a restore ends with", () => {
     const out = "created database shop_restore\nrestored\nrow counts (public schema, 2 tables): orders=7, users=42";

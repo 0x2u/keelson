@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { backupTargetOf, canBackUpVolumes, unbackedVolumes, volumeDatabase, volumeDatabaseName } from "@/lib/volume-backup-core";
+
+const project = (services: Record<string, unknown> = {}, environments?: unknown) => ({
+  project: "shop",
+  services: { web: { kind: "container", image: "nginx", run: { volumes: ["uploads:/app/uploads", "cache:/cache:ro", "/srv/shared:/shared", "uploads:/again"] } }, ...services },
+  resources: { volumes: { uploads: {}, cache: {} } },
+  ...(environments ? { environments } : {}),
+});
+
+const files = (volume: string) => ({ kind: "database", engine: "volume", volume });
+
+describe("the volumes nothing backs up", () => {
+  it("are the named volumes a container mounts, once each, never a directory of the server", () => {
+    expect(unbackedVolumes(project(), "web", "production")).toEqual(["uploads", "cache"]);
+  });
+
+  it("leave out the ones a volume database saves", () => {
+    expect(unbackedVolumes(project({ saved: files("uploads") }), "web", "production")).toEqual(["cache"]);
+    // Another engine that names the volume saves one file of it, not its files.
+    expect(unbackedVolumes(project({ db: { kind: "database", engine: "sqlite", volume: "uploads", path: "app.db" } }), "web", "production")).toEqual(["uploads", "cache"]);
+  });
+
+  it("follow the environment's patch of the service and of the database", () => {
+    const patched = project({ saved: files("cache") }, { staging: { services: { web: { run: { volumes: ["uploads:/data"] } }, saved: { volume: "uploads" } } } });
+    expect(unbackedVolumes(patched, "web", "staging")).toEqual([]);
+    expect(unbackedVolumes(patched, "web", "production")).toEqual(["uploads"]);
+  });
+
+  it("are none for what is not a container, or a file without volumes", () => {
+    expect(unbackedVolumes(project({ nightly: { kind: "job", run: { volumes: ["uploads:/u"] } } }), "nightly", "production")).toEqual([]);
+    expect(unbackedVolumes(project(), "absent", "production")).toEqual([]);
+    expect(unbackedVolumes(undefined, "web", "production")).toEqual([]);
+  });
+});
+
+describe("the backup added for a volume", () => {
+  it("takes a free service name", () => {
+    expect(volumeDatabaseName(project(), "uploads")).toBe("uploads-files");
+    expect(volumeDatabaseName(project({ "uploads-files": {}, "uploads-files-2": {} }), "uploads")).toBe("uploads-files-3");
+  });
+
+  it("writes the key and destinations it is given, and no destination when there is none", () => {
+    expect(volumeDatabase("data", { recipients: ["age1abc"], destinations: [{ connection: "s3/offsite" }] }).backups).toEqual({
+      schedule: "0 3 * * *",
+      recipients: ["age1abc"],
+      destinations: [{ connection: "s3/offsite" }],
+    });
+    expect(volumeDatabase("data", { recipients: ["age1abc"], destinations: [] }).backups).not.toHaveProperty("destinations");
+  });
+
+  it("reuses another database's key only when it has one: a backup without a key fails", () => {
+    const doc = project({ db: { kind: "database", engine: "postgres", backups: { schedule: "0 1 * * *", destinations: [{ local: "/b" }] } } });
+    expect(backupTargetOf(doc, "db", "production")).toBeUndefined();
+    const keyed = project(
+      { db: { kind: "database", engine: "postgres", backups: { recipients: ["age1abc"], destinations: [{ local: "/b" }] } } },
+      { production: { services: { db: { backups: { destinations: [{ connection: "s3/offsite" }] } } } } },
+    );
+    expect(backupTargetOf(keyed, "db", "production")).toEqual({ recipients: ["age1abc"], destinations: [{ connection: "s3/offsite" }] });
+    expect(backupTargetOf(keyed, "db", "staging")).toEqual({ recipients: ["age1abc"], destinations: [{ local: "/b" }] });
+  });
+
+  it("is offered only by an agent that implements the engine", () => {
+    expect(canBackUpVolumes([{ family: "engine", name: "volume", state: "I", summary: "" }])).toBe(true);
+    expect(canBackUpVolumes([{ family: "engine", name: "volume", state: "R", summary: "" }])).toBe(false);
+    expect(canBackUpVolumes([{ family: "engine", name: "sqlite", state: "I", summary: "" }])).toBe(false);
+  });
+});
