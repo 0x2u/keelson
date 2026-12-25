@@ -28,7 +28,25 @@ How the Operate layer acts on a machine, so that no layer needs a shell:
 
 The first release with a [compatibility promise](./stability.md): files, API and command line written for it keep working in every 1.x. It closes what kept the *Run* layer from being trusted alone in production: data (volumes backed up, restores and clones without a shell, one backup key per server), updates (images that update themselves, a gate on vulnerable ones), access (credentials rotated and revoked from the dashboard, a password in front of a site) and alerts (Telegram, Slack, mail, items put aside, a disk about to fill, a server that is gone). A server can be rebuilt on another machine from its own backup, its logs are searched together, and what runs has a public status page.
 
-Accounts and single sign-on, other databases, log shipping and other runtimes are for 1.x.
+It also has accounts with roles and single sign-on, and replicas of a service on its server. Other databases, log shipping and other runtimes are for 1.x.
+
+## Running a server from the console
+
+The aim: what the console says about a server can be acted on there. *Restart needed* is reported today with the command to type; it should be a button. In this order, each step useful alone:
+
+| Step | What it does |
+|---|---|
+| 1. Restart now | A *Restart the server* button beside *Restart needed* and on the server's page. It says first what stops and for how long, refuses while a deployment, a backup or a restore runs, then follows the machine until the agent answers and every service that was up is up again. One that does not come back is an alarm |
+| 2. Install the updates, at a chosen time | The pending updates from the console, all or security only. A maintenance window per server (days, hours, time zone) for the updates and the restart they ask for, one server at a time, announced in the channels beforehand, with a way to skip one |
+| 3. Empty the server first | Before the restart, its services are started on another server, checked, and given the traffic; afterwards they come back. The console says before starting which services can move and which will be cut |
+
+What step 3 depends on, and has to be settled first:
+
+- **Traffic.** A name points at one server. Moving a service needs a DNS change (slow, and cached by visitors), or a proxy in front that knows both servers.
+- **Data.** A service with a volume or a database on the server cannot be started elsewhere without copying it or replicating it. The first version moves only services that keep nothing on disk, and says so for the others.
+- **Room.** The other server needs the memory, the ports, the secrets and the image before anything moves.
+
+Restarting and updating a machine need root: they go through the root helper and the closed list of host actions described above, off until turned on for that server, for an administrator who confirms with a password, with an audit entry. A server that hosts the dashboard restarts it too: the page has to say so and come back by itself.
 
 ## Simple first, detailed on request
 
@@ -119,7 +137,7 @@ Gaps today: no watching of the base images of a build; updating an agent is a co
 | Security-driven updates | When a scan finds a fixable CVE and a patched image exists, propose or run the update |
 | Source updates | Pull requests that bump the base image or the preset's runtime in a repository |
 | Agent fleet | Update the agents of all servers from the dashboard, one at a time, with a health check and rollback; version skew shown |
-| Host updates | *Shipped*: pending operating system updates and reboot-required are reported. Still to do: optional unattended security updates with a window; never reboots without a rule |
+| Host updates | *Shipped*: pending operating system updates and reboot-required are reported. Still to do: installing them and restarting from the console, now or in a window ([Running a server from the console](#running-a-server-from-the-console)); never reboots without a rule |
 | Managed databases | Minor upgrades with a backup and a restore test first; assisted major upgrades |
 
 ## 4. Teams and operations
@@ -150,5 +168,6 @@ Gaps today: no watching of the base images of a build; updating an agent is a co
 1. *Shipped*: persistent logs and the proxy RED metrics, because every later feature (SLOs, canary decisions, incident timelines) reads them.
 2. *Shipped*: image scanning, accepting a finding, and the deployment gate. A page of all findings comes next.
 3. Image update watch with notify-only (*shipped*), then automatic updates inside a window using the existing canary and rollback (*shipped*).
-4. Audit trail shipping, roles and single sign-on.
-5. Everything in section 5, driven by demand.
+4. Audit trail shipping. Roles and single sign-on are *shipped*.
+5. Restarting and updating a server from the console, then in a window, then emptied first.
+6. Everything in section 5, driven by demand.
