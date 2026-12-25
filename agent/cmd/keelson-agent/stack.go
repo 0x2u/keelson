@@ -182,9 +182,14 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	}
 
 	s.pastLogs = pastlogs.New(filepath.Join(c.dataDir, "logs"))
+	// The known vulnerabilities of images: of those that run here when the server file asks for it, and of those a
+	// service that refuses some is about to run.
+	s.images = imagescan.New(s.admin, filepath.Join(c.dataDir, "image-scan"),
+		func() (time.Duration, bool) { return s.mgr.Current().Server.ImageScanEvery() },
+		func() bool { return s.mgr.Current().GatesImages() }, c.log)
 	s.engine = deploy.New(deploy.Options{
 		Docker: s.admin, Store: s.st, Secrets: s.sec, Steps: runner, Proxy: driver, Builder: s.builder, Workspaces: workspaces,
-		Registries: regs, Databases: seam, Emitter: s.notifier, PastLogs: s.pastLogs, DataDir: c.dataDir, Log: c.log, Server: cfg.Server.Name,
+		Registries: regs, Databases: seam, Scanner: s.images, Emitter: s.notifier, PastLogs: s.pastLogs, DataDir: c.dataDir, Log: c.log, Server: cfg.Server.Name,
 	}, cfg)
 	s.engine.SetDatabaseEnsurer(seam)
 	source.eng.Store(s.engine)
@@ -224,8 +229,6 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// What the proxy serves, from its access log when the server file names one; each host is put on its route's service.
 	s.traffic = traffic.New(traffic.Options{Path: func() string { return s.mgr.Current().Server.ProxyAccessLog() }, Hosts: s.engine.ServedHosts, Sink: s.st, Log: c.log})
 	s.background(func() { s.traffic.Run(ctx) })
-	// The known vulnerabilities of the images that run here, when the server file asks for it.
-	s.images = imagescan.New(s.admin, filepath.Join(c.dataDir, "image-scan"), func() (time.Duration, bool) { return s.mgr.Current().Server.ImageScanEvery() }, c.log)
 	s.background(func() { s.images.Run(ctx) })
 	// The updates those images have in their registries, when the server file asks for it.
 	s.updates = imagewatch.New(s.admin, regs, filepath.Join(c.dataDir, "image-updates.json"), func() (time.Duration, bool) { return s.mgr.Current().Server.ImageUpdatesEvery() }, s.notifier.Emit, c.log)

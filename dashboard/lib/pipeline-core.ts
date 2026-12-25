@@ -14,7 +14,7 @@ export type JobKey = "build" | "transfer" | "rollout";
 
 /** The steps of a deployment that make the version, and those that put it in service. */
 export const BUILD_STEPS: readonly StepName[] = ["source", "before_build", "build"];
-export const ROLLOUT_STEPS: readonly StepName[] = ["before_activate", "activate", "verify", "after_activate", "live"];
+export const ROLLOUT_STEPS: readonly StepName[] = ["scan", "before_activate", "activate", "verify", "after_activate", "live"];
 
 /** A deployment as one server answered it. */
 export interface Located {

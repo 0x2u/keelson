@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -103,24 +105,26 @@ type Run struct {
 	// Strategy is switch (blue/green behind the proxy) or replace. Default: switch when a route targets the service.
 	Strategy string `yaml:"strategy"`
 	// Order is for replace: start_first (default) or stop_first, which never runs two instances.
-	Order       string              `yaml:"order"`
-	Port        PortSpec            `yaml:"port"`
-	Publish     []string            `yaml:"publish"`
-	Volumes     []string            `yaml:"volumes"`
-	Network     string              `yaml:"network"`
-	Restart     string              `yaml:"restart"`
-	Command     []string            `yaml:"command"`
-	Entrypoint  []string            `yaml:"entrypoint"`
-	Health      *Health             `yaml:"health"`
-	StopTimeout *Duration           `yaml:"stop_timeout"`
-	Drain       *Duration           `yaml:"drain"`
-	Soak        *Duration           `yaml:"soak"`
-	Canary      *Canary             `yaml:"canary"`
-	Verify      []Verify            `yaml:"verify"`
-	Analysis    *Analysis           `yaml:"analysis"`
-	Log         *LogOpts            `yaml:"log"`
-	KeepImages  *int                `yaml:"keep_images"`
-	Resources   *ContainerResources `yaml:"resources"`
+	Order       string    `yaml:"order"`
+	Port        PortSpec  `yaml:"port"`
+	Publish     []string  `yaml:"publish"`
+	Volumes     []string  `yaml:"volumes"`
+	Network     string    `yaml:"network"`
+	Restart     string    `yaml:"restart"`
+	Command     []string  `yaml:"command"`
+	Entrypoint  []string  `yaml:"entrypoint"`
+	Health      *Health   `yaml:"health"`
+	StopTimeout *Duration `yaml:"stop_timeout"`
+	Drain       *Duration `yaml:"drain"`
+	Soak        *Duration `yaml:"soak"`
+	Canary      *Canary   `yaml:"canary"`
+	Verify      []Verify  `yaml:"verify"`
+	Analysis    *Analysis `yaml:"analysis"`
+	// Vulnerabilities refuses an image with known vulnerabilities, before anything of a deployment starts.
+	Vulnerabilities *Vulnerabilities    `yaml:"vulnerabilities"`
+	Log             *LogOpts            `yaml:"log"`
+	KeepImages      *int                `yaml:"keep_images"`
+	Resources       *ContainerResources `yaml:"resources"`
 }
 
 // Health is exactly one probe, or the short form `path:` for an HTTP one.
@@ -178,6 +182,56 @@ type Metric struct {
 	Query string   `yaml:"query"`
 	Max   *float64 `yaml:"max"`
 	Min   *float64 `yaml:"min"`
+}
+
+// Vulnerabilities says what the known vulnerabilities of the image mean for the service.
+type Vulnerabilities struct {
+	// Block refuses to deploy an image with a vulnerability of this severity or worse that a newer package fixes:
+	// critical or high. Absent: nothing is refused.
+	Block string `yaml:"block"`
+	// Ignore are the vulnerabilities that were looked at and accepted.
+	Ignore []AcceptedVulnerability `yaml:"ignore"`
+	// OnError is what a deployment does when the image cannot be checked: fail (the default) or allow.
+	OnError string `yaml:"on_error"`
+}
+
+// AcceptedVulnerability is one the service accepts, and why.
+type AcceptedVulnerability struct {
+	// ID is its public name, such as CVE-2026-1234.
+	ID     string `yaml:"id"`
+	Reason string `yaml:"reason"`
+	// Until is the last day (UTC) it is accepted, such as 2027-03-01. Absent: until the entry is removed.
+	Until string `yaml:"until"`
+}
+
+// The values of Vulnerabilities.Block and OnError.
+const (
+	BlockCritical = "critical"
+	BlockHigh     = "high"
+	OnErrorFail   = "fail"
+	OnErrorAllow  = "allow"
+)
+
+// Acceptance is the entry that names the vulnerability id, whether it still holds or not (see Holds); nil when none does.
+func (v *Vulnerabilities) Acceptance(id string) *AcceptedVulnerability {
+	if v == nil {
+		return nil
+	}
+	for i := range v.Ignore {
+		if strings.EqualFold(v.Ignore[i].ID, id) {
+			return &v.Ignore[i]
+		}
+	}
+	return nil
+}
+
+// Holds says the vulnerability is still accepted at now.
+func (a *AcceptedVulnerability) Holds(now time.Time) bool {
+	if a.Until == "" {
+		return true
+	}
+	last, err := time.Parse(time.DateOnly, a.Until)
+	return err == nil && now.Before(last.AddDate(0, 0, 1))
 }
 
 // LogOpts sets how Docker keeps the container's output.

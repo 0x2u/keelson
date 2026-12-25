@@ -75,6 +75,7 @@ const PHASES: Record<StepName, string> = {
   source: "Fetch the source",
   before_build: "Before the build",
   build: "Build",
+  scan: "Vulnerability scan",
   before_activate: "Before activation",
   activate: "Activate",
   verify: "Verify it is healthy",

@@ -60,6 +60,8 @@ type fakeDocker struct {
 	pullErr map[string]error
 	// imageEnv is the environment each image sets, by image id.
 	imageEnv map[string][]string
+	// imageIDs overrides the id of a reference: a tag that moved to another image.
+	imageIDs map[string]string
 }
 
 func newFakeDocker() *fakeDocker {
@@ -79,6 +81,16 @@ func (f *fakeDocker) find(key string) *fakeContainer {
 		}
 	}
 	return nil
+}
+
+// ImageID matches what Inspect says of a container of the same reference.
+func (f *fakeDocker) ImageID(_ context.Context, ref string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if id := f.imageIDs[ref]; id != "" {
+		return id, nil
+	}
+	return "img-" + ref, nil
 }
 
 func (f *fakeDocker) ImageEnv(_ context.Context, id string) ([]string, error) {

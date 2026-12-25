@@ -330,7 +330,8 @@ func (s *Server) systemHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	report := s.hostCheck.Report(c, s.host(root, "/"))
 	if s.d.Images != nil {
-		if check, ok := imagesCheck(s.d.Images.State()); ok {
+		st := s.d.Images.State()
+		if check, ok := imagesCheck(st, s.acceptedFixable(c, st.Images)); ok {
 			report.Checks = append(slices.Clip(report.Checks), check)
 		}
 	}

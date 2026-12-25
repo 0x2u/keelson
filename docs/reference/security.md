@@ -34,7 +34,7 @@ Two components hold power. An agent with access to the Docker socket is root-equ
 
 ## Image scanning
 
-With `platform.image_scan` in the server's file, or *Scan the images* on the server's *Images* tab, the agent looks for known vulnerabilities in the image of every running container, managed by Keelson or not: when it first sees the image, then every day. It only reports: no service is stopped, no deployment is refused. A critical vulnerability that an update fixes shows in the machine's health and in *Needs attention*; the others are listed on the tab only, because nearly every image has some.
+With `platform.image_scan` in the server's file, or *Scan the images* on the server's *Images* tab, the agent looks for known vulnerabilities in the image of every running container, managed by Keelson or not: when it first sees the image, then every day. The scan only reports: no running service is stopped or changed, and a deployment is refused only for a service that [asks for it](#refusing-vulnerable-images). A critical vulnerability that an update fixes shows in the machine's health and in *Needs attention*; the others are listed on the tab only, because nearly every image has some.
 
 The scanner is [Trivy](https://trivy.dev), a third-party program that is shown everything an image holds. The agent treats it as such:
 
@@ -43,7 +43,32 @@ The scanner is [Trivy](https://trivy.dev), a third-party program that is shown e
 - It never has the network and an image at once. One run downloads the database of vulnerabilities and has nothing to read; the scan itself runs with no network at all.
 - Both run as the agent's own user, without capabilities, on a read-only root, with one CPU and 1 GiB of memory.
 
-It needs 5 GiB of free disk to start: the database takes 2 GiB, and its update needs room for two. The database is public and downloaded from `mirror.gcr.io`; nothing about your images is sent anywhere. Turning the scan off deletes the database and the results.
+It needs 5 GiB of free disk to start: the database takes 2 GiB, and its update needs room for two. The database is public and downloaded from `mirror.gcr.io`; nothing about your images is sent anywhere. Turning the scan off deletes the database and the results, unless a service refuses vulnerable images: then they stay for its deployments.
+
+### Refusing vulnerable images
+
+A container service can have its deployments refuse an image with known vulnerabilities:
+
+```yaml
+run:
+  vulnerabilities:
+    block: critical        # critical, or high (which includes critical)
+    on_error: fail         # fail (default) or allow, when the image cannot be judged
+    ignore:
+      - id: CVE-2026-1234
+        reason: not reachable, the parser is not exposed
+        until: 2027-03-01  # optional: the last day it is accepted (UTC)
+```
+
+The image is scanned once it is built or pulled, **before anything starts and before any `before_activate` step** (step `scan`). Only a vulnerability that a newer version of its package **fixes** refuses it: nothing can be done about the others by deploying something else. The log of the deployment has the counts and each vulnerability that refuses it (at most 20), with the package, the installed version and the one that fixes it. A refused deployment changes nothing: the version that serves keeps serving.
+
+- **Never refused:** a rollback, and a deployment of the very image that serves already (a configuration change, a restart of the same version). Containers the agent restarts by itself are not deployments. Deploying an older version by its tag, or retrying a refused deployment, is judged like any other.
+- **Builds on another server** (`build.on`) are judged by the server that runs the service, once it has the image. Previews inherit the gate like every `run` setting.
+- **Reused results.** An image is not scanned again while what is known of it was found with a database no older than `platform.image_scan.every` (24 hours when the scan is off). Otherwise the database is updated and the image scanned, one scan at a time on the server: a deployment waits for the one under way. This works with `platform.image_scan` off.
+- **When it cannot be judged** (the database cannot be downloaded or is more than seven days old, less than 5 GiB of disk is free, the scan fails or takes more than 30 minutes), the deployment fails and says why. With `on_error: allow` it goes on and the log says the image was not checked. Without network, a database from the last seven days still judges.
+- **`ignore`** accepts a vulnerability, with why and optionally until when; after `until` it counts again. An accepted one also stops asking for attention: when every service that runs an image accepts it, it is left out of the machine's health, and the *Images* tab shows it as accepted. The tab's *Accept* button writes the entry in the project's file. `ignore` can be used without `block`.
+
+An agent from before this refuses a file that has `run.vulnerabilities`: update the agent first.
 
 ## Known limits
 

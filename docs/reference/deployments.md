@@ -39,6 +39,7 @@ A deployment records the steps it planned, reached or deliberately skipped, in t
 | `source` | Downloading the source archive of the commit (a build only). |
 | `before_build` | The recipe's `before_build` steps: tests, for one. |
 | `build` | Building the image, or the files of a version. |
+| `scan` | Scanning the image of a container service whose [`run.vulnerabilities.block`](./security.md#refusing-vulnerable-images) refuses vulnerable ones. A refusal ends the deployment here: nothing has started. |
 | `before_activate` | The recipe's `before_activate` steps: a backup, a migration. Nothing serving has been touched. |
 | `activate` | Starting the new version and moving the traffic. |
 | `verify` | The health gate and the soak. |
@@ -91,7 +92,7 @@ The strategy is `run.strategy`, or inferred: `switch` when a route targets the s
 
 Used for a routed service. In order:
 
-1. Read the environment and fetch the image: pull the tag or digest, or build it. Any failure here leaves everything untouched.
+1. Read the environment and fetch the image: pull the tag or digest, or build it, then [judge it](./security.md#refusing-vulnerable-images) if the service asks for that. Any failure here leaves everything untouched.
 2. Run `before_activate`.
 3. Start the new container under the name `<project>-<service>-<deployment id>` (`<project>-<service>-<environment>-<id>` outside production) next to the old one, its port published on a random port of `127.0.0.1`, so two versions never compete for a host port.
 4. Wait until it is healthy (see [Health](#health)), while the old one keeps serving.

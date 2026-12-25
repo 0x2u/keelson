@@ -107,6 +107,25 @@ func (c *Config) BuildInstances() []Instance {
 	return out
 }
 
+// GatesImages says some service of the configuration refuses images by their vulnerabilities, in any environment,
+// generated ones included.
+func (c *Config) GatesImages() bool {
+	for _, p := range c.Projects {
+		for _, name := range p.EnvNames() {
+			env, _ := p.Effective(name)
+			if env == nil {
+				continue
+			}
+			for _, s := range env.Services {
+				if ct, _ := s.Spec.(*Container); ct != nil && ct.Run != nil && ct.Run.Vulnerabilities != nil && ct.Run.Vulnerabilities.Block != "" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // EnvOf is an environment of a project.
 type EnvOf struct {
 	Project *Project
