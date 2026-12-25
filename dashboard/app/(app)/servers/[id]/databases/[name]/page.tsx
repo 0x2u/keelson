@@ -252,30 +252,32 @@ export default async function DatabasePage({ params, searchParams }: { params: P
           highlight={highlight}
         />
 
-        <Section title="Danger zone" description="These replace or change what services connected to this database rely on. Each asks for its name, and an unlocked session.">
-          <Card className="shadow-[0_0_0_1px_color-mix(in_oklab,var(--danger)_30%,transparent)]">
-            <CardList className="border-t-0">
-              <CardRow className="flex-wrap justify-between gap-y-2 py-4">
-                <div className="min-w-0 max-w-xl">
-                  <p className="text-[13px] font-medium text-fg">Clone from another database</p>
-                  <p className="mt-0.5 text-[13px] text-muted">
-                    Replaces the data of {refKey(ref)} with a copy of another database of the same engine on this server, taken now.{files && ` ${stopText(stops)}`}
-                  </p>
-                </div>
-                <CloneDialog serverId={id} service={ref} engine={db.engine} stops={stops} sources={cloneSources(snapshot.projects, ref)} canDeploy={canDeploy} />
-              </CardRow>
-              {db.managed && db.has_password && (
+        {mayRole(account, "admin") && (
+          <Section title="Danger zone" description="These replace or change what services connected to this database rely on. Each asks for its name, and an unlocked session.">
+            <Card className="shadow-[0_0_0_1px_color-mix(in_oklab,var(--danger)_30%,transparent)]">
+              <CardList className="border-t-0">
                 <CardRow className="flex-wrap justify-between gap-y-2 py-4">
                   <div className="min-w-0 max-w-xl">
-                    <p className="text-[13px] font-medium text-fg">Rotate password</p>
-                    <p className="mt-0.5 text-[13px] text-muted">Sets a new password on the database. The services that use it keep the old one until they are redeployed.</p>
+                    <p className="text-[13px] font-medium text-fg">Clone from another database</p>
+                    <p className="mt-0.5 text-[13px] text-muted">
+                      Replaces the data of {refKey(ref)} with a copy of another database of the same engine on this server, taken now.{files && ` ${stopText(stops)}`}
+                    </p>
                   </div>
-                  <RotatePasswordDialog serverId={id} service={ref} canDeploy={canDeploy} />
+                  <CloneDialog serverId={id} service={ref} engine={db.engine} stops={stops} sources={cloneSources(snapshot.projects, ref)} canDeploy={canDeploy} />
                 </CardRow>
-              )}
-            </CardList>
-          </Card>
-        </Section>
+                {db.managed && db.has_password && (
+                  <CardRow className="flex-wrap justify-between gap-y-2 py-4">
+                    <div className="min-w-0 max-w-xl">
+                      <p className="text-[13px] font-medium text-fg">Rotate password</p>
+                      <p className="mt-0.5 text-[13px] text-muted">Sets a new password on the database. The services that use it keep the old one until they are redeployed.</p>
+                    </div>
+                    <RotatePasswordDialog serverId={id} service={ref} canDeploy={canDeploy} />
+                  </CardRow>
+                )}
+              </CardList>
+            </Card>
+          </Section>
+        )}
       </PageBody>
     </>
   );

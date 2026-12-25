@@ -1,9 +1,9 @@
 import { CloudOffIcon } from "lucide-react";
-import Link from "next/link";
 import { KIND_ICONS, KIND_LABEL } from "@/components/activity/kinds";
+import { MayLink } from "@/components/kit/access";
 import { ImageRef, VersionChip } from "@/components/kit/version";
 import { StatusText } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { RelativeTime } from "@/components/ui/time";
 import type { ActivityEvent, FeedUnanswered } from "@/lib/activity-core";
 import { cantTell } from "@/lib/attention-core";
@@ -29,9 +29,9 @@ function Summary({ event }: { event: ActivityEvent }) {
   return (
     <>
       {summary.slice(0, at)}
-      <Link href={subject.href} className={cn(LINK, "font-semibold text-fg")}>
+      <MayLink href={subject.href} className={cn(LINK, "font-semibold text-fg")}>
         {subject.label}
-      </Link>
+      </MayLink>
       {summary.slice(at + subject.label.length)}
     </>
   );
@@ -49,7 +49,7 @@ export function ActivityRow({ event }: { event: ActivityEvent }) {
   return (
     <li data-kind={event.kind} data-failed={event.failed || undefined} className="relative flex gap-3 px-4 py-2.5 transition-colors hover:bg-sunken">
       {event.href !== undefined && (
-        <Link href={event.href} aria-label={`Open: ${event.summary}${event.server ? ` on ${event.server.name}` : ""}`} className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" />
+        <MayLink href={event.href} fallback={null} aria-label={`Open: ${event.summary}${event.server ? ` on ${event.server.name}` : ""}`} className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset" />
       )}
       <Icon className={cn("mt-0.5 size-4 shrink-0", NODE[event.failed ? "danger" : event.tone])} aria-hidden />
       <div className="min-w-0 flex-1">
@@ -62,9 +62,9 @@ export function ActivityRow({ event }: { event: ActivityEvent }) {
         </p>
         <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
           {event.server ? (
-            <Link href={serverHref(event.server.id)} className={cn(LINK, "text-muted hover:text-fg")}>
+            <MayLink href={serverHref(event.server.id)} className={cn(LINK, "text-muted hover:text-fg")}>
               {event.server.name}
-            </Link>
+            </MayLink>
           ) : (
             <span>Dashboard</span>
           )}
@@ -99,9 +99,9 @@ export function UnansweredRow({ server }: { server: FeedUnanswered }) {
         <p className="font-medium text-fg [overflow-wrap:anywhere]">{cantTell([{ name: server.name, error: server.reason }])}</p>
         <p className="mt-0.5 text-xs text-muted">Its deployments, runs and audit log are missing from this list until it answers.</p>
       </div>
-      <Button asChild size="xs">
-        <Link href={serverHref(server.id)}>Open {server.name}</Link>
-      </Button>
+      <MayLink href={serverHref(server.id)} fallback={null} className={buttonVariants({ size: "xs" })}>
+        Open {server.name}
+      </MayLink>
     </li>
   );
 }

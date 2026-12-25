@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Allowed, MayLink } from "@/components/kit/access";
 import { StatusBadge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
@@ -25,8 +26,11 @@ export function UsedConnections({ items, serviceHrefOf, server }: { items: UsedC
         title="No connection used"
         description={
           <>
-            A service takes one with <code className="font-mono text-xs">uses:</code> in the project&apos;s file: a bot token, a bucket, a database. The library of connections is under{" "}
-            <TextLink href="/settings/connections">Settings</TextLink>.
+            A service takes one with <code className="font-mono text-xs">uses:</code> in the project&apos;s file: a bot token, a bucket, a database.
+            <Allowed role="admin">
+              {" "}
+              The library of connections is under <TextLink href="/settings/connections">Settings</TextLink>.
+            </Allowed>
           </>
         }
       />
@@ -56,10 +60,10 @@ export function UsedConnections({ items, serviceHrefOf, server }: { items: UsedC
                     {c.detail}
                     {c.kind === "connection" && c.status !== "ok" && (
                       <>
-                        {c.detail && " · "}
-                        <Link href="/settings/connections" className="font-medium text-accent-text hover:underline">
+                        <MayLink href="/settings/connections" fallback={null} className="font-medium text-accent-text hover:underline">
+                          {c.detail && " · "}
                           Open the library
-                        </Link>
+                        </MayLink>
                       </>
                     )}
                   </p>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
+import { MayLink } from "@/components/kit/access";
 import type { Crumb } from "@/lib/nav-core";
 import { cn } from "@/lib/utils";
 
@@ -37,9 +38,9 @@ export function PageHeader({
               <li key={`${i}-${c.label}`} className="flex items-center gap-1.5">
                 {i > 0 && <span aria-hidden>/</span>}
                 {c.href ? (
-                  <Link href={c.href} className="rounded-sm text-muted transition-colors hover:text-fg">
+                  <MayLink href={c.href} className="rounded-sm text-muted transition-colors hover:text-fg">
                     {c.label}
-                  </Link>
+                  </MayLink>
                 ) : (
                   <span aria-current="page" className="text-fg">
                     {c.label}

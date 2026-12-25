@@ -116,6 +116,15 @@ describe("signing in to an account", () => {
     expect(events()).toContainEqual(["account_password_set", "alice"]);
   });
 
+  it("signs out whoever was signed in to that browser, not the person elsewhere", async () => {
+    const elsewhere = await signIn({ id: "owner", login: "owner" });
+    jar.clear();
+    await signIn({ id: "owner", login: "owner" });
+    await invite();
+    expect(await session.signedIn()).toBe(false);
+    expect(store.liveSession(elsewhere)).not.toBeNull();
+  });
+
   it("takes each account's own password, the owner's when no username is given", async () => {
     await invite();
     expect(await login({}, form({ login: "alice", password: "the owner's password" }))).toEqual({ error: "Wrong username or password." });

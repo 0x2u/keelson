@@ -8,6 +8,7 @@ import { DeploymentLog, LogPanel } from "@/components/deployments/DeploymentLog"
 import { DeploymentSteps } from "@/components/deployments/DeploymentSteps";
 import { RolloutPanel } from "@/components/deployments/RolloutPanel";
 import { Version } from "@/components/deployments/Version";
+import { Allowed } from "@/components/kit/access";
 import { LiveRefresh } from "@/components/kit/live";
 import { CantTell } from "@/components/kit/unanswered";
 import { ScopeOwner } from "@/components/shell/scope";
@@ -123,7 +124,13 @@ export default async function DeploymentPage({ params, searchParams }: { params:
             </span>
           </>
         }
-        actions={serving && d && actions.length > 0 && <DeploymentActions serverId={serving.serverId} deploymentId={d.id} service={ref} version={d.version} previousVersion={service?.previous_version} actions={actions} targets={targets} />}
+        actions={
+          serving && d && actions.length > 0 && (
+            <Allowed role="deploy">
+              <DeploymentActions serverId={serving.serverId} deploymentId={d.id} service={ref} version={d.version} previousVersion={service?.previous_version} actions={actions} targets={targets} />
+            </Allowed>
+          )
+        }
       />
 
       <div className="space-y-6">

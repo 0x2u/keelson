@@ -5,7 +5,7 @@ import { accountOfLink, setPasswordByLink } from "@/lib/accounts";
 import { passwordError, type NewPasswordErrors } from "@/lib/accounts-core";
 import { audit, isLoginBlocked, recordLoginFailure } from "@/lib/auth/store";
 import { hashPassword } from "@/lib/password";
-import { clientInfo } from "@/lib/session";
+import { clientInfo, destroySession } from "@/lib/session";
 
 export interface WelcomeState extends NewPasswordErrors {
   /** The link itself does not work. */
@@ -34,5 +34,7 @@ export async function setPasswordAction(_prev: WelcomeState, form: FormData): Pr
   const account = setPasswordByLink(token, hashPassword(text(form, "password")));
   if (!account) return { error: DEAD };
   audit("account_password_set", undefined, ip, account.login);
+  // Whoever was signed in to this browser, an admin trying the link, is not who signs in next.
+  await destroySession();
   redirect(`/login?reason=password&user=${encodeURIComponent(account.login)}`);
 }
