@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-25
+
 What is meant to become 1.0: project and server files, the HTTP API and the command line now have a compatibility promise ([Stability](docs/stability.md)). Update the agents along with the dashboard: most of what follows needs both.
 
 ### Added
@@ -78,7 +80,6 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 
 ### Security
 - The live streams of a revoked session now end instead of running until the page is closed.
-- **A session that was signed out or revoked can no longer read pages.** Its cookie was refused when a page was loaded, but not when moving between two pages inside the dashboard, so whoever held a copy of the cookie could go on reading until it expired, up to 30 days. Changes were always refused. The same gap let a session that still owes a second factor (`KEELSON_REQUIRE_2FA`) read pages, and download a copy of the dashboard's data.
 
 ## [0.9.0] - 2026-12-25
 
@@ -289,7 +290,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.1...HEAD
+[1.0.0-rc.1]: https://github.com/0x2u/keelson/compare/v0.9.0...v1.0.0-rc.1
 [0.9.0]: https://github.com/0x2u/keelson/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/0x2u/keelson/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/0x2u/keelson/compare/v0.7.0...v0.7.1
