@@ -65,6 +65,8 @@ type Platform struct {
 	ImageScan *ImageScan `yaml:"image_scan"`
 	// ImageUpdates looks in the registries for updates of the images that run on the server. Off without it.
 	ImageUpdates *ImageUpdates `yaml:"image_updates"`
+	// Backups are what the backups of this server's databases take when their own section does not say.
+	Backups *BackupDefaults `yaml:"backups"`
 	// Runtime is the kind of target the server drives. Only docker.
 	Runtime string     `yaml:"runtime"`
 	Events  *yaml.Node `yaml:"events" reserved:"platform.events"`
@@ -102,6 +104,15 @@ type PostgresPlatform struct {
 	Version *int  `yaml:"version"`
 	Port    *int  `yaml:"port"`
 	Memory  *Size `yaml:"memory"`
+}
+
+// NoBackupKey is why a backup that no key can read is not made.
+const NoBackupKey = "backups have no key, so every one fails: they are only kept encrypted. Add an age public key to `recipients`, or to platform.backups.recipients of the server for all its databases"
+
+// BackupDefaults are the keys and destinations of a database whose `backups` names none.
+type BackupDefaults struct {
+	Recipients   []string      `yaml:"recipients"`
+	Destinations []Destination `yaml:"destinations"`
 }
 
 // BuildLimits are what the server accepts to build for other servers.

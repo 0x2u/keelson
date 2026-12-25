@@ -94,6 +94,9 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 	if b == nil {
 		return fmt.Errorf("database %s has no backup section", db.Ref)
 	}
+	if len(b.Recipients) == 0 {
+		return errors.New(model.NoBackupKey)
+	}
 	started := s.now()
 
 	dests, err := s.newDests(b)

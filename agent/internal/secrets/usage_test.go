@@ -75,7 +75,7 @@ func TestUsageOfTheExamples(t *testing.T) {
 		"variables/queue":      refs("orders-api/api@production", "orders-api/consumer@production"),
 		"discord/helper":       refs("helper-bot/gateway@production", "helper-bot/interactions@production"),
 		// Backup destinations.
-		"s3/backups": refs("orders-api/db@production", "shop/db@production"),
+		"s3/backups": refs("memos/data-files@production", "orders-api/db@production", "shop/db@production"),
 	}
 	for name, w := range want {
 		if got := usage[name]; !slices.Equal(got, w) {

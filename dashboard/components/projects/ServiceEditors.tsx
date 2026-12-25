@@ -14,7 +14,6 @@ import { CheckboxField, ChoiceCards, Segmented, SelectField, TextField } from "@
 import type { ConfigOutcome, Op } from "@/contract/types";
 import {
   backupsDraft,
-  AGE_RECIPIENT,
   backupsErrors,
   backupsOps,
   DEFAULT_BACKUP_SCHEDULE,
@@ -25,6 +24,7 @@ import {
   newServiceErrors,
   newServiceValue,
   type BackupsDraft,
+  type BackupTarget,
   type DatabaseEngine,
   type JobDraft,
   type JobErrors,
@@ -32,7 +32,8 @@ import {
   type NewServiceDraft,
 } from "@/lib/service-edit-core";
 import { patchedKeys, PRESETS, STEP_KINDS, type ServiceSource, type StepKind } from "@/lib/stage-edit-core";
-import { volumeDatabase, type BackupTarget } from "@/lib/volume-backup-core";
+import { BackupKeyField, backupKeyError } from "@/components/projects/BackupKeyField";
+import { volumeDatabase } from "@/lib/volume-backup-core";
 
 /** What a job's action may name in the project: its declared secrets, its databases, the variables of each service. */
 export interface JobContext {
@@ -170,7 +171,7 @@ function VolumeBackupDialog({ serverId, project, baseHash, volume, name, target,
   const save = useOpAction();
   const [key, setKey] = useState("");
   const [sent, setSent] = useState(false);
-  const keyError = target || AGE_RECIPIENT.test(key) ? undefined : "An age public key (age1…).";
+  const keyError = target ? undefined : backupKeyError(key);
   const submit = () => {
     setSent(true);
     if (keyError) return;
@@ -189,18 +190,7 @@ function VolumeBackupDialog({ serverId, project, baseHash, volume, name, target,
         {target ? (
           <p className="text-[13px] text-muted">Encrypted to the key and sent where this server&apos;s other backups go.</p>
         ) : (
-          <TextField
-            id={`${id}-key`}
-            label="Encrypt to"
-            hint="An age public key: only its secret key can read the backups. They stay on this server until you add a destination."
-            placeholder="age1…"
-            value={key}
-            onChange={(e) => setKey(e.target.value.trim())}
-            error={sent ? keyError : undefined}
-            autoComplete="off"
-            required
-            mono
-          />
+          <BackupKeyField id={`${id}-key`} value={key} onChange={setKey} error={sent ? keyError : undefined} />
         )}
         <SaveProblems issues={save.failure?.issues ?? []} message={save.error ?? undefined} />
       </DialogBody>
@@ -366,14 +356,14 @@ function BackupsDialog({ serverId, project, baseHash, source, connections, onDon
             <ScheduleField id={`${id}-schedule`} value={d.schedule} onChange={(schedule) => setD({ ...d, schedule })} onBlur={() => undefined} error={errors.schedule} />
             <div className="grid gap-4 sm:grid-cols-3">
               <TimezoneField id={`${id}-tz`} value={d.timezone} onChange={(timezone) => setD({ ...d, timezone })} onBlur={() => undefined} error={tz} />
-              <TextField id={`${id}-keep`} label="Keep the newest" hint="Default 7." value={d.keep} onChange={(e) => setD({ ...d, keep: e.target.value })} error={errors.keep} inputMode="numeric" placeholder="7" />
+              <TextField id={`${id}-keep`} label="Keep the newest" hint="Default 14." value={d.keep} onChange={(e) => setD({ ...d, keep: e.target.value })} error={errors.keep} inputMode="numeric" placeholder="14" />
               <TextField id={`${id}-days`} label="Nothing older than (days)" hint="Empty: no age limit." value={d.keepDays} onChange={(e) => setD({ ...d, keepDays: e.target.value })} error={errors.keepDays} inputMode="numeric" placeholder="30" />
             </div>
             <CheckboxField id={`${id}-paused`} label="Paused" hint="No scheduled backup until resumed; Back up now still works." checked={d.paused} onCheckedChange={(v) => setD({ ...d, paused: v === true })} />
             <StringListField
               id={`${id}-recipients`}
               label="Encrypt to"
-              help="age public keys (age1…): each backup is encrypted so that only the matching secret keys can read it. A backup without a key fails."
+              help="age public keys (age1…): each backup is encrypted so that only the matching secret keys can read it. With none here, the key of the server is used (its Settings tab); with none there either, every backup fails."
               values={d.recipients}
               onChange={(recipients) => setD({ ...d, recipients })}
               error={errors.recipients}
@@ -452,7 +442,7 @@ const ENGINES: { value: DatabaseEngine; label: string }[] = [
  * The New service button of a project's page: a dialog that writes one new service in the project's file, from the few
  * fields its kind needs. The rest (routes, triggers, roll out) is set afterwards in the forms of its pipeline.
  */
-export function NewServiceButton({ serverId, project, baseHash, existing, environments, context }: { serverId: string; project: string; baseHash: string; existing: string[]; environments: string[]; context: JobContext }) {
+export function NewServiceButton({ serverId, project, baseHash, existing, environments, context, backupTarget }: { serverId: string; project: string; baseHash: string; existing: string[]; environments: string[]; context: JobContext; backupTarget?: BackupTarget }) {
   return (
     <EditDialog
       label="New service"
@@ -463,27 +453,31 @@ export function NewServiceButton({ serverId, project, baseHash, existing, enviro
         </Button>
       }
     >
-      {(close) => <NewServiceDialog serverId={serverId} project={project} baseHash={baseHash} existing={existing} environments={environments} context={context} onDone={close} />}
+      {(close) => <NewServiceDialog serverId={serverId} project={project} baseHash={baseHash} existing={existing} environments={environments} context={context} backupTarget={backupTarget} onDone={close} />}
     </EditDialog>
   );
 }
 
-function NewServiceDialog({ serverId, project, baseHash, existing, environments, context, onDone }: { serverId: string; project: string; baseHash: string; existing: string[]; environments: string[]; context: JobContext; onDone: () => void }) {
+function NewServiceDialog({ serverId, project, baseHash, existing, environments, context, backupTarget, onDone }: { serverId: string; project: string; baseHash: string; existing: string[]; environments: string[]; context: JobContext; backupTarget?: BackupTarget; onDone: () => void }) {
   const id = useId();
   const save = useOpAction();
   const [name, setName] = useState("");
   const [d, setD] = useState<NewServiceDraft>(newServiceDraft);
+  const [key, setKey] = useState("");
   const [sent, setSent] = useState(false);
   const nameError = !NAME_PATTERN.test(name) ? NAME_HINT : existing.includes(name) ? `${project} already has a service named ${name}.` : undefined;
   const errors = newServiceErrors(d);
   const tz = d.kind === "job" && d.job.timezone.trim() ? timezoneError(d.job.timezone.trim()) : undefined;
-  const invalid = nameError !== undefined || Object.keys(errors).length > 0 || tz !== undefined;
+  // The key is asked for only when the server has none to give.
+  const askKey = d.kind === "database" && d.nightly && !backupTarget;
+  const keyError = askKey ? backupKeyError(key) : undefined;
+  const invalid = nameError !== undefined || Object.keys(errors).length > 0 || tz !== undefined || keyError !== undefined;
   const show = (e: string | undefined) => (sent ? e : undefined);
   const submit = () => {
     setSent(true);
     if (invalid) return;
     save.run(
-      () => addServiceAction(serverId, project, baseHash, name, newServiceValue(d)),
+      () => addServiceAction(serverId, project, baseHash, name, newServiceValue(d, backupTarget ?? { recipients: [key], destinations: [] })),
       (o) => {
         toastSaved(o, `${name} added to ${project}`, "Deploy it from its pipeline once it is set up.");
         onDone();
@@ -535,7 +529,8 @@ function NewServiceDialog({ serverId, project, baseHash, existing, environments,
               </div>
             )}
             {d.engine === "sqlite" && <TextField id={`${id}-path`} label="File" hint="The absolute path of the database file on the server." placeholder="/srv/app/data/app.db" value={d.path} onChange={(e) => setD({ ...d, path: e.target.value })} error={show(errors.path)} required mono />}
-            <CheckboxField id={`${id}-nightly`} label="Back it up every night at 03:00 UTC" hint="Its backups can be edited afterwards on this page." checked={d.nightly} onCheckedChange={(v) => setD({ ...d, nightly: v === true })} />
+            <CheckboxField id={`${id}-nightly`} label="Back it up every night at 03:00 UTC" hint={backupTarget ? "With the key and destinations of this server's other backups. They can be edited afterwards on this page." : "They can be edited afterwards on this page."} checked={d.nightly} onCheckedChange={(v) => setD({ ...d, nightly: v === true })} />
+            {askKey && <BackupKeyField id={`${id}-key`} value={key} onChange={setKey} error={key ? keyError : show(keyError)} />}
           </div>
         )}
         {environments.length > 1 && (

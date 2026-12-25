@@ -61,7 +61,7 @@ services:
     kind: database
     engine: postgres
     managed: true
-    backups: {schedule: "0 3 * * *", keep: 30}
+    backups: {schedule: "0 3 * * *", keep: 30}   # encrypted to your key
 
 routes:
   - {host: shop.example.com, to: web}

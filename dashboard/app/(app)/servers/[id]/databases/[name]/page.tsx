@@ -194,7 +194,7 @@ export default async function DatabasePage({ params, searchParams }: { params: P
             </Card>
           </Section>
           <Section title="Backup" description="How its file has it backed up.">
-            <BackupSettings backups={db.backups} />
+            <BackupSettings backups={db.backups} serverId={id} />
           </Section>
         </div>
 

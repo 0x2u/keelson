@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupTargetOf, canBackUpVolumes, runsDatabaseServer, unbackedVolumes, volumeDatabase, volumeDatabaseName } from "@/lib/volume-backup-core";
+import { backupDefaults, backupDefaultsOps, backupTargetOf, canBackUpVolumes, destinationChoice, runsDatabaseServer, unbackedVolumes, volumeDatabase, volumeDatabaseName } from "@/lib/volume-backup-core";
 
 const project = (services: Record<string, unknown> = {}, environments?: unknown) => ({
   project: "shop",
@@ -78,5 +78,24 @@ describe("the backup added for a volume", () => {
     expect(canBackUpVolumes([{ family: "engine", name: "volume", state: "I", summary: "" }])).toBe(true);
     expect(canBackUpVolumes([{ family: "engine", name: "volume", state: "R", summary: "" }])).toBe(false);
     expect(canBackUpVolumes([{ family: "engine", name: "sqlite", state: "I", summary: "" }])).toBe(false);
+  });
+});
+
+describe("the server's own backup key", () => {
+  it("leaves a new backup with nothing to say but its schedule", () => {
+    expect(volumeDatabase("data", { recipients: [], destinations: [] }).backups).toEqual({ schedule: "0 3 * * *" });
+  });
+
+  it("is read from the server's file, none when it has no such section", () => {
+    expect(backupDefaults({ platform: { backups: { recipients: ["age1abc"], destinations: [{ connection: "s3/offsite" }] } } })).toEqual({ recipients: ["age1abc"], destinations: [{ connection: "s3/offsite" }] });
+    for (const doc of [undefined, null, {}, { platform: { backups: null } }]) expect(backupDefaults(doc)).toEqual({ recipients: [], destinations: [] });
+  });
+
+  it("is written with its destination, and destinations the form cannot show are left as they are", () => {
+    expect(backupDefaultsOps(["age1abc", " "], "s3/offsite")).toEqual([{ op: "set", path: ["platform", "backups"], value: { recipients: ["age1abc"], destinations: [{ connection: "s3/offsite" }] } }]);
+    expect(backupDefaultsOps(["age1abc"], "local")).toEqual([{ op: "set", path: ["platform", "backups"], value: { recipients: ["age1abc"] } }]);
+    expect(destinationChoice([{ local: "/b" }])).toBe("file");
+    expect(backupDefaultsOps(["age1abc"], "file")).toEqual([{ op: "set", path: ["platform", "backups", "recipients"], value: ["age1abc"] }]);
+    expect(backupDefaultsOps([""], "s3/offsite")).toEqual([{ op: "delete", path: ["platform", "backups"] }]);
   });
 });

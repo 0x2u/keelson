@@ -87,13 +87,13 @@ backups:
 |---|---|---|
 | `schedule` | none, required | When to back up. |
 | `timezone` | `UTC` | The clock of the schedule. |
-| `recipients` | none | The age X25519 public keys (`age1...`) the dump is encrypted to. A backup needs at least one, or it fails; only age X25519 keys are accepted. |
+| `recipients` | the server's `platform.backups.recipients` | The age X25519 public keys (`age1...`) the dump is encrypted to. A backup needs at least one, here or on the server, or it fails; only age X25519 keys are accepted. |
 | `keep` | `14` | The newest N scheduled backups kept (at least 1). |
 | `keep_days` | `0` | Also delete backups older than N days; `0` is off. |
 | `keep_pre_deploy` | `5` | How many pre-deploy backups are kept, and as many pre-restore ones. |
 | `timeout` | `30m` | How long a backup may take. |
 | `alert_after`, `realert_after`, `catch_up`, `paused` | as for a [job](./jobs.md) | A backup is a scheduled run, with the same alerts (`job.failed`, `job.recovered`, `job.missed`). |
-| `destinations` | the agent's `<data-dir>/backups` | Where a backup goes. Each entry is exactly one of `local: <absolute path>` or `connection: s3/<name>`. Without a destination the validator warns that backups stay in the agent's default directory, on the same disk as the data. |
+| `destinations` | the server's `platform.backups.destinations`, else the agent's `<data-dir>/backups` | Where a backup goes. Each entry is exactly one of `local: <absolute path>` or `connection: s3/<name>`. Without a destination the validator warns that backups stay in the agent's default directory, on the same disk as the data. |
 
 Scheduled backups appear as runs of the database service: `GET /v2/services/{ref}/runs` lists them, and `POST /v2/services/{ref}/backups` backs up now.
 
@@ -119,7 +119,9 @@ The destination is the source of truth for which backups exist: the list comes f
 
 ### Encryption
 
-Create a key pair with `age-keygen` on your own machine, put the public key (`age1...`) in `recipients` and keep the secret key (`AGE-SECRET-KEY-1...`) somewhere that is not this server. The agent can write backups it cannot read, and a restore asks for the secret key each time. If you lose the secret key, the backups are unreadable. List several recipients to let several keys read them.
+Create a key pair with `age-keygen` on your own machine, give the public key (`age1...`) to the server (*Backups* on its *Settings* tab, or `platform.backups.recipients` in its file) and keep the secret key (`AGE-SECRET-KEY-1...`) somewhere that is not this server. The agent can write backups it cannot read, and a restore asks for the secret key each time. If you lose the secret key, the backups are unreadable. List several recipients to let several keys read them.
+
+The server's key and destinations serve every database whose own `backups` name none; a database that lists its own uses only those. Changing the server's destinations moves where the next backups go, and where they are listed and restored from: earlier ones stay in the old place.
 
 ## Restore
 

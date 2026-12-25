@@ -18,7 +18,8 @@ import { githubAppSummary, githubConnection } from "@/lib/integrations";
 import { loadRepos, loadWizardServers } from "@/lib/new-project";
 import { optionsOf, WRITTEN_PROVIDERS, WRITTEN_TRIGGERS, wizardHref } from "@/lib/new-project-wizard-core";
 import { templateHref, viewOf } from "@/lib/templates-core";
-import { volumeBackupSupport } from "@/lib/volume-backup-data";
+import type { BackupTarget } from "@/lib/service-edit-core";
+import { knownTarget, volumeBackupSupport } from "@/lib/volume-backup-data";
 
 export const metadata: Metadata = { title: "New project" };
 export const dynamic = "force-dynamic";
@@ -150,6 +151,12 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
   const usable = servers.filter((s) => s.unusable === undefined);
   const pickers: Record<string, PickerData> = Object.fromEntries(await Promise.all(usable.map(async (s) => [s.id, await loadPickerData("service", s.id)] as const)));
   const repos = view.door === "repository" ? await loadRepos() : [];
+  // A repository with a database is proposed with its backups: what each server already encrypts them to.
+  const backups: Record<string, BackupTarget> = {};
+  if (view.door === "repository") {
+    const snapshots = (await fleetSnapshots()).filter((s) => usable.some((w) => w.id === s.server.id));
+    for (const [id, target] of await Promise.all(snapshots.map(async (s) => [s.server.id, await knownTarget(s.server.id, s.projects)] as const))) if (target) backups[id] = target;
+  }
 
   return (
     <>
@@ -165,6 +172,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
         {...(one(query.repo) ? { initialRepo: one(query.repo) } : {})}
         {...(server ? { initialServerId: server } : {})}
         publicUrl={publicUrl()?.href ?? null}
+        backups={backups}
       />
     </>
   );

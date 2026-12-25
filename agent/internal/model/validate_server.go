@@ -185,6 +185,14 @@ func (v *val) platform(p *Platform) {
 	if up := p.ImageUpdates; up != nil && up.Every != nil && up.Every.Std() < time.Hour {
 		v.fail(CodeBadValue, k("platform", "image_updates", "every"), "every must be at least 1h")
 	}
+	if b := p.Backups; b != nil {
+		for i, r := range b.Recipients {
+			if err := recipientError(r); err != nil {
+				v.fail(CodeBadValue, k("platform", "backups", "recipients", i), "%v", err)
+			}
+		}
+		v.destinations(b.Destinations, k("platform", "backups", "destinations"))
+	}
 	if pg := p.Postgres; pg != nil {
 		if pg.Version != nil && (*pg.Version < 12 || *pg.Version > 99) {
 			v.fail(CodeBadValue, k("platform", "postgres", "version"), "version must be a PostgreSQL major version")
@@ -451,7 +459,13 @@ func (c *Config) checkService(p *Project, env *Env, s *Service, srv *Server, all
 			add(SeverityError, CodePrivilege, s.Name, "this job runs a command on the host: the server must grant it with platform.allow: [host_steps]")
 		}
 	case *Database:
-		if b := sp.Backups; b != nil {
+		if b := c.withBackupDefaults(s).Spec.(*Database).Backups; b != nil {
+			if len(b.Recipients) == 0 {
+				add(SeverityWarning, CodeRequired, s.Name, "%s", NoBackupKey)
+			}
+			if len(b.Destinations) == 0 {
+				add(SeverityWarning, CodeRequired, s.Name, "backups without a destination are kept in the agent's default directory, on this server")
+			}
 			for _, d := range b.Destinations {
 				if d.Connection != "" {
 					blocked(d.Connection)

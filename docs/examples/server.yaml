@@ -20,6 +20,9 @@ platform:
   retention: {deployments: 200, logs: 30d, artifacts: 14d, stats: 30d, build_cache: 10GiB}
   image_updates: {every: 24h}            # ask the registries for updates of the images that run here
   image_scan: {every: 24h}               # look for known vulnerabilities in the images that run here
+  backups:                               # for every database whose own backups name no key or destination
+    recipients: [age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p]   # yours, from age-keygen
+    destinations: [{connection: s3/backups}]
 
 connections:                        # the non-secret half; the secret half is write-only on this server
   telegram/ops:   {type: telegram, chat_id: "-1001234567890"}

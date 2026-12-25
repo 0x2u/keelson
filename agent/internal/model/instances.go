@@ -67,9 +67,28 @@ func (c *Config) EnvInstances(p *Project, env *Env) []Instance {
 		if s.Common() == nil || !c.onThisServer(serverOf(env, s), c.Server) {
 			continue
 		}
-		out = append(out, Instance{Ref: Of(p.Name, name, env.Name), Project: p, Env: env, Service: s})
+		out = append(out, Instance{Ref: Of(p.Name, name, env.Name), Project: p, Env: env, Service: c.withBackupDefaults(s)})
 	}
 	return out
+}
+
+// withBackupDefaults gives the backups of a database the keys and destinations of platform.backups where its file names
+// none. The service is copied: what was read from the file stays as written.
+func (c *Config) withBackupDefaults(s *Service) *Service {
+	db, _ := s.Spec.(*Database)
+	if db == nil || db.Backups == nil || c.Server == nil || c.Server.Platform == nil || c.Server.Platform.Backups == nil {
+		return s
+	}
+	def, b := c.Server.Platform.Backups, *db.Backups
+	if len(b.Recipients) == 0 {
+		b.Recipients = def.Recipients
+	}
+	if len(b.Destinations) == 0 {
+		b.Destinations = def.Destinations
+	}
+	spec, out := *db, *s
+	spec.Backups, out.Spec = &b, &spec
+	return &out
 }
 
 // BuildEnvInstances lists the services of one environment of p that this server only BUILDS: a container service whose

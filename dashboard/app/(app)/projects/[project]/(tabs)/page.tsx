@@ -3,6 +3,7 @@ import { projectTabPage } from "@/components/projects/project-tab-page";
 import { ServicesTab } from "@/components/projects/ServicesTab";
 import { loadCapabilities } from "@/lib/project-data";
 import { lastPipelines, projectDocument } from "@/lib/project-pipeline-data";
+import { knownTarget } from "@/lib/volume-backup-data";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,13 @@ export async function generateMetadata({ params }: { params: Promise<{ project: 
 
 export default function ProjectPage({ params, searchParams }: { params: Promise<{ project: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   return projectTabPage(params, searchParams, "services", async ({ fleet, project, placement, snapshot, canDeploy }, _query, now) => {
-    const [last, file, capabilities] = await Promise.all([lastPipelines(fleet, placement, now), canDeploy ? projectDocument(placement.server.id, placement.project.name) : undefined, loadCapabilities(placement.server.id)]);
+    const id = placement.server.id;
+    const [last, file, capabilities, backupTarget] = await Promise.all([
+      lastPipelines(fleet, placement, now),
+      canDeploy ? projectDocument(id, placement.project.name) : undefined,
+      loadCapabilities(id),
+      canDeploy ? knownTarget(id, snapshot.projects) : undefined,
+    ]);
     return (
       <ServicesTab
         project={project}
@@ -22,6 +29,7 @@ export default function ProjectPage({ params, searchParams }: { params: Promise<
         file={file}
         connections={snapshot.connections}
         imageUpdates={capabilities.some((c) => c.family === "trigger" && c.name === "image_update")}
+        {...(backupTarget ? { backupTarget } : {})}
       />
     );
   });

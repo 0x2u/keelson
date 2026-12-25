@@ -1,5 +1,24 @@
 {
   "$defs": {
+    "BackupDefaults": {
+      "additionalProperties": false,
+      "description": "BackupDefaults are the keys and destinations of a database whose `backups` names none.",
+      "properties": {
+        "destinations": {
+          "items": {
+            "$ref": "#/$defs/Destination"
+          },
+          "type": "array"
+        },
+        "recipients": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "BuildLimits": {
       "additionalProperties": false,
       "description": "BuildLimits are what the server accepts to build for other servers.",
@@ -60,6 +79,19 @@
       },
       "type": "object"
     },
+    "Destination": {
+      "additionalProperties": false,
+      "description": "Destination is where a backup goes: a local directory, or an s3 connection.",
+      "properties": {
+        "connection": {
+          "type": "string"
+        },
+        "local": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "ImageScan": {
       "additionalProperties": false,
       "description": "ImageScan turns on the search for known vulnerabilities in the images that run on the server. It only reports.",
@@ -110,6 +142,14 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "backups": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/BackupDefaults"
+            }
+          ],
+          "description": "Backups are what the backups of this server's databases take when their own section does not say."
         },
         "build_limits": {
           "$ref": "#/$defs/BuildLimits"

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Backup, BackupInfo, JobRun, Live, Proof, RestoreTest } from "@/contract/types";
 import { JobRunList } from "@/components/jobs/JobRunList";
 import { ProveKeyDialog } from "@/components/databases/ProveKeyDialog";
@@ -5,6 +6,7 @@ import { RestoreDialog } from "@/components/databases/RestoreDialog";
 import { restoreTestView } from "@/components/databases/RestoreTestStatus";
 import { TestRestoreDialog } from "@/components/databases/TestRestoreDialog";
 import { Badge, StatusBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardList, CardRow } from "@/components/ui/card";
 import { Code, CopyButton } from "@/components/ui/code";
 import { Fact, Facts } from "@/components/ui/data";
@@ -17,6 +19,7 @@ import { describeSchedule } from "@/lib/cron-describe";
 import type { Loaded } from "@/lib/data";
 import { destinationLabel, engineLabel, isLocalDestination, proofLabel, proofsOf, retentionText, type DatabaseRow } from "@/lib/database-view-core";
 import { formatBytes } from "@/lib/format";
+import { serverTabHref } from "@/lib/nav-core";
 import { testProgress } from "@/lib/readiness-run-core";
 import { serverProofs } from "@/lib/server-data";
 import { databaseBackups, restoreTests } from "@/lib/service-data";
@@ -74,7 +77,7 @@ export async function LiveSize({ live }: { live: Promise<Loaded<Live>> }) {
 }
 
 /** How the database is backed up, from its file. */
-export function BackupSettings({ backups }: { backups: BackupInfo | undefined }) {
+export function BackupSettings({ backups, serverId }: { backups: BackupInfo | undefined; serverId: string }) {
   if (!backups) {
     return (
       <Callout tone="warning" title="No backup configured">
@@ -82,7 +85,7 @@ export function BackupSettings({ backups }: { backups: BackupInfo | undefined })
       </Callout>
     );
   }
-  return (
+  const settings = (
     <Card>
       <CardBody className="pt-5">
         <Facts columns={3}>
@@ -111,6 +114,19 @@ export function BackupSettings({ backups }: { backups: BackupInfo | undefined })
         </Facts>
       </CardBody>
     </Card>
+  );
+  if (backups.recipients > 0) return settings;
+  return (
+    <div className="grid gap-4">
+      <Callout tone="danger" title="These backups have no key, so every one fails" actions={
+          <Button asChild size="sm">
+            <Link href={`${serverTabHref(serverId, "settings")}#backups`}>Set the server&apos;s key</Link>
+          </Button>
+        }>
+        A backup is only kept encrypted. Give the server a key, used by all its databases, or this database its own.
+      </Callout>
+      {settings}
+    </div>
   );
 }
 

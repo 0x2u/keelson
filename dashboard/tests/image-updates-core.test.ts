@@ -47,6 +47,7 @@ describe("what a service does with the updates of its image", () => {
     ["a rebuild of the tag it runs under", policy({ policy: "digest", status: "due", version: "ghcr.io:5000/web:1.29.3@sha256:ab" }), "takes new builds: the new build within a minute"],
     ["a tag beyond its reach", policy({ status: "beyond", version: "2.0.0" }), "takes patches: 2.0.0 is further than it goes"],
     ["a failed update", policy({ status: "failed", version: "ghcr.io:5000/web:1.29.4@sha256:ab" }), "takes patches: 1.29.4 failed and is not tried again"],
+    ["an update that did not get to run", policy({ status: "retry", version: "ghcr.io:5000/web:1.29.4@sha256:ab" }), "takes patches: 1.29.4 could not be fetched or checked, tried again"],
     ["a status of a later agent", policy({ status: "resting" as ImagePolicy["status"] }), "takes patches: resting"],
   ])("says %s", (_, p, want) => {
     expect(policyText(p, "ghcr.io:5000/web:1.29.3")).toBe(want);

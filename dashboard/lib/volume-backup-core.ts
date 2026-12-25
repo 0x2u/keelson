@@ -1,5 +1,5 @@
-import type { Capability } from "@/contract/types";
-import { DEFAULT_BACKUP_SCHEDULE, serviceNames } from "@/lib/service-edit-core";
+import type { Capability, Op } from "@/contract/types";
+import { DEFAULT_BACKUP_SCHEDULE, serviceNames, targetKeys, type BackupTarget } from "@/lib/service-edit-core";
 import { isMap, list, text, type Raw } from "@/lib/stage-edit-core";
 
 // The backups of an application's volume: which volumes of a project nothing backs up, and the `volume` database service
@@ -7,12 +7,6 @@ import { isMap, list, text, type Raw } from "@/lib/stage-edit-core";
 
 /** Whether the agent saves the files of a volume (and restores them, and SQLite files, in place). An older one does neither. */
 export const canBackUpVolumes = (capabilities: readonly Capability[]): boolean => capabilities.some((c) => c.family === "engine" && c.name === "volume" && c.state === "I");
-
-/** Who can read a backup and where it goes. No destination: the agent's default directory on the server. */
-export interface BackupTarget {
-  recipients: string[];
-  destinations: Raw[];
-}
 
 /** What a server can do for a volume, and the key and destinations its other backups use when it has any. */
 export interface VolumeBackupSupport {
@@ -43,6 +37,29 @@ export function backupTargetOf(doc: unknown, service: string, env: string): Back
   const recipients = list(backups.recipients);
   if (recipients.length === 0) return undefined;
   return { recipients, destinations: Array.isArray(backups.destinations) ? backups.destinations.filter(isMap) : [] };
+}
+
+/** The server's own key and destinations, for the databases whose backups name none: `platform.backups` of its file. */
+export function backupDefaults(doc: unknown): BackupTarget {
+  const backups = isMap(doc) && isMap(doc.platform) ? doc.platform.backups : undefined;
+  if (!isMap(backups)) return { recipients: [], destinations: [] };
+  return { recipients: list(backups.recipients), destinations: Array.isArray(backups.destinations) ? backups.destinations.filter(isMap) : [] };
+}
+
+/** Where the server's own backups go, as a choice: its default directory, one connection, or what only its file can say. */
+export function destinationChoice(destinations: readonly Raw[]): string {
+  if (destinations.length === 0) return "local";
+  const only = destinations.length === 1 ? text(destinations[0].connection) : "";
+  return only || "file";
+}
+
+/** Writes the server's own key and destination; without a key the whole section goes. */
+export function backupDefaultsOps(recipients: readonly string[], destination: string): Op[] {
+  const keys = recipients.map((r) => r.trim()).filter(Boolean);
+  const path = ["platform", "backups"];
+  if (keys.length === 0) return [{ op: "delete", path }];
+  if (destination === "file") return [{ op: "set", path: [...path, "recipients"], value: keys }];
+  return [{ op: "set", path, value: { recipients: keys, ...(destination === "local" ? {} : { destinations: [{ connection: destination }] }) } }];
 }
 
 /** The named volumes a container service mounts in an environment that no `volume` database of the project saves. */
@@ -84,6 +101,6 @@ export function volumeDatabase(volume: string, target: BackupTarget) {
     kind: "database",
     engine: "volume",
     volume,
-    backups: { schedule: DEFAULT_BACKUP_SCHEDULE, recipients: target.recipients, ...(target.destinations.length > 0 ? { destinations: target.destinations as Record<string, string>[] } : {}) },
+    backups: { schedule: DEFAULT_BACKUP_SCHEDULE, ...targetKeys(target) },
   } as const;
 }

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"filippo.io/age"
+
 	"github.com/0x2u/keelson/agent/internal/schedule"
 )
 
@@ -859,8 +861,25 @@ func (v *val) backups(b *Backups, keys []any) {
 	if b.KeepPreDeploy != nil && *b.KeepPreDeploy < 0 {
 		v.fail(CodeBadValue, at("keep_pre_deploy"), "keep_pre_deploy must not be negative")
 	}
-	for i, d := range b.Destinations {
-		dk := at("destinations", i)
+	for i, r := range b.Recipients {
+		if err := recipientError(r); err != nil {
+			v.warn(CodeBadValue, at("recipients", i), "%v: every backup would fail", err)
+		}
+	}
+	v.destinations(b.Destinations, at("destinations"))
+}
+
+// recipientError says why r is not an age public key.
+func recipientError(r string) error {
+	if _, err := age.ParseX25519Recipient(r); err != nil {
+		return fmt.Errorf("%q is not an age public key (age1…, as printed by `age-keygen`)", r)
+	}
+	return nil
+}
+
+func (v *val) destinations(list []Destination, keys []any) {
+	for i, d := range list {
+		dk := append(slices.Clone(keys), i)
 		switch {
 		case d.Local != "" && d.Connection != "":
 			v.fail(CodeConflict, dk, "a destination is a local directory or a connection, not both")
@@ -875,9 +894,6 @@ func (v *val) backups(b *Backups, keys []any) {
 				v.fail(CodeBadValue, append(slices.Clone(dk), "connection"), "%q cannot receive backups: use an s3 connection", d.Connection)
 			}
 		}
-	}
-	if len(b.Destinations) == 0 {
-		v.warn(CodeRequired, keys, "backups without a destination are kept in the agent's default directory")
 	}
 }
 

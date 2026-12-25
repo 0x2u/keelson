@@ -1,7 +1,8 @@
 import { blockers, doorOf, type Blocker, type DoorId, type WizardServer } from "@/lib/new-project-wizard-core";
 import { flow, scalar } from "@/lib/project-file-core";
 import { TEMPLATES, type Template } from "@/lib/templates-data";
-import { volumeDatabase, volumeDatabaseName, type BackupTarget } from "@/lib/volume-backup-core";
+import type { BackupTarget } from "@/lib/service-edit-core";
+import { volumeDatabase, volumeDatabaseName } from "@/lib/volume-backup-core";
 
 // The template door of the new-project wizard: which template an address asks for, the project file a template and the two
 // answers of the review step (the project's name, a domain) write, and what stops it from being created. Pure.

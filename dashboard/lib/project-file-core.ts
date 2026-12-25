@@ -1,3 +1,4 @@
+import { targetKeys, type BackupTarget } from "@/lib/service-edit-core";
 import type { ServiceDraft, Probe, Step } from "@/lib/stack-detect-core";
 
 // The text of a project file (schema 2) written from the services the wizard proposes. The key order and the flow style are
@@ -26,6 +27,8 @@ export interface ProjectSpec {
   hosts: Readonly<Record<string, string>>;
   /** The connection chosen for each type a service needs ("discord" → "discord/helper"); null or missing means none yet. */
   connections: Readonly<Record<string, string | null | undefined>>;
+  /** The key and destinations of the databases' backups; absent, they are the server's own. */
+  backup?: BackupTarget;
   /** A first line saying where the proposal comes from. */
   origin?: string;
 }
@@ -85,7 +88,7 @@ function serviceLines(s: ServiceDraft, spec: ProjectSpec): string[] {
   if (s.kind === "database") {
     out.push(`    engine: ${s.engine ?? "postgres"}`);
     if (s.managed === true) out.push("    managed: true");
-    if (s.backups !== undefined) out.push(`    backups: ${flow(s.backups)}`);
+    if (s.backups !== undefined) out.push(`    backups: ${flow({ ...s.backups, ...targetKeys(spec.backup) } as Flow)}`);
     return out;
   }
   if (s.image !== undefined) out.push(`    image: ${scalar(s.image)}`);

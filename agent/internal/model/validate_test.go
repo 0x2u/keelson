@@ -288,6 +288,8 @@ func TestServerRefusals(t *testing.T) {
 		{"app event", "schema: 2\nnotifications: {events: [app.down]}\n", CodeUnknown, "unknown event"},
 		{"threshold", "schema: 2\nnotifications: {thresholds: {disk_percent: 150}}\n", CodeBadValue, "between 1 and 100"},
 		{"duplicate certificate", "schema: 2\nplatform:\n  proxy:\n    certificates:\n      - {name: a, cert_file: /a, key_file: /b}\n      - {name: a, cert_file: /a, key_file: /b}\n", CodeDuplicate, "twice"},
+		{"backup key of the server", "schema: 2\nplatform: {backups: {recipients: [ssh-ed25519]}}\n", CodeBadValue, "not an age public key"},
+		{"backup destination of the server", "schema: 2\nplatform: {backups: {destinations: [{connection: telegram/x}]}}\n", CodeBadValue, "cannot receive backups"},
 		{"retention too small", "schema: 2\nplatform: {retention: {logs: 1m}}\n", CodeBadValue, "at least 1h"},
 	}
 	for _, c := range cases {
@@ -355,6 +357,49 @@ func TestCheckAcrossDocuments(t *testing.T) {
 	elsewhere := project(head + "environments:\n  production: {server: node-b}\nservices:\n  a:\n    kind: container\n    image: x\n    before_activate: [{name: s, host: [ls]}]\n")
 	if is := (&Config{Server: server(""), Projects: []*Project{elsewhere}}).Check(); len(is) != 0 {
 		t.Errorf("an environment on another server is that server's business: %v", is)
+	}
+}
+
+func TestADatabaseBacksUpWithTheKeyOfItsServer(t *testing.T) {
+	const own, shared = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p", "age1lggyhqrw2nlhcxprm67z43rta597azn8gknawjehu9d9dl0jq3yqqvfafg"
+	ps, is := ParseProjects([]byte(head+"services:\n"+
+		"  bare: {kind: database, engine: postgres, managed: true, backups: {schedule: \"@daily\"}}\n"+
+		"  own: {kind: database, engine: postgres, managed: true, backups: {schedule: \"@daily\", recipients: ["+own+"], destinations: [{local: /srv/b}]}}\n"+
+		"  none: {kind: database, engine: postgres, managed: true}\n"), "t.yaml")
+	if ps == nil {
+		t.Fatal(is)
+	}
+	config := func(platform string) *Config {
+		s, is := ParseServer([]byte("schema: 2\nserver: node-a\n"+platform+"connections:\n  s3/b: {type: s3, bucket: b, access_key_id: k}\n"), "server.yaml")
+		if s == nil {
+			t.Fatal(is)
+		}
+		return &Config{Server: s, Projects: ps}
+	}
+	keyless := config("")
+	if is := keyless.Check(); !has(is, CodeRequired, "every one fails") || !has(is, CodeRequired, "default directory") {
+		t.Errorf("a backup with no key at all: %v", is)
+	}
+	with := config("platform: {backups: {recipients: [" + shared + "], destinations: [{connection: s3/b}]}}\n")
+	if is := with.Check(); len(is) != 0 {
+		t.Errorf("the server's key and destination serve: %v", is)
+	}
+	backups := map[string]*Backups{}
+	for _, in := range with.Instances() {
+		backups[in.Ref.Service] = in.Service.Spec.(*Database).Backups
+	}
+	if b := backups["bare"]; len(b.Recipients) != 1 || b.Recipients[0] != shared || len(b.Destinations) != 1 || b.Destinations[0].Connection != "s3/b" {
+		t.Errorf("bare: %+v", b)
+	}
+	if b := backups["own"]; b.Recipients[0] != own || b.Destinations[0].Local != "/srv/b" {
+		t.Errorf("own: %+v", b)
+	}
+	if backups["none"] != nil {
+		t.Errorf("a database without backups got some: %+v", backups["none"])
+	}
+	// The file is not changed by it: without the server's section the key is gone again.
+	if b := keyless.Instances()[0].Service.Spec.(*Database).Backups; len(b.Recipients) != 0 {
+		t.Errorf("the defaults leaked into the project: %+v", b)
 	}
 }
 

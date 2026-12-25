@@ -86,6 +86,7 @@ A complete server file is [`docs/examples/server.yaml`](../examples/server.yaml)
 | `platform.retention.build_cache` | none | A size such as `10GiB`: the engine's build cache is pruned to it after builds and daily ([Builds](./builds.md#disk-and-cache)). Without it nothing is pruned. |
 | `platform.image_scan.every` | off | Looks for known vulnerabilities in the images that run on the server, and again at this interval (at least 1h; `image_scan: {}` is `24h`). Off without `image_scan`. It is also how recent what `run.vulnerabilities` judges by must be. See [Image scanning](./security.md#image-scanning). |
 | `platform.image_updates.every` | off | Asks the registries of the images that run on the server whether they have an update, at this interval (at least 1h; `image_updates: {}` is `24h`). Off without `image_updates`. See [Image updates](./servers.md#image-updates). |
+| `platform.backups` | none | `recipients` (age public keys) and `destinations`, for the databases whose own `backups` name none. See [Encryption](./databases.md#encryption). |
 | `connections` | none | `<type>/<name>` to the non-secret half of a connection. See [Connections](./connections.md). |
 | `registries` | none | Connections of type `registry` the agent pulls private images with. |
 | `notifications` | see [Notifications](./notifications.md) | `name`, `events`, `channels` (connections), `thresholds` (`disk_percent` 85, `memory_percent` 90, `cert_warn_days` 14, `traffic_error_percent` 5, `traffic_min_requests` 20), `cooldown` (5m). |
@@ -344,8 +345,8 @@ See [Scheduled jobs](./jobs.md).
 | `backups.keep` | `14` | Newest scheduled backups kept. |
 | `backups.keep_days` | none | Also drop backups older than this many days. |
 | `backups.keep_pre_deploy` | `5` | Pre-deployment backups kept (and as many pre-restore ones). |
-| `backups.recipients` | none | age public keys the backups are encrypted to. |
-| `backups.destinations` | none | `{local: /path}` or `{connection: s3/backups}`. |
+| `backups.recipients` | `platform.backups.recipients` | age public keys the backups are encrypted to. |
+| `backups.destinations` | `platform.backups.destinations` | `{local: /path}` or `{connection: s3/backups}`. |
 
 ### Routes
 
