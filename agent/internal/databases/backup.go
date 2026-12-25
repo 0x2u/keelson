@@ -127,11 +127,7 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 
 	// The dump is dir/dump, read back and checked before anything is stored; content says what it holds.
 	var content string
-	if db.Engine == engineSQLite {
-		content, err = s.snapshotSQLite(ctx, db, image, dir, out)
-	} else {
-		content, err = s.dumpPostgres(ctx, db, image, dir, out)
-	}
+	content, err = s.dump(ctx, db, image, dir, out)
 	if err != nil {
 		return err
 	}
@@ -169,6 +165,18 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 	out(fmt.Sprintf("backup %s: %s, %s plain, %s encrypted; dump %s, upload %s, upload verified; %s",
 		key, content, size(info.Size()), size(encSize), dumped.Sub(started).Round(time.Second), uploaded.Sub(dumped).Round(time.Second), strings.Join(retention, "; ")))
 	return nil
+}
+
+// dump writes the database into dir/dump, a pg_dump, a copy of the file or an archive of the volume, and reads it back.
+// It says what the dump holds.
+func (s *Service) dump(ctx context.Context, db resolved, image, dir string, out func(string)) (string, error) {
+	switch db.Engine {
+	case engineSQLite:
+		return s.snapshotSQLite(ctx, db, image, dir, out)
+	case engineVolume:
+		return s.snapshotVolume(ctx, db, image, dir, out)
+	}
+	return s.dumpPostgres(ctx, db, image, dir, out)
 }
 
 // dumpPostgres runs pg_dump into dir/dump and reads the dump back (verifyDump). It says how many objects the dump holds.

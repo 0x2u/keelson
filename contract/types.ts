@@ -487,9 +487,11 @@ export interface DatabaseInfo {
   database?: string;
   user?: string;
   version?: number;
-  /** Volume and Path are where a file-based database (sqlite) is: a project volume and the file in it, or an absolute path on the server. */
+  /** Volume and Path are where a file-based database is: for sqlite a project volume and the file in it, or an absolute path on the server; for a volume database the volume alone. */
   volume?: string;
   path?: string;
+  /** Services are the container services of the environment that mount the files of a sqlite or volume database: a restore over them stops those that run. */
+  services?: string[];
   /** HasPassword is true when the agent holds the password of the database. */
   has_password: boolean;
   /** Backups is absent when the database has no backup section. */
@@ -1308,6 +1310,8 @@ export interface Live {
   server_version: string;
   size_bytes: number;
   client_image: string;
+  /** Files is how many files a volume database holds; a volume has no server version. */
+  files?: number;
 }
 
 /** LogLine is one line of a container's log. */

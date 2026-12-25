@@ -90,7 +90,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		errors.Is(err, deploy.ErrNoRollbackTarget), errors.Is(err, deploy.ErrNoVersion), errors.Is(err, deploy.ErrNoBuild), errors.Is(err, deploy.ErrBuildOnly), errors.Is(err, deploy.ErrBuiltElsewhere),
 		errors.Is(err, deploy.ErrNotPending), errors.Is(err, deploy.ErrNotFinished), errors.Is(err, deploy.ErrNoKind),
 		errors.Is(err, deploy.ErrNotManaged), errors.Is(err, deploy.ErrManaged), errors.Is(err, deploy.ErrNotControllable),
-		errors.Is(err, databases.ErrEngineNotImplemented), errors.Is(err, postgres.ErrNotProvisioned), errors.Is(err, databases.ErrExists):
+		errors.Is(err, databases.ErrEngineNotImplemented), errors.Is(err, postgres.ErrNotProvisioned), errors.Is(err, databases.ErrExists),
+		errors.Is(err, databases.ErrInUse):
 		writeError(w, apitypes.CodeConflict, err.Error())
 
 	case errors.Is(err, deploy.ErrShuttingDown), errors.Is(err, databases.ErrShuttingDown), errors.Is(err, postgres.ErrShuttingDown):

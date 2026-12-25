@@ -62,10 +62,8 @@ func (s *Service) StartRestoreTest(ctx context.Context, req RestoreTestRequest) 
 	if err != nil {
 		return store.RestoreTest{}, &RequestError{"identity must be an age secret key (AGE-SECRET-KEY-1...)"}
 	}
-	if req.Backup != "" {
-		if _, ok := ParseKey(db.Name, req.Backup); !ok {
-			return store.RestoreTest{}, &RequestError{"backup is not the key of a backup of this database"}
-		}
+	if req.Backup != "" && !isKeyOf(db, req.Backup) {
+		return store.RestoreTest{}, &RequestError{"backup is not the key of a backup of this database"}
 	}
 
 	s.mu.Lock()
@@ -73,7 +71,7 @@ func (s *Service) StartRestoreTest(ctx context.Context, req RestoreTestRequest) 
 	case s.closed:
 		s.mu.Unlock()
 		return store.RestoreTest{}, ErrShuttingDown
-	case s.restoring[db.Ref]:
+	case s.restoring[db.Ref] || s.restoringFilesOf(db.Ref):
 		s.mu.Unlock()
 		return store.RestoreTest{}, ErrRestoreBusy
 	case s.testing[db.Ref]:
@@ -91,7 +89,7 @@ func (s *Service) StartRestoreTest(ctx context.Context, req RestoreTestRequest) 
 	if errors.Is(err, errNoBackup) {
 		err = &RequestError{fmt.Sprintf("database %s has no scheduled backup to test yet", db.Ref)}
 	}
-	// A sqlite test works on a copy in the staging directory: there is no scratch database to drop.
+	// A sqlite or volume test works on a copy in the staging directory: there is no scratch database to drop.
 	scratch := ""
 	if db.Engine == enginePostgres {
 		scratch = scratchName(db.Database)
@@ -131,7 +129,11 @@ func (s *Service) runRestoreTest(db resolved, t store.RestoreTest, identity age.
 
 	tables, err := s.restoreTest(ctx, db, t, identity)
 	if err == nil {
-		err = verdict(tables)
+		if db.Engine == engineVolume {
+			err = volumeVerdict(tables)
+		} else {
+			err = verdict(tables)
+		}
 	}
 	status, detail := store.TestPassed, ""
 	if err != nil {
@@ -159,11 +161,14 @@ func (s *Service) runRestoreTest(db resolved, t store.RestoreTest, identity age.
 
 // restoreTest restores the backup into the scratch database of t, counts the rows of every table there and in the live
 // database, and drops the scratch database whatever happened. A scratch database that cannot be dropped fails the test:
-// it is a stray database on the server, and its name stays recorded for the next start. A sqlite backup is decrypted and
-// checked in the staging directory instead (restoreTestSQLite).
+// it is a stray database on the server, and its name stays recorded for the next start. A sqlite or volume backup is
+// decrypted and checked in the staging directory instead (restoreTestSQLite, restoreTestVolume).
 func (s *Service) restoreTest(ctx context.Context, db resolved, t store.RestoreTest, identity age.Identity) (tables []store.TableCount, err error) {
-	if db.Engine == engineSQLite {
+	switch db.Engine {
+	case engineSQLite:
 		return s.restoreTestSQLite(ctx, db, t.Backup, identity)
+	case engineVolume:
+		return s.restoreTestVolume(ctx, db, t.Backup, identity)
 	}
 	d, cleanup, err := s.stageDump(ctx, db, t.Backup, identity, func(string) {})
 	if err != nil {

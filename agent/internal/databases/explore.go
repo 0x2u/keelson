@@ -46,6 +46,9 @@ func (s *Service) beginExplore(ctx context.Context, ref model.Ref) (resolved, co
 	if err != nil {
 		return db, nil, nil, err
 	}
+	if db.Engine == engineVolume {
+		return db, nil, nil, fmt.Errorf("%w: a volume database is files, it has no table to browse", ErrEngineNotImplemented)
+	}
 	if db, err = s.connect(db); err != nil {
 		return db, nil, nil, err
 	}
@@ -142,7 +145,7 @@ func (s *Service) ExploreRows(ctx context.Context, ref model.Ref, q apitypes.Exp
 // sqliteExplore runs `sqlite-explore` on the file: the overview, or the page q asks for. A refusal it printed is
 // returned as the error it stands for.
 func (s *Service) sqliteExplore(ctx context.Context, db resolved, q *apitypes.ExploreRowsRequest) ([]string, error) {
-	if err := s.ensureImage(ctx, sqliteImage, nil); err != nil {
+	if err := s.ensureImage(ctx, agentImage, nil); err != nil {
 		return nil, classify(ErrServer, err)
 	}
 	args := []string{"sqlite-explore"}
@@ -153,7 +156,7 @@ func (s *Service) sqliteExplore(ctx context.Context, db resolved, q *apitypes.Ex
 		}
 		args = append(args, "--rows", string(b))
 	}
-	lines, err := s.sqliteRun(ctx, db, []string{db.mount + ":" + sqliteMount}, append(args, liveFile(db))...)
+	lines, err := s.agentRun(ctx, db, "", []string{db.mount + ":" + dataMount}, append(args, liveFile(db))...)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

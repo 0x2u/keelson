@@ -700,6 +700,16 @@ func (v *val) database(d *Database, sc *scope, keys []any) {
 		if d.Managed || d.Host != "" || d.Port != 0 {
 			v.fail(CodeConflict, keys, "a sqlite database is a file: managed, host and port do not apply")
 		}
+	case "volume":
+		switch {
+		case d.Volume == "":
+			v.fail(CodeRequired, keys, "a volume database needs `volume`: a volume declared in `resources.volumes`")
+		case !sc.volumes[d.Volume]:
+			v.fail(CodeReference, at("volume"), "volume %q is not declared: add it to `resources.volumes`", d.Volume)
+		}
+		if d.Managed || d.Host != "" || d.Port != 0 || d.Path != "" {
+			v.fail(CodeConflict, keys, "a volume database is the files of the volume: managed, host, port and path do not apply")
+		}
 	}
 	if d.Shared && !d.Managed {
 		v.fail(CodeConflict, at("shared"), "shared applies to a managed database")

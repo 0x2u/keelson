@@ -69,7 +69,7 @@ var registry = func() map[Family]map[string]Capability {
 		[2]string{"static", "a folder of files served by the proxy, versioned behind a current link"},
 		[2]string{"files", "versioned files built and published: an extension, a release, a package"},
 		[2]string{"job", "a scheduled or on-demand run: an HTTP call, a container, a host command, a backup"},
-		[2]string{"database", "a data store with backups: PostgreSQL, SQLite"},
+		[2]string{"database", "a data store with backups: PostgreSQL, SQLite, the files of a volume"},
 	))
 	add(capEntries(FamKind, Reserved, [2]string{"process", "a systemd unit or a process started by hand"}))
 
@@ -137,6 +137,7 @@ var registry = func() map[Family]map[string]Capability {
 	add(capEntries(FamEngine, Implemented,
 		[2]string{"postgres", "PostgreSQL, managed on the platform or external"},
 		[2]string{"sqlite", "a SQLite file on a volume or on the server, backed up consistently"},
+		[2]string{"volume", "the files of a named volume of the project, as a compressed tar"},
 	))
 	add(capEntries(FamEngine, Reserved,
 		[2]string{"mysql", "MySQL"}, [2]string{"mariadb", "MariaDB"}, [2]string{"mongodb", "MongoDB"},

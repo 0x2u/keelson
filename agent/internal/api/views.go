@@ -230,7 +230,7 @@ func databaseInfo(d *model.Database, view databases.View, job jobs.Status) *apit
 		Volume: d.Volume, Path: d.Path}
 	if view.Engine != "" {
 		info.Managed, info.Host, info.Port, info.Database, info.User, info.Version = view.Managed, view.Host, view.Port, view.Database, view.User, view.Version
-		info.HasPassword = view.HasPassword
+		info.HasPassword, info.Services = view.HasPassword, view.Services
 	}
 	if b := d.Backups; b != nil {
 		bi := &apitypes.BackupInfo{Schedule: b.Schedule, Timezone: b.Timezone, KeepDays: b.KeepDays, Paused: b.Paused,

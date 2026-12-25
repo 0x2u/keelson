@@ -152,7 +152,7 @@ func (s *Server) liveDatabase(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, apitypes.Live{ServerVersion: live.ServerVersion, SizeBytes: live.SizeBytes, ClientImage: live.ClientImage})
+	writeJSON(w, r, http.StatusOK, apitypes.Live{ServerVersion: live.ServerVersion, SizeBytes: live.SizeBytes, ClientImage: live.ClientImage, Files: live.Files})
 }
 
 // exploreDatabase describes a database and its tables, read in a read-only session.

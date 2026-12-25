@@ -253,10 +253,13 @@ type DatabaseInfo struct {
 	Database string `json:"database,omitempty"`
 	User     string `json:"user,omitempty"`
 	Version  int    `json:"version,omitempty"`
-	// Volume and Path are where a file-based database (sqlite) is: a project volume and the file in it, or an absolute
-	// path on the server.
+	// Volume and Path are where a file-based database is: for sqlite a project volume and the file in it, or an absolute
+	// path on the server; for a volume database the volume alone.
 	Volume string `json:"volume,omitempty"`
 	Path   string `json:"path,omitempty"`
+	// Services are the container services of the environment that mount the files of a sqlite or volume database: a restore
+	// over them stops those that run.
+	Services []string `json:"services,omitempty"`
 	// HasPassword is true when the agent holds the password of the database.
 	HasPassword bool `json:"has_password"`
 	// Backups is absent when the database has no backup section.

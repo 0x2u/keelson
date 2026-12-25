@@ -43,6 +43,12 @@
       "summary": "a SQLite file on a volume or on the server, backed up consistently"
     },
     {
+      "family": "engine",
+      "name": "volume",
+      "state": "I",
+      "summary": "the files of a named volume of the project, as a compressed tar"
+    },
+    {
       "family": "field",
       "name": "access.basic_auth",
       "state": "R",
@@ -184,7 +190,7 @@
       "family": "kind",
       "name": "database",
       "state": "I",
-      "summary": "a data store with backups: PostgreSQL, SQLite"
+      "summary": "a data store with backups: PostgreSQL, SQLite, the files of a volume"
     },
     {
       "family": "kind",

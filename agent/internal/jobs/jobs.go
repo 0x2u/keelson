@@ -35,13 +35,15 @@ const (
 	shutdownGraceMax = 30 * time.Second
 )
 
-// Triggers of a run recorded by the scheduler. The databases record their restores under the same reference with the
-// trigger TriggerRestore: those are not runs of the job and the scheduler leaves them out of its judgements.
+// Triggers of a run recorded by the scheduler. The databases record their restores and clones under the same reference
+// with the triggers TriggerRestore and TriggerClone: those are not runs of the job and the scheduler leaves them out of
+// its judgements.
 const (
 	TriggerSchedule = "schedule"
 	TriggerManual   = "manual"
 	TriggerCatchUp  = "catch-up"
 	TriggerRestore  = "restore"
+	TriggerClone    = "clone"
 )
 
 // Kinds of action a job reports in its Status.
@@ -657,7 +659,8 @@ func (s *Scheduler) alertFailure(e *entry, streak int, detail, output string) {
 	})
 }
 
-// runsOf returns the newest runs of a job, leaving out the restores a database recorded under the same reference.
+// runsOf returns the newest runs of a job, leaving out the restores and clones a database recorded under the same
+// reference.
 func (s *Scheduler) runsOf(ctx context.Context, ref model.Ref, limit int) ([]store.JobRun, error) {
 	page, err := s.store.JobRuns(ctx, ref, "", keepRuns)
 	if err != nil {
@@ -665,7 +668,7 @@ func (s *Scheduler) runsOf(ctx context.Context, ref model.Ref, limit int) ([]sto
 	}
 	out := make([]store.JobRun, 0, limit)
 	for _, r := range page.Items {
-		if r.Trigger == TriggerRestore {
+		if r.Trigger == TriggerRestore || r.Trigger == TriggerClone {
 			continue
 		}
 		if out = append(out, r); len(out) == limit {

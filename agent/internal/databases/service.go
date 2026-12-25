@@ -1,7 +1,7 @@
 // Package databases backs up and restores the `database` services of the projects a server runs. Every command runs in
 // a throwaway container: the official image of the server's major version for PostgreSQL, the agent's own binary for
-// SQLite. The agent only moves files: it encrypts a dump to age public keys, keeps it in a local directory or an s3
-// connection, and decrypts it again only when an operator hands it the secret key for one restore.
+// SQLite and volumes. The agent only moves files: it encrypts a dump to age public keys, keeps it in a local directory or
+// an s3 connection, and decrypts it again only when an operator hands it the secret key for one restore.
 //
 // A PostgreSQL database is reached in one of two ways. A managed one lives on the platform's PostgreSQL: its host, role and
 // password come from the postgres package (the Managed interface). An external one names its host, database and user in
@@ -10,8 +10,11 @@
 //
 // A SQLite database is a file, in a volume of its project or at an absolute path on the server. Its backup is a
 // consistent copy (`keelson-agent sqlite-snapshot`, VACUUM INTO) taken in a container that mounts the directory holding
-// the file, and its restore test checks a decrypted copy there; a restore over it is not implemented
-// (ErrEngineNotImplemented): the file is replaced by hand.
+// the file, and its restore test checks a decrypted copy there. A `volume` database is the files of a named volume of the
+// project, saved as a tar archive (`keelson-agent volume-snapshot`, package volumesnap).
+//
+// A restore over a sqlite file or a volume replaces files an application may hold open: the containers that mount them are
+// stopped, the files swapped and the containers started again (overwrite.go).
 package databases
 
 import (
@@ -39,11 +42,14 @@ const (
 	// jobLabel marks the throwaway containers so that leftovers of a crashed agent are removed at the next start,
 	// like those of container jobs.
 	jobLabel = "keelson.job"
+	// toolPrefix starts the names of the containers this package runs.
+	toolPrefix = "keelson-db-"
 	// probeImage runs the first query against a server whose version is not configured: any client can ask.
 	probeImage = "postgres:17-alpine"
-	// sqliteImage runs the agent's own binary (static: any image does) on a sqlite file. It is the image this package already
-	// pulls for PostgreSQL, so a server that backs up both pulls nothing more; the binary is mounted, the image is a shell.
-	sqliteImage = probeImage
+	// agentImage runs the agent's own binary (static: any image does) on a sqlite file or a volume. It is the image this
+	// package already pulls for PostgreSQL, so a server that backs up both pulls nothing more; the binary is mounted, the
+	// image is a shell.
+	agentImage = probeImage
 
 	versionCacheTTL = 10 * time.Minute
 	liveCacheTTL    = time.Minute
@@ -56,10 +62,15 @@ const (
 
 	enginePostgres = "postgres"
 	engineSQLite   = "sqlite"
+	engineVolume   = "volume"
 	// TriggerRestore is the Trigger of the job runs a restore records under the database's reference, apart from the
-	// "schedule" and "manual" ones of its backups.
+	// "schedule" and "manual" ones of its backups; TriggerClone that of a clone, under the database it overwrites.
 	TriggerRestore = "restore"
+	TriggerClone   = "clone"
 )
+
+// fileEngine says a database of this engine is files the agent reads in a container, not a server it connects to.
+func fileEngine(engine string) bool { return engine == engineSQLite || engine == engineVolume }
 
 // s3ResponseHeaderTimeout is how long an S3 store may take to answer once a request has been sent.
 const s3ResponseHeaderTimeout = time.Minute
@@ -73,9 +84,11 @@ var (
 	// errBackupRunning is beginBackup saying another backup of the database is under way: the caller waits for it.
 	errBackupRunning = errors.New("another backup of this database is under way")
 	ErrShuttingDown  = errors.New("the agent is shutting down")
-	// ErrEngineNotImplemented answers an operation on a database whose engine does not support it: the backups of a sqlite
-	// file are taken and tested, but a restore over it is not implemented.
+	// ErrEngineNotImplemented answers an operation on a database whose engine does not support it: a volume has no table
+	// to browse.
 	ErrEngineNotImplemented = errors.New("this operation is not implemented for this database engine")
+	// ErrInUse refuses to replace files something the agent does not stop can write to.
+	ErrInUse = errors.New("the files are in use")
 )
 
 // Failures of what the agent reaches out to. Their text names paths, hosts and what the server printed, so the API
@@ -104,6 +117,17 @@ type Engine interface {
 	docker.Runner
 	ListImages(ctx context.Context, repo string) ([]docker.Image, error)
 	Pull(ctx context.Context, repo, ref, auth string, progress func(string)) error
+	VolumeExists(ctx context.Context, name string) (bool, error)
+	ListContainers(ctx context.Context, all bool) ([]docker.Container, error)
+	Inspect(ctx context.Context, id string) (*docker.Detail, error)
+	Stop(ctx context.Context, id string, timeoutSec int) error
+}
+
+// Services holds the services whose containers a restore stops: the deploy engine implements it.
+type Services interface {
+	// HoldServices takes the turn of every one of the services, or of none: while they are held, no deployment and no
+	// start or stop moves their containers. release gives the turns back and puts the proxy in line with what runs.
+	HoldServices(refs []model.Ref) (release func(), err error)
 }
 
 // Connections gives the two halves of a connection named "<type>/<name>": the non-secret fields server.yaml holds and
@@ -142,6 +166,8 @@ type Service struct {
 	now     func() time.Time
 	// state is replaced when the configuration is reloaded: read it through current().
 	state atomic.Pointer[state]
+	// services is set once the deploy engine exists (SetServices); without it nothing is restored over live files.
+	services Services
 	// newDest builds one destination of a backup section; tests replace it.
 	newDest func(model.Destination) (Destination, error)
 	// user is the "uid:gid" the throwaway containers run as, so they can write the staging directory.
@@ -167,15 +193,19 @@ type Service struct {
 	// beside it; a restore over it would change what it counts.
 	testing map[model.Ref]bool
 	backups map[model.Ref]int
+	// reading counts the clones that are copying a database: it is not restored over meanwhile.
+	reading map[model.Ref]int
 	closed  bool
 	// explorers bounds the reads of the database explorer that run at once: each is a container.
 	explorers chan struct{}
 }
 
-// state is what the last Reload gave: the database services of this server, in the order they were given.
+// state is what the last Reload gave: the database services of this server, in the order they were given, and every
+// service, to know which of them mount a volume.
 type state struct {
 	list   []model.Instance
 	byRef  map[model.Ref]model.Instance
+	all    []model.Instance
 	server *model.Server
 }
 
@@ -201,7 +231,7 @@ func New(o Options) *Service {
 		eng: o.Engine, store: o.Store, conns: o.Connections, managed: o.Managed, dir: dir, log: o.Log, now: time.Now, ctx: ctx, cancel: cancel,
 		user: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), agentBin: o.AgentBinary, sweepWait: defaultSweepWait,
 		majors: map[string]cached[int]{}, lives: map[string]cached[Live]{}, liveFlies: map[string]*liveFlight{},
-		restoring: map[model.Ref]bool{}, testing: map[model.Ref]bool{}, backups: map[model.Ref]int{},
+		restoring: map[model.Ref]bool{}, testing: map[model.Ref]bool{}, backups: map[model.Ref]int{}, reading: map[model.Ref]int{},
 		explorers: make(chan struct{}, maxExplorers),
 	}
 	s.newDest = func(d model.Destination) (Destination, error) { return s.newDestination(d, hc) }
@@ -214,10 +244,13 @@ func New(o Options) *Service {
 
 func (s *Service) current() *state { return s.state.Load() }
 
-// Reload gives the service the services of the server's projects; the ones that are not databases are ignored. A backup
-// or a restore in progress finishes with the definition it started with.
+// SetServices sets what a restore over live files holds the services with. It is set before anything runs.
+func (s *Service) SetServices(services Services) { s.services = services }
+
+// Reload gives the service the services of the server's projects. A backup or a restore in progress finishes with the
+// definition it started with.
 func (s *Service) Reload(instances []model.Instance, server *model.Server) {
-	st := &state{byRef: map[model.Ref]model.Instance{}, server: server}
+	st := &state{byRef: map[model.Ref]model.Instance{}, all: instances, server: server}
 	for _, in := range instances {
 		if _, ok := in.Service.Spec.(*model.Database); ok {
 			st.list = append(st.list, in)
@@ -252,7 +285,7 @@ func (s *Service) beginBackup(ref model.Ref) error {
 	switch {
 	case s.closed:
 		return ErrShuttingDown
-	case s.restoring[ref]:
+	case s.restoring[ref] || s.restoringFilesOf(ref):
 		return fmt.Errorf("backup of %s refused: %w", ref, ErrRestoreBusy)
 	case s.backups[ref] > 0:
 		return errBackupRunning
@@ -291,8 +324,8 @@ type resolved struct {
 	Version  int
 	Network  string
 	password secrets.Value
-	// mount is what holds the file of a sqlite database: the Docker volume, or the directory on the server; file is the
-	// file's path under it.
+	// mount is what holds the file of a sqlite database, the Docker volume or the directory on the server, and file the
+	// file's path under it. A volume database is its mount, with no file.
 	mount, file string
 }
 
@@ -308,11 +341,11 @@ func (s *Service) database(ref model.Ref) (resolved, error) {
 
 // connect resolves how the database server is reached, with its password: a managed database through the postgres
 // package, an external one from the service and its postgres connection. It reads the password now, so a rotated one is
-// used by the next run. A sqlite database has no server: connect says where its file is. Any other engine answers
-// ErrEngineNotImplemented.
+// used by the next run. A sqlite or volume database has no server: connect says where its files are. Any other engine
+// answers ErrEngineNotImplemented.
 func (s *Service) connect(db resolved) (resolved, error) {
-	if db.Engine == engineSQLite {
-		db.mount, db.file = sqliteSource(db.Ref, db.spec)
+	if fileEngine(db.Engine) {
+		db.mount, db.file = filesOf(db.Ref, db.spec)
 		return db, nil
 	}
 	if db.Engine != enginePostgres {
@@ -368,7 +401,7 @@ func (s *Service) fields(name string) (nonSecret, secret map[string]string, ok b
 func (s *Service) Busy(ref model.Ref) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.restoring[ref] || s.testing[ref] || s.backups[ref] > 0
+	return s.restoring[ref] || s.testing[ref] || s.backups[ref] > 0 || s.reading[ref] > 0
 }
 
 // --- what the API shows ------------------------------------------------------------------------------------
@@ -389,6 +422,9 @@ type View struct {
 	Managed bool        `json:"managed"`
 	Shared  bool        `json:"shared"`
 	Backup  *BackupView `json:"backup"`
+	// Services are the container services that mount the files of a sqlite or volume database: a restore over them stops
+	// those that run.
+	Services []string `json:"services,omitempty"`
 }
 
 // BackupView describes a database's backup section and its latest run.
@@ -438,8 +474,10 @@ func (s *Service) runsOf(ctx context.Context, ref model.Ref, limit int, keep fun
 	}
 }
 
-func isBackupRun(r store.JobRun) bool  { return r.Trigger != TriggerRestore }
-func isRestoreRun(r store.JobRun) bool { return r.Trigger == TriggerRestore }
+func isRestoreRun(r store.JobRun) bool {
+	return r.Trigger == TriggerRestore || r.Trigger == TriggerClone
+}
+func isBackupRun(r store.JobRun) bool { return !isRestoreRun(r) }
 
 // Databases lists every database service of the server.
 func (s *Service) Databases(ctx context.Context) ([]View, error) {
@@ -460,6 +498,12 @@ func (s *Service) Databases(ctx context.Context) ([]View, error) {
 			}
 		case d.Engine == enginePostgres:
 			v.Port, v.Network = d.PortNumber(), d.NetworkMode()
+		case fileEngine(d.Engine):
+			db := resolved{Ref: in.Ref, Engine: d.Engine}
+			db.mount, db.file = filesOf(in.Ref, d)
+			for _, ref := range s.mounters(db) {
+				v.Services = append(v.Services, ref.Service)
+			}
 		}
 		if b := d.Backups; b != nil {
 			tz := b.Timezone
@@ -521,11 +565,12 @@ func (s *Service) Restores(ctx context.Context, ref model.Ref, limit int) ([]sto
 }
 
 // Live is what the server itself says. For a sqlite database it is the version of SQLite that reads the file, the size of
-// the file, and the image the check ran in.
+// the file, and the image the check ran in. For a volume it has no version: the size of its files and their number.
 type Live struct {
 	ServerVersion string `json:"server_version"`
 	SizeBytes     int64  `json:"size_bytes"`
 	ClientImage   string `json:"client_image"`
+	Files         int    `json:"files,omitempty"`
 }
 
 // liveFlight is a probe in progress: everyone who asks for the same server meanwhile waits for its answer.
@@ -587,8 +632,11 @@ func (s *Service) probeLive(db resolved, key string, f *liveFlight) {
 func (s *Service) probe(db resolved, key string) (Live, error) {
 	ctx, cancel := context.WithTimeout(s.ctx, liveTimeout)
 	defer cancel()
-	if db.Engine == engineSQLite {
+	switch db.Engine {
+	case engineSQLite:
 		return s.probeSQLite(ctx, db, key)
+	case engineVolume:
+		return s.probeVolume(ctx, db, key)
 	}
 	image := probeImage
 	if db.Version != 0 {
@@ -615,7 +663,7 @@ func (s *Service) probe(db resolved, key string) (Live, error) {
 
 func versionImage(major int) string { return fmt.Sprintf("postgres:%d-alpine", major) }
 
-// connectionKey names a connection without its secret: it keys what is remembered about a server (or a sqlite file).
+// connectionKey names a connection without its secret: it keys what is remembered about a server (or a file or a volume).
 func connectionKey(db resolved) string {
 	return strings.Join([]string{db.Ref.String(), db.Host, strconv.Itoa(db.Port), db.Database, db.User, db.Network, db.SSLMode, db.mount, db.file}, "|")
 }
@@ -645,8 +693,8 @@ func pgEnv(db resolved) []string {
 	return env
 }
 
-// throwaway runs spec in a throwaway container named after the database and labelled as a job's step, and returns what
-// it printed. A non-zero exit is an error that ends with the last line of the output.
+// throwaway runs spec in a throwaway container named after the database (unless spec names it) and labelled as a job's
+// step, and returns what it printed. A non-zero exit is an error that ends with the last line of the output.
 func (s *Service) throwaway(ctx context.Context, db resolved, spec docker.ContainerSpec) ([]string, error) {
 	var (
 		mu    sync.Mutex
@@ -655,7 +703,9 @@ func (s *Service) throwaway(ctx context.Context, db resolved, spec docker.Contai
 	)
 	spec.Labels = db.Ref.Labels(model.RoleStep)
 	spec.Labels[jobLabel] = "true"
-	spec.Name = fmt.Sprintf("keelson-db-%s-%s", db.Name, store.NewID())
+	if spec.Name == "" {
+		spec.Name = toolPrefix + db.Name + "-" + store.NewID()
+	}
 	spec.RestartPolicy = "no"
 	spec.StopTimeout = 10
 	code, err := docker.RunThrowaway(ctx, s.eng, s.log, spec, func(line string) {
@@ -679,11 +729,11 @@ func (s *Service) throwaway(ctx context.Context, db resolved, spec docker.Contai
 	return lines, nil
 }
 
-// toolImage is the image a backup of the database runs in: the PostgreSQL client of its version, or for a sqlite file the
-// image that runs the agent's own binary.
+// toolImage is the image a backup of the database runs in: the PostgreSQL client of its version, or for a file or a
+// volume the image that runs the agent's own binary.
 func (s *Service) toolImage(ctx context.Context, db resolved) (string, error) {
-	if db.Engine == engineSQLite {
-		return sqliteImage, nil
+	if fileEngine(db.Engine) {
+		return agentImage, nil
 	}
 	return s.clientImage(ctx, db)
 }
