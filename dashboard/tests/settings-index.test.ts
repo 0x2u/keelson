@@ -25,9 +25,9 @@ describe("the one-line status of each settings section", () => {
   });
 
   it("says whether a copy of the dashboard exists and whether it is out of date", () => {
-    expect(backupStatus(backupItem(null), NOW)).toEqual({ tone: "warning", label: "No copy downloaded yet" });
-    expect(backupStatus(backupItem(NOW - 3 * 86_400_000), NOW)).toEqual({ tone: "success", label: "Last copy downloaded 3 d ago" });
-    expect(backupStatus(backupItem(NOW - 40 * 86_400_000), NOW)).toEqual({ tone: "warning", label: "Last copy downloaded 40 d ago: it is out of date" });
+    expect(backupStatus(backupItem(null), NOW)).toEqual({ tone: "warning", label: "No copy yet" });
+    expect(backupStatus(backupItem(NOW - 3 * 86_400_000), NOW)).toEqual({ tone: "success", label: "Last copy made 3 d ago" });
+    expect(backupStatus(backupItem(NOW - 40 * 86_400_000), NOW)).toEqual({ tone: "warning", label: "Last copy made 40 d ago: it is out of date" });
   });
 
   it("counts the tokens that work, apart from expired and revoked ones", () => {

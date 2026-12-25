@@ -344,6 +344,22 @@ const migrations: string[] = [
   -- projects: a JSON list of project names the token is limited to (lib/api-token-projects.ts), NULL = all.
   ALTER TABLE api_tokens ADD COLUMN projects TEXT;
   `,
+  `
+  -- The copies of this database that a server keeps (Settings > Backup). name tells them from those of another dashboard.
+  CREATE TABLE auto_backup (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    name        TEXT NOT NULL,
+    server_id   TEXT REFERENCES servers(id) ON DELETE SET NULL,
+    every_hours INTEGER NOT NULL,
+    keep        INTEGER NOT NULL,
+    last_run_at INTEGER,
+    last_error  TEXT,
+    last_ok_at  INTEGER,
+    last_key    TEXT,
+    last_size   INTEGER,
+    off_server  INTEGER
+  );
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */

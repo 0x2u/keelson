@@ -64,6 +64,7 @@ describe("the table", () => {
         "POST /v2/system/cleanup",
         "PUT /v2/artifacts/import",
         "PUT /v2/connections/{type}/{name}",
+        "PUT /v2/server/dashboard-backup",
         "PUT /v2/server/update",
       ].sort(),
     );

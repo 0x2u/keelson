@@ -54,8 +54,8 @@ export function securityStatus(totp: boolean, passkeys: number): SettingsStatus 
 
 /** Whether a copy of the dashboard's own state exists, and how old it is: the readiness item of it, in one line. */
 export function backupStatus(item: ReadinessItem, now: number): SettingsStatus {
-  if (item.since === undefined) return { tone: "warning", label: "No copy downloaded yet" };
-  const age = `Last copy downloaded ${spanText(now - Date.parse(item.since))} ago`;
+  if (item.since === undefined) return { tone: "warning", label: "No copy yet" };
+  const age = `Last copy made ${spanText(now - Date.parse(item.since))} ago`;
   return item.state === "ok" ? { tone: "success", label: age } : { tone: "warning", label: `${age}: it is out of date` };
 }
 

@@ -217,6 +217,7 @@ type Databases interface {
 	ServerBackupState() apitypes.ServerBackups
 	ServerBackups(ctx context.Context) (apitypes.ServerBackups, error)
 	BackupServer(ctx context.Context) (apitypes.ServerBackupRun, error)
+	StoreDashboardBackup(ctx context.Context, p apitypes.DashboardBackupParams, body io.Reader) (apitypes.DashboardBackup, error)
 	RestoreServer(ctx context.Context, req apitypes.ServerRestoreRequest, actor string) (out apitypes.ServerRestore, changed []string, err error)
 }
 

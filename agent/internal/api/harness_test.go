@@ -399,6 +399,13 @@ func (f *fakeDatabases) ServerBackups(context.Context) (apitypes.ServerBackups, 
 	out.Items = append(out.Items, apitypes.ServerBackup{Key: serverBackupKey, Server: "test", CreatedAt: time.Now().UTC(), SizeBytes: 9})
 	return out, nil
 }
+func (f *fakeDatabases) StoreDashboardBackup(_ context.Context, p apitypes.DashboardBackupParams, body io.Reader) (apitypes.DashboardBackup, error) {
+	b, err := io.ReadAll(body)
+	if err != nil {
+		return apitypes.DashboardBackup{}, err
+	}
+	return apitypes.DashboardBackup{Key: fmt.Sprintf("_dashboard/%s:%d:%s", p.Name, p.Keep, b), SizeBytes: int64(len(b)), Destinations: []string{"s3/backups"}, OffServer: true}, nil
+}
 func (f *fakeDatabases) BackupServer(context.Context) (apitypes.ServerBackupRun, error) {
 	return *f.ServerBackupState().LastRun, nil
 }

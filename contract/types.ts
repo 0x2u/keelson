@@ -515,6 +515,25 @@ export interface ContainersUsage {
   size: number;
 }
 
+/** DashboardBackup is a stored copy of a dashboard's data. */
+export interface DashboardBackup {
+  key: string;
+  size_bytes: number;
+  /** Destinations names where it is; OffServer is false when every one is on this machine. */
+  destinations: string[];
+  off_server: boolean;
+}
+
+/** DashboardBackupParams is the query of PUT /v2/server/dashboard-backup, whose raw body is the gzipped database of a dashboard (256 MiB at most). */
+export interface DashboardBackupParams {
+  /** Name tells the copies of one dashboard from those of another in the same destination. */
+  name: string;
+  /** SHA256 is the hex digest of the body. */
+  sha256: string;
+  /** Keep is how many copies of this dashboard stay: the oldest ones beyond it are deleted. */
+  keep: number;
+}
+
 /** DatabaseInfo is what a database service shows. It holds no password and no path to one. */
 export interface DatabaseInfo {
   engine: string;

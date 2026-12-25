@@ -179,6 +179,7 @@ Auth: `read` is the bearer token, `signed` the HMAC signature, `public` nothing.
 | `GET /v2/events` | read | The server's event stream (SSE, resumes with `Last-Event-ID`). |
 | `POST /v2/enroll` | public | Redeem a one-time enrolment code for a dashboard's credentials. |
 | `GET /v2/server/backups`, `POST /v2/server/backups` | read, signed | The backups of [the server itself](./databases.md#the-server-itself): schedule, last run, what the destinations hold. Back it up now (answers when it ended; `ok: false` says why it failed). |
+| `PUT /v2/server/dashboard-backup?name=&sha256=&keep=` | signed | Keep a copy of a dashboard's own data: the raw body (gzip, 256 MiB at most) is checked against `sha256`, encrypted to the keys of `platform.backups` and stored in its destinations; the newest `keep` of that `name` stay. Like an artifact, the body is not covered by the signature: its digest is. |
 | `POST /v2/server/backups/restore` | signed | `{backup, identity, apply?}`: say what a backup of a server holds and what restoring it here changes; with `apply`, restore it. |
 | `GET /v2/server/credentials`, `POST /v2/server/credentials/rotation`, `.../{id}/confirm`, `DELETE .../{id}` | read, signed | [Rotate the server's credentials](./servers.md#rotating-a-servers-credentials). `GET /v2/info` reports the end of the server certificate and of its authority in `certificates`. |
 

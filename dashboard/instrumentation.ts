@@ -12,6 +12,9 @@ export async function register() {
   // A server that stops answering is told about by another one.
   const { startServerWatch } = await import("@/lib/server-watch");
   startServerWatch();
+  // The copies of this dashboard's own data that a server keeps.
+  const { startAutoBackup } = await import("@/lib/auto-backup");
+  startAutoBackup();
   const { deploymentWarnings } = await import("@/lib/deployment-warnings-core");
   for (const line of deploymentWarnings(process.env)) console.warn(`Keelson: ${line}`);
 }

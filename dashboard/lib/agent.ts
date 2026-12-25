@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
 import { Agent, fetch as undiciFetch } from "undici";
 import { conventions, endpoints, type EndpointKey, type ParamsOf, type QueryOf, type RequestOf, type ResponseOf } from "@/contract/endpoints";
-import type { AgentUpdate, AgentUpdateParams, ArtifactParams, ArtifactResult, ErrorBody, Page } from "@/contract/types";
+import type { AgentUpdate, AgentUpdateParams, ArtifactParams, ArtifactResult, DashboardBackup, DashboardBackupParams, ErrorBody, Page } from "@/contract/types";
 import { AgentError, EtagCache, SseParser, parseErrorBody, queryString, scrub } from "@/lib/agent-core";
 import { RelayError, relayFetch } from "@/lib/relay";
 import { newNonce, sign } from "@/lib/sign";
@@ -400,6 +400,19 @@ export class AgentClient {
       signal,
     });
     return (await res.json()) as ArtifactResult;
+  }
+
+  /** Streams a gzipped copy of this dashboard's data into the agent, which encrypts and stores it; the signed query says what it hashes to. */
+  async storeDashboardBackup(params: DashboardBackupParams, copy: Readable, signal?: AbortSignal): Promise<DashboardBackup> {
+    const res = await this.exchange({
+      method: "PUT",
+      uri: fill("PUT /v2/server/dashboard-backup", undefined) + queryString(params),
+      signed: true,
+      stream: copy,
+      contentType: endpoints["PUT /v2/server/dashboard-backup"].rawRequest,
+      signal,
+    });
+    return (await res.json()) as DashboardBackup;
   }
 
   /**

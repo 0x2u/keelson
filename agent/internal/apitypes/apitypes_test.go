@@ -93,7 +93,7 @@ var wanted = []string{
 	"GET /v2/connections/{type}/{name}/fingerprint", "POST /v2/connections/{type}/{name}/test",
 	"GET /v2/server/proxy", "GET /v2/server/proxy/status", "POST /v2/server/proxy/enable", "GET /v2/projects/{project}/routes", "GET /v2/server/observed", "POST /v2/server/observed/{container}/adopt",
 	"GET /v2/notifications/history", "POST /v2/notifications/test", "POST /v2/notifications/server", "GET /v2/audit", "GET /v2/delivery",
-	"POST /v2/artifacts/export", "PUT /v2/artifacts/import",
+	"POST /v2/artifacts/export", "PUT /v2/artifacts/import", "PUT /v2/server/dashboard-backup",
 }
 
 func TestEndpointsCoverTheRuntimeTable(t *testing.T) {

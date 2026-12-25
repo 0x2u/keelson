@@ -267,3 +267,24 @@ func TestUpdateIsRecordedInTheAuditLogWithoutTheBinary(t *testing.T) {
 		t.Errorf("audit: %s", a.body)
 	}
 }
+
+// The copy of a dashboard travels like the binary: streamed, with its digest in the signed query.
+func TestTheCopyOfADashboardIsStreamedUnderASignedQuery(t *testing.T) {
+	r := newRig(t)
+	send := func(signed, sent string) resp {
+		now, nonce := time.Now(), "copy-nonce-"+strconv.FormatInt(r.stamps.Add(1), 10)
+		return r.send("PUT", "/v2/server/dashboard-backup?"+sent, []byte("copy"), map[string]string{
+			HeaderTimestamp: strconv.FormatInt(now.Unix(), 10), HeaderNonce: nonce, HeaderActor: "tester",
+			HeaderSignature: Sign(testSecret, now.Unix(), nonce, "PUT", "/v2/server/dashboard-backup?"+signed, nil),
+		})
+	}
+	q := "keep=7&name=dash&sha256=" + digest([]byte("copy"))
+	var out apitypes.DashboardBackup
+	send(q, q).decode(t, &out)
+	if out.Key != "_dashboard/dash:7:copy" {
+		t.Errorf("handed over: %+v", out)
+	}
+	if a := send(q, strings.Replace(q, "keep=7", "keep=1", 1)); a.status != http.StatusUnauthorized {
+		t.Errorf("another query than the one signed: %d", a.status)
+	}
+}

@@ -10,7 +10,7 @@ import { dataDir, db } from "@/lib/db";
 // file: the operator keeps it apart, and a copy is useless without it. What a restored dashboard must not inherit is left out
 // of the copy (see LEFT_OUT).
 
-/** When a copy was last downloaded (ms), or null when none ever was. */
+/** When a copy was last downloaded or stored by a server (ms), or null when none ever was. */
 export function lastBackupAt(): number | null {
   const row = db().prepare("SELECT last_backup_at FROM dashboard_backup WHERE id = 1").get() as { last_backup_at: number } | undefined;
   return row?.last_backup_at ?? null;
@@ -38,11 +38,17 @@ export interface BackupCopy {
  */
 const LEFT_OUT = ["sessions", "login_failures", "pending_logins", "github_app_states", "admin_password", "setup_token", "setup_recovery"];
 
+export interface StagedCopy {
+  file: string;
+  /** Removes the private directory the copy lives in. */
+  remove: () => void;
+}
+
 /**
  * Makes a consistent copy with `VACUUM INTO` (a snapshot even while the dashboard writes) in a private directory inside the
  * data directory, which is where the live database already is, and so is as writable and as private as it.
  */
-export function makeCopy(now: Date = new Date()): BackupCopy {
+export function stageCopy(): StagedCopy {
   const dir = mkdtempSync(path.join(dataDir(), ".backup-"));
   const remove = () => rmSync(dir, { recursive: true, force: true });
   const file = path.join(dir, "copy.db");
@@ -57,6 +63,17 @@ export function makeCopy(now: Date = new Date()): BackupCopy {
     } finally {
       copy.close();
     }
+    return { file, remove };
+  } catch (err) {
+    remove();
+    throw err;
+  }
+}
+
+/** A copy to download. */
+export function makeCopy(now: Date = new Date()): BackupCopy {
+  const { file, remove } = stageCopy();
+  try {
     const size = statSync(file).size;
     const stamp = now.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
     const source = createReadStream(file);

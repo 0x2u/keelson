@@ -10,7 +10,7 @@ export interface StartedInput {
   secured: boolean;
   /** A GitHub App or token is connected. */
   github: boolean;
-  /** A copy of the dashboard's own state was downloaded. */
+  /** A copy of the dashboard's own state was made. */
   backedUp: boolean;
   /** The host can make the machine that runs this dashboard a server in one click (the "Use this machine" button). */
   thisMachine?: boolean;

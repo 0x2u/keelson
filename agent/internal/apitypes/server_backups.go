@@ -63,6 +63,26 @@ type ServerRestoreRequest struct {
 	Apply    bool   `json:"apply,omitempty"`
 }
 
+// DashboardBackupParams is the query of PUT /v2/server/dashboard-backup, whose raw body is the gzipped database of a
+// dashboard (256 MiB at most).
+type DashboardBackupParams struct {
+	// Name tells the copies of one dashboard from those of another in the same destination.
+	Name string `json:"name"`
+	// SHA256 is the hex digest of the body.
+	SHA256 string `json:"sha256"`
+	// Keep is how many copies of this dashboard stay: the oldest ones beyond it are deleted.
+	Keep int `json:"keep"`
+}
+
+// DashboardBackup is a stored copy of a dashboard's data.
+type DashboardBackup struct {
+	Key       string `json:"key"`
+	SizeBytes int64  `json:"size_bytes"`
+	// Destinations names where it is; OffServer is false when every one is on this machine.
+	Destinations []string `json:"destinations"`
+	OffServer    bool     `json:"off_server"`
+}
+
 // RestoredProjectState is what restoring does to a project's file.
 type RestoredProjectState string
 

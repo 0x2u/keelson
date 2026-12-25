@@ -204,11 +204,13 @@ type Service struct {
 	reading map[model.Ref]int
 	closed  bool
 	// serverBusy says a backup or a restore of the server itself runs.
-	serverBusy  bool
-	serverFiles ServerFiles
-	secretFiles SecretFiles
-	version     string
-	emit        notify.Emitter
+	serverBusy bool
+	// dashboardAlerted is when the failure to store the copies of a dashboard was last told, by its name.
+	dashboardAlerted map[string]time.Time
+	serverFiles      ServerFiles
+	secretFiles      SecretFiles
+	version          string
+	emit             notify.Emitter
 	// serverState is what is remembered of the backups of the server, read from its file at first use.
 	serverMu     sync.Mutex
 	serverState  serverState

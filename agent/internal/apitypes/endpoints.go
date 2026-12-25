@@ -119,6 +119,7 @@ var Endpoints = []Endpoint{
 	get("/system/images", "The images that run here and how many known vulnerabilities each has, when the server file asks for the scan.", of[ImageScans]()),
 	get("/system/images/{id}", "The known vulnerabilities of one image in use, the most severe first.", of[ImageVulnerabilities]()),
 	get("/capabilities", "The registry of capabilities (implemented and reserved) and the connection types.", of[Capabilities]()),
+	put("/server/dashboard-backup", "Keep a copy of a dashboard's own data: the gzipped database in the body is checked against its sha256, encrypted to the keys of platform.backups and stored in its destinations.", nil, of[DashboardBackup]()).query(of[DashboardBackupParams]()).raw("application/octet-stream", ""),
 	get("/server/update", "Whether this server can update its own agent, and how the last update went.", of[AgentUpdate]()),
 	put("/server/update", "Replace the agent with the binary in the body: it is kept, checked against its sha256 and installed by the host's updater, with a return to the previous version when the new one does not come up.", nil, of[AgentUpdate]()).query(of[AgentUpdateParams]()).raw("application/octet-stream", ""),
 	get("/server/backups", "The backups of the server itself (its file, its projects, its secrets): the schedule, how the last one went, what the destinations hold.", of[ServerBackups]()),

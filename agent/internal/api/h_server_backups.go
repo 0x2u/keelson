@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/model"
@@ -79,6 +80,28 @@ func (s *Server) restoreServer(w http.ResponseWriter, r *http.Request) {
 		}
 		s.record(r.Context(), apitypes.EventConfigChanged, model.Ref{Project: scope}, apitypes.ConfigChange{Project: scope, Hash: hash, Source: apitypes.ConfigRestore})
 	}
+	writeJSON(w, r, http.StatusOK, out)
+}
+
+// maxDashboardCopy bounds the body of storeDashboardBackup.
+const maxDashboardCopy = 256 << 20
+
+// storeDashboardBackup takes the copy of a dashboard's data. The body is streamed: the signature covers the query, which
+// announces its SHA-256.
+func (s *Server) storeDashboardBackup(w http.ResponseWriter, r *http.Request) {
+	if s.d.Databases == nil {
+		unavailable(w, "the backup service")
+		return
+	}
+	q := r.URL.Query()
+	keep, _ := strconv.Atoi(q.Get("keep")) // what is not a number is out of range
+	p := apitypes.DashboardBackupParams{Name: q.Get("name"), SHA256: q.Get("sha256"), Keep: keep}
+	out, err := s.d.Databases.StoreDashboardBackup(r.Context(), p, http.MaxBytesReader(w, r.Body, maxDashboardCopy))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	noteAudit(r, out.Key)
 	writeJSON(w, r, http.StatusOK, out)
 }
 

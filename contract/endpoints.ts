@@ -122,6 +122,14 @@ export const endpoints = {
     stream: false,
     summary: 'The registry of capabilities (implemented and reserved) and the connection types.',
   },
+  'PUT /v2/server/dashboard-backup': {
+    method: 'PUT',
+    path: '/v2/server/dashboard-backup',
+    auth: 'signed',
+    stream: false,
+    rawRequest: 'application/octet-stream',
+    summary: 'Keep a copy of a dashboard\'s own data: the gzipped database in the body is checked against its sha256, encrypted to the keys of platform.backups and stored in its destinations.',
+  },
   'GET /v2/server/update': {
     method: 'GET',
     path: '/v2/server/update',
@@ -764,6 +772,7 @@ export interface EndpointTypes {
   'GET /v2/system/images': { query: undefined; request: undefined; response: T.ImageScans };
   'GET /v2/system/images/{id}': { query: undefined; request: undefined; response: T.ImageVulnerabilities };
   'GET /v2/capabilities': { query: undefined; request: undefined; response: T.Capabilities };
+  'PUT /v2/server/dashboard-backup': { query: T.DashboardBackupParams; request: Raw; response: T.DashboardBackup };
   'GET /v2/server/update': { query: undefined; request: undefined; response: T.AgentUpdate };
   'PUT /v2/server/update': { query: T.AgentUpdateParams; request: Raw; response: T.AgentUpdate };
   'GET /v2/server/backups': { query: undefined; request: undefined; response: T.ServerBackups };
