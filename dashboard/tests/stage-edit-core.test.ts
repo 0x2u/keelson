@@ -133,6 +133,18 @@ describe("the roll out form", () => {
     expect(describeOps(s, ops)).toEqual(["Set before_activate to 2 steps", "Set after_activate to 1 step"]);
   });
 
+  it("sets what an image is refused for, and keeps what was accepted when it is turned off", () => {
+    const rollout = (run: Record<string, unknown>, block: "" | "critical" | "high") => {
+      const s = serviceSource({ services: { web: { kind: "container", run } } }, "web", "production", "container", true)!;
+      const form = rolloutForm(s);
+      return rolloutOps(s, form, form.draft, { ...form.draft, block });
+    };
+    const path = ["services", "web", "run", "vulnerabilities"];
+    expect(rollout({}, "critical")).toEqual([{ op: "set", path: [...path, "block"], value: "critical" }]);
+    expect(rollout({ vulnerabilities: { block: "critical", on_error: "allow" } }, "")).toEqual([{ op: "delete", path }]);
+    expect(rollout({ vulnerabilities: { block: "high", ignore: [{ id: "CVE-1", reason: "x" }] } }, "")).toEqual([{ op: "delete", path: [...path, "block"] }]);
+  });
+
   it("says what a step lacks before it is sent", () => {
     expect(stepErrors(newStep("a", "run"))).toHaveProperty("image");
     expect(stepErrors({ ...newStep("b", "http"), url: "shop.example" })).toHaveProperty("url");

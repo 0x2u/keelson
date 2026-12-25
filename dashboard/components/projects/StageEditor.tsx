@@ -222,6 +222,18 @@ function RolloutFields({ source, onChange }: FieldsProps) {
           ) : (
             <p className="text-[13px] text-muted">The health check is not a path (TCP, a command): edit it in the file.</p>
           )}
+          <SelectField
+            id={`${id}-block`}
+            label="Refuse a vulnerable image"
+            hint="The image is scanned before anything starts. Only a vulnerability a newer package fixes refuses it, and a rollback is never refused."
+            value={d.block || DEFAULT}
+            onValueChange={(v) => set({ ...d, block: v === DEFAULT ? "" : (v as RolloutDraft["block"]) })}
+            options={[
+              { value: DEFAULT, label: "No", hint: "nothing is refused" },
+              { value: "critical", label: "Critical" },
+              { value: "high", label: "Critical or high" },
+            ]}
+          />
           {strategy !== "replace" && (
             <>
               <DurationField id={`${id}-soak`} label="Watch it for" placeholder="1m" help="After the traffic moves, the new version is watched this long; a failure puts the old one back." value={d.soak} onChange={(soak) => set({ ...d, soak })} error={errors.soak} />

@@ -159,6 +159,7 @@ export const IMAGE_SCANS = {
   failed: { tone: "warning", label: "Scan failed" },
   update: { tone: "warning", label: "Update it" },
   unfixed: { tone: "info", label: "No fix yet" },
+  accepted: { tone: "success", label: "Accepted" },
   ok: { tone: "success", label: "Nothing critical" },
 } as const satisfies Record<string, StatusView>;
 
