@@ -86,6 +86,13 @@ func (e *Engine) StatusOf(ctx context.Context, ref model.Ref) (ServiceStatus, er
 	return e.statusOf(ctx, in), nil
 }
 
+// notCreatedHere is a database the agent only knows of: an external server, a SQLite file, a volume. There is nothing to
+// deploy, so one that never was is as it should be.
+func notCreatedHere(in Instance) bool {
+	db, ok := in.Service.Spec.(*model.Database)
+	return ok && !db.Managed
+}
+
 func (e *Engine) statusOf(ctx context.Context, in Instance) ServiceStatus {
 	st := ServiceStatus{Ref: in.Ref, Kind: in.Service.Kind, State: StateUnknown, Deploying: e.busyRef(in.Ref)}
 	unknown := func(format string, args ...any) ServiceStatus {
@@ -121,6 +128,8 @@ func (e *Engine) statusOf(ctx context.Context, in Instance) ServiceStatus {
 	}
 	st.Version = sv.Version
 	switch {
+	case !sv.Present && st.LastDeployment == nil && notCreatedHere(in):
+		st.State = StateLive
 	case !sv.Present && st.LastDeployment == nil:
 		return unknown("never deployed")
 	case !sv.Present:

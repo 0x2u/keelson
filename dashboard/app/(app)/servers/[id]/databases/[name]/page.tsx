@@ -170,7 +170,7 @@ export default async function DatabasePage({ params, searchParams }: { params: P
 
         <div className="grid gap-x-6 gap-y-10 lg:grid-cols-2">
           <Section title="Database" description="What its file and the agent say of it.">
-            <Card className="h-full">
+            <Card>
               <CardBody className="pt-5">
                 <Facts columns={2}>
                   <Fact label="Engine">{engineLabel(db)}</Fact>

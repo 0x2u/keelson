@@ -39,7 +39,7 @@ func newDatabaseActivator(e *Engine) *recordActivator {
 		}
 		// An external database is a server somebody else runs: the agent never creates anything on it, the deployment
 		// only records the definition.
-		if db, ok := in.Service.Spec.(*model.Database); ok && !db.Managed {
+		if notCreatedHere(in) {
 			return nil
 		}
 		if err := d.Ensure(ctx, in.Ref); err != nil {

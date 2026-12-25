@@ -199,7 +199,7 @@ export function buildRegistry(index: PaletteIndex): PaletteEntry[] {
     out.push({ id: `environment:${e.server.id}:${e.project}@${e.name}`, group: "Environments", label: `${e.project} › ${e.name}`, hint: e.preview ? `preview · ${e.server.name}` : e.server.name, keywords: "environment promote version", href: environmentsHref(e.project), scope: { server: e.server.id, project: e.project, env: e.name } });
   }
   for (const c of index.connections) {
-    out.push({ id: `connection:${c.server.id}:${c.type}/${c.name}`, group: "Connections", label: `${c.type}/${c.name}`, hint: c.server.name, keywords: "connection secret bot", href: "/settings/connections", scope: { server: c.server.id } });
+    out.push({ id: `connection:${c.server.id}:${c.name}`, group: "Connections", label: c.name, hint: c.server.name, keywords: "connection secret bot", href: "/settings/connections", scope: { server: c.server.id } });
   }
   for (const c of COMMANDS) out.push({ id: `pref:${c.id}`, group: "Preferences", label: c.label, keywords: c.keywords, command: c.command, shortcut: c.shortcut });
   return out;

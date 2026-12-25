@@ -257,7 +257,7 @@ function connectionItems(s: ServerSnapshot): AttentionItem[] {
 }
 
 function connectionItem(s: ServerSnapshot, c: ConnectionView): AttentionItem {
-  const subject = `${c.type}/${c.name}`;
+  const subject = c.name;
   const users = c.used_by.map(nameOf).join(", ");
   const why = !c.defined ? "it is not declared on this server" : `its ${c.missing.join(", ")} ${c.missing.length === 1 ? "is" : "are"} not set`;
   return {

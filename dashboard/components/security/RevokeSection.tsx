@@ -48,7 +48,7 @@ export function RevokeSection() {
 
   return (
     <Card>
-      <CardBody className="grid gap-4">
+      <CardBody className="grid gap-4 pt-5">
         {report === null ? (
           <div>
             <ConfirmDialog

@@ -150,7 +150,7 @@ describe("approvals", () => {
 });
 
 describe("connections", () => {
-  const conn = (over: Partial<ServerSnapshot["connections"][number]>) => ({ name: "ops", type: "telegram", defined: true, fields: {}, secrets_set: [], missing: [], used_by: [{ project: "shop", service: "web", env: "production" }], ...over });
+  const conn = (over: Partial<ServerSnapshot["connections"][number]>) => ({ name: "telegram/ops", type: "telegram", defined: true, fields: {}, secrets_set: [], missing: [], used_by: [{ project: "shop", service: "web", env: "production" }], ...over });
 
   it("flags a used connection whose secret is missing, or that is not declared", () => {
     expect(items(snapshot({ connections: [conn({ missing: ["token"] })] }))[0]).toMatchObject({ kind: "connection", severity: "warning", message: "The connection telegram/ops is missing for shop/web: its token is not set" });

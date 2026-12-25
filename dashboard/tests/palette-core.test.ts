@@ -20,7 +20,7 @@ function index(): PaletteIndex {
         }),
       ],
       deployments: [pending, deployment({ id: "d2", status: "pending", waiting_for: "slot" })],
-      connections: [{ name: "ops", type: "telegram", defined: true, fields: {}, secrets_set: [], missing: [], used_by: [] }],
+      connections: [{ name: "telegram/ops", type: "telegram", defined: true, fields: {}, secrets_set: [], missing: [], used_by: [] }],
     }),
     snapshot({
       server: { ...readOnly, url: "https://m", transport: "direct", serves: true },
@@ -48,7 +48,7 @@ describe("the index", () => {
     expect(i.services[0]).toMatchObject({ canRollback: true, hosts: ["shop.example.com"], version: "v2" });
     expect(i.services[1].canRollback).toBe(false);
     expect(i.environments.map((e) => [e.name, e.preview])).toEqual([["staging", false], ["pr-4", true]]);
-    expect(i.connections).toEqual([{ server: expect.objectContaining({ id: "s1" }), type: "telegram", name: "ops" }]);
+    expect(i.connections).toEqual([{ server: expect.objectContaining({ id: "s1" }), type: "telegram", name: "telegram/ops" }]);
     expect(i.approvals).toEqual([expect.objectContaining({ id: "d9", project: "shop", service: "web", env: "staging", version: "v3" })]);
   });
 
