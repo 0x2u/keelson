@@ -340,6 +340,10 @@ const migrations: string[] = [
     told_by   TEXT
   );
   `,
+  `
+  -- projects: a JSON list of project names the token is limited to (lib/api-token-projects.ts), NULL = all.
+  ALTER TABLE api_tokens ADD COLUMN projects TEXT;
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */

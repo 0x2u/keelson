@@ -18,6 +18,7 @@ Create a token on the dashboard's **API tokens** page and copy it. A token looks
 | Scope `read` | Every read tool. The default, and enough for "what is running, why did it fail". |
 | Scope `deploy` | Includes `read`, and adds the deployment writes: deploy, roll back, promote, approve, reject, cancel and retry a deployment, run a job, create and delete a preview. |
 | Scope `config` | Includes `deploy`, and adds editing the configuration files (a project's, the server's) and writing secrets. |
+| Projects | All, or a list (`read` and `deploy` only). The tools about the server itself then answer that the token is not allowed. |
 | Servers | All, or a list. A token limited to a list cannot see or touch the others, and cannot read the dashboard's own audit log. |
 | Expiry and revocation | A token can expire and can be revoked. Either way the next request is refused with a 401. |
 

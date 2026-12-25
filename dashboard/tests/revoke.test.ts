@@ -22,7 +22,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 function access() {
   const session = () => store.createSessionRecord({ method: "password" }).id;
   const [mine, theirs] = [session(), session()];
-  const { token } = tokens.createApiToken({ name: "ci", scope: "deploy", servers: null, days: 30 });
+  const { token } = tokens.createApiToken({ name: "ci", scope: "deploy", servers: null, projects: null, days: 30 });
   const login = store.createPendingLogin(60_000);
   const used = relay.createRelayCode("https://dash.example.com");
   relay.consumeRelayCode(used.code);

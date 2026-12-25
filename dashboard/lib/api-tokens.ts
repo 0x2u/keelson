@@ -13,6 +13,7 @@ interface Row {
   prefix: string;
   scope: ApiScope;
   servers: string | null;
+  projects: string | null;
   created_at: number;
   expires_at: number;
   last_used_at: number | null;
@@ -20,7 +21,7 @@ interface Row {
   revoked_at: number | null;
 }
 
-const COLUMNS = "id, name, token_hash, prefix, scope, servers, created_at, expires_at, last_used_at, last_used_ip, revoked_at";
+const COLUMNS = "id, name, token_hash, prefix, scope, servers, projects, created_at, expires_at, last_used_at, last_used_ip, revoked_at";
 
 function toToken(r: Row): ApiToken {
   return {
@@ -29,6 +30,7 @@ function toToken(r: Row): ApiToken {
     prefix: r.prefix,
     scope: r.scope,
     servers: r.servers === null ? null : (JSON.parse(r.servers) as string[]),
+    projects: r.projects === null ? null : (JSON.parse(r.projects) as string[]),
     createdAt: r.created_at,
     expiresAt: r.expires_at,
     lastUsedAt: r.last_used_at,
@@ -49,8 +51,8 @@ export function createApiToken(values: NewTokenValues, now: number = Date.now())
   const id = randomUUID();
   try {
     db()
-      .prepare(`INSERT INTO api_tokens (id, name, token_hash, prefix, scope, servers, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, values.name, hashToken(token), tokenPrefix(token), values.scope, values.servers === null ? null : JSON.stringify(values.servers), now, now + values.days * DAY_MS);
+      .prepare(`INSERT INTO api_tokens (id, name, token_hash, prefix, scope, servers, projects, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, values.name, hashToken(token), tokenPrefix(token), values.scope, values.servers === null ? null : JSON.stringify(values.servers), values.projects === null ? null : JSON.stringify(values.projects), now, now + values.days * DAY_MS);
   } catch (err) {
     if (err instanceof Error && /UNIQUE constraint failed/.test(err.message)) throw new DuplicateTokenNameError();
     throw err;

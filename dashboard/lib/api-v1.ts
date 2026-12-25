@@ -1,5 +1,7 @@
 import "server-only";
+import type { Deployment } from "@/contract/types";
 import { AgentError } from "@/lib/agent-core";
+import { projectVerdict } from "@/lib/api-token-projects";
 import { findRoute, errorBody, SERVER_ROUTES, splitPath, statusOf, type Call, type Route } from "@/lib/api-v1-core";
 import { FLEET_ROUTES } from "@/lib/api-v1-fleet";
 import { STREAM_ROUTES } from "@/lib/api-v1-streams";
@@ -8,12 +10,15 @@ import { parseBearer, tokenAllows, tokenStatus, type ApiScope, type ApiToken } f
 import { audit, isLoginBlocked, loginBlockedForMs, recordLoginFailure } from "@/lib/auth/store";
 import { requestIp } from "@/lib/client-ip";
 import { refreshServer } from "@/lib/fleet-cache";
+import { getHandoff } from "@/lib/handoff";
+import { HANDOFF_ID } from "@/lib/handoff-core";
 import { fromError, type OpResult } from "@/lib/ops/result";
-import { actorOf, tokenContext } from "@/lib/ops/token-context";
+import { actorOf, tokenContext, type RestContext } from "@/lib/ops/token-context";
 import { getCredentials } from "@/lib/servers";
 
 // The REST API under /api/v1: one route of Next (app/api/v1/[...path]) hands every request here. The proxy lets these paths
-// through without a session, so this file is the one place that decides who may call (a bearer token, its scope, its servers),
+// through without a session, so this file is the one place that decides who may call (a bearer token, its scope, its servers,
+// its projects),
 // finds what is asked in the table of lib/api-v1-core.ts, and tells how it went.
 
 const ROUTES: readonly Route[] = [...FLEET_ROUTES, ...SERVER_ROUTES, ...STREAM_ROUTES];
@@ -60,8 +65,8 @@ export function authenticate(request: Request, need: { scope: ApiScope; serverId
   if (token === null || tokenStatus(token, Date.now()) !== "active") return unauthorized(ip);
 
   const verdict =
-    need.unrestricted && token.servers !== null
-      ? { ok: false as const, reason: "this needs a token that is not limited to some servers" }
+    need.unrestricted && (token.servers !== null || token.projects !== null)
+      ? { ok: false as const, reason: "this needs a token that is not limited to some servers or projects" }
       : tokenAllows(token, need.scope, need.serverId);
   if (!verdict.ok) {
     audit("api_denied", `${request.method} ${new URL(request.url).pathname}: ${verdict.reason}`, ip, actorOf(token));
@@ -107,6 +112,15 @@ function answer(result: OpResult<unknown>, success = 200): Response {
   return result.value === undefined || result.value === null ? new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } }) : json(success, result.value);
 }
 
+async function deploymentOrNone(ctx: RestContext, id: string): Promise<Deployment | undefined> {
+  try {
+    return await ctx.agent.get("GET /v2/deployments/{id}", { params: { id } });
+  } catch (err) {
+    if (err instanceof AgentError && err.status === 404) return undefined;
+    throw err;
+  }
+}
+
 /** Answers one request of the API. */
 export async function handle(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -125,13 +139,26 @@ export async function handle(request: Request): Promise<Response> {
   if ("response" in sent) return sent.response;
   const idempotencyKey = request.headers.get("idempotency-key") ?? undefined;
   if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY.test(idempotencyKey)) return json(400, { error: "the Idempotency-Key is 1 to 128 printable characters", code: "invalid" });
-  const call: Call = { params, query: url.searchParams, body: sent.body, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) };
+  let call: Call = { params, query: url.searchParams, body: sent.body, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) };
 
   try {
     if (route.on === "fleet") return answer(await route.run(token, call));
     const server = getCredentials(params.server);
     if (!server) return failure(404, "server not found");
-    const result = await route.run(tokenContext(server, token, ip), call);
+    const ctx = tokenContext(server, token, ip);
+    if (token.projects !== null) {
+      const verdict = await projectVerdict(token.projects, route, call, {
+        deployment: async (id) => (await deploymentOrNone(ctx, id))?.project,
+        handoff: (id) => (HANDOFF_ID.test(id) ? getHandoff(id)?.project : undefined),
+      });
+      if (!verdict.ok) {
+        if (verdict.status === 404) return failure(404, verdict.reason);
+        audit("api_denied", `${request.method} ${url.pathname}: ${verdict.reason}`, ip, actorOf(token));
+        return failure(403, `forbidden: ${verdict.reason}`);
+      }
+      call = verdict.call;
+    }
+    const result = await route.run(ctx, call);
     // What a write changed is read again, so the dashboard's pages show it now and not at the next event.
     if (result.ok && !read) await refreshServer(server.id).catch((err) => console.error("api v1: refresh:", err));
     return answer(result, result.ok ? route.success?.(result.value) : undefined);

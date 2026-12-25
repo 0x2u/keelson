@@ -14,8 +14,8 @@ const columns = (db: ReturnType<typeof open>, table: string) => (db.prepare(`PRA
 describe("the schema of the v2 model", () => {
   it("is the v2 schema plus the notifications, the handoffs, the handoff log, the items put aside, the rotations, the status pages and the outages migrations, applied at once to a new database", () => {
     const db = open();
-    expect(SCHEMA_VERSION).toBe(8);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 8 });
+    expect(SCHEMA_VERSION).toBe(9);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 9 });
     db.close();
   });
 

@@ -324,7 +324,7 @@ This is how one machine hands a build to the server that runs it ([Builds](./bui
 
 The dashboard serves its own REST API under `/api/v1` for scripts and the [MCP server](../mcp.md). It is not the agent's `/v2`: it adds a token model, an audit trail and a view across servers.
 
-**Tokens.** `Authorization: Bearer kst_...` (`kst_` and 43 characters). Tokens are created in the dashboard, shown once, stored only as a SHA-256, and have a name, an expiry (30 days by default, 365 at most), optionally a list of servers, and a **scope**; each scope includes the ones before it:
+**Tokens.** `Authorization: Bearer kst_...` (`kst_` and 43 characters). Tokens are created in the dashboard, shown once, stored only as a SHA-256, and have a name, an expiry (30 days by default, 365 at most), optionally a list of servers and of projects, and a **scope**; each scope includes the ones before it:
 
 | Scope | Allows |
 |---|---|
@@ -333,6 +333,8 @@ The dashboard serves its own REST API under `/api/v1` for scripts and the [MCP s
 | `config` | Deploy, plus editing the server's and projects' files (and restoring a version), deleting a project, adopting a container, secrets, cloning and rotating a database's password. |
 
 A missing, malformed, unknown, revoked or expired token is one `401`; a valid token that may not do this is `403` (audited, with the reason); a client that failed too often gets `429` with `Retry-After`. A token limited to some servers cannot read `/api/v1/audit`.
+
+A `read` or `deploy` token can also be limited to some **projects**: the one to give a CI job. It calls what is about its projects (`services/{ref}`, `projects/{project}`, `deployments/{id}`, `deployments?project=`) and gets the rest without them (`GET /api/v1/servers/{server}` leaves out the machine, its proxy and its other containers). What is about the server (its files, secrets, connections, system) is `403`, and so is a clone, which reads another database. A deployment of another project is `404`.
 
 **Routes.** Everything about one server is `/api/v1/servers/{server}/...`, where `{server}` is the id from `GET /api/v1/servers`:
 

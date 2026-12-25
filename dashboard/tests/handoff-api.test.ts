@@ -28,7 +28,7 @@ let builderId: string;
 const SHA = "c".repeat(40);
 const REF = encodeURIComponent("shop/web@production");
 
-const mint = (over: Partial<{ name: string; scope: "read" | "deploy" | "config"; servers: string[] | null }> = {}) => tokens.createApiToken({ name: "ci", scope: "deploy", servers: null, days: 30, ...over }).token;
+const mint = (over: Partial<{ name: string; scope: "read" | "deploy" | "config"; servers: string[] | null }> = {}) => tokens.createApiToken({ name: "ci", scope: "deploy", servers: null, projects: null, days: 30, ...over }).token;
 
 function call(method: string, pathAndQuery: string, token: string, body?: unknown): Promise<Response> {
   return handle(new Request(`http://dash/api/v1/${pathAndQuery}`, { method, headers: { Authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) }));
