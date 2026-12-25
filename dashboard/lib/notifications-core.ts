@@ -38,6 +38,7 @@ export const KNOWN_EVENTS: { value: string; label: string }[] = [
   { value: "traffic.errors", label: "A site answers too many requests with an error" },
   { value: "traffic.recovered", label: "A site answers normally again" },
   { value: "image.outdated", label: "An image that runs has an update" },
+  { value: "image.vulnerable", label: "An image that runs has a new critical vulnerability to fix" },
   { value: "server.unreachable", label: "Another server stopped answering the dashboard" },
   { value: "server.recovered", label: "Another server answers again" },
 ];
@@ -58,6 +59,7 @@ export const DEFAULT_EVENTS: readonly string[] = [
   "traffic.errors",
   "traffic.recovered",
   "image.outdated",
+  "image.vulnerable",
   "disk.filling",
   "server.unreachable",
   "server.recovered",

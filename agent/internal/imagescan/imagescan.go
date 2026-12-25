@@ -139,12 +139,17 @@ type Scanner struct {
 	// turn is held by whoever runs the scanner or deletes its files: there is one scanner, one directory and one
 	// container name, so the periodic scan and the deployments take turns.
 	turn chan struct{}
+	// alerts tells of what is found; nil tells nobody.
+	alerts *Alerts
 
 	mu      sync.Mutex
 	inUse   map[string]*Report
 	problem string
 	// waitUntil is when a scanner that could not be made ready is tried again.
 	waitUntil time.Time
+	// telling says a message is on its way to the channels; quietUntil is when one that reached nobody is tried again.
+	telling    bool
+	quietUntil time.Time
 }
 
 // New returns a Scanner that keeps what it needs under dir.
@@ -322,6 +327,7 @@ func (s *Scanner) look(ctx context.Context) error {
 			}
 		}
 	}
+	s.tell()
 	return s.dropUnused(every)
 }
 

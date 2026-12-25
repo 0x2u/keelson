@@ -198,6 +198,7 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	}, cfg)
 	s.engine.SetDatabaseEnsurer(seam)
 	source.eng.Store(s.engine)
+	s.images.Alert(imagescan.Alerts{Emit: s.notifier.Emit, Accepted: s.engine.AcceptsVulnerability})
 	s.engine.OnPreviewRemoval(s.auditPreviewRemoval)
 	// A restore over a volume or a sqlite file cut short by a stop of the agent is settled, and what it had stopped started
 	// again. It holds its services first, so that no deployment resumes beside it.

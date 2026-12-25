@@ -60,7 +60,7 @@ If a password, a token, a laptop or a copy of the dashboard's data may be in the
 
 ## Image scanning
 
-With `platform.image_scan` in the server's file, or *Scan the images* on the server's *Images* tab, the agent looks for known vulnerabilities in the image of every running container, managed by Keelson or not: when it first sees the image, then every day. The scan only reports: no running service is stopped or changed, and a deployment is refused only for a service that [asks for it](#refusing-vulnerable-images). A critical vulnerability that an update fixes shows in the machine's health and in *Needs attention*; the others are listed on the tab only, because nearly every image has some.
+With `platform.image_scan` in the server's file, or *Scan the images* on the server's *Images* tab, the agent looks for known vulnerabilities in the image of every running container, managed by Keelson or not: when it first sees the image, then every day. The scan only reports: no running service is stopped or changed, and a deployment is refused only for a service that [asks for it](#refusing-vulnerable-images). A critical vulnerability that an update fixes shows in the machine's health and in *Needs attention*, and is told once on the server's channels ([`image.vulnerable`](./notifications.md#events)); the others are listed on the tab only, because nearly every image has some.
 
 The scanner is [Trivy](https://trivy.dev), a third-party program that is shown everything an image holds. The agent treats it as such:
 

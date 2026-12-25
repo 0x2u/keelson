@@ -39,6 +39,20 @@ func gateOf(in Instance) *model.Vulnerabilities {
 	return nil
 }
 
+// AcceptsVulnerability says the file of a service accepts the vulnerability id today (run.vulnerabilities.ignore).
+func (e *Engine) AcceptsVulnerability(ref model.Ref, id string) bool {
+	in, err := e.instance(e.base, ref)
+	if err != nil {
+		return false
+	}
+	c := in.Container()
+	if c == nil || c.Run == nil {
+		return false
+	}
+	a := c.Run.Vulnerabilities.Acceptance(id)
+	return a != nil && a.Holds(e.now())
+}
+
 // scanGate runs the scan step of the deployment; an error ends the deployment.
 func (e *Engine) scanGate(ctx context.Context, r *Run) error {
 	gate := gateOf(r.Instance)

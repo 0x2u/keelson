@@ -13,6 +13,7 @@ import (
 
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/notify"
 )
 
 const report = `{"Metadata":{"OS":{"Family":"alpine","Name":"3.23.4"}},"Results":[
@@ -408,5 +409,61 @@ func TestWithoutAGateNothingStaysOnceTheScanIsOff(t *testing.T) {
 	look(t, s)
 	if _, err := os.Stat(s.dir); !os.IsNotExist(err) {
 		t.Errorf("the files stay: %v", err)
+	}
+}
+
+func TestACriticalVulnerabilityToFixIsToldOnce(t *testing.T) {
+	s, eng, c := setup(t)
+	var sent []notify.Event
+	reaches, accepts := true, false
+	s.Alert(Alerts{
+		Emit:     func(e notify.Event) { sent = append(sent, e); e.Done(reaches) },
+		Accepted: func(ref model.Ref, id string) bool { return accepts && ref == web && id == "CVE-3" },
+	})
+	next := func(d time.Duration) int {
+		t.Helper()
+		before := len(sent)
+		c.at = c.at.Add(d)
+		look(t, s)
+		return len(sent) - before
+	}
+
+	reaches = false
+	if n := next(0); n != 1 {
+		t.Fatalf("the first scan: %d messages", n)
+	}
+	// Both images in one message, and only what is critical and has a fix.
+	if want := "caddy:2: CVE-3 (caddy)\nweb:v2: CVE-3 (shop/web@production)"; sent[0].Message != want || sent[0].Type != notify.EventImageVulnerable {
+		t.Fatalf("told %q", sent[0].Message)
+	}
+	// It reached nobody: again after an hour, not at every look.
+	reaches = true
+	if n := next(time.Minute); n != 0 {
+		t.Errorf("told again after a minute: %d", n)
+	}
+	if n := next(time.Hour); n != 1 {
+		t.Errorf("not told again after an hour: %d", n)
+	}
+	// A new image of the service still has it, and so does the scan of the next day.
+	eng.list[0].ImageID = "sha256:" + strings.Repeat("d", 64)
+	if n := next(time.Minute) + next(25*time.Hour); n != 0 {
+		t.Errorf("the same vulnerability was told again: %v", sent[2:])
+	}
+	// Another service with the image, and a preview, which is not told of.
+	api := model.Ref{Project: "shop", Service: "api", Env: "production"}
+	eng.list = append(eng.list,
+		docker.Container{Name: "shop-api-1", Image: "web:v2", ImageID: eng.list[0].ImageID, Labels: api.Labels(model.RoleService)},
+		docker.Container{Name: "shop-web-pr", Image: "web:pr", ImageID: "sha256:" + strings.Repeat("e", 64), Labels: model.Ref{Project: "shop", Service: "web", Env: "pr-7"}.Labels(model.RoleService)})
+	if n := next(time.Minute); n != 1 || sent[len(sent)-1].Message != "web:v2: CVE-3 (shop/api@production)" {
+		t.Errorf("the new service: %d, %q", n, sent[len(sent)-1].Message)
+	}
+	// Accepted, then not any more: it counts as new.
+	accepts = true
+	if n := next(time.Minute); n != 0 {
+		t.Errorf("accepting tells: %d", n)
+	}
+	accepts = false
+	if n := next(time.Minute); n != 1 {
+		t.Errorf("an acceptance that ended: %d", n)
 	}
 }

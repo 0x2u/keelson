@@ -1005,6 +1005,7 @@
     "traffic.errors",
     "traffic.recovered",
     "image.outdated",
+    "image.vulnerable",
     "server.unreachable",
     "server.recovered"
   ]
