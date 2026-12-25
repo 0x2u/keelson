@@ -722,7 +722,7 @@ func (r *rig) deploy(ref model.Ref, req Request) store.Deployment {
 	return r.await(id)
 }
 
-// await waits for a deployment to end.
+// await waits for a deployment to end, and for its turn to: the end is announced just before the service is free again.
 func (r *rig) await(id string) store.Deployment {
 	r.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -731,7 +731,21 @@ func (r *rig) await(id string) store.Deployment {
 	if err != nil {
 		r.t.Fatalf("await %s: %v", id, err)
 	}
+	for r.holds(d.Ref, id) {
+		if ctx.Err() != nil {
+			r.t.Fatalf("%s ended and still holds the turn of %s", id, d.Ref)
+		}
+		time.Sleep(100 * time.Microsecond)
+	}
 	return d
+}
+
+// holds says the deployment has the turn of its service.
+func (r *rig) holds(ref model.Ref, id string) bool {
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	s := r.e.slots[ref]
+	return s != nil && s.running == id
 }
 
 // get reads a deployment.
