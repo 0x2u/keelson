@@ -229,7 +229,11 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.background(func() { s.images.Run(ctx) })
 	// The updates those images have in their registries, when the server file asks for it.
 	s.updates = imagewatch.New(s.admin, regs, filepath.Join(c.dataDir, "image-updates.json"), func() (time.Duration, bool) { return s.mgr.Current().Server.ImageUpdatesEvery() }, s.notifier.Emit, c.log)
+	// The images of the services that take their updates are looked at whatever the server file says, and deployed here.
+	s.updates.Follow(s.engine.FollowedImages)
+	s.engine.SetImageOffers(s.updates)
 	s.background(func() { s.updates.Run(ctx) })
+	s.background(func() { s.engine.RunImageUpdates(ctx) })
 	// When the services went down and came back, as the alerts judge it, whether or not notifications are configured.
 	s.background(func() { notify.NewAvailabilityWatcher(s.engine, s.st, c.log).Run(ctx) })
 	s.background(func() { s.pruneLoop(ctx) })

@@ -88,6 +88,7 @@ var registry = func() map[Family]map[string]Capability {
 		[2]string{"pull_request", "a pull request creates a preview environment"},
 		[2]string{"workflow", "deploy when a CI workflow succeeds"},
 		[2]string{"watch", "publish again when the files change in the project's source directory"},
+		[2]string{"image_update", "deploy a newer image of the registry by itself: the same tag rebuilt, a patch or a minor version"},
 	))
 	add(capEntries(FamTrigger, Reserved,
 		[2]string{"schedule", "a cron schedule starts a pipeline"},

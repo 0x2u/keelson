@@ -482,6 +482,12 @@
     },
     {
       "family": "trigger",
+      "name": "image_update",
+      "state": "I",
+      "summary": "deploy a newer image of the registry by itself: the same tag rebuilt, a patch or a minor version"
+    },
+    {
+      "family": "trigger",
       "name": "poll",
       "state": "R",
       "summary": "poll a plain git repository, no webhook needed"

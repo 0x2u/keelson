@@ -125,7 +125,7 @@ Whichever way you use, the same agent is installed and the dashboard receives th
 
 ## Image updates
 
-With `platform.image_updates` in the server's file, or *Look for updates* on the server's *Images* tab, the agent asks the registry of every image that runs, managed by Keelson or not, whether it has something newer. It asks when it first sees the image, then once a day. It only tells: nothing is pulled and no service changes.
+With `platform.image_updates` in the server's file, or *Look for updates* on the server's *Images* tab, the agent asks the registry of every image that runs, managed by Keelson or not, whether it has something newer. It asks when it first sees the image, then once a day. This only tells: nothing is pulled and no service changes. A service that should take its updates by itself says so in its own file ([`on.image_update`](./deployments.md#automatic-image-updates)); its image is then asked about even when this is off.
 
 - **New build.** The tag names another image than the one that runs. Deploy the same version again to take it.
 - **Newer version.** A later tag of the same form and the same major version exists: `1.31-alpine` follows `1.29-alpine`; `1.31`, `1.31-alpine-slim` and `1.31-alpine-rc1` do not. A later build of the same version (`1.29-r2` after `1.29-r1`) is not told: build counters start again, and the higher one may be the older image. Deploy the newer tag to take it.
@@ -134,6 +134,8 @@ With `platform.image_updates` in the server's file, or *Look for updates* on the
 A tag that is no version (`latest`, `alpine`, a date, a commit) is only watched for a new build. An image run by digest is not watched. An image its registry does not show is counted apart: it was built on the server, or its registry asks for a login the server does not have. The logins are those of `registries` in the server's file, sent only over https.
 
 The event `image.outdated` tells of the updates found, all in one message ([Notifications](./notifications.md#events)). An image already told of is told of again only for another update, and at least a week later. Without a channel to tell, it is kept and told once there is one.
+
+For each service run from an image of a registry, the list says what it does with the update: how far its policy goes and what comes next (with the time when a window or an age holds it back), or why nothing does (it failed, somebody went back from it, it is further than the policy goes, the service is stopped). A service without a policy can be given one there; the window and the minimum age are in the service's settings.
 
 The agent asks the registries itself, over https: a mirror or an insecure registry set in the Docker engine is not used. It reads the digest of a tag and the list of tags, which Docker Hub does not count as pulls.
 

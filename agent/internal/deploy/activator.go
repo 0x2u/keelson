@@ -256,6 +256,9 @@ type Detail struct {
 	Digest   string `json:"digest,omitempty"`
 	Built    bool   `json:"built,omitempty"`
 	Strategy string `json:"strategy,omitempty"`
+	// Follows is the tag the file named when an image update took the service past it: a deployment that names no
+	// version keeps what serves while the file still names that tag.
+	Follows string `json:"follows,omitempty"`
 	// Container is the name of the container that serves after the deployment.
 	Container string `json:"container,omitempty"`
 	HostPort  int    `json:"host_port,omitempty"`

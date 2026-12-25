@@ -77,6 +77,20 @@ func (e *Engine) enqueue(in Instance, id string) error {
 	return nil
 }
 
+// enqueueIdle runs a deployment only when nothing of its service runs or waits: what the agent asks for on its own never
+// waits behind, nor replaces, what somebody asked for.
+func (e *Engine) enqueueIdle(in Instance, id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.slots[in.Ref] != nil {
+		return ErrBusy
+	}
+	e.slots[in.Ref] = &slot{running: id}
+	e.wg.Add(1)
+	go e.runSlot(in.Ref, id)
+	return nil
+}
+
 // cancelQueued ends a deployment that waited for its turn as cancelled. The caller has removed it from the queue and
 // counted it out of e.wg through the slot; this does the record.
 func (e *Engine) cancelQueued(id, why string) {

@@ -305,10 +305,41 @@ type Triggers struct {
 	Workflow string `yaml:"workflow"`
 	// Watch publishes a static or files service again when the files it takes change in the project's source.dir.
 	Watch bool `yaml:"watch"`
+	// ImageUpdate has the agent deploy by itself the newer image a container's registry has. Off without it.
+	ImageUpdate *ImageUpdateTrigger `yaml:"image_update"`
 
 	Schedule *yaml.Node `yaml:"schedule" reserved:"trigger:schedule"`
 	Webhook  *yaml.Node `yaml:"webhook" reserved:"trigger:webhook"`
 	Poll     *yaml.Node `yaml:"poll" reserved:"trigger:poll"`
+}
+
+// ImageUpdateTrigger takes the updates of the image of a container pulled from a registry.
+type ImageUpdateTrigger struct {
+	// Policy says how far it may go by itself: digest (the same tag built again), patch or minor (a later tag of the same
+	// minor or major version, and rebuilds). Never a later major version.
+	Policy string `yaml:"policy"`
+	// Window is when an update may start. Without it, any time.
+	Window *UpdateWindow `yaml:"window"`
+	// MinAge only takes an update the agent first saw at least this long ago.
+	MinAge *Duration `yaml:"min_age"`
+}
+
+// The policies of an image update.
+const (
+	UpdateDigest = "digest"
+	UpdatePatch  = "patch"
+	UpdateMinor  = "minor"
+)
+
+// UpdateWindow is a span of the wall clock, on some days of the week.
+type UpdateWindow struct {
+	// Days are mon, tue, wed, thu, fri, sat, sun. Default: every day.
+	Days []string `yaml:"days"`
+	// From and To are times of day, HH:MM. To before From crosses midnight. Both left out: the whole day.
+	From string `yaml:"from"`
+	To   string `yaml:"to"`
+	// Timezone is an IANA name. Default: UTC.
+	Timezone string `yaml:"timezone"`
 }
 
 // PushTrigger filters pushes.

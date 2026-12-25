@@ -129,10 +129,14 @@ func (e *Engine) emitFinished(dep store.Deployment) {
 var shaTag = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // versionOf is how a notification names a version: for an image reference its tag (a commit hash cut to seven
-// characters) or the start of its digest; any other version as it is.
+// characters) or the start of its digest, both when it names both; any other version as it is.
 func versionOf(version string) string {
-	if _, digest, ok := strings.Cut(version, "@sha256:"); ok {
-		return "sha256:" + digest[:min(12, len(digest))]
+	if name, digest, ok := strings.Cut(version, "@sha256:"); ok {
+		short := "sha256:" + digest[:min(12, len(digest))]
+		if tag := imageTag(name); tag != "" {
+			return tag + " (" + short + ")"
+		}
+		return short
 	}
 	repo, tag := splitImage(version)
 	switch {

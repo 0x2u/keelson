@@ -92,7 +92,7 @@ export const endpoints = {
     path: '/v2/system/image-updates',
     auth: 'read',
     stream: false,
-    summary: 'The images that run here and what their registries have now, when the server file asks for it.',
+    summary: 'The images that run here, what their registries have now (when the server file asks for it) and what the services\' update policies do with it.',
   },
   'GET /v2/system/images': {
     method: 'GET',

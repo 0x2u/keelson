@@ -140,7 +140,7 @@ func (s *Server) serviceView(ctx context.Context, snap *snapshot, in model.Insta
 	v := apitypes.ServiceView{
 		Ref: in.Ref, Kind: apitypes.ServiceKind(in.Service.Kind), Enabled: in.Enabled(), State: apitypes.StateUnknown,
 		Hosts: hostsOf(in.Env, in.Ref.Service), Uses: usesOf(c.Uses), Stale: []apitypes.StaleReason{},
-		Triggers: triggersOf(effectiveTriggers(c, in.Env)), Gate: firstNonEmpty(c.Gate, in.Env.Gate),
+		Triggers: triggersOf(effectiveTriggers(c, in.Env), fromRegistry(in)), Gate: firstNonEmpty(c.Gate, in.Env.Gate),
 	}
 	if known {
 		v.State = apitypes.ServiceState(st.State)
@@ -279,7 +279,13 @@ func effectiveTriggers(c *model.Common, env *model.Env) *model.Triggers {
 	return c.On
 }
 
-func triggersOf(t *model.Triggers) apitypes.TriggerSummary {
+// fromRegistry says the service is a container run from an image nobody builds: on.image_update is about those only.
+func fromRegistry(in model.Instance) bool {
+	ct, ok := in.Service.Spec.(*model.Container)
+	return ok && ct.Image != "" && ct.Build == nil
+}
+
+func triggersOf(t *model.Triggers, fromRegistry bool) apitypes.TriggerSummary {
 	out := apitypes.TriggerSummary{PushBranches: []string{}, PushPaths: []string{}}
 	if t == nil {
 		out.Manual = true
@@ -291,7 +297,10 @@ func triggersOf(t *model.Triggers) apitypes.TriggerSummary {
 		out.PushPaths = append(out.PushPaths, t.Push.Paths...)
 	}
 	out.Tag, out.PullRequest, out.Workflow, out.Watch = t.Tag, t.PullRequest, t.Workflow, t.Watch
-	out.Manual = !out.Push && out.Tag == "" && !out.PullRequest && out.Workflow == "" && !out.Watch
+	if t.ImageUpdate != nil && fromRegistry {
+		out.ImageUpdate = t.ImageUpdate.Policy
+	}
+	out.Manual = !out.Push && out.Tag == "" && !out.PullRequest && out.Workflow == "" && !out.Watch && out.ImageUpdate == ""
 	return out
 }
 

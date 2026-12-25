@@ -192,6 +192,21 @@ The variables of a service are, in this order, the last winning: `env_file`, `en
 | `pull_request` | `true`: a pull request creates a preview environment (container, static and files services). See [Previews](./previews.md). |
 | `workflow` | The file name of a CI workflow, such as `ci.yml`: the deployment follows its success. |
 | `watch` | `true`, on a `static` or `files` service of a project with `source.dir`: when the files the service publishes change in that directory and then stay as they are for 10 seconds, the agent publishes them as a new version. The directory is looked at every 10 seconds; files it does not publish, and `.git`, do not count. The service must not make its files with steps (`before_build`, a `files` service's `steps`). After a restart of the agent, the files are compared with the version that serves: only a difference is published. A publication that fails is not retried until the files change again. |
+| `image_update.policy` | On a container run from an image of a registry (not `build`): the agent deploys newer images by itself. `digest`: the same tag built again. `patch`: also a later tag of the same minor version (`1.29.3` to `1.29.4`). `minor`: also of the same major (`1.29.3` to `1.31.0`). Never a later major version. See [Automatic image updates](./deployments.md#automatic-image-updates). |
+| `image_update.window` | When an update may start: `days` (`mon` to `sun`; default every day), `from` and `to` (`HH:MM`, both or neither; neither is the whole day), `timezone` (IANA name; default `UTC`). `to` before `from` crosses midnight and belongs to the day it starts on. Without a window, any time. |
+| `image_update.min_age` | Such as `48h`: only take an update the agent first saw at least this long ago. |
+
+```yaml
+services:
+  cache:
+    kind: container
+    image: redis:7.4.1
+    on:
+      image_update:
+        policy: patch
+        window: {days: [sat, sun], from: "03:00", to: "05:00", timezone: Europe/Paris}
+        min_age: 48h
+```
 
 #### Uses
 

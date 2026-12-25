@@ -32,12 +32,14 @@ type fakeContainer struct {
 	id, name, image string
 	labels          map[string]string
 	env             []string
-	ports           []docker.Port
-	running         bool
-	exitCode        int
-	health          string
-	created         int64
-	logs            []string
+	// digest is the image a container was made from, when a tag of the fake registry has moved.
+	digest   string
+	ports    []docker.Port
+	running  bool
+	exitCode int
+	health   string
+	created  int64
+	logs     []string
 	// crashAfter, when set, makes the container exit at the first inspection after that many: a version that passes the
 	// health gate and dies while it is watched.
 	crashAfter, inspects int
@@ -60,10 +62,15 @@ type fakeDocker struct {
 	pullErr map[string]error
 	// imageEnv is the environment each image sets, by image id.
 	imageEnv map[string][]string
+	// published is the digest a tag names in the registry, and pulled what it named when it was last pulled; a tag in
+	// neither names fakeDigest of itself.
+	published, pulled map[string]string
+	// now is the clock the engine under test reads, for the start time of the containers.
+	now func() time.Time
 }
 
 func newFakeDocker() *fakeDocker {
-	return &fakeDocker{cs: map[string]*fakeContainer{}, images: map[string]bool{}, port: 40000, failOp: map[string]error{}, pullErr: map[string]error{}}
+	return &fakeDocker{cs: map[string]*fakeContainer{}, images: map[string]bool{}, published: map[string]string{}, pulled: map[string]string{}, now: time.Now, port: 40000, failOp: map[string]error{}, pullErr: map[string]error{}}
 }
 
 var errNotFound = &docker.Error{Status: 404, Message: "no such container"}
@@ -169,13 +176,13 @@ func (f *fakeDocker) Inspect(_ context.Context, id string) (*docker.Detail, erro
 			c.running, c.exitCode = false, 137
 		}
 	}
-	started := time.Now().Add(-time.Hour)
+	started := f.now().Add(-time.Hour)
 	status := "exited"
 	if c.running {
 		status = "running"
 	}
 	return &docker.Detail{
-		ID: c.id, Name: c.name, Image: c.image, ImageID: "img-" + c.image,
+		ID: c.id, Name: c.name, Image: c.image, ImageID: c.imageID(),
 		State:  docker.State{Status: status, Running: c.running, ExitCode: c.exitCode, StartedAt: &started, Health: c.health},
 		Ports:  slices.Clone(c.ports),
 		Env:    slices.Clone(c.env),
@@ -186,6 +193,17 @@ func (f *fakeDocker) Inspect(_ context.Context, id string) (*docker.Detail, erro
 func (f *fakeDocker) ImageRepoDigests(_ context.Context, id string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if image, digest, ok := strings.Cut(id, "#"); ok {
+		repo, _ := splitImage(strings.TrimPrefix(image, "img-"))
+		return []string{repo + "@" + digest}, nil
+	}
+	// "repository:tag@digest" is the engine's "repository@digest".
+	if strings.Contains(id, "@") && !f.images[id] {
+		repo, digest := splitImage(id)
+		if f.images[repo+"@"+digest] {
+			return []string{repo + "@" + digest}, nil
+		}
+	}
 	if !f.images[id] {
 		for _, c := range f.cs {
 			if "img-"+c.image == id {
@@ -196,7 +214,15 @@ func (f *fakeDocker) ImageRepoDigests(_ context.Context, id string) ([]string, e
 		return nil, &docker.Error{Status: 404, Message: "no such image"}
 	}
 	repo, _ := splitImage(id)
-	return []string{repo + "@" + fakeDigest(id)}, nil
+	return []string{repo + "@" + f.digestOf(id)}, nil
+}
+
+// imageID tells apart the containers of one tag made before and after it moved.
+func (c *fakeContainer) imageID() string {
+	if c.digest != "" {
+		return "img-" + c.image + "#" + c.digest
+	}
+	return "img-" + c.image
 }
 
 func (f *fakeDocker) ListByLabel(_ context.Context, label string) ([]docker.Container, error) {
@@ -244,7 +270,28 @@ func (f *fakeDocker) Pull(_ context.Context, repo, ref, _ string, _ func(string)
 		return err
 	}
 	f.images[full] = true
+	if d := f.published[full]; d != "" {
+		f.pulled[full] = d
+	}
 	return nil
+}
+
+// publish moves a tag of the fake registry to another image.
+func (f *fakeDocker) publish(ref, digest string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.published[ref] = digest
+}
+
+// digestOf is the digest the engine knows a reference by. The caller holds the lock.
+func (f *fakeDocker) digestOf(ref string) string {
+	if _, d, ok := strings.Cut(ref, "@"); ok {
+		return d
+	}
+	if d := f.pulled[ref]; d != "" {
+		return d
+	}
+	return fakeDigest(ref)
 }
 
 func (f *fakeDocker) Create(_ context.Context, spec docker.ContainerSpec) (string, error) {
@@ -257,7 +304,10 @@ func (f *fakeDocker) Create(_ context.Context, spec docker.ContainerSpec) (strin
 		return "", &docker.Error{Status: 409, Message: "name in use"}
 	}
 	f.seq++
-	c := &fakeContainer{id: fmt.Sprintf("id%d", f.seq), name: spec.Name, image: spec.Image, labels: spec.Labels, env: spec.Env, created: int64(f.seq)}
+	c := &fakeContainer{id: fmt.Sprintf("id%d", f.seq), name: spec.Name, image: spec.Image, labels: spec.Labels, env: spec.Env, created: int64(f.seq), digest: f.pulled[spec.Image]}
+	if _, d, ok := strings.Cut(spec.Image, "@"); ok {
+		c.digest = d
+	}
 	for _, p := range spec.Ports {
 		var private int
 		fmt.Sscan(p.ContainerPort, &private)
