@@ -2,7 +2,6 @@ package databases
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +13,7 @@ import (
 
 	"filippo.io/age"
 
+	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
@@ -82,14 +82,14 @@ func TestASqliteBackupCopiesTheFileInAThrowawayContainerAndStoresItEncrypted(t *
 	}
 	wantBinds := []string{testAgentBinary + ":/keelson-agent:ro", "/var/lib/docker/volumes/b42-api-data/_data:/src", staging + ":/out"}
 	wantCmd := []string{"sqlite-snapshot", "--owner", h.svc.user, "/src/b42.sqlite", "/out/dump"}
-	if spec.Image != sqliteImage || !slices.Equal(spec.Entrypoint, []string{"/keelson-agent"}) || spec.User != "0:0" || spec.NetworkMode != "none" ||
+	if spec.Image != agentImage || !slices.Equal(spec.Entrypoint, []string{"/keelson-agent"}) || spec.User != "0:0" || spec.NetworkMode != "none" ||
 		!slices.Equal(spec.Binds, wantBinds) || !slices.Equal(spec.Cmd, wantCmd) || len(spec.Env) != 0 {
-		t.Errorf("snapshot container:\n got  %s %v %s %s %v %v %v\n want %s binds %v cmd %v", spec.Image, spec.Entrypoint, spec.User, spec.NetworkMode, spec.Binds, spec.Cmd, spec.Env, sqliteImage, wantBinds, wantCmd)
+		t.Errorf("snapshot container:\n got  %s %v %s %s %v %v %v\n want %s binds %v cmd %v", spec.Image, spec.Entrypoint, spec.User, spec.NetworkMode, spec.Binds, spec.Cmd, spec.Env, agentImage, wantBinds, wantCmd)
 	}
 	if spec.Labels[jobLabel] != "true" || spec.Labels[model.LabelRole] != model.RoleStep || spec.Labels[model.LabelProject] != "shop" || spec.RestartPolicy != "no" || !strings.HasPrefix(spec.Name, "keelson-db-shop-db-") {
 		t.Errorf("a throwaway container like the others: %s %v %s", spec.Name, spec.Labels, spec.RestartPolicy)
 	}
-	if !slices.Equal(h.eng.pulled, []string{sqliteImage}) {
+	if !slices.Equal(h.eng.pulled, []string{agentImage}) {
 		t.Errorf("only the image of the snapshot is pulled: %v", h.eng.pulled)
 	}
 
@@ -171,7 +171,7 @@ func TestTheLiveProbeOfASqliteFileSkipsTheIntegrityCheckAndIsRemembered(t *testi
 	h := newSQLiteHarness(t, "", "path: "+b42File)
 	for range 2 {
 		live, err := h.svc.Live(t.Context(), shopRef)
-		if err != nil || live.ServerVersion != "3.46.0" || live.SizeBytes != 2<<20 || live.ClientImage != sqliteImage {
+		if err != nil || live.ServerVersion != "3.46.0" || live.SizeBytes != 2<<20 || live.ClientImage != agentImage {
 			t.Fatalf("%+v %v", live, err)
 		}
 	}
@@ -185,15 +185,36 @@ func TestTheLiveProbeOfASqliteFileSkipsTheIntegrityCheckAndIsRemembered(t *testi
 	}
 }
 
-func TestARestoreOverASqliteFileIsRefusedAndSaysHowToDoIt(t *testing.T) {
+func TestARestoreOverASqliteFileSavesItStopsWhatMountsItAndReplacesIt(t *testing.T) {
 	h := newSQLiteHarness(t, "", "path: "+b42File)
-	key := h.seedSQLite(KindScheduled, testNow)
-	_, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String(), Overwrite: true})
-	if !errors.Is(err, ErrEngineNotImplemented) || !strings.Contains(err.Error(), "decrypt the backup with age") {
-		t.Fatalf("%v", err)
+	services := h.withApp("/var/lib/docker/volumes/b42-api-data/_data:/data")
+	h.eng.services = []serviceContainer{appContainer("production", docker.Mount{Type: "bind", Source: "/var/lib/docker/volumes/b42-api-data/_data"})}
+	key := h.seedSQLite(KindScheduled, testNow.AddDate(0, 0, -1))
+
+	if _, err := h.svc.Restore(t.Context(), RestoreRequest{Database: shopRef, Backup: key, Identity: h.id.String()}); err == nil || !strings.Contains(err.Error(), `confirm: "shop/db@production"`) {
+		t.Fatalf("without confirmation: %v", err)
 	}
-	if runs := h.restoreRuns(); len(runs) != 0 || len(h.eng.specs) != 0 {
-		t.Errorf("nothing ran: %v %v", runs, h.rec.list())
+	_, run, err := h.restore(RestoreRequest{Backup: key, Identity: h.id.String(), Overwrite: true, Confirm: shopRef.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != store.JobSucceeded {
+		t.Fatalf("%s\n%s", run.Detail, run.Output)
+	}
+	want := []string{"get " + key, "run sqlite-check backup", "list", "run sqlite-snapshot", "put shop-db/shop-db-20261021T030000Z-pre-restore.sqlite.age", "list",
+		"stop keelson-shop-app-production 10", "run sqlite-restore", "start keelson-shop-app-production"}
+	if got := h.rec.list(); !slices.Equal(got, want) {
+		t.Errorf("steps:\n got  %v\n want %v", got, want)
+	}
+	if swap := h.eng.specsOf("sqlite-restore")[0]; !slices.Equal(swap.Cmd, []string{"sqlite-restore", "/out/dump", "/src/b42.sqlite"}) ||
+		swap.Binds[1] != "/var/lib/docker/volumes/b42-api-data/_data:/src" {
+		t.Errorf("swap: %v %v", swap.Cmd, swap.Binds)
+	}
+	if string(h.eng.restored) != plainSQLite {
+		t.Errorf("restored %q", h.eng.restored)
+	}
+	if services.heldRefs() != "shop/app@production" || services.releases != 1 {
+		t.Errorf("the service is held for the swap and given back: %q %d", services.heldRefs(), services.releases)
 	}
 }
 

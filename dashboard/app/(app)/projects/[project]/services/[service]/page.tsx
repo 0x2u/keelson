@@ -7,8 +7,9 @@ import { serviceTabHref } from "@/components/service/nav";
 import { ContainerControls } from "@/components/service/ContainerControls";
 import { ContainerUsage } from "@/components/service/ContainerUsage";
 import { HeaderActions } from "@/components/service/header-actions";
-import { servicePage } from "@/components/service/service-page";
+import { servicePage, type ServiceContext } from "@/components/service/service-page";
 import { ServingCard } from "@/components/service/ServingCard";
+import { DatabaseServerBackupHint, VolumeBackupHint } from "@/components/projects/ServiceEditors";
 import { TrafficGlance } from "@/components/traffic/TrafficView";
 import { Callout, EmptyState, Skeleton } from "@/components/ui/feedback";
 import { Button } from "@/components/ui/button";
@@ -20,8 +21,11 @@ import { handoffForPage } from "@/lib/handoff";
 import { noticeOf } from "@/lib/handoff-core";
 import { activityHref } from "@/lib/nav-core";
 import { loadCapabilities, loadServiceDeployments } from "@/lib/project-data";
+import { projectDocument } from "@/lib/project-pipeline-data";
 import { serverTraffic, serviceStats } from "@/lib/server-data";
 import { deploymentRail, healthProbe } from "@/lib/service-view-core";
+import { runsDatabaseServer, unbackedVolumes, volumeDatabaseName } from "@/lib/volume-backup-core";
+import { volumeBackupSupport } from "@/lib/volume-backup-data";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +34,21 @@ type Params = Promise<{ project: string; service: string }>;
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { project, service } = await params;
   return { title: `${service} · ${project}` };
+}
+
+/** The volumes of the container that no backup covers. Nothing when the file cannot be read or the agent is too old to save one. */
+async function VolumeHints({ ctx }: { ctx: ServiceContext }) {
+  const { serverId, ref, snapshot, canDeploy } = ctx;
+  const file = await projectDocument(serverId, ref.project);
+  if (!file) return null;
+  const volumes = unbackedVolumes(file.doc, ref.service, ref.env);
+  if (volumes.length === 0) return null;
+  if (runsDatabaseServer(file.doc, ref.service, ref.env)) return volumes.map((volume) => <DatabaseServerBackupHint key={volume} volume={volume} />);
+  const support = await volumeBackupSupport(serverId, snapshot.projects);
+  if (!support.supported) return null;
+  return volumes.map((volume) => (
+    <VolumeBackupHint key={volume} serverId={serverId} project={ref.project} baseHash={file.hash} volume={volume} name={volumeDatabaseName(file.doc, volume)} target={support.target} canDeploy={canDeploy} />
+  ));
 }
 
 /**
@@ -56,6 +75,11 @@ export default function ServicePage({ params, searchParams }: { params: Params; 
               {view.stale.map((s) => s.name).join(", ")} changed since {view.service} last deployed, and it does not see {view.stale.length === 1 ? "it" : "them"} yet.{" "}
               <Link href={configHref}>See where the values come from</Link>
             </Callout>
+          )}
+          {view.kind === "container" && (
+            <Suspense>
+              <VolumeHints ctx={ctx} />
+            </Suspense>
           )}
           {view.kind === "container" ? (
             <Section

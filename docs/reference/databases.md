@@ -2,7 +2,7 @@
 
 A database is a service of `kind: database`. The agent backs it up on a schedule, encrypted and verified, and restores a backup on request. A database is either **managed** (the agent creates the role and the database for it on the server's PostgreSQL) or **external** (a server that you run). Both get the same backups and the same guided restore.
 
-Two engines are implemented. **PostgreSQL** is backed up, restored, restore-tested and probed. **SQLite** (a database file) is backed up, restore-tested and probed the same way, but a restore over the file is done by hand (see [SQLite](#sqlite)). The other engines of the registry (`mysql`, `mariadb`, `mongodb`, `redis`, `clickhouse`) are reserved names, refused by the validator (`keelson-agent capabilities` lists them).
+Three engines are implemented, and each is backed up, restored, restore-tested and probed. **PostgreSQL** is restored into a new database or over the live one. **SQLite** (a database file) and **volume** (the files of a named [volume](#volumes) of the project) are restored over their files, with the services that use them stopped meanwhile. The other engines of the registry (`mysql`, `mariadb`, `mongodb`, `redis`, `clickhouse`) are reserved names, refused by the validator (`keelson-agent capabilities` lists them).
 
 ## Declaring a database
 
@@ -54,11 +54,11 @@ An external server is declared with its address, and its password stays in a con
 
 | Key | Default | Meaning |
 |---|---|---|
-| `engine` | none, required | `postgres` or `sqlite`. |
+| `engine` | none, required | `postgres`, `sqlite` or `volume`. |
 | `managed` | `false` | A postgres database on the platform PostgreSQL. A database is managed or has a `host`, not both. |
 | `shared` | `false` | Marks a managed database as shared between projects. Accepted on a managed database only, and reported in its view. |
 | `host`, `port`, `database`, `user`, `ssl_mode`, `version`, `network` | see above | An external postgres server. `database` and `user` are required. The password is the secret `password` of the `postgres/<name>` connection the service lists in `uses`, so a rotation needs no restart. |
-| `volume`, `path` | none | For `sqlite`: either `path` relative inside `volume`, a volume declared in `resources.volumes` (`volume: data`, `path: app.db`), or `path` alone, the absolute path of the file on the server. An absolute `path` with `volume`, a relative one without, `..`, `:` and a file at the root of the server are refused. See [SQLite](#sqlite). |
+| `volume`, `path` | none | For `sqlite`: either `path` relative inside `volume`, a volume declared in `resources.volumes` (`volume: data`, `path: app.db`), or `path` alone, the absolute path of the file on the server. An absolute `path` with `volume`, a relative one without, `..`, `:` and a file at the root of the server are refused. See [SQLite](#sqlite). For `volume`: `volume` alone, a volume of `resources.volumes`; `managed`, `host`, `port` and `path` are refused. See [Volumes](#volumes). |
 | `backups` | none | Without it the database is only visible. |
 
 Keelson never creates or changes an external database. Passwords never reach a file, the dashboard or a log.
@@ -97,12 +97,12 @@ backups:
 
 Scheduled backups appear as runs of the database service: `GET /v2/services/{ref}/runs` lists them, and `POST /v2/services/{ref}/backups` backs up now.
 
-A run does the following, in this order (a sqlite database differs in steps 1 to 3: see [SQLite](#sqlite)). The first failure ends it, and nothing is stored unless every check passed:
+A run does the following, in this order (a sqlite database and a volume differ in steps 1 to 3: see [SQLite](#sqlite) and [Volumes](#volumes)). The first failure ends it, and nothing is stored unless every check passed:
 
 1. Reads the password, finds the client image (`postgres:<version>-alpine`, the server's major version when `version` is not set) and pulls it if the engine does not have it.
 2. Runs `pg_dump --format=custom --compress=6 --no-owner --no-privileges` in a throwaway container on the database's Docker network, writing to a private staging directory `<data-dir>/backup-staging/<id>` (mode 0700).
 3. Verifies the dump: a second container runs `pg_restore --list`, then `pg_restore -f /dev/null`, which reads all the data (a dump cut short still lists its first objects).
-4. Encrypts the dump with age to every recipient, deletes the plaintext, stores `<db>/<db>-<YYYYMMDDTHHMMSSZ>.dump.age` (`.sqlite.age` for a sqlite database) in each destination, then verifies the upload (the stored local file is hashed again, an S3 object is checked with a `HEAD`). A backup never replaces an existing object: when the key is taken, the run tries the key of the next second (ten keys at most) and says so.
+4. Encrypts the dump with age to every recipient, deletes the plaintext, stores `<db>/<db>-<YYYYMMDDTHHMMSSZ>.dump.age` (`.sqlite.age` for a sqlite database, `.tar.gz.age` for a volume) in each destination, then verifies the upload (the stored local file is hashed again, an S3 object is checked with a `HEAD`). A backup never replaces an existing object: when the key is taken, the run tries the key of the next second (ten keys at most) and says so.
 5. Applies retention on each destination: it keeps the newest `keep`, deletes those older than `keep_days`, and never deletes the newest backup or the one this run just stored. A retention failure is written to the output and does not fail the backup.
 6. Removes the staging directory, whatever happened, and ends the output with a one-line summary.
 
@@ -129,11 +129,11 @@ Create a key pair with `age-keygen` on your own machine, put the public key (`ag
 - Over the live database only with `target` equal to the configured database, `overwrite: true` and `confirm` equal to its name. It first takes a safety backup of kind `pre-restore`; if that fails, nothing is overwritten. Then it runs `pg_restore --clean --if-exists`, and holds exclusive locks for the whole of its transaction.
 - The run fetches the object, decrypts it (a wrong key says so), restores from a read-only mount, and ends with a line of row counts to compare with the source.
 - One restore per database at a time (`409`). A configuration reload does not cancel it; an agent restart marks it failed.
-- A sqlite database is not restored by the agent: the route answers `409` with the steps, and [Restoring a SQLite file](#restoring-a-sqlite-file) gives them in full.
+- A sqlite database and a volume are restored over their files only: see [Restoring a file or a volume](#restoring-a-file-or-a-volume).
 
 `POST /v2/services/{ref}/verify-key` (signed) takes `{identity, backup?}` and answers `{ok: true, backup, backup_time}` or `{ok: false, reason}` with `reason` one of `wrong_key`, `not_age`, `no_backup`, `fetch_failed`: the key opens the first block of the newest scheduled backup (or the one named). A success is recorded as a proof.
 
-`POST /v2/services/{ref}/restore-test` (signed) takes `{identity, backup?}` and answers `202 {test_id, backup}`. It restores the backup into a scratch database `<db>_rt_<8 hex>` on the same server, counts the rows of every table in the scratch and in the live database, and always drops the scratch. **Passed** means the restore completed without error, the restored database has at least one table, and it holds a row unless the live database has none. Differences between the two counts are reported, not judged (the backup is older). A pass is recorded as a proof. Results are read with `GET /v2/services/{ref}/restore-tests`; one test, restore or backup runs on a database at a time. For a sqlite database the backup is decrypted into the staging directory, checked with `PRAGMA integrity_check` and its tables counted there, then the tables of the live file are counted; the verdict is the same.
+`POST /v2/services/{ref}/restore-test` (signed) takes `{identity, backup?}` and answers `202 {test_id, backup}`. It restores the backup into a scratch database `<db>_rt_<8 hex>` on the same server, counts the rows of every table in the scratch and in the live database, and always drops the scratch. **Passed** means the restore completed without error, the restored database has at least one table, and it holds a row unless the live database has none. Differences between the two counts are reported, not judged (the backup is older). A pass is recorded as a proof. Results are read with `GET /v2/services/{ref}/restore-tests`; one test, restore or backup runs on a database at a time. For a sqlite database the backup is decrypted into the staging directory, checked with `PRAGMA integrity_check` and its tables counted there, then the tables of the live file are counted; the verdict is the same. For a volume the archive is decrypted and read to its end, and its number of files and their total size are compared with the volume's, reported as two entries of `tables`, `files` and `bytes`: it passes when the archive reads back and holds files, or the volume holds none. Nothing is written to the volume.
 
 The age secret key is held in memory for one request and nowhere else: not logged, not stored, not in the audit log, not passed to a container.
 
@@ -166,34 +166,63 @@ A backup run differs from a PostgreSQL one in its first steps:
 2. Runs `keelson-agent sqlite-snapshot` in a throwaway container: the agent's own binary mounted read-only as the entrypoint, the directory holding the file (or the volume) mounted at `/src`, the staging directory at `/out`, no network, as root so that it reads the file whatever its owner. It opens the file read-only and runs `VACUUM INTO`, a consistent copy of the database as one read transaction sees it, pages still in the write-ahead log (`-wal`) included, while the application keeps writing. Then it checks the copy with `PRAGMA integrity_check` and hands it to the agent's user (mode 0600).
 3. A copy whose integrity check does not answer `ok` fails the run, and nothing is stored.
 
-The rest is the same: encryption, the destinations, retention, alerts, the `backup` step of a deployment, `verify-key` (it reads the head of the stored file with the key; without the key the agent can only check that the stored object is there and of the size it wrote). `GET /v2/services/{ref}/live` answers the version of SQLite that read the file as `server_version`, the size of the file (without its log) and the image; it skips the integrity check.
+The rest is the same: encryption, the destinations, retention, alerts, the `backup` step of a deployment, `verify-key` (it reads the head of the stored file with the key; without the key the agent can only check that the stored object is there and of the size it wrote). `GET /v2/services/{ref}/live` answers the version of SQLite that read the file as `server_version`, the size of the file (without its log) and the image; it skips the integrity check. The files of an application that keeps more than one database, or uploads beside it, are what the [volume](#volumes) engine saves.
 
 The source is never written. A reader of a database in WAL mode needs its shared-memory index (`-shm`): when the application has closed the file and no index is left, SQLite creates an empty `-wal` and `-shm` beside it, and hands them to the owner of the database file, so the application opens them as before. The directory is mounted read-write for that reason only. The agent's unit needs no access to the file: the container reads it, which is why a file under `/var/lib/docker` works while the agent runs with `ProtectSystem=full`. When the agent's binary is replaced while it runs (an upgrade), a sqlite backup fails until the agent restarts: the container mounts the running executable.
 
-### Restoring a SQLite file
+## Volumes
 
-The agent does not replace a file an application may hold open: the restore route answers `409`. To restore one by hand:
+An application that keeps its data in a named volume (uploads, attachments, a SQLite file, its own storage format) is backed up by a database service of engine `volume` that names it:
 
-```sh
-# 1. On a machine that holds the age secret key: decrypt and check the backup.
-age -d -i key.txt shop-db-20261204T033000Z.sqlite.age > shop.sqlite
-sqlite3 shop.sqlite 'PRAGMA integrity_check'          # ok
-
-# 2. On the server: stop every container that uses the file, then keep the current file and its log aside.
-cd /var/lib/docker/volumes/shop-api-data/_data
-ts=$(date -u +%Y%m%dT%H%M%SZ)
-sudo stat -c '%u:%g %a' shop.sqlite                     # the owner and mode to give the restored file
-for f in shop.sqlite shop.sqlite-wal shop.sqlite-shm; do [ -e "$f" ] && sudo mv "$f" "$f.before-restore-$ts"; done
-
-# 3. Put the restored file in place with the same owner and mode, then start the containers again.
-sudo install -o UID -g GID -m MODE /path/to/shop.sqlite shop.sqlite
+```yaml
+schema: 2
+project: notes
+services:
+  app:
+    kind: container
+    image: ghcr.io/example/notes
+    run: {strategy: replace, order: stop_first, port: 8080, volumes: ["data:/data"]}
+  data-files:
+    kind: database
+    engine: volume
+    volume: data
+    backups:
+      schedule: "30 3 * * *"
+      recipients: ["age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"]
+      destinations:
+        - {connection: s3/backups}
+resources: {volumes: {data: {}}}
 ```
 
-Never leave the old `-wal` or `-shm` beside the restored file: SQLite would apply the old log to it. Run a restore test from the dashboard first to know the backup is sound.
+The volume of each environment is backed up separately, and everything said of [backups](#backups) applies: the schedule, encryption, destinations, retention, alerts, the `backup` step of a deployment and `verify-key`. The application keeps running during the backup.
+
+A run starts `keelson-agent volume-snapshot` in a throwaway container: the agent's own binary as the entrypoint (in the image a sqlite backup uses), the volume mounted **read-only**, the staging directory at `/out`, no network, as root so that it reads every file whatever its owner. It writes a compressed tar, readable by the agent's user only, then reads it back to its end before it is encrypted.
+
+- Modes, owners (uid and gid), symbolic links, hard links, modification times, empty directories and long names are kept. Sockets, pipes and devices are left out, and the output says which.
+- A file that changes while it is read is cut or padded to the size it had when the read started, and one that vanishes is left out; both are counted in the output. Neither fails the backup, so a file an application rewrites in place may be torn in the copy.
+- A SQLite database found in the volume, whatever its name, is stored as a consistent copy (as the [sqlite](#sqlite) engine makes it), without its `-wal`, `-shm` and `-journal` files. A database that stays locked fails the backup.
+- Only SQLite gets that care. The files of a running PostgreSQL, MySQL or other database server are **not** a usable backup: give it its own database service or dump it from a job. The backup of a volume that holds a running PostgreSQL fails and says so; other servers are not recognised.
+- The first backup of a volume needs free space for twice its size, since how well its files compress is not known yet; the following ones need 2.5 times the size of the last backup.
+
+`GET /v2/services/{ref}/live` answers the size and the number of files (`size_bytes`, `files`). There is no table to browse: the explorer answers `409`.
+
+## Restoring a file or a volume
+
+`POST /v2/services/{ref}/restore` replaces the data of a sqlite database or a volume. There is nowhere else to restore it to, so the body is `{backup, identity, overwrite: true, confirm}`, `confirm` being the database's reference (`notes/data-files@production`), and `target` is left out. The dashboard's *Restore* sends this and names the services that will stop (`services` of the database in `GET /v2/databases`).
+
+1. The backup is fetched, decrypted and read back. Nothing has changed yet.
+2. A safety backup of kind `pre-restore` is taken of what is there now; if it fails, nothing is replaced. (There is none to take when the file or the volume does not exist yet.)
+3. The running containers of the services of the same project and environment that mount the volume (or the directory holding the file) are stopped, each within its `stop_timeout`. Their deployments are refused (`busy`) until the restore is over. A restore is refused (`conflict`) when such a service is not running normally, or while a job that mounts the data is running.
+4. A throwaway container extracts the archive into a temporary directory inside the volume, then swaps the old files for the new ones by renames. A sqlite file is replaced atomically and its old `-wal` and `-shm` are removed. Entries with an absolute path or `..`, hard links that point outside and writes through a symbolic link are refused.
+5. The containers are started again, also when the restore failed: the old files are put back first. Only if they cannot be put back do the containers stay stopped, and the run says so.
+
+An agent that dies in the middle finishes the job at its next start: it puts the files back in order and starts the containers it had stopped. The volume needs room for both copies for the duration, and a restore that would leave less than 256 MiB free on its disk stops there and changes nothing. A scheduled job that *starts* while a restore runs is not held back: pause the jobs that write the data first.
+
+Symbolic links are restored as they were, so one with an absolute target means what it meant inside the application's container.
 
 ## Clone and password rotation
 
-- `POST /v2/services/{ref}/clone` is meant to replace the data of a database with a copy of another database of the same engine, such as production's into staging, with a safety backup of the target first. Its body is `{from, backup?, identity?, confirm}`, `confirm` being the target's reference. This agent does not implement it yet: the route answers `unavailable`.
+- `POST /v2/services/{ref}/clone` (signed) replaces the data of a database with a copy of another database of the same engine on this server, such as production's into staging. Its body is `{from, backup?, identity?, confirm}`, `confirm` being the target's reference. Without `backup` the source is copied as it is now; with `backup` (a key of one of the source's backups) and the age `identity`, that backup is copied. It is a restore over the live data of the target: the target needs a `backups` section, a safety backup is taken first, and for sqlite and volume the services that mount the target's files are stopped meanwhile. It refuses two engines that differ, a database with itself, and two databases that are the same data; a PostgreSQL dump of a newer major than the target's fails before anything changes. The run is listed under the target with the trigger `clone`. Roles and grants are not copied.
 - `POST /v2/services/{ref}/rotate-password` (signed) gives a managed database's role a new password, generated and kept by the agent. The body is `{confirm}`, the database's reference. The answer lists the `stale` services that use the database: they read the new password when they are redeployed, so redeploy them at once.
 
 ## Proofs
@@ -205,7 +234,7 @@ A proof is a fact the agent saw once: a secret key that opened a backup (`key`),
 | Route | Auth | Description |
 |---|---|---|
 | `GET /v2/services/{ref}/backups` | read token | The backups at the destination, newest first: `key`, `name`, `size_bytes`, `created_at`, `kind` (absent for scheduled and manual ones). Pass `key` back to restore. |
-| `GET /v2/services/{ref}/live` | read token | What the server says, asked through a throwaway client container: `server_version`, `size_bytes`, `client_image`. For a sqlite database: the SQLite version, the size of the file and the image the check ran in. |
+| `GET /v2/services/{ref}/live` | read token | What the server says, asked through a throwaway client container: `server_version`, `size_bytes`, `client_image`. For a sqlite database: the SQLite version, the size of the file and the image the check ran in. For a volume: `size_bytes`, `files` and the image; no version. |
 | `GET /v2/services/{ref}/runs` | read token | Backups, restores and clones, newest first, shaped like [job runs](./jobs.md#api). |
 | `POST /v2/services/{ref}/backups` | signature | Back up now. Answers the run; `busy` during a restore or another backup. |
 | `GET /v2/server/postgres` | read token | The platform PostgreSQL: its state, version, size, volume, network, port, memory, and its managed databases. |
@@ -253,4 +282,4 @@ Removing a database service stops managing it; it does not drop the data of the 
 
 ## Limits
 
-PostgreSQL backs up and restores; SQLite backs up and is restore-tested, and is restored by hand. A server that needs a client certificate or a Unix socket is not reachable (the connection is TCP). Roles and grants are not part of a dump (`--no-owner --no-privileges`), so a read-only role of your own has to be granted again after a restore over a live database. One managed instance per server, no automatic major upgrade (dump, and restore into a new instance), and a memory cap but no CPU cap. A preview never gets a database: its template drops `uses`, so give it a scratch one by patching it back in. See [Limitations](../limitations.md).
+A volume is copied while its application writes: only SQLite files in it are guaranteed consistent. A sqlite file or a volume is restored over itself only, and its services are stopped meanwhile. A clone stays on one server. A server that needs a client certificate or a Unix socket is not reachable (the connection is TCP). Roles and grants are not part of a dump (`--no-owner --no-privileges`), so a read-only role of your own has to be granted again after a restore over a live database. One managed instance per server, no automatic major upgrade (dump, and restore into a new instance), and a memory cap but no CPU cap. A preview never gets a database: its template drops `uses`, so give it a scratch one by patching it back in. See [Limitations](../limitations.md).

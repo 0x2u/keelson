@@ -1288,7 +1288,7 @@
               "type": "integer"
             },
             "volume": {
-              "description": "Volume is the named volume of a file-based engine (sqlite).",
+              "description": "Volume is the named volume of a file-based engine: what a `volume` database is, or the one a sqlite file is in.",
               "type": "string"
             }
           },

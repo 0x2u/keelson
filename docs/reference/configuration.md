@@ -316,14 +316,14 @@ See [Scheduled jobs](./jobs.md).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `engine` | required | `postgres` or `sqlite`. |
+| `engine` | required | `postgres`, `sqlite` or `volume`. |
 | `managed` | `false` | `true` puts the database on the server's shared PostgreSQL; otherwise the keys below name an existing server. |
 | `shared` | `false` | Only with `managed`: marks the database as shared. |
 | `host`, `port`, `database`, `user` | port `5432` | An existing PostgreSQL server. |
 | `version` | none | The PostgreSQL major version. |
 | `network` | `host` | The Docker network an external database is reached on. |
 | `ssl_mode` | none | The connection's SSL mode. |
-| `volume`, `path` | none | A SQLite file: `path` relative inside the declared `volume`, or `path` alone, the absolute path of the file on the server. See [Databases](./databases.md#sqlite). |
+| `volume`, `path` | none | A SQLite file: `path` relative inside the declared `volume`, or `path` alone, the absolute path of the file on the server. See [Databases](./databases.md#sqlite). For `volume`, `volume` alone: the declared volume whose files are saved. See [Volumes](./databases.md#volumes). |
 | `backups.schedule` | none | Cron expression, as for a job. |
 | `backups.timezone`, `.timeout`, `.alert_after`, `.realert_after`, `.catch_up`, `.paused` | `UTC`, `30m`, `1`, `24h`, `false`, `false` | As for a job. |
 | `backups.keep` | `14` | Newest scheduled backups kept. |

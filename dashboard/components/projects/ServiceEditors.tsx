@@ -14,6 +14,7 @@ import { CheckboxField, ChoiceCards, Segmented, SelectField, TextField } from "@
 import type { ConfigOutcome, Op } from "@/contract/types";
 import {
   backupsDraft,
+  AGE_RECIPIENT,
   backupsErrors,
   backupsOps,
   DEFAULT_BACKUP_SCHEDULE,
@@ -31,6 +32,7 @@ import {
   type NewServiceDraft,
 } from "@/lib/service-edit-core";
 import { patchedKeys, PRESETS, STEP_KINDS, type ServiceSource, type StepKind } from "@/lib/stage-edit-core";
+import { volumeDatabase, type BackupTarget } from "@/lib/volume-backup-core";
 
 /** What a job's action may name in the project: its declared secrets, its databases, the variables of each service. */
 export interface JobContext {
@@ -112,6 +114,99 @@ function saved(service: string, what: string, close: () => void) {
     toastSaved(o, `${service}: ${what} saved`);
     close();
   };
+}
+
+// --- A volume nothing backs up ----------------------------------------------------------------------------------------------
+
+interface VolumeBackupProps {
+  serverId: string;
+  project: string;
+  baseHash: string;
+  volume: string;
+  /** The service added to the file. */
+  name: string;
+  /** The key and destinations the server's other backups use; without them the key is asked for. */
+  target?: BackupTarget;
+}
+
+/** Said instead of VolumeBackupHint for a database server: copying the files it is writing would look like a backup and not be one. */
+export function DatabaseServerBackupHint({ volume }: { volume: string }) {
+  return (
+    <Callout tone="muted" title={`The volume ${volume} is not backed up`}>
+      It holds the files of a database server, which cannot be copied while it runs. Back it up as a PostgreSQL database service, or dump it from a scheduled job.
+    </Callout>
+  );
+}
+
+/** Said on the page of a service whose volume nothing saves, with the one action that adds its backup to the project's file. */
+export function VolumeBackupHint({ canDeploy, ...props }: VolumeBackupProps & { canDeploy: boolean }) {
+  return (
+    <Callout
+      tone="muted"
+      title={`The volume ${props.volume} is not backed up`}
+      actions={
+        canDeploy && (
+          <EditDialog
+            label={`Back up the volume ${props.volume}`}
+            size="md"
+            trigger={
+              <Button type="button" size="sm">
+                Back it up
+              </Button>
+            }
+          >
+            {(close) => <VolumeBackupDialog {...props} onDone={close} />}
+          </EditDialog>
+        )
+      }
+    >
+      What it holds exists only on this server&apos;s disk.
+    </Callout>
+  );
+}
+
+function VolumeBackupDialog({ serverId, project, baseHash, volume, name, target, onDone }: VolumeBackupProps & { onDone: () => void }) {
+  const id = useId();
+  const save = useOpAction();
+  const [key, setKey] = useState("");
+  const [sent, setSent] = useState(false);
+  const keyError = target || AGE_RECIPIENT.test(key) ? undefined : "An age public key (age1…).";
+  const submit = () => {
+    setSent(true);
+    if (keyError) return;
+    save.run(
+      () => addServiceAction(serverId, project, baseHash, name, volumeDatabase(volume, target ?? { recipients: [key], destinations: [] })),
+      (o) => {
+        toastSaved(o, `${name} added to ${project}`, "Back up now on its page makes the first one.");
+        onDone();
+      },
+    );
+  };
+  return (
+    <>
+      <DialogHeader title={`Back up the volume ${volume}`} description={`Adds the database ${name} to ${project}'s file: the files of the volume, saved every night at 03:00 UTC.`} />
+      <DialogBody className="space-y-4">
+        {target ? (
+          <p className="text-[13px] text-muted">Encrypted to the key and sent where this server&apos;s other backups go.</p>
+        ) : (
+          <TextField
+            id={`${id}-key`}
+            label="Encrypt to"
+            hint="An age public key: only its secret key can read the backups. They stay on this server until you add a destination."
+            placeholder="age1…"
+            value={key}
+            onChange={(e) => setKey(e.target.value.trim())}
+            error={sent ? keyError : undefined}
+            autoComplete="off"
+            required
+            mono
+          />
+        )}
+        <SaveProblems issues={save.failure?.issues ?? []} message={save.error ?? undefined} />
+      </DialogBody>
+      <SaveFooter summary={`Adds services.${name}`} disabled={false} onSave={submit} pending={save.pending} label="Add the backup" />
+    </>
+  );
 }
 
 // --- Jobs ------------------------------------------------------------------------------------------------------------------
@@ -278,7 +373,7 @@ function BackupsDialog({ serverId, project, baseHash, source, connections, onDon
             <StringListField
               id={`${id}-recipients`}
               label="Encrypt to"
-              help="age public keys (age1…): each backup is encrypted so that only the matching secret keys can read it. Empty: not encrypted."
+              help="age public keys (age1…): each backup is encrypted so that only the matching secret keys can read it. A backup without a key fails."
               values={d.recipients}
               onChange={(recipients) => setD({ ...d, recipients })}
               error={errors.recipients}

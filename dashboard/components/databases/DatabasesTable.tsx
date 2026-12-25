@@ -10,7 +10,7 @@ import { RowLink, Table, TBody, TD, TH, THead, TR } from "@/components/ui/table"
 import { RelativeTime } from "@/components/ui/time";
 import { refKey } from "@/lib/agent-core";
 import { describeSchedule } from "@/lib/cron-describe";
-import { addressOf, databaseHref, destinationLabel, engineLabel, retentionText, type DatabaseRow } from "@/lib/database-view-core";
+import { addressOf, databaseHref, destinationLabel, engineLabel, hostingLabel, retentionText, type DatabaseRow } from "@/lib/database-view-core";
 
 const DETAIL_MAX = 140;
 
@@ -54,7 +54,7 @@ export function DatabasesTable({ serverId, rows, canDeploy, tests = true, edit }
                     </RowLink>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <Badge tone="accent">{engineLabel(db)}</Badge>
-                      <Badge tone="outline">{db.managed ? "Managed" : "External"}</Badge>
+                      <Badge tone="outline">{hostingLabel(db)}</Badge>
                     </div>
                     {address && (
                       <p className="mt-1.5 truncate font-mono text-[11.5px] text-faint" title={address}>

@@ -198,6 +198,13 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.engine.SetDatabaseEnsurer(seam)
 	source.eng.Store(s.engine)
 	s.engine.OnPreviewRemoval(s.auditPreviewRemoval)
+	// A restore over a volume or a sqlite file cut short by a stop of the agent is settled, and what it had stopped started
+	// again. It holds its services first, so that no deployment resumes beside it.
+	s.dbs.SetServices(s.engine)
+	s.dbs.Reload(cfg.Instances(), cfg.Server)
+	if err := s.dbs.RecoverRestores(); err != nil {
+		return s, fmt.Errorf("recover interrupted restores: %w", err)
+	}
 	if err := s.engine.Recover(ctx); err != nil {
 		return s, fmt.Errorf("recover interrupted deployments: %w", err)
 	}
@@ -215,7 +222,6 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.sched.Reload(instances)
 	s.background(func() { s.sched.Serve(ctx) })
 
-	s.dbs.Reload(instances, cfg.Server)
 	// A restore test cut short by a stop of the agent left a scratch database behind: it is dropped now.
 	if err := s.dbs.RecoverRestoreTests(ctx); err != nil {
 		return s, fmt.Errorf("recover interrupted restore tests: %w", err)
@@ -377,6 +383,7 @@ func (s *stack) apiDeps() api.Deps {
 		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, Counters: s.recorder, HostCheck: s.hostCheck, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates,
 		OnConnectionsChanged: s.reloadConnections,
 		ProbeConnection:      probeConnection(s.conns, s.log),
+		Clone:                s.dbs.Clone,
 	}
 }
 

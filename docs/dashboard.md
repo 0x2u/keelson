@@ -57,7 +57,7 @@ Each door asks for the project's name and the server it goes to. A project goes 
 
 A service has one page per environment (`/projects/[project]/services/[service]?env=staging`), and a switch at the right of its tabs moves between its environments. The header shows its state and, when it is not fine, the cause.
 
-**Overview.** *Container*: where it answers, since when, the CPU and memory it takes, its health and the version a roll back returns to, with its *Logs*, *Restart*, *Stop* and *Start*; for a job its schedule and last run, for a database its engine and backups. *Last 24 hours*: requests, server errors and response time. *Deployments*: the latest three with their version, trigger, who started them and how long they took, each linking to its page; the older ones unfold.
+**Overview.** *Container*: where it answers, since when, the CPU and memory it takes, its health and the version a roll back returns to, with its *Logs*, *Restart*, *Stop* and *Start*; for a job its schedule and last run, for a database its engine and backups. A container with a named volume that nothing backs up says so, with *Back it up*, which adds a [volume database](./reference/databases.md#volumes) to the project's file (with the key and destinations the server's other backups use, or asking for a key). *Last 24 hours*: requests, server errors and response time. *Deployments*: the latest three with their version, trigger, who started them and how long they took, each linking to its page; the older ones unfold.
 
 **Metrics.** For a container, its CPU, memory and network as they are now. For a service with a host, its traffic over an hour to 30 days: requests, errors, latency and the latest 5xx.
 

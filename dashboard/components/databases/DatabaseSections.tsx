@@ -38,9 +38,15 @@ export async function LiveFacts({ live, engine }: { live: Promise<Loaded<Live>>;
   }
   return (
     <>
-      <Fact label="Server version">
-        <span className="tabular">{engineLabel({ engine })} {result.data.server_version}</span>
-      </Fact>
+      {engine === "volume" ? (
+        <Fact label="Files">
+          <span className="tabular">{result.data.files?.toLocaleString("en-US") ?? "–"}</span>
+        </Fact>
+      ) : (
+        <Fact label="Server version">
+          <span className="tabular">{engineLabel({ engine })} {result.data.server_version}</span>
+        </Fact>
+      )}
       <Fact label="Size">
         <span className="tabular">{formatBytes(result.data.size_bytes)}</span>
       </Fact>
@@ -108,23 +114,26 @@ export function BackupSettings({ backups }: { backups: BackupInfo | undefined })
   );
 }
 
-/** The actions that need the list of backups: offered once it is known, and only when there is a backup to use. */
-export async function BackupActions({ serverId, row, canDeploy, only }: { serverId: string; row: DatabaseRow; canDeploy: boolean; only: "restore" | "proofs" }) {
-  if (!row.database.backups) return null;
+/**
+ * The actions that need the list of backups: offered once it is known, and only when there is a backup to use. `restorable`
+ * false: the agent is too old to restore this engine.
+ */
+export async function BackupActions({ serverId, row, canDeploy, only, restorable = true }: { serverId: string; row: DatabaseRow; canDeploy: boolean; only: "restore" | "proofs"; restorable?: boolean }) {
+  if (!row.database.backups || (only === "restore" && !restorable)) return null;
   const result = await databaseBackups(serverId, row.ref);
   const list = result.data ?? [];
   if (list.length === 0) return null;
-  if (only === "restore") return <RestoreDialog serverId={serverId} service={row.ref} database={row.database.database ?? row.ref.service} backups={list} canDeploy={canDeploy} size="md" />;
+  if (only === "restore") return <RestoreDialog serverId={serverId} service={row.ref} info={row.database} backups={list} canDeploy={canDeploy} size="md" />;
   return (
     <>
-      <TestRestoreDialog serverId={serverId} service={row.ref} backups={list} canDeploy={canDeploy} />
+      <TestRestoreDialog serverId={serverId} service={row.ref} engine={row.database.engine} backups={list} canDeploy={canDeploy} />
       <ProveKeyDialog serverId={serverId} service={row.ref} canDeploy={canDeploy} />
     </>
   );
 }
 
 /** The backups at the database's destinations, newest first, each restorable. */
-export async function BackupList({ serverId, row, canDeploy }: { serverId: string; row: DatabaseRow; canDeploy: boolean }) {
+export async function BackupList({ serverId, row, canDeploy, restorable = true }: { serverId: string; row: DatabaseRow; canDeploy: boolean; restorable?: boolean }) {
   const result = await databaseBackups(serverId, row.ref);
   if (result.error !== undefined) {
     return (
@@ -175,7 +184,7 @@ export async function BackupList({ serverId, row, canDeploy }: { serverId: strin
                 </span>
               </TD>
               <TD className="text-right">
-                <RestoreDialog serverId={serverId} service={row.ref} database={row.database.database ?? row.ref.service} backups={backups} canDeploy={canDeploy} initialBackup={b.key} size="xs" variant="ghost" />
+                {restorable && <RestoreDialog serverId={serverId} service={row.ref} info={row.database} backups={backups} canDeploy={canDeploy} initialBackup={b.key} size="xs" variant="ghost" />}
               </TD>
             </TR>
           ))}
@@ -221,29 +230,37 @@ export async function Proofs({ serverId, row }: { serverId: string; row: Databas
           {tests.error}
         </Callout>
       ) : (
-        <RestoreTests tests={tests.data} />
+        <RestoreTests tests={tests.data} engine={row.database.engine} />
       )}
     </div>
   );
 }
 
-function RestoreTests({ tests }: { tests: RestoreTest[] }) {
+const TESTS_DID: Record<string, string> = {
+  sqlite: "Each checked a backup and compared its tables with the live file.",
+  volume: "Each read a backup to its end and compared its files with the volume.",
+};
+
+function RestoreTests({ tests, engine }: { tests: RestoreTest[]; engine: string }) {
   if (tests.length === 0) return null;
+  const volume = engine === "volume";
   return (
     <Card className="overflow-hidden">
-      <CardHeader titleAs="h3" title="Restore tests" description="Each restored a backup into a scratch database and compared its tables with the live one." />
+      <CardHeader titleAs="h3" title="Restore tests" description={TESTS_DID[engine] ?? "Each restored a backup into a scratch database and compared its tables with the live one."} />
       <Table>
         <THead className="[&_tr]:border-t">
           <TR>
             <TH>Started</TH>
             <TH>Backup of</TH>
             <TH>Result</TH>
-            <TH className="hidden text-right md:table-cell">Tables</TH>
+            <TH className="hidden text-right md:table-cell">{volume ? "Files" : "Tables"}</TH>
           </TR>
         </THead>
         <TBody>
           {tests.map((t) => {
-            const progress = testProgress(t);
+            const progress = testProgress(t, engine);
+            const rows = progress.phase === "running" ? [] : progress.rows;
+            const counted = volume ? rows.find((r) => r.table === "Files")?.backup : rows.length;
             return (
               <TR key={t.id}>
                 <TD className="whitespace-nowrap">
@@ -256,7 +273,7 @@ function RestoreTests({ tests }: { tests: RestoreTest[] }) {
                     {progress.phase === "failed" && progress.error && <span className="text-xs text-danger-text [overflow-wrap:anywhere]">{progress.error}</span>}
                   </span>
                 </TD>
-                <TD className="tabular hidden text-right md:table-cell">{progress.phase === "running" ? "–" : progress.rows.length}</TD>
+                <TD className="tabular hidden text-right md:table-cell">{progress.phase === "running" ? "–" : (counted ?? "–")}</TD>
               </TR>
             );
           })}

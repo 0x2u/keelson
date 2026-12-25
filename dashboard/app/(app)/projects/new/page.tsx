@@ -13,10 +13,12 @@ import { loadCapabilities } from "@/lib/capabilities";
 import { publicUrl } from "@/lib/env";
 import type { PickerData } from "@/lib/connections-core";
 import { loadPickerData } from "@/lib/connections";
+import { fleetSnapshots } from "@/lib/fleet-cache";
 import { githubAppSummary, githubConnection } from "@/lib/integrations";
 import { loadRepos, loadWizardServers } from "@/lib/new-project";
 import { optionsOf, WRITTEN_PROVIDERS, WRITTEN_TRIGGERS, wizardHref } from "@/lib/new-project-wizard-core";
 import { templateHref, viewOf } from "@/lib/templates-core";
+import { volumeBackupSupport } from "@/lib/volume-backup-data";
 
 export const metadata: Metadata = { title: "New project" };
 export const dynamic = "force-dynamic";
@@ -127,10 +129,19 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
   }
 
   if (view.kind === "template") {
+    // Where each server's backups go and who reads them, so that an app with data is created with its own.
+    const snapshots = view.template.data === undefined ? [] : await fleetSnapshots();
+    const backups = Object.fromEntries(
+      await Promise.all(
+        snapshots
+          .filter((s) => servers.some((w) => w.id === s.server.id && w.unusable === undefined))
+          .map(async (s) => [s.server.id, await volumeBackupSupport(s.server.id, s.projects)] as const),
+      ),
+    );
     return (
       <>
         {header}
-        <TemplateWizard template={view.template} servers={servers} {...(server ? { initialServerId: server } : {})} publicUrl={publicUrl()?.href ?? null} />
+        <TemplateWizard template={view.template} servers={servers} {...(server ? { initialServerId: server } : {})} publicUrl={publicUrl()?.href ?? null} backups={backups} />
       </>
     );
   }

@@ -7,6 +7,9 @@
 // pages of its write-ahead log included, while the application keeps writing. The source is never written; the only files
 // SQLite may create beside it are the shared-memory index (-shm) a reader of a WAL database needs, which it hands to the
 // owner of the database file when it runs as root.
+//
+// Copy is the same snapshot of a database on a read-only mount (a volume's backup), and Replace puts a database file in the
+// place of another one (a restore).
 package sqlitesnap
 
 import (
@@ -14,11 +17,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
-	_ "modernc.org/sqlite" // the "sqlite" driver, pure Go
+	"modernc.org/sqlite" // the "sqlite" driver, pure Go
 )
 
 // MaxTables caps the tables whose rows are counted, in the byte order of their names.
@@ -99,6 +105,125 @@ func snapshot(ctx context.Context, src, dst, owner string) (Summary, error) {
 		}
 	}
 	return Check(ctx, dst, Options{Integrity: true})
+}
+
+// copyAttempts bounds how often Copy reads the files of a database that keeps changing under it.
+const copyAttempts = 3
+
+// Copy writes a consistent copy of the database src to dst, a file that must not exist, when the directory of src may be
+// read-only. A database that is open somewhere is read where it is. One that nobody has open and whose log or journal
+// needs writing to be read (a WAL database without its index, a journal left by a crash) cannot be opened there: its files
+// are copied into scratch, unchanged meanwhile, and the copy is recovered and read.
+func Copy(ctx context.Context, src, dst, scratch string) error {
+	_, err := Snapshot(ctx, src, dst, "")
+	if err == nil || IsBusy(err) || ctx.Err() != nil {
+		return err
+	}
+	private := filepath.Join(scratch, "source")
+	files := []string{"", "-wal", "-journal", "-shm"}
+	remove := func() {
+		for _, suffix := range files {
+			os.Remove(private + suffix)
+		}
+	}
+	defer remove()
+	for range copyAttempts {
+		remove()
+		same, cerr := copyUnchanged(src, private, files[:3])
+		if cerr != nil {
+			return cerr
+		}
+		if !same {
+			continue
+		}
+		if err := recoverDatabase(ctx, private); err != nil {
+			return err
+		}
+		_, err = Snapshot(ctx, private, dst, "")
+		return err
+	}
+	return fmt.Errorf("%s changed every time it was read: %w", src, err)
+}
+
+// copyUnchanged copies src and the files beside it named by the suffixes to dst, and reports false when one of them
+// changed, appeared or went while it was read.
+func copyUnchanged(src, dst string, suffixes []string) (bool, error) {
+	before := make([]fs.FileInfo, len(suffixes))
+	for i, suffix := range suffixes {
+		info, err := os.Lstat(src + suffix)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if !info.Mode().IsRegular() {
+			return false, fmt.Errorf("%s is not a regular file", src+suffix)
+		}
+		before[i] = info
+		if err := copyFile(src+suffix, dst+suffix); err != nil {
+			return false, err
+		}
+	}
+	for i, suffix := range suffixes {
+		info, err := os.Lstat(src + suffix)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			if before[i] != nil {
+				return false, nil
+			}
+		case err != nil:
+			return false, err
+		case before[i] == nil || info.Size() != before[i].Size() || !info.ModTime().Equal(before[i].ModTime()):
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// copyFile writes the content of src to dst, a new file only its owner reads.
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// recoverDatabase opens a private copy for writing, so that SQLite replays its log or rolls its journal back.
+func recoverDatabase(ctx context.Context, file string) error {
+	db, err := sql.Open("sqlite", "file:"+uriPath(file)+"?mode=rw&_pragma=busy_timeout("+strconv.Itoa(busyTimeoutMS)+")")
+	if err != nil {
+		return err
+	}
+	var n int
+	err = db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&n)
+	if cerr := db.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("recover the copy: %w", err)
+	}
+	return nil
+}
+
+// IsBusy says an error is SQLite giving up on a lock somebody else holds.
+func IsBusy(err error) bool {
+	var e *sqlite.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	code := e.Code() & 0xff
+	return code == 5 || code == 6 // SQLITE_BUSY, SQLITE_LOCKED
 }
 
 // Check opens the database file read-only and describes it; with o.Integrity a database that fails PRAGMA integrity_check

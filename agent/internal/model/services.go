@@ -358,7 +358,7 @@ type Database struct {
 	Version  int    `yaml:"version"`
 	Network  string `yaml:"network"`
 	SSLMode  string `yaml:"ssl_mode"`
-	// Volume is the named volume of a file-based engine (sqlite).
+	// Volume is the named volume of a file-based engine: what a `volume` database is, or the one a sqlite file is in.
 	Volume  string   `yaml:"volume"`
 	Path    string   `yaml:"path"`
 	Backups *Backups `yaml:"backups"`
