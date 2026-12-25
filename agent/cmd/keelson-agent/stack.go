@@ -298,9 +298,10 @@ func (s *stack) notifyHooks(ctx context.Context) notify.Hooks {
 			}
 			return info.RootDir, nil
 		},
-		Host:      func(paths ...string) sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), paths...) },
-		DataPaths: []string{s.cfg.dataDir},
-		Version:   s.cfg.version,
+		Host:         func(paths ...string) sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), paths...) },
+		DataPaths:    []string{s.cfg.dataDir},
+		DiskForecast: func(ctx context.Context) (*store.DiskForecast, error) { return s.st.DiskForecast(ctx, time.Now()) },
+		Version:      s.cfg.version,
 		Proven: func(ctx context.Context, at time.Time) error {
 			return s.st.RecordProof(ctx, store.ProofAlert, model.Ref{}, at)
 		},

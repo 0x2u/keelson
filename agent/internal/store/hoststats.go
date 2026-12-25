@@ -43,6 +43,10 @@ func (s *Store) AddHostSample(ctx context.Context, x HostSample) error {
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO host_stats (ts, load1, mem_total, mem_avail, disk_total, disk_free) VALUES (?,?,?,?,?,?)`,
 		ms(x.Time), load, memTotal, memAvail, diskTotal, diskFree)
+	if err != nil || x.DiskTotal == 0 {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT OR IGNORE INTO host_disk (ts, total, free) VALUES (?,?,?)`, ms(x.Time.Truncate(time.Hour)), diskTotal, diskFree)
 	return err
 }
 

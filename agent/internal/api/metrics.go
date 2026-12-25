@@ -222,6 +222,9 @@ func (s *Server) engineMetrics(ctx context.Context, e *exposition) error {
 		e.gauge("keelson_host_disk_bytes", "The disk the engine keeps its data on (else the root): its size and what is free.", float64(d.Total), "path", d.Path, "kind", "total")
 		e.gauge("keelson_host_disk_bytes", "The disk the engine keeps its data on (else the root): its size and what is free.", float64(d.Free), "path", d.Path, "kind", "free")
 	}
+	if f, ferr := s.d.Store.DiskForecast(ctx, s.now()); ferr == nil && f != nil {
+		e.gauge("keelson_host_disk_full_timestamp_seconds", "When the disk is full if it keeps filling as it did over the last week; absent when it does not.", float64(f.FullAt.Unix()))
+	}
 	return err
 }
 

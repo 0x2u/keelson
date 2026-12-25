@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/store"
 )
 
 // Service is the agent's notifier as the rest of the agent sees it: one stable Emitter, whose channels follow the
@@ -52,6 +53,8 @@ type Hooks struct {
 	// directory is added once the engine has said where it is); without Host, disk.high and memory.low are never sent.
 	Host      HostReader
 	DataPaths []string
+	// DiskForecast says when the disk will be full; without it disk.filling is never sent.
+	DiskForecast func(ctx context.Context) (*store.DiskForecast, error)
 	// Version is shown in the agent.started message.
 	Version string
 	// Proven is told when a test reached every channel (and there was one), so that the proof outlives the process. It is how
@@ -222,7 +225,9 @@ func (s *Service) startWatchers() {
 			p := s.n.plan.Load()
 			return p.disk, p.memory
 		}
-		go NewHostMonitor(s.hooks.Host, paths, s.n.Emit, thresholds, s.log).Run(s.ctx)
+		m := NewHostMonitor(s.hooks.Host, paths, s.n.Emit, thresholds, s.log)
+		m.forecast = s.hooks.DiskForecast
+		go m.Run(s.ctx)
 	}
 	if s.hooks.CertNames != nil && s.hooks.CertProbe != nil {
 		warn := func() int { return s.n.plan.Load().certWarn }

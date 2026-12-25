@@ -53,7 +53,7 @@
   "os": "linux",
   "storage": {
     "artifacts_bytes": 0,
-    "database_bytes": 229376,
+    "database_bytes": 233472,
     "retention": {
       "artifacts_seconds": 1209600,
       "deployments": 100,
@@ -165,6 +165,11 @@
         "bytes": 4096,
         "name": "audit_log",
         "rows": 4
+      },
+      {
+        "bytes": 4096,
+        "name": "host_disk",
+        "rows": 1
       },
       {
         "bytes": 4096,

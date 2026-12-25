@@ -235,6 +235,9 @@ type HostHistory struct {
 	StepSeconds int64 `json:"step_seconds"`
 	// Points are oldest first.
 	Points []store.HostPoint `json:"points"`
+	// DiskForecast says when the disk is full if it keeps filling as it did over the last week; absent when it does not
+	// fill, when that is more than 90 days away, or before two days were measured.
+	DiskForecast *store.DiskForecast `json:"disk_forecast,omitempty"`
 }
 
 // Capabilities is GET /v2/capabilities: everything the model can express and what the agent runs today. The dashboard builds

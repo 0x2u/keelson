@@ -41,7 +41,7 @@ func TestEventTypesAreTheNamesOfTheModel(t *testing.T) {
 		EventDeploymentSucceeded, EventDeploymentFailed, EventDeploymentRolledBack, EventDeploymentRollbackFailed, EventDeploymentPendingApproval,
 		EventServiceDown, EventServiceRecovered, EventJobFailed, EventJobRecovered, EventJobMissed,
 		EventCertificateExpiring, EventCertificateRenewed, EventProxyDrifted, EventEngineDown, EventEngineRecovered,
-		EventDiskHigh, EventDiskRecovered, EventMemoryLow, EventAgentStarted, EventDashboardUnreachable, EventDashboardRecovered,
+		EventDiskHigh, EventDiskRecovered, EventDiskFilling, EventMemoryLow, EventAgentStarted, EventDashboardUnreachable, EventDashboardRecovered,
 		EventTrafficErrors, EventTrafficRecovered, EventImageOutdated,
 	}
 	known := model.KnownEvents()

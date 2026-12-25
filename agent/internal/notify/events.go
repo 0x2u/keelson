@@ -19,6 +19,7 @@ const (
 	EventEngineRecovered           = "engine.recovered"
 	EventDiskHigh                  = "disk.high"
 	EventDiskRecovered             = "disk.recovered"
+	EventDiskFilling               = "disk.filling"
 	EventMemoryLow                 = "memory.low"
 	EventAgentStarted              = "agent.started"
 	EventDashboardUnreachable      = "dashboard.unreachable"

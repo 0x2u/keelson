@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverage, niceMax, parseRange, rangeSeconds, shape, withValue } from "@/lib/history-core";
+import { coverage, forecastTitle, forecastTone, niceMax, parseRange, rangeSeconds, shape, withValue } from "@/lib/history-core";
 import type { HostPoint, StatsPoint } from "@/contract/types";
 
 const T0 = Date.parse("2026-10-20T10:00:00Z");
@@ -93,5 +93,15 @@ describe("withValue", () => {
     expect(withValue(pts, "load")).toHaveLength(2);
     expect(withValue(pts, "mem_percent")).toHaveLength(1);
     expect(withValue(pts, "disk_percent")).toHaveLength(0);
+  });
+});
+
+describe("the forecast of the disk", () => {
+  const f = (days: number) => ({ full_at: new Date(T0 + days * 86_400_000).toISOString(), bytes_per_day: 1, free: 1 });
+  it("warns within a week, is quiet past a month", () => {
+    expect([0.5, 6.9, 12, 45].map((d) => forecastTone(f(d), T0))).toEqual(["warning", "warning", "info", undefined]);
+    expect(forecastTitle(f(0.5), T0)).toBe("At this pace the disk is full in less than a day");
+    expect(forecastTitle(f(1.5), T0)).toBe("At this pace the disk is full in 1 day");
+    expect(forecastTitle(f(6.9), T0)).toBe("At this pace the disk is full in 6 days");
   });
 });

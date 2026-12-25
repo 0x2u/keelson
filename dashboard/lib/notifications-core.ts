@@ -30,6 +30,7 @@ export const KNOWN_EVENTS: { value: string; label: string }[] = [
   { value: "engine.recovered", label: "The Docker engine answers again" },
   { value: "disk.high", label: "A disk is nearly full" },
   { value: "disk.recovered", label: "A disk is back under its threshold" },
+  { value: "disk.filling", label: "A disk will be full within a week" },
   { value: "memory.low", label: "Memory is low" },
   { value: "agent.started", label: "The agent started (a reboot or a crash loop shows)" },
   { value: "dashboard.unreachable", label: "The server cannot reach the dashboard" },
@@ -55,6 +56,7 @@ export const DEFAULT_EVENTS: readonly string[] = [
   "traffic.errors",
   "traffic.recovered",
   "image.outdated",
+  "disk.filling",
 ];
 
 export const DEFAULT_DISK_PERCENT = 85;

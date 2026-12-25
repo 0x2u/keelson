@@ -119,6 +119,7 @@ Not tested on real servers:
 - A route's [password protection](./reference/proxy.md#password-protection) is HTTP basic authentication: one shared list per route, no session, no logout, no second factor. It needs Caddy 2.8 or later.
 - API tokens have three scopes: `read`, `deploy` and `config`. A `deploy` token can deploy any service on its servers, with no per-service limit, and a `config` token can also edit configuration and write secrets.
 - A service on the host network may listen on all interfaces and bypass a CDN unless the firewall closes the ports.
+- The disk forecast follows one disk, the one that holds the agent's data, over the last 7 days and in a straight line: a disk that starts to fill suddenly is told by `disk.high`, not by the forecast.
 - A full disk makes signed requests fail with `507`.
 
 ## Interface

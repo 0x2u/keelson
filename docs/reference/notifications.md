@@ -131,6 +131,7 @@ What is about the server itself (disk, memory, engine, the agent, the dashboard 
 | `image.outdated` | Images that run here have an update, all in one message. The same image is not told again within a week. Needs [`platform.image_updates`](./servers.md#image-updates). | on |
 | `engine.down` / `engine.recovered` | The Docker engine stopped answering for three probes 15 s apart / answers again. | off |
 | `disk.high` / `disk.recovered` | The filesystem that holds Docker's data or the agent's is more than `disk_percent` full, and back 5 points below. | off |
+| `disk.filling` | The disk that holds the agent's data will be full within 7 days if it keeps filling as it did over the last week. Not raised by one large copy, nor when a regular clean-up gives the room back. Needs two days of measures; it re-arms when the disk has two weeks again. | on |
 | `memory.low` | Memory in use passes `memory_percent`; it re-arms 5 points below. | off |
 | `agent.started` | The agent (re)started: a reboot or a crash loop shows. At most one a minute; the others are in the history as *suppressed*. | off |
 | `dashboard.unreachable` / `dashboard.recovered` | An agent that connects out to the dashboard has had no link to it for three minutes / is talking to it again. The services keep running and their alerts keep coming. | off |

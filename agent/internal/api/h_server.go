@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -14,6 +15,8 @@ import (
 	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/notify"
+	"github.com/0x2u/keelson/agent/internal/store"
 )
 
 const (
@@ -216,7 +219,12 @@ func (s *Server) systemHistory(w http.ResponseWriter, r *http.Request) {
 	if points == nil {
 		points = points[:0:0]
 	}
-	writeJSON(w, r, http.StatusOK, apitypes.HostHistory{CPUs: s.host().CPUs, StepSeconds: int64(step.Seconds()), Points: points})
+	forecast, err := s.d.Store.DiskForecast(c, s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, apitypes.HostHistory{CPUs: s.host().CPUs, StepSeconds: int64(step.Seconds()), Points: points, DiskForecast: forecast})
 }
 
 func (s *Server) capabilities(w http.ResponseWriter, r *http.Request) {
@@ -345,10 +353,23 @@ func (s *Server) systemHealth(w http.ResponseWriter, r *http.Request) {
 			report.Checks = append(slices.Clip(report.Checks), check)
 		}
 	}
+	if f, err := s.d.Store.DiskForecast(c, s.now()); err == nil && f != nil {
+		report.Checks = append(slices.Clip(report.Checks), diskForecastCheck(f, s.now()))
+	}
 	if s.d.Databases != nil {
 		report.Checks = append(slices.Clip(report.Checks), serverBackupCheck(s.d.Databases.ServerBackupState(), len(s.d.Config.Current().Projects)))
 	}
 	writeJSON(w, r, http.StatusOK, report)
+}
+
+// diskForecastCheck says when the disk is full if it keeps filling as it does: a warning when that is close.
+func diskForecastCheck(f *store.DiskForecast, now time.Time) apitypes.HostCheck {
+	c := apitypes.HostCheck{ID: "disk-forecast", Category: apitypes.HostCategoryResources, Title: "Disk space ahead", Status: apitypes.HostCheckInfo,
+		Detail: fmt.Sprintf("It fills by %.1f GiB a day and will be full %s.", float64(f.BytesPerDay)/(1<<30), f.In(now))}
+	if f.FullAt.Sub(now) <= notify.FillingDays*24*time.Hour {
+		c.Status, c.Fix = apitypes.HostCheckWarn, "Clean the disk up, look for what grows (logs, volumes, backups kept here), or add disk."
+	}
+	return c
 }
 
 // containerFacts is what the host checks need of each running container: what it publishes, and what lets it reach past itself.

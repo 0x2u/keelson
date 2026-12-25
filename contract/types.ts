@@ -711,6 +711,15 @@ export interface DeploymentsQuery extends PageQuery {
   since?: string;
 }
 
+/** DiskForecast is when the disk will be full if it keeps filling as it did over the last week. */
+export interface DiskForecast {
+  full_at: string;
+  /** BytesPerDay is how fast it fills. */
+  bytes_per_day: number;
+  /** Free is what was free at the last reading. */
+  free: number;
+}
+
 /** DiskUsage is GET /v2/system/disk: the engine's accounting of the disk it uses, in bytes. */
 export interface DiskUsage {
   images: ImagesUsage;
@@ -1108,6 +1117,8 @@ export interface HostHistory {
   step_seconds: number;
   /** Points are oldest first. */
   points: HostPoint[];
+  /** DiskForecast says when the disk is full if it keeps filling as it did over the last week; absent when it does not fill, when that is more than 90 days away, or before two days were measured. */
+  disk_forecast?: DiskForecast;
 }
 
 /** HostHistoryQuery is the query of the host's history. */

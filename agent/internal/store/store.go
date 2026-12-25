@@ -408,6 +408,15 @@ CREATE TABLE traffic_cursor (
   inode  INTEGER NOT NULL,
   pos    INTEGER NOT NULL
 );
+`, `
+-- The disk of the host once an hour, kept 30 days whatever platform.retention says of the stats: when it will be full is
+-- worked out from days, and the stats are kept for one by default.
+CREATE TABLE host_disk (
+  ts    INTEGER PRIMARY KEY,
+  total INTEGER NOT NULL,
+  free  INTEGER NOT NULL
+);
+INSERT INTO host_disk SELECT (ts / 3600000) * 3600000 AS hour, disk_total, disk_free FROM host_stats WHERE disk_total > 0 GROUP BY hour HAVING ts = MIN(ts);
 `}
 
 // Open opens (creating if needed) the database at path.

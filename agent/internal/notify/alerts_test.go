@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
 )
 
@@ -298,5 +299,36 @@ func TestARestartLoopAnnouncesTheStartOncePerMinute(t *testing.T) {
 	}
 	if last := ledger.Events(1)[0]; last.Status != StatusSuppressed {
 		t.Errorf("but it is in the history, as suppressed: %+v", last)
+	}
+}
+
+func TestADiskThatFillsIsSaidOnceBeforeItIsFull(t *testing.T) {
+	rec := &recorder{}
+	now := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	days := 20.0
+	m := NewHostMonitor(hostWith(10, 90, 1), func() []string { return nil }, rec.emit, func() (int, int) { return 85, 90 }, quiet)
+	m.now = func() time.Time { return now }
+	m.forecast = func(context.Context) (*store.DiskForecast, error) {
+		if days == 0 {
+			return nil, nil
+		}
+		return &store.DiskForecast{FullAt: now.Add(time.Duration(days * 24 * float64(time.Hour))), BytesPerDay: 2 << 30, Free: 12 << 30}, nil
+	}
+	look := func(d float64) int {
+		days, now = d, now.Add(time.Hour)
+		m.checkForecast(context.Background())
+		return len(rec.events)
+	}
+	// Far, close, still close, a little further (not far enough to be over), gone, close again.
+	for i, step := range []struct {
+		days float64
+		said int
+	}{{20, 0}, {6.5, 1}, {5, 1}, {9, 1}, {6, 1}, {0, 1}, {6, 2}} {
+		if got := look(step.days); got != step.said {
+			t.Fatalf("step %d (%v days): %d alerts, want %d", i, step.days, got, step.said)
+		}
+	}
+	if e := rec.events[0]; e.Type != EventDiskFilling || e.Title != "The disk will be full in 6 days" || !strings.Contains(e.Message, "2.0 GiB a day") {
+		t.Errorf("event %+v", e)
 	}
 }
