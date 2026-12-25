@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,6 +40,9 @@ type proxyState struct {
 	// next to the one in the state. They are memory only, on purpose: an agent that restarts mid-rollout comes back with
 	// the state, which names the version that served, and the reconciler puts every visitor back on it.
 	canaries map[model.Ref]proxy.Canary
+	// previous are the addresses of the versions just replaced and still running, by service: the proxy asks them for the
+	// files of their pages (see proxy.Upstream). Memory only, as the canaries are.
+	previous map[model.Ref]string
 	// leaving are the environments being removed: their routes are out of the proxy for good, even though their rows are
 	// still in the store, so that the reconciler does not bring a route back while the containers are being stopped.
 	leaving map[envKey]bool
@@ -88,7 +92,7 @@ func (e *Engine) desired(ctx context.Context, o desiredOpts) (proxy.Desired, rul
 		groups = filterGroups(groups, func(g envGroup) bool { return e.px.leaving[envKey{g.project.Name, g.env.Name}] })
 	}
 	d, refs := buildDesired(desiredInput{
-		server: e.config().Server, groups: groups, states: byRef, canaries: e.px.canaries, dataDir: e.o.DataDir,
+		server: e.config().Server, groups: groups, states: byRef, canaries: e.px.canaries, previous: e.px.previous, dataDir: e.o.DataDir,
 		auth: e.routeAuth(groups),
 	})
 	return d, refs, nil
@@ -147,14 +151,28 @@ func (e *Engine) SetProxy(d proxy.Driver) {
 // px.mu. If recording fails the previous routes are restored, so that the proxy never serves a container the state does
 // not know.
 func (e *Engine) switchTraffic(ctx context.Context, st store.ServiceState) error {
+	return e.switchTrafficFrom(ctx, st, 0)
+}
+
+// switchTrafficFrom is switchTraffic from a version that still runs on the host port previous (0: none): until
+// dropPrevious the proxy asks it for the files of the pages it has already sent.
+func (e *Engine) switchTrafficFrom(ctx context.Context, st store.ServiceState, previous int) error {
 	e.px.mu.Lock()
 	defer e.px.mu.Unlock()
+	delete(e.px.previous, st.Ref)
+	if previous != 0 && previous != st.HostPort {
+		if e.px.previous == nil {
+			e.px.previous = map[model.Ref]string{}
+		}
+		e.px.previous[st.Ref] = "127.0.0.1:" + strconv.Itoa(previous)
+	}
 
 	// From here st alone serves the service: a canary ends with the switch, in the same step, so that the visitors never
 	// go back to the previous version in between.
 	prev, hadCanary := e.px.canaries[st.Ref]
 	delete(e.px.canaries, st.Ref)
 	restore := func() {
+		delete(e.px.previous, st.Ref)
 		if hadCanary {
 			e.px.canaries[st.Ref] = prev
 		}
@@ -169,12 +187,31 @@ func (e *Engine) switchTraffic(ctx context.Context, st store.ServiceState) error
 		return err
 	}
 	if err := e.st.SetServiceState(ctx, st, e.now()); err != nil {
+		delete(e.px.previous, st.Ref)
 		if back, _, derr := e.desired(ctx, desiredOpts{}); derr == nil {
 			_ = e.apply(ctx, back)
 		}
 		return fmt.Errorf("record the state of the service: %w", err)
 	}
 	return nil
+}
+
+// dropPrevious takes the version a service had before out of the proxy, before it is stopped. A proxy that cannot be
+// reached is put right by the reconciler, which no longer knows it.
+func (e *Engine) dropPrevious(ctx context.Context, ref model.Ref) {
+	e.px.mu.Lock()
+	defer e.px.mu.Unlock()
+	if _, ok := e.px.previous[ref]; !ok {
+		return
+	}
+	delete(e.px.previous, ref)
+	d, _, err := e.desired(ctx, desiredOpts{})
+	if err == nil {
+		err = e.apply(ctx, d)
+	}
+	if err != nil {
+		e.log.Warn("could not take the previous version out of the proxy", "service", ref.String(), "err", err)
+	}
 }
 
 // setCanary gives the new version of a service its share of the visitors, as one step under px.mu. When the proxy
@@ -260,7 +297,8 @@ func (e *Engine) leaveRoutes(ctx context.Context, project, env string) (done fun
 
 // liveStates are the states of the services checked against the engine: Docker may hand a restarted container another
 // random host port (which is corrected, in the store too), and a container can be gone or stopped (its service has no
-// route then). Services that are not containers keep their state as it is.
+// route then). The route of one being replaced stays: the proxy holds the requests for the seconds nothing listens,
+// where a host without a route would answer them with nothing. Services that are not containers keep their state as it is.
 func (e *Engine) liveStates(ctx context.Context) ([]store.ServiceState, error) {
 	states, err := e.st.ServiceStates(ctx, "")
 	if err != nil {
@@ -295,6 +333,10 @@ func (e *Engine) liveStates(ctx context.Context) ([]store.ServiceState, error) {
 		det, err := e.eng.Inspect(ctx, st.Container)
 		if err != nil {
 			if docker.IsNotFound(err) {
+				if e.SwapOpen(st.Ref) {
+					out = append(out, st)
+					continue
+				}
 				e.log.Warn("a container of a service is gone; its routes have no upstream", "service", st.Ref.String(), "container", st.Container)
 				continue
 			}
@@ -311,6 +353,10 @@ func (e *Engine) liveStates(ctx context.Context) ([]store.ServiceState, error) {
 			}
 		}
 		if !det.State.Running {
+			if e.SwapOpen(st.Ref) {
+				out = append(out, st)
+				continue
+			}
 			e.log.Warn("a container of a service is not serving; its routes have no upstream", "service", st.Ref.String(), "container", st.Container)
 			continue
 		}

@@ -1,15 +1,19 @@
 package steps
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // The versions of a `static` or `files` service live side by side in a directory, one subdirectory each, and a symlink
@@ -18,6 +22,7 @@ const (
 	currentLink = "current"
 	stagingMark = ".staging-"
 	linkMark    = ".link-"
+	olderMark   = ".older-"
 )
 
 // ErrNoPrevious is returned by Previous when no version is older than the current one.
@@ -122,6 +127,10 @@ func PublishVersion(workspace string, globs []string, versionsDir, version strin
 		os.RemoveAll(stage)
 		return err
 	}
+	if err := keepTimes(stage, filepath.Join(versionsDir, currentLink)); err != nil {
+		os.RemoveAll(stage)
+		return err
+	}
 	if err := os.Rename(stage, final); err != nil {
 		os.RemoveAll(stage)
 		return err
@@ -129,9 +138,114 @@ func PublishVersion(workspace string, globs []string, versionsDir, version strin
 	return nil
 }
 
+// keepTimes gives each file of dir the modification time it has in serving, the version that serves, when its content is
+// the same. The proxy names a file for the browsers (its ETag) by its time and its size: the files a new version does not
+// change keep their name, and a browser that has them downloads nothing.
+func keepTimes(dir, serving string) error {
+	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		old := filepath.Join(serving, rel)
+		fi, err := os.Lstat(old)
+		if err != nil || !fi.Mode().IsRegular() {
+			return nil // a new file
+		}
+		if same, err := sameContent(path, old, fi.Size()); err != nil || !same {
+			return err
+		}
+		return os.Chtimes(path, time.Time{}, fi.ModTime())
+	})
+}
+
+// sameContent compares the file at path with the one at old, whose size is given.
+func sameContent(path, old string, size int64) (bool, error) {
+	a, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer a.Close()
+	if fi, err := a.Stat(); err != nil || fi.Size() != size {
+		return false, err
+	}
+	b, err := os.Open(old)
+	if err != nil {
+		return false, err
+	}
+	defer b.Close()
+	x, y := make([]byte, 64<<10), make([]byte, 64<<10)
+	for {
+		n, errA := io.ReadFull(a, x)
+		m, errB := io.ReadFull(b, y)
+		if !bytes.Equal(x[:n], y[:m]) {
+			return false, nil
+		}
+		for _, err := range []error{errA, errB} {
+			if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+				return false, err
+			}
+		}
+		if errA != nil {
+			return true, nil
+		}
+	}
+}
+
+// OlderVersions is how many of the versions that do not serve keep a link of their own.
+const OlderVersions = 3
+
+// OlderLinks are the links to the versions that served before, the latest first. The proxy serves them under these
+// constant names, so that a deployment changes links and not its configuration; one with no version is not there.
+func OlderLinks(versionsDir string) []string {
+	out := make([]string, OlderVersions)
+	for i := range out {
+		out[i] = filepath.Join(versionsDir, olderMark+strconv.Itoa(i+1))
+	}
+	return out
+}
+
+// linkOlder points the older links at the versions other than next, the one about to serve: the current one first, then
+// the newest.
+func linkOlder(versionsDir, next, tmp string) error {
+	cur, err := Current(versionsDir)
+	if err != nil {
+		return err
+	}
+	all, err := Versions(versionsDir)
+	if err != nil {
+		return err
+	}
+	slices.Reverse(all)
+	if i := slices.Index(all, cur); i > 0 {
+		all = slices.Insert(slices.Delete(all, i, i+1), 0, cur)
+	}
+	all = slices.DeleteFunc(all, func(v string) bool { return v == next })
+	for i, link := range OlderLinks(versionsDir) {
+		if i >= len(all) {
+			if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			continue
+		}
+		staged := filepath.Join(tmp, filepath.Base(link))
+		if err := os.Symlink(all[i], staged); err != nil {
+			return err
+		}
+		if err := os.Rename(staged, link); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Activate makes the version serve: it switches the `current` link to it by creating a link under another name and
 // renaming it over the old one, so that a reader finds the old version or the new one and the link never dangles. The link
-// is relative, so that the directory can be moved.
+// is relative, so that the directory can be moved. The older links (see OlderLinks) move first: at no moment is the version
+// that leaves under neither.
 func Activate(versionsDir, version string) error {
 	if err := checkVersion(version); err != nil {
 		return err
@@ -144,7 +258,10 @@ func Activate(versionsDir, version string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	// The link is made inside a private directory (a unique name that cannot exist), then moved to its place.
+	// The links are made inside a private directory (a unique name that cannot exist), then moved to their place.
+	if err := linkOlder(versionsDir, version, tmp); err != nil {
+		return err
+	}
 	staged := filepath.Join(tmp, currentLink)
 	if err := os.Symlink(version, staged); err != nil {
 		return err
@@ -240,6 +357,13 @@ func Prune(versionsDir string, keep int, protect ...string) error {
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), stagingMark) || strings.HasPrefix(e.Name(), linkMark) {
 			if err := os.RemoveAll(filepath.Join(versionsDir, e.Name())); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	for _, link := range OlderLinks(versionsDir) {
+		if _, err := os.Stat(link); errors.Is(err, os.ErrNotExist) { // its version went, or it was never there
+			if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, err)
 			}
 		}

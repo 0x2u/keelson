@@ -166,6 +166,42 @@ func TestSwitchDeploymentSucceeds(t *testing.T) {
 	}
 }
 
+func TestTheVersionBeforeAnswersForItsFilesUntilItStops(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{}))
+	r.serve(webRef, webV1)
+	before := r.state(webRef).HostPort
+	wantStatus(t, r.deploy(webRef, Request{Tag: "v2"}), store.StatusSucceeded)
+
+	var switched []proxy.Upstream // every description that sends the visitors to the new version, in order
+	for _, d := range r.px.applied {
+		for _, u := range upstreamsOf(d) {
+			if u.Address == fmt.Sprintf("127.0.0.1:%d", r.state(webRef).HostPort) {
+				switched = append(switched, u)
+			}
+		}
+	}
+	if len(switched) != 2 || switched[0].Previous != fmt.Sprintf("127.0.0.1:%d", before) || switched[1].Previous != "" {
+		t.Errorf("the previous version (port %d) is asked for its files from the switch, and no more before it stops: %+v", before, switched)
+	}
+}
+
+func TestAVersionThatIsPutBackIsAskedAlone(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{}))
+	old := r.serve(webRef, webV1)
+	r.dk.onStart = func(c *fakeContainer) {
+		if c.image == webV2 {
+			time.AfterFunc(10*time.Millisecond, func() { r.dk.modify(c.name, func(c *fakeContainer) { c.running, c.exitCode = false, 1 }) })
+		}
+	}
+	wantStatus(t, r.deploy(webRef, Request{Tag: "v2"}), store.StatusRolledBack)
+	if st := r.state(webRef); st.Container != old {
+		t.Fatalf("state %+v", st)
+	}
+	if ups := r.px.upstreams(); len(ups) != 1 || ups[0].Address != fmt.Sprintf("127.0.0.1:%d", r.state(webRef).HostPort) || ups[0].Previous != "" {
+		t.Errorf("the proxy serves %+v", ups)
+	}
+}
+
 func TestFirstDeploymentHasNothingToGoBackTo(t *testing.T) {
 	r := newRig(t, shopYAML(shopOpts{}))
 	d := r.deploy(webRef, Request{Tag: "v1"})

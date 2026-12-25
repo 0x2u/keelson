@@ -103,11 +103,19 @@ Used for a routed service. In order:
 
 Any failure before step 5 removes the new container and leaves the old version serving: the deployment ends `failed`. A failure during the soak switches the traffic back (`rolled_back`).
 
+**What a visitor sees of it.** Nothing, by design:
+
+- No request is refused: the new container has passed its health gate before it gets one, and the old one finishes those it has.
+- A page loaded just before the switch finds its scripts and styles just after. Until the old container stops, a file named after its content (`/_next/static/…`, `/_astro/…`, `/_nuxt/…`, `/assets/app-DkL3x9aB.js`) that the new version answers with a 404 is asked to the old one. Once it has stopped, a tab left open on the old version gets the new version's answer: frameworks then reload the page.
+- WebSockets and event streams of the other services are not touched. Those of the service itself last until the old container stops, after the drain and the soak; the client then connects again, to the new version.
+
+A client that sends `POST` requests over a kept-alive HTTP/1.1 connection can, rarely, meet the proxy closing it at the switch, as with any proxy; HTTP/2 and HTTP/3, which browsers use, have no such case.
+
 Docker can give a restarted container another random host port. The agent compares the routes with what the engine reports every few seconds and pushes a correction. At startup it also removes blue/green containers that a crashed deployment left behind and resolves the interrupted deployment: `succeeded` if the traffic had already switched, `failed` otherwise.
 
 ### Replace (in place)
 
-Used for a service with no route, or when `run.strategy: replace` is set (required for fixed host ports, `run.publish` or `run.port.host`). With `run.order: start_first` (the default without fixed ports) the new container starts beside the old one; with `stop_first` (the default with fixed ports) the old container is stopped and renamed `<name>.prev` before the new one starts under the service's name. The new one is waited on until healthy. Success removes the previous one; failure removes the new one and puts the previous one back (`rolled_back`). `stop_first` has a short outage during the swap.
+Used for a service with no route, or when `run.strategy: replace` is set (required for fixed host ports, `run.publish` or `run.port.host`). With `run.order: start_first` (the default without fixed ports) the new container starts beside the old one; with `stop_first` (the default with fixed ports) the old container is stopped and renamed `<name>.prev` before the new one starts under the service's name. The new one is waited on until healthy. Success removes the previous one; failure removes the new one and puts the previous one back (`rolled_back`). With `stop_first` nothing runs for a moment: when the service has a route and a fixed host port, its requests wait for the new container, 10 seconds at most, instead of failing.
 
 If the agent dies mid-swap, the next start restores the previous container and marks the deployment `rolled_back`.
 
@@ -238,7 +246,7 @@ When a new container was started and then failed (it exited, restarted in a loop
 
 ## Static and files services
 
-A version is a directory of files under `<data-dir>/sites/<name>`; the version that serves is the target of the link `current`, and the proxy serves that link. A deployment runs `before_build`, builds the files, stores them as a new version (the globs of `from` for a `static` service, the `publish` globs for a `files` service) and flips the link; a failure leaves `current` where it was. A rollback flips the link back to the previous version, with no rebuild. `keep` (default 3) says how many versions stay. A `.git` directory at the top of the source is never published.
+A version is a directory of files under `<data-dir>/sites/<name>`; the version that serves is the target of the link `current`, and the proxy serves that link. A deployment runs `before_build`, builds the files, stores them as a new version (the globs of `from` for a `static` service, the `publish` globs for a `files` service) and flips the link; a failure leaves `current` where it was. The flip is atomic and touches nothing else: the proxy is not reloaded. The pages of the version that leaves go on finding their versioned files ([Files](./proxy.md#files-static-and-files-services)). A rollback flips the link back to the previous version, with no rebuild. `keep` (default 3) says how many versions stay. A `.git` directory at the top of the source is never published.
 
 Files dropped into a `source.dir` by hand or by another tool (a release, a signed extension) are published with `on: {watch: true}`: see [Triggers](./configuration.md#triggers).
 

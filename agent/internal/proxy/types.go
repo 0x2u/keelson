@@ -97,6 +97,9 @@ type Upstream struct {
 	Address string
 	// Canary, when set, shares the visitors between Address (the version that has been serving) and a second one.
 	Canary *Canary
+	// Previous, when set, is "host:port" of the version that Address has just replaced and that still runs: it is asked
+	// for the files of its pages that the new version does not have (see withPrevious).
+	Previous string
 }
 
 // Canary is the new version of a service while a canary deployment is under way.
@@ -127,8 +130,11 @@ type FileSource struct {
 	NotFound string
 	// TryFiles are tried in order for the request path; DefaultTryFiles when empty. "{path}" stands for the path.
 	TryFiles []string
-	// Immutable are path globs answered with ImmutableCacheControl.
+	// Immutable are path globs answered with ImmutableCacheControl; DefaultImmutable when nil.
 	Immutable []string
+	// Older are the directories of the versions that served before, the latest first: they answer for the versioned files
+	// Root no longer has (see olderRoutes). One that does not exist is skipped by Caddy.
+	Older []string
 }
 
 // Redirect answers with a redirect. The target may use {uri}, {path}, {query} and {host}.
@@ -168,6 +174,13 @@ func (s FileSource) tryFiles() []string {
 		return DefaultTryFiles
 	}
 	return s.TryFiles
+}
+
+func (s FileSource) immutable() []string {
+	if s.Immutable == nil {
+		return DefaultImmutable
+	}
+	return s.Immutable
 }
 
 func (r Redirect) code() int {

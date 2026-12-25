@@ -285,8 +285,8 @@ func TestRealCaddyServesVhosts(t *testing.T) {
 			t.Errorf("header %s = %q, want %q", h, got, want)
 		}
 	}
-	if cc := home.Header.Get("Cache-Control"); cc != "" {
-		t.Errorf("the home page is not immutable: %q", cc)
+	if cc := home.Header.Get("Cache-Control"); cc != RevalidateCacheControl {
+		t.Errorf("the home page is asked again at every visit: %q", cc)
 	}
 	check("try_files .html", "/about", 200, "about page")
 	check("exact file", "/other.txt", 200, "plain")
@@ -420,7 +420,7 @@ func TestRealCaddyServesFileSourcesInOrder(t *testing.T) {
 	if r := caddy.Get(host, "/logo.png", nil); r.Header.Get("Cache-Control") != ImmutableCacheControl {
 		t.Errorf("a file served by the source that declares it immutable: Cache-Control %q", r.Header.Get("Cache-Control"))
 	}
-	if r := caddy.Get(host, "/app.js", nil); r.Header.Get("Cache-Control") != "" {
+	if r := caddy.Get(host, "/app.js", nil); r.Header.Get("Cache-Control") != RevalidateCacheControl {
 		t.Errorf("a file of the other source is not immutable: Cache-Control %q", r.Header.Get("Cache-Control"))
 	}
 	if r := caddy.Get(host, "/blog", nil); r.Status != 308 || r.Header.Get("Location") != "/blog/" {

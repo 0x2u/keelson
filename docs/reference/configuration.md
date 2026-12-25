@@ -300,7 +300,7 @@ A folder of files served by the proxy, versioned behind a `current` link.
 | `serve.index` | none | The index file. |
 | `serve.not_found` | none | The file answered for a path that does not exist. |
 | `serve.try_files` | none | Candidates tried in order, `{path}` being the request path. |
-| `serve.immutable` | none | Path globs that get a far-future `Cache-Control`. |
+| `serve.immutable` | the versioned directories of Next.js, Astro and SvelteKit | Path globs that get a far-future `Cache-Control` ([more](./proxy.md#files-static-and-files-services)). |
 
 ### Files
 

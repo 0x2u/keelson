@@ -280,7 +280,7 @@ func (c *containerActivator) activateSwitch(ctx context.Context, r *Run) (undo U
 	// From the switch until the end of the deployment the service is being replaced: it is not judged by the watcher.
 	e.BeginSwap(r.Ref)
 	swapping = true
-	if err := e.switchTraffic(bctx, c.stateOf(r, name, t.hostPort)); err != nil {
+	if err := e.switchTrafficFrom(bctx, c.stateOf(r, name, t.hostPort), old.HostPort); err != nil {
 		return fail(fmt.Errorf("switch traffic: %w", err))
 	}
 	r.Detail.Container, r.Detail.HostPort = name, t.hostPort
@@ -353,6 +353,7 @@ func (u *switchUndo) Commit(ctx context.Context) error {
 	defer e.EndSwap(r.Ref)
 	var err error
 	if u.hadOld && u.old.Container != u.name {
+		e.dropPrevious(ctx, r.Ref)
 		r.Log.Info("stopping previous container %s (%s)", u.old.Container, u.old.Version)
 		stop := int(r.Container().Run.Stop().Seconds())
 		if serr := e.eng.Stop(ctx, u.old.Container, stop); serr != nil && !docker.IsNotFound(serr) {

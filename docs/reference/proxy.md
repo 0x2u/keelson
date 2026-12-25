@@ -180,7 +180,11 @@ A `static` or `files` service is a directory of versions behind a `current` link
 | `index` | `index.html` | The file of a directory (`/blog` redirects to `/blog/`). |
 | `try_files` | `{path}`, `{path}.html`, `{path}/` | Tried in order for a request path, so `/about` serves `about.html`; anything else is a 404. |
 | `not_found` | none | A file of the directory served with status 404 for every miss, with the route's `headers`. |
-| `immutable` | none | Path globs answered with `Cache-Control: public, max-age=31536000, immutable`. Put hashed assets there, never HTML. |
+| `immutable` | `/_next/static/*`, `/_astro/*`, `/_app/immutable/*` | Path globs answered with `Cache-Control: public, max-age=31536000, immutable`. Put hashed assets there, never HTML. `[]` for none. |
+
+Every file is compressed (zstd or gzip) when its type gains from it. A file that is not immutable is answered with `Cache-Control: public, max-age=0, must-revalidate`: a browser, or a CDN that follows it, asks before it shows what it kept, so a deployment is seen at the next page, and what did not change costs an empty `304`, across deployments too. A `Cache-Control` in the route's `headers` replaces both.
+
+**Files of the versions before** (`static`). A tab open on an earlier version still asks for its scripts and styles. A file named after its content that the current version does not have (one under `/_next/static/`, `/_astro/`, `/_nuxt/` or `/_app/immutable/`, one whose name ends with a hash as in `app-DkL3x9aB.js`, one that `immutable` matches) is answered from the last three versions still on the server; raise `keep` if you deploy often. Any other file goes with its version.
 
 With a list in `to`, the first service that has the file answers, and the last one answers with its own not-found page when none has it. A stopped service answers `503` (`This service is stopped.`).
 
@@ -225,6 +229,10 @@ platform:
 **Traffic alerts.** `traffic.errors` is sent when a host answers at least `traffic_error_percent` (default 5) percent of its requests over 5 minutes with a 5xx, and has served at least `traffic_min_requests` (default 20) in that time; it is critical from 50 %. `traffic.recovered` follows once the share is under half the threshold. Both are in `notifications.thresholds` of the server file and need the access log. Requests for a host no route answers (scanners, stale names) never alert.
 
 **Static roots.** A `static` or `files` service is served from the agent's data directory, so Caddy must see that directory at the same path: with a container, mount it read-only. The image starts with a default configuration that serves a placeholder on port 80; the agent replaces it at startup.
+
+**Live connections.** Any change of a route, each switch of a deployment included, replaces Caddy's configuration as a whole. The WebSockets opened before go on for up to 24 hours, and the requests under way (a download, an event stream) for up to an hour.
+
+**A service that is not listening.** A request that finds nothing at the address of a service waits for it and is tried again for 10 seconds before it is answered `502`: a container that restarts, or one replaced in place, comes back within that time. Only what cannot have been handled is sent again: a request that found no connection, or a `GET`.
 
 ## Canary routing
 

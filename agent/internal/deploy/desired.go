@@ -8,6 +8,7 @@ import (
 
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/proxy"
+	"github.com/0x2u/keelson/agent/internal/steps"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -82,6 +83,7 @@ type desiredInput struct {
 	groups   []envGroup
 	states   map[model.Ref]store.ServiceState
 	canaries map[model.Ref]proxy.Canary
+	previous map[model.Ref]string
 	dataDir  string
 	// auth is the password protection of the routes that ask for one, by vhost (see Engine.routeAuth).
 	auth map[string]*proxy.Auth
@@ -173,6 +175,7 @@ func (in desiredInput) handler(g envGroup, to []string) (proxy.Handler, model.Re
 				if c, ok := in.canaries[inst.Ref]; ok {
 					up.Canary = &c
 				}
+				up.Previous = in.previous[inst.Ref]
 				return up, inst.Ref, true
 			case len(hostPortsOf(sp.Run)) > 0:
 				// Not deployed yet: the container the service ran as before it was managed (docker compose, on that very
@@ -183,7 +186,7 @@ func (in desiredInput) handler(g envGroup, to []string) (proxy.Handler, model.Re
 			return nil, inst.Ref, false
 		case *model.Static:
 			if _, ok := in.states[inst.Ref]; ok {
-				src := proxy.FileSource{Root: SiteRoot(in.dataDir, inst.Ref)}
+				src := proxy.FileSource{Root: SiteRoot(in.dataDir, inst.Ref), Older: steps.OlderLinks(sitesDir(in.dataDir, inst.Ref))}
 				if s := sp.Serve; s != nil {
 					src.Index, src.NotFound, src.TryFiles, src.Immutable = s.Index, s.NotFound, s.TryFiles, s.Immutable
 				}

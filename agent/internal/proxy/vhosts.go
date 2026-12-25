@@ -148,6 +148,9 @@ func pathMatcher(prefix string) []any {
 func handlers(p Platform, t Tuning, h Handler) []any {
 	switch h := h.(type) {
 	case Upstream:
+		if h.Previous != "" {
+			return withPrevious(p, t, h)
+		}
 		return t.chain(upstreamProxy(p, h))
 	case Proxy:
 		dial, secure, _ := proxyDial(h.URL) // checked
@@ -193,8 +196,14 @@ func redirectTarget(to string) string { return redirectReplacer.Replace(to) }
 // With several sources a request for a directory ("/docs/") is first offered to each source's index file. The file
 // matcher takes a directory that exists as a hit, so a source that has the directory but no index would answer 404
 // for one that has the index.
+//
+// What comes first is for every answer: the files are compressed, and a browser asks again before it shows one it has
+// kept, unless it is immutable.
 func filesHandler(f Files) map[string]any {
-	routes := []any{}
+	routes := []any{map[string]any{"handle": []any{
+		headerSet(map[string]string{"Cache-Control": RevalidateCacheControl}, false), compress(),
+	}}}
+	routes = append(routes, olderRoutes(f.Sources)...)
 	if len(f.Sources) > 1 {
 		for _, s := range f.Sources {
 			routes = append(routes, map[string]any{
@@ -217,10 +226,11 @@ func filesHandler(f Files) map[string]any {
 			"try_files":  tryFiles(s.tryFiles()),
 			"try_policy": "first_exist",
 		}
-		if len(s.Immutable) > 0 {
-			// Not terminal: the route that serves the file follows.
+		if globs := s.immutable(); len(globs) > 0 {
+			// Not terminal: the route that serves the file follows. Only the file itself is immutable: a site that answers an
+			// unknown path with its index would otherwise have browsers keep that page for a year under the path of a script.
 			routes = append(routes, map[string]any{
-				"match":  []any{map[string]any{"file": file, "path": s.Immutable}},
+				"match":  []any{map[string]any{"file": literalFile(s.Root), "path": globs}},
 				"handle": []any{responseHeaders(map[string]string{"Cache-Control": ImmutableCacheControl})},
 			})
 		}
@@ -250,12 +260,26 @@ func tryFiles(in []string) []any {
 	return out
 }
 
+// streamCloseDelay is how long a WebSocket (any upgraded connection) opened under a replaced configuration may go on.
+// Every change of any route replaces the whole configuration, and Caddy's default closes them all at once: the deployment
+// of one service would cut the live connections of every other. The connections to a container that goes away end with it.
+const streamCloseDelay = "24h"
+
+// While nothing listens at the address of a service, its requests wait for it, retryFor at most, instead of failing: a
+// container that restarts, or one replaced in place, comes back within seconds. Caddy sends again only what cannot have
+// been handled: a request that found no connection, or a GET.
+const (
+	retryFor   = "10s"
+	retryEvery = "250ms"
+)
+
 // reverseProxy sends the request to dial. Behind trusted proxies, X-Forwarded-For is set to the client address
 // Caddy worked out, whatever the request carried: an untrusted client cannot choose what the upstream sees.
 func reverseProxy(p Platform, dial string) map[string]any {
 	h := map[string]any{
-		"handler":   "reverse_proxy",
-		"upstreams": []any{map[string]any{"dial": dial}},
+		"handler":            "reverse_proxy",
+		"stream_close_delay": streamCloseDelay,
+		"upstreams":          []any{map[string]any{"dial": dial}},
 	}
 	if len(p.TrustedProxies) > 0 {
 		h["headers"] = map[string]any{"request": map[string]any{"set": map[string]any{"X-Forwarded-For": []any{"{http.vars.client_ip}"}}}}
@@ -271,12 +295,14 @@ const canaryCookie = "keelson_canary"
 // cookie. Both are Caddy's own selection policies.
 func upstreamProxy(p Platform, u Upstream) map[string]any {
 	h := reverseProxy(p, u.Address)
+	balancing := map[string]any{"try_duration": retryFor, "try_interval": retryEvery}
+	h["load_balancing"] = balancing
 	if u.Canary == nil {
 		return h
 	}
 	upstreams, weights := canaryPool(u.Address, u.Canary.Upstream, u.Canary.Percent)
 	h["upstreams"] = upstreams
-	h["load_balancing"] = map[string]any{"selection_policy": map[string]any{
+	balancing["selection_policy"] = map[string]any{
 		"policy": "cookie",
 		"name":   canaryCookie,
 		"secret": u.Canary.Key,
@@ -284,7 +310,7 @@ func upstreamProxy(p Platform, u Upstream) map[string]any {
 			"policy":  "weighted_round_robin",
 			"weights": weights,
 		},
-	}}
+	}
 	return h
 }
 

@@ -37,6 +37,8 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 - **A review of each project's setup.** Its *Configuration* tab lists what the file leaves out, with what to write: a database without backups or saved on its own disk, a volume nothing saves, a port open to everyone, a container that reaches the host, no health check, no memory limit, nobody told. Also `GET /v2/projects/{project}/review` and `keelson_review_project` ([how](docs/dashboard.md#the-review-of-a-project)).
 
 ### Changed
+- **Static sites are compressed and never shown stale.** Their files go out in zstd or gzip. Those that are not immutable now say `Cache-Control: public, max-age=0, must-revalidate`, so a browser shows a deployment at the next page instead of keeping the old one as long as it likes, and a file a deployment does not change is not downloaded again. The versioned directories of Next.js, Astro and SvelteKit are immutable without being declared. A `Cache-Control` in the route's `headers` still wins ([how](docs/reference/proxy.md#files-static-and-files-services)).
+- Requests to a container that restarts, or that is replaced in place on a fixed port, wait up to 10 seconds for it instead of failing at once with a `502`.
 - **A new look, flat and denser.** Projects and servers are tables, on their pages and on the Overview, which shows the figures of the last 24 hours and the recent activity without a fold. The sidebar follows where you are: inside a project, a server or the settings it shows that one's pages, all of them, with a switch to another. Greys for the frame, colour for what needs a look. The theme follows your system unless you choose light or dark; the accent colours and the backdrop of *Settings, Appearance* are gone.
 - *Add a connection* starts at Telegram where a bot fits, rather than at the first type of the alphabet.
 - Testing a `telegram`, `slack_webhook` or `smtp` connection sends a message.
@@ -44,6 +46,10 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 - Rolling back a service whose image tag was rebuilt goes back to the image that served, by digest.
 
 ### Fixed
+- **A deployment no longer cuts the WebSockets of every other site** of the server. Any change of a route closed them all; they now go on, and those of the deployed service last until its old container stops.
+- **A page open during a deployment no longer loses its scripts and styles.** The proxy answers for the versioned files of the version before: from the old container until it stops, and from the last versions on disk for a static site.
+- A single-page application no longer has browsers keep its index for a year under the path of a script that does not exist, when that path is declared immutable.
+- Downloads and event streams under way are cut an hour after a change of the routes, not five minutes.
 - **New databases were given nightly backups that could only fail.** *New service*, a project made from a repository and the examples wrote backups without a key, and a backup is only kept encrypted. If a database of yours has never been backed up, give its server a key.
 - A database the agent does not create (external, SQLite) no longer stays in *Needs attention* as never deployed.
 - A restore no longer counts as the database's last successful backup in the metrics.
