@@ -870,6 +870,10 @@
         "analysis": {
           "$ref": "#/$defs/Analysis"
         },
+        "balance": {
+          "description": "Balance is how the visitors are shared between the replicas: least_conn (default), round_robin or sticky.",
+          "type": "string"
+        },
         "canary": {
           "$ref": "#/$defs/Canary"
         },
@@ -1142,12 +1146,8 @@
               "type": "array"
             },
             "replicas": {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/reserved"
-                }
-              ],
-              "description": "Reserved (planned): several instances of one service."
+              "description": "Replicas is how many copies of the container run side by side on the server, the visitors shared between them (run.balance). Default 1.",
+              "type": "integer"
             },
             "report": {
               "allOf": [
@@ -1298,14 +1298,6 @@
             },
             "port": {
               "type": "integer"
-            },
-            "replicas": {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/reserved"
-                }
-              ],
-              "description": "Reserved (planned): several instances of one service."
             },
             "secrets": {
               "items": {
@@ -1468,14 +1460,6 @@
               },
               "type": "array"
             },
-            "replicas": {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/reserved"
-                }
-              ],
-              "description": "Reserved (planned): several instances of one service."
-            },
             "report": {
               "allOf": [
                 {
@@ -1625,14 +1609,6 @@
             },
             "realert_after": {
               "$ref": "#/$defs/duration"
-            },
-            "replicas": {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/reserved"
-                }
-              ],
-              "description": "Reserved (planned): several instances of one service."
             },
             "retry": {
               "$ref": "#/$defs/Retry"
@@ -1801,14 +1777,6 @@
                 "$ref": "#/$defs/PublishTarget"
               },
               "type": "array"
-            },
-            "replicas": {
-              "allOf": [
-                {
-                  "$ref": "#/$defs/reserved"
-                }
-              ],
-              "description": "Reserved (planned): several instances of one service."
             },
             "report": {
               "allOf": [

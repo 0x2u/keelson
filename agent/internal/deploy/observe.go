@@ -17,7 +17,7 @@ const (
 	StateLive = "live"
 	// StateDown: it should serve and does not (its container is gone, stopped, or restarting).
 	StateDown = "down"
-	// StateDegraded: it serves, but its health check says it is unhealthy.
+	// StateDegraded: it serves, but its health check says it is unhealthy, or some of its replicas do not.
 	StateDegraded = "degraded"
 	// StateStopped: the file stops it (enabled: false).
 	StateStopped = "stopped"
@@ -38,6 +38,8 @@ type ServiceStatus struct {
 	Reason string `json:"reason,omitempty"`
 	// Version is what serves, "" when nothing known does.
 	Version string `json:"version,omitempty"`
+	// Replicas are the containers of a service that has several, nil for one that has one.
+	Replicas []Replica `json:"replicas,omitempty"`
 	// Stale is true when the inputs of the service changed since its last successful deployment, whatever its state.
 	Stale bool `json:"stale"`
 	// Deploying says a deployment or another operation holds the service right now.
@@ -126,7 +128,7 @@ func (e *Engine) statusOf(ctx context.Context, in Instance) ServiceStatus {
 	if err != nil {
 		return unknown("what serves cannot be read: %v", err)
 	}
-	st.Version = sv.Version
+	st.Version, st.Replicas = sv.Version, sv.Replicas
 	switch {
 	case !sv.Present && st.LastDeployment == nil && notCreatedHere(in):
 		st.State = StateLive
@@ -140,6 +142,8 @@ func (e *Engine) statusOf(ctx context.Context, in Instance) ServiceStatus {
 		st.State, st.Reason = StateDown, fmt.Sprintf("it is not running (exit code %d)", sv.ExitCode)
 	case sv.Health == "unhealthy":
 		st.State, st.Reason = StateDegraded, "its health check fails"
+	case sv.Short() != "":
+		st.State, st.Reason = StateDegraded, sv.Short()
 	case st.Stale:
 		st.State, st.Reason = StateStale, "its secrets or connections changed since its last deployment"
 	default:
@@ -192,7 +196,7 @@ func (e *Engine) Observe(ctx context.Context) ([]notify.ServiceState, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", in.Ref, err)
 		}
-		s.Present, s.Running, s.Restarting, s.Health, s.ExitCode = sv.Present, sv.Running, sv.Restarting, sv.Health, sv.ExitCode
+		s.Present, s.Running, s.Restarting, s.Health, s.ExitCode, s.Short = sv.Present, sv.Running, sv.Restarting, sv.Health, sv.ExitCode, sv.Short()
 		out = append(out, s)
 	}
 	return out, nil

@@ -1466,6 +1466,8 @@ export interface LogLine {
   time: string;
   stream: LogStream;
   line: string;
+  /** Replica is the container that wrote it, for a service that runs several. */
+  replica?: string;
 }
 
 /** LogSearch is GET /v2/services/{ref}/logs/search: what matches in the log of the container that serves and in every past log kept of the service. */
@@ -1507,6 +1509,8 @@ export interface LogsQuery {
   since?: string;
   /** Stream keeps one stream; both when absent. */
   stream?: LogStream;
+  /** Replica keeps the lines of one container of a service that runs several; those of all of them when absent. */
+  replica?: string;
 }
 
 /** NotificationRecord is one notification the agent raised, with how its delivery ended: GET /v2/notifications/history, newest first. */
@@ -1886,6 +1890,30 @@ export interface Ref {
   env: string;
 }
 
+/** ReplicaState says whether a replica serves. */
+export type ReplicaState =
+  | 'serving'
+  /** ReplicaFailing: it runs, and its health check or its probe fails. */
+  | 'failing'
+  | 'restarting'
+  | 'stopped'
+  | 'gone';
+
+/** ReplicaView is one container of a service that runs several. */
+export interface ReplicaView {
+  container: string;
+  state: ReplicaState;
+  /** ExitCode is the last one of a replica that is stopped or restarting. */
+  exit_code?: number;
+}
+
+/** ReplicasView is how many containers a service runs, and how each one is. */
+export interface ReplicasView {
+  /** Wanted is how many its file asks for: the next deployment makes that many. Items are those of the last one. */
+  wanted: number;
+  items: ReplicaView[];
+}
+
 /** RestoreRequest is the body of POST /v2/services/{ref}/restore. */
 export interface RestoreRequest {
   /** Backup is the Key of the backup to restore. */
@@ -2095,6 +2123,9 @@ export interface RolloutPlan {
   order?: string;
   /** Port is where the container listens: "3000", or "host 3000/3001 (PORT)" on the host network. */
   port?: string;
+  /** Replicas is how many containers a version runs, Balance how the visitors are shared between them (least_conn, round_robin, sticky); both absent for one. */
+  replicas?: number;
+  balance?: string;
   /** Health is the probe in a few words: "GET /api/health", "TCP 5432", "the image's HEALTHCHECK", "none". */
   health?: string;
   /** Soak and Drain are a switch's: how long the new version is watched, how long the old one keeps running after. */
@@ -2114,6 +2145,8 @@ export interface RolloutSlot {
   version: string;
   /** HostPort is where it listens on the host; absent while it is not known or for a container that publishes no port. */
   host_port?: number;
+  /** Replicas is how many containers the version runs, Container being the first; absent for one. */
+  replicas?: number;
   state: RolloutSlotState;
   /** Since is when it reached its state. */
   since: string;
@@ -2525,6 +2558,8 @@ export interface ServiceView extends Ref {
   stale: StaleReason[];
   /** Triggers say what deploys the service; a service without any is deployed on demand only. */
   triggers: TriggerSummary;
+  /** Replicas are the containers of a service that runs several; absent for one that runs one. */
+  replicas?: ReplicasView;
   /** Gate is "manual" when a deployment waits for an approval. */
   gate?: string;
   /** Approvals is how many people must approve when there is a gate, NoSelfApproval that the one who asked cannot be one. */
@@ -2637,6 +2672,12 @@ export interface StatsSample {
   net_rx_bytes: number;
   net_tx_bytes: number;
   pids: number;
+}
+
+/** StatsStreamQuery is the query of GET /v2/services/{ref}/stats/stream. */
+export interface StatsStreamQuery {
+  /** Replica reads one container of a service that runs several; their sum when absent. */
+  replica?: string;
 }
 
 /** Step is one step of a deployment. */

@@ -35,7 +35,7 @@ export function LogHits({ groups, text, name, summary, level, base }: { groups: 
           <section key={g.rows[0].id}>
             <h3 className="sticky top-0 mb-1 border-b border-term-line bg-term px-1 pt-3 pb-1.5 font-sans text-xs text-term-faint">
               {!g.id ? (
-                "The container that serves"
+                g.rows[0].replica ? "The containers that serve" : "The container that serves"
               ) : (
                 <>
                   <Link href={`${pastLogHref(base, { id: g.id, text })}#log`} className="text-term-fg underline-offset-4 hover:underline">

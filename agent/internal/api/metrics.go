@@ -238,8 +238,12 @@ func (s *Server) serviceMetrics(ctx context.Context, e *exposition) error {
 		stopped := st.State == deploy.StateStopped
 		e.flag("keelson_service_enabled", "0 when the file stops the service (enabled: false), 1 otherwise.", !stopped, l...)
 		if !stopped { // a stopped service is not down: no series, so that an alert on keelson_service_up == 0 stays quiet
-			up := st.State == deploy.StateLive || st.State == deploy.StateStale
+			up := st.State == deploy.StateLive || st.State == deploy.StateStale || st.ServingReplicas() > 0
 			e.flag("keelson_service_up", "1 when the service serves and is healthy. Absent while the service is stopped (enabled: false).", up, l...)
+			if n := len(st.Replicas); n > 0 {
+				e.gauge("keelson_service_replicas", "The containers of a service that runs several replicas: all of them, and those that serve. Absent for a service with one.", float64(n), append(l, "kind", "total")...)
+				e.gauge("keelson_service_replicas", "The containers of a service that runs several replicas: all of them, and those that serve. Absent for a service with one.", float64(st.ServingReplicas()), append(l, "kind", "serving")...)
+			}
 		}
 		e.flag("keelson_service_stale", "1 when a secret or a connection the service uses changed since its last deployment.", st.Stale, l...)
 		e.flag("keelson_service_deploying", "1 while a deployment or an action holds the service.", st.Deploying, l...)

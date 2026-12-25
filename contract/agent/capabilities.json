@@ -140,12 +140,6 @@
     },
     {
       "family": "field",
-      "name": "service.replicas",
-      "state": "R",
-      "summary": "several instances of one service"
-    },
-    {
-      "family": "field",
       "name": "step.if",
       "state": "R",
       "summary": "run a step conditionally"
@@ -986,6 +980,7 @@
     "deployment.rollback_failed",
     "deployment.pending_approval",
     "service.down",
+    "service.degraded",
     "service.recovered",
     "job.failed",
     "job.recovered",

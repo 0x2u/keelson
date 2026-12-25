@@ -79,20 +79,21 @@ export function LiveLogs({ url, name }: { url: string; name: string }) {
         return;
       }
       if (event !== "log" || !isLogLine(data)) return;
-      const key = `${data.stream}|${data.line}`;
+      const key = `${data.replica ?? ""}|${data.stream}|${data.line}`;
       const ms = Date.parse(data.time);
       if (!Number.isNaN(ms)) {
         if (replaying.current && lastMs.current !== null) {
           if (ms < lastMs.current || (ms === lastMs.current && lastKeys.current.has(key))) return;
           replaying.current = false;
         }
-        if (ms !== lastMs.current) {
+        // Replicas write at the same time: a line may come after a newer one of another.
+        if (lastMs.current === null || ms > lastMs.current) {
           lastMs.current = ms;
           lastKeys.current = new Set();
         }
-        lastKeys.current.add(key);
+        if (ms === lastMs.current) lastKeys.current.add(key);
       }
-      pending.current.push({ id: nextId.current++, time: data.time, stderr: data.stream === "stderr", text: stripAnsi(data.line) });
+      pending.current.push({ id: nextId.current++, time: data.time, stderr: data.stream === "stderr", text: stripAnsi(data.line), ...(data.replica ? { replica: data.replica } : {}) });
       if (pending.current.length > MAX_LINES) {
         const excess = pending.current.length - MAX_LINES;
         pending.current.splice(0, excess);

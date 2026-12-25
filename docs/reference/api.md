@@ -112,8 +112,8 @@ A stream answers `text/event-stream`. Each frame is `event: <name>`, `data: <JSO
 
 | Stream | Events | Data |
 |---|---|---|
-| `GET /v2/services/{ref}/logs?tail=&since=&stream=` | `log`, then `end` or `error` | `{time, stream: "stdout"\|"stderr", line}`. `tail` defaults to 200 lines. |
-| `GET /v2/services/{ref}/stats/stream` | `stats`, then `end` or `error` | `{time, cpu_percent, mem_usage, mem_limit, mem_percent, net_rx_bytes, net_tx_bytes, pids}`, one a second. |
+| `GET /v2/services/{ref}/logs?tail=&since=&stream=&replica=` | `log`, then `end` or `error` | `{time, stream: "stdout"\|"stderr", line}`. `tail` defaults to 200 lines. For a service with replicas, the lines of all of them in the order they were written, each with its `replica`; `replica=` keeps one. |
+| `GET /v2/services/{ref}/stats/stream` | `stats`, then `end` or `error` | `{time, cpu_percent, mem_usage, mem_limit, mem_percent, net_rx_bytes, net_tx_bytes, pids}`, one a second. The sum of its replicas for a service that has several; `?replica=` reads one. |
 | `GET /v2/deployments/{id}/events?after=` | `event`, then `end` when the deployment is over, or `error` | `{seq, time, level, message, step}`. Replays from the first line (or after `after`), then follows. |
 | `GET /v2/events?after=&project=&service=&env=` | one per event below | `{seq, time, type, project, service, env, deployment_id, data}` |
 

@@ -21,7 +21,7 @@ func ValidName(s string) bool { return namePattern.MatchString(s) }
 // Events a notification may name.
 var knownEvents = []string{
 	"deployment.succeeded", "deployment.failed", "deployment.rolled_back", "deployment.rollback_failed", "deployment.pending_approval",
-	"service.down", "service.recovered", "job.failed", "job.recovered", "job.missed",
+	"service.down", "service.degraded", "service.recovered", "job.failed", "job.recovered", "job.missed",
 	"certificate.expiring", "certificate.renewed", "proxy.drifted", "engine.down", "engine.recovered",
 	"disk.high", "disk.recovered", "disk.filling", "memory.low", "agent.started", "dashboard.unreachable", "dashboard.recovered",
 	"traffic.errors", "traffic.recovered", "image.outdated", "image.vulnerable", "server.unreachable", "server.recovered",

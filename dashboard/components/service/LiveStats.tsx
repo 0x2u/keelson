@@ -128,7 +128,7 @@ export function LiveStats({ url, running, subject }: { url: string; running: boo
           }
           chart={<Sparkline values={net} tone="success" label="Network throughput, last minute" />}
         />
-        <Stat label="Processes" value={String(now.pids)} hint="PIDs in the container" />
+        <Stat label="Processes" value={String(now.pids)} hint="Running now" />
       </div>
     </div>
   );

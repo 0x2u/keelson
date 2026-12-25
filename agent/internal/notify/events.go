@@ -9,6 +9,7 @@ const (
 	EventDeploymentPendingApproval = "deployment.pending_approval"
 	EventServiceDown               = "service.down"
 	EventServiceRecovered          = "service.recovered"
+	EventServiceDegraded           = "service.degraded"
 	EventJobFailed                 = "job.failed"
 	EventJobRecovered              = "job.recovered"
 	EventJobMissed                 = "job.missed"

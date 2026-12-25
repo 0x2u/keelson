@@ -95,6 +95,10 @@ type Handler interface {
 type Upstream struct {
 	// Address is "host:port".
 	Address string
+	// More are the addresses of the other replicas of the service, which share its visitors with Address.
+	More []string
+	// Balance is how the visitors are shared between the replicas (model.BalanceLeastConn and the others).
+	Balance string
 	// Canary, when set, shares the visitors between Address (the version that has been serving) and a second one.
 	Canary *Canary
 	// Previous, when set, is "host:port" of the version that Address has just replaced and that still runs: it is asked
@@ -104,8 +108,9 @@ type Upstream struct {
 
 // Canary is the new version of a service while a canary deployment is under way.
 type Canary struct {
-	// Upstream is "host:port" of the new version.
+	// Upstream is "host:port" of the new version, More those of its other replicas.
 	Upstream string
+	More     []string
 	// Percent is the share of visitors, from 1 to 99, that the new version receives.
 	Percent int
 	// Key makes the cookie of this step unique: a visitor is given a version by the weights of the step it arrives in and
@@ -244,6 +249,11 @@ func (d Desired) check() error {
 	}
 	return nil
 }
+
+// addresses are the replicas, the first one first.
+func (h Upstream) addresses() []string { return append([]string{h.Address}, h.More...) }
+
+func (c Canary) addresses() []string { return append([]string{c.Upstream}, c.More...) }
 
 func (h Upstream) check() error {
 	if h.Address == "" {

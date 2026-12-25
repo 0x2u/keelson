@@ -219,6 +219,42 @@ routes:
 - **Rules.** `steps` are rising percentages from 1 to 99 (100 is the end of the rollout and needs no step). The first deployment of a service has nothing to share with and goes live at once. Two copies of the service run for `steps × hold`, plus the soak: size `hold` for the memory of the server.
 - **If the agent stops** mid-rollout, it comes back with the state that names the version that served and puts every visitor back on it; the new container, now an orphan, is removed.
 
+### Replicas
+
+`replicas: 3` runs three containers of the service on its server, and the proxy shares the visitors between them. A crash of one, or a slow request in one, no longer touches everybody, and a service that uses one core at most can use several.
+
+```yaml
+schema: 2
+project: shop
+environments: {production: {server: node-a}}
+routes: [{host: shop.example.com, to: web}]
+services:
+  web:
+    kind: container
+    image: ghcr.io/example/shop
+    replicas: 3
+    run:
+      port: 3000
+      balance: least_conn
+      health: {path: /healthz}
+```
+
+`run.balance` says who gets a visitor: `least_conn` (the replica with the fewest requests in progress, the default), `round_robin` (each in turn) or `sticky` (a visitor stays on the same replica, by a cookie named `keelson_replica`; for an application that keeps sessions in memory).
+
+A **deployment** treats a version as a whole. The first new container must pass the health gate, then the others start and must pass it too; only then does the traffic move, to all of them at once. If one of them fails, before the switch or during the soak, the previous version keeps or takes back the traffic with all its replicas. A [canary](#canary) shares its percentage between the new replicas. For the length of the deployment both versions run: the server needs the memory for twice the replicas.
+
+**When a replica dies or stops answering**, the proxy sends nobody to it any more: a request that could not connect is tried on another replica at once, and the agent looks at each replica every 10 seconds (the container, then the HTTP or TCP probe) and takes out one that is not running, or that failed twice in a row, until it answers again. Requests that were in progress in a container that dies are lost. The service is then `degraded`, not `down`: it raises [`service.degraded`](./notifications.md#events), and its availability counts no outage. If no replica passes its probe they all stay in, so that a health page broken everywhere does not close the service.
+
+**Restarting** the service restarts a quarter of its replicas at a time (one at least) while the others serve, and stops at the first that does not come back. A change of `replicas` is applied by the next deployment.
+
+What to know before raising the number:
+
+- Every replica mounts the same `run.volumes`. An application that expects to be alone with its files (SQLite, a lock file) must keep one replica.
+- Work the application starts by itself (an internal cron, a queue consumer) runs in each replica.
+- `run.resources` applies to each container, not to their sum. The usage shown and recorded is the sum.
+- Not with `run.publish`, the host network or `run.order: stop_first`, which need a port or a moment that several containers cannot share. A preview always runs one.
+- The replicas are on one server. Keelson does not spread a service over several.
+
 ### Stopping a service
 
 `enabled: false` stops a service without deleting it: its containers are stopped (at once when the file is applied, and again at every reconcile, so a container started by hand is stopped again within seconds), and nothing is removed. Its routes answer `503`. It is not an incident: no `service.down` is raised and it does not count as an outage. A deployment, a rollback or a build of it is refused. An action cannot start it while the file stops it: remove the key (or set `true`), then start it (`POST /v2/services/{ref}/actions` with `{"action": "start"}`; the dashboard does both).

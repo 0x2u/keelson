@@ -178,6 +178,10 @@ func (e *Engine) control(ctx context.Context, ref model.Ref, what string, act fu
 	grace := restartGrace
 	if c := in.Container(); c != nil {
 		grace += c.Run.Stop()
+		if n := c.Copies(); n > 1 && what == "restart" { // group after group, each fit to serve before the next
+			h := c.Run.HealthSpec()
+			grace += time.Duration((n+rollingShare(n)-1)/rollingShare(n)) * (c.Run.Stop() + h.Wait() + h.Stable())
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grace)
 	defer cancel()

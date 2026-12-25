@@ -18,7 +18,10 @@ type ServiceState struct {
 	Running    bool
 	Restarting bool
 	Health     string // "starting", "healthy", "unhealthy" or "" without a HEALTHCHECK
-	ExitCode   int
+	// Short says how many replicas serve when some do not and the service still does; the rest is then said of one that
+	// serves.
+	Short    string
+	ExitCode int
 	// Busy means a deployment is changing the service right now: its container is
 	// expected to stop, start and be unhealthy for a while.
 	Busy bool
@@ -32,7 +35,7 @@ type Source interface {
 	Observe(ctx context.Context) ([]ServiceState, error)
 }
 
-// Watcher turns changes in service state into service.down and service.recovered events.
+// Watcher turns changes in service state into service.down, service.degraded and service.recovered events.
 //
 // An alert needs several bad observations in a row, so a restart or a deploy
 // that takes a few seconds does not page anyone, and a service is announced once
@@ -86,6 +89,9 @@ type watched struct {
 	held     bool // a service.down is waiting for the cooldown to end
 	since    time.Time
 	lastDown time.Time // when service.down was last sent for the service
+	short    int       // observations in a row with fewer replicas than the service has
+	degraded bool      // service.degraded was sent, and the service has not had all its replicas since
+	lastFew  time.Time // when service.degraded was last sent for the service
 }
 
 // NewWatcher watches src every interval; threshold consecutive bad
@@ -135,7 +141,7 @@ func (w *Watcher) Check(ctx context.Context) error {
 		if a.Stopped {
 			// Down on purpose: nothing to alert, and an incident that was open ends here, as it would if the service came
 			// back. Whatever follows (the service started again) is judged afresh.
-			st.bad, st.alerted, st.held = 0, false, false
+			st.bad, st.alerted, st.held, st.short, st.degraded = 0, false, false, 0, false
 			if st.down {
 				st.down = false
 				w.persist(ctx, a.Ref, false)
@@ -146,13 +152,14 @@ func (w *Watcher) Check(ctx context.Context) error {
 			st.seen = true
 		}
 		if a.Busy {
-			st.bad = 0 // the swap window leaves no verdict, and its observations must not add up with later ones
+			st.bad, st.short = 0, 0 // the swap window leaves no verdict, and its observations must not add up with later ones
 		}
 		if !st.seen || a.Busy || (a.Present && a.Running && a.Health == "starting") {
 			continue // never deployed, being replaced, or still warming up: no verdict
 		}
 
 		if p := problem(a); p != "" {
+			st.short = 0
 			st.bad++
 			if st.bad >= w.threshold && !st.down {
 				st.down, st.recorded = true, true
@@ -183,13 +190,14 @@ func (w *Watcher) Check(ctx context.Context) error {
 			w.persist(ctx, a.Ref, false) // the first healthy verdict of a service starts its record
 		}
 		if st.alerted {
-			st.alerted = false
+			st.alerted, st.degraded = false, false
 			w.emit(Event{
 				Type: EventServiceRecovered, Severity: SeverityInfo, Ref: a.Ref,
 				Title:   a.Ref.String() + " is back",
 				Message: fmt.Sprintf("It was down for %s.", w.now().Sub(st.since).Round(time.Second)),
 			})
 		}
+		w.checkReplicas(a, st, cooldown)
 	}
 	// A service that left the configuration while down is no longer down: its incident ends with it.
 	for ref, st := range w.services {
@@ -199,6 +207,32 @@ func (w *Watcher) Check(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// checkReplicas says once that a service that serves lost some of its replicas, and once that it has them all again. It is
+// no outage: the availability record knows nothing of it.
+func (w *Watcher) checkReplicas(a ServiceState, st *watched, cooldown time.Duration) {
+	if a.Short == "" {
+		st.short = 0
+		if st.degraded {
+			st.degraded = false
+			w.emit(Event{
+				Type: EventServiceRecovered, Severity: SeverityInfo, Ref: a.Ref,
+				Title: a.Ref.String() + " has all its replicas again", Message: "Every replica serves.",
+			})
+		}
+		return
+	}
+	st.short++
+	now := w.now()
+	if st.short < w.threshold || st.degraded || (!st.lastFew.IsZero() && now.Sub(st.lastFew) < cooldown) {
+		return
+	}
+	st.degraded, st.lastFew = true, now
+	w.emit(Event{
+		Type: EventServiceDegraded, Severity: SeverityWarning, Ref: a.Ref,
+		Title: a.Ref.String() + " runs short of replicas", Message: a.Short + ". The others take its visitors.",
+	})
 }
 
 // persist tells the availability record about a transition. A record that cannot be written is logged, not retried: the

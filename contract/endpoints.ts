@@ -361,7 +361,7 @@ export const endpoints = {
     path: '/v2/services/{ref}/logs',
     auth: 'read',
     stream: true,
-    summary: 'The container\'s log: the tail, then the new lines.',
+    summary: 'The container\'s log, or that of all the replicas in the order they were written: the tail, then the new lines.',
   },
   'GET /v2/services/{ref}/logs/search': {
     method: 'GET',
@@ -396,7 +396,7 @@ export const endpoints = {
     path: '/v2/services/{ref}/stats/stream',
     auth: 'read',
     stream: true,
-    summary: 'Live resource readings of the service\'s container.',
+    summary: 'Live resource readings of the service\'s container, or of all its replicas together.',
   },
   'GET /v2/services/{ref}/availability': {
     method: 'GET',
@@ -817,7 +817,7 @@ export interface EndpointTypes {
   'GET /v2/services/{ref}/logs/past': { query: undefined; request: undefined; response: T.PastLogs };
   'GET /v2/services/{ref}/logs/past/{id}': { query: T.PastLogQuery; request: undefined; response: T.PastLogLines };
   'GET /v2/services/{ref}/stats': { query: T.StatsQuery; request: undefined; response: T.StatsHistory };
-  'GET /v2/services/{ref}/stats/stream': { query: undefined; request: undefined; response: T.StatsSample };
+  'GET /v2/services/{ref}/stats/stream': { query: T.StatsStreamQuery; request: undefined; response: T.StatsSample };
   'GET /v2/services/{ref}/availability': { query: T.AvailabilityQuery; request: undefined; response: T.Availability };
   'POST /v2/services/{ref}/actions': { query: undefined; request: T.ActionRequest; response: T.ServiceView };
   'GET /v2/deployments': { query: T.DeploymentsQuery; request: undefined; response: T.Page<T.DeploymentSummary> };

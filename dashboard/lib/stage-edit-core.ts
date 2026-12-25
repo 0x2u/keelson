@@ -1,5 +1,6 @@
 import type { Op, ServiceKind } from "@/contract/types";
 import { durationError } from "@/lib/duration-core";
+import { BALANCES, MAX_REPLICAS } from "@/lib/replicas-core";
 
 // The forms that edit a stage of a service's pipeline (what starts it, how it builds, how it rolls out, the steps around
 // them) instead of its YAML. A form starts from what the project's file says (the service as written, not the defaults:
@@ -456,12 +457,17 @@ export function buildOps(s: ServiceSource, form: BuildForm, before: BuildDraft, 
 
 // --- Roll out --------------------------------------------------------------------------------------------------------------
 
+export type Balance = (typeof BALANCES)[number]["value"];
+
 export interface RolloutDraft {
   strategy: "" | "switch" | "replace";
   order: "" | "start_first" | "stop_first";
   health: string;
   soak: string;
   drain: string;
+  /** How many containers a version runs (`replicas`), empty for one; how the visitors are shared (`run.balance`), "" for the default. */
+  replicas: string;
+  balance: "" | Balance;
   /** `run.vulnerabilities.block`: the severity from which an image is refused. */
   block: "" | "critical" | "high";
   steps: Partial<Record<StepList, StepDraft[]>>;
@@ -490,6 +496,8 @@ export function rolloutForm(s: ServiceSource): RolloutForm {
       health: text(health?.path),
       soak: text(run.soak),
       drain: text(run.drain),
+      replicas: text(s.raw.replicas),
+      balance: BALANCES.find((b) => b.value === run.balance)?.value ?? "",
       block: block === "critical" || block === "high" ? block : "",
       steps: Object.fromEntries(lists.map((l) => [l, stepDrafts(s, l)])),
     },
@@ -499,11 +507,16 @@ export function rolloutForm(s: ServiceSource): RolloutForm {
   };
 }
 
-export type RolloutErrors = Partial<Record<"health" | "soak" | "drain", string>>;
+export type RolloutErrors = Partial<Record<"health" | "soak" | "drain" | "replicas", string>>;
+
+/** The draft asks for more than one container. */
+export const severalReplicas = (d: RolloutDraft): boolean => Number(d.replicas) > 1;
 
 export function rolloutErrors(d: RolloutDraft): RolloutErrors {
   const out: RolloutErrors = {};
   if (d.health.trim() && !d.health.trim().startsWith("/")) out.health = "A path on the container, starting with /.";
+  if (d.replicas.trim() && !(/^\d+$/.test(d.replicas.trim()) && Number(d.replicas) >= 1 && Number(d.replicas) <= MAX_REPLICAS)) out.replicas = `From 1 to ${MAX_REPLICAS}.`;
+  else if (severalReplicas(d) && d.order === "stop_first") out.replicas = "Not with an order that stops the old one first: two versions run side by side.";
   for (const key of ["soak", "drain"] as const) {
     const e = durationError(d[key]);
     if (e) out[key] = e;
@@ -515,8 +528,9 @@ export function rolloutOps(s: ServiceSource, form: RolloutForm, before: RolloutD
   const ops: Op[] = [];
   if (form.container) {
     const run = isMap(s.raw.run) ? s.raw.run : undefined;
+    if (before.replicas !== after.replicas) ops.push(...keyOps(servicePath(s), s.raw, { replicas: severalReplicas(after) ? Number(after.replicas) : undefined }));
     const next: Record<string, unknown> = {};
-    for (const key of ["strategy", "order", "soak", "drain"] as const) if (before[key] !== after[key]) next[key] = orUndefined(after[key]);
+    for (const key of ["strategy", "order", "soak", "drain", "balance"] as const) if (before[key] !== after[key]) next[key] = orUndefined(after[key]);
     ops.push(...keyOps([...servicePath(s), "run"], run, next));
     if (form.healthEditable && before.health !== after.health) {
       const health = isMap(run?.health) ? run.health : undefined;

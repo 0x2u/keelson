@@ -138,7 +138,7 @@ Gaps today: no watching of the base images of a build; updating an agent is a co
 | Item | Detail |
 |---|---|
 | Databases | MySQL, MariaDB, Redis, MongoDB; multipart S3 upload; backups of `/etc/keelson`; database per preview; clone across servers |
-| Replicas and balancing | `replicas`, health-based balancing, zero-downtime on more than one container |
+| Replicas and balancing | *Shipped*: `replicas` on one server, balancing by health, deployments and restarts without a cut. Still to do: several servers, scaling with the load |
 | Sources | GitLab, Gitea, Forgejo, polled Git |
 | Runtimes | Kubernetes and Nomad drivers; Docker Compose import |
 | Builds | **Build on another machine (`build.on`), end to end: the dashboard asks the builder to build, the image moves to the serving server, the build runs where its database tunnel and secrets are (first, it blocks migrating projects that build against a database)**; BuildKit, build secrets, enforced build limits (cache pruning is *shipped*) |

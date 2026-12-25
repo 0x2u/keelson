@@ -1,4 +1,4 @@
-# EXPECTED: refused at load: replicas, runtime kubernetes, kind process are planned.
+# EXPECTED: refused at load: runtime kubernetes, kind process are planned.
 schema: 2
 project: big-thing
 environments: {production: {server: cluster-a}}

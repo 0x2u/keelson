@@ -51,6 +51,12 @@ func (r *Run) beginRollout(order string, old store.ServiceState, hadOld bool, na
 			Percent:       100, Checks: []apitypes.RolloutCheck{},
 		}
 	}
+	if n := r.Container().Copies(); n > 1 {
+		ro.New.Replicas = n
+	}
+	if hadOld && len(old.Others) > 0 {
+		ro.Previous.Replicas = len(old.Others) + 1
+	}
 	r.Detail.Rollout = ro
 	r.saveRollout()
 }

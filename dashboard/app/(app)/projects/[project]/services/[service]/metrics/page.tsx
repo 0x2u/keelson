@@ -3,12 +3,14 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { HeaderActions } from "@/components/service/header-actions";
 import { hasMetrics, serviceTabHref } from "@/components/service/nav";
+import { ReplicaPills } from "@/components/service/Replicas";
 import { servicePage } from "@/components/service/service-page";
 import { ServiceLive } from "@/components/service/ServiceLive";
 import { TrafficSkeleton, TrafficView } from "@/components/traffic/TrafficView";
 import { PageBody, Section } from "@/components/ui/page";
 import { refKey } from "@/lib/agent-core";
 import { loadServiceDeployments } from "@/lib/project-data";
+import { parseReplica } from "@/lib/replicas-core";
 import { serverTraffic } from "@/lib/server-data";
 import { requireSession } from "@/lib/session";
 import { parseTrafficRange } from "@/lib/traffic-core";
@@ -30,14 +32,15 @@ export default async function ServiceMetricsPage({ params, searchParams }: { par
     if (!hasMetrics(view)) notFound();
     const deployments = await loadServiceDeployments(serverId, ref);
     const server = Array.isArray(query.server) ? query.server[0] : query.server;
+    const replica = parseReplica(query.replica, view.replicas);
     const range = parseTrafficRange(query.traffic);
     return {
       actions: <HeaderActions ctx={ctx} deployments={deployments} />,
       children: (
         <PageBody>
           {view.kind === "container" && (
-            <Section title="Now">
-              <ServiceLive key={view.updated_at} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} show="stats" />
+            <Section title="Now" actions={<ReplicaPills replicas={view.replicas} selected={replica} base={serviceTabHref(ref, "metrics", server)} />}>
+              <ServiceLive key={`${view.updated_at} ${replica}`} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} replica={replica} show="stats" />
             </Section>
           )}
           {view.hosts.length > 0 && (

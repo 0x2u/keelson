@@ -222,11 +222,11 @@ const previewPlaceholder = "{pr}"
 // previewDrops are the keys of a service a generated environment does not inherit from the environment it copies. They
 // hold what could reach production: variables, secrets and uses (a connection or a database of production), volumes and
 // host ports (its data and its ports), the release steps and publications, and what only visitors need (soak, verify,
-// canary, analysis). The template patches them back in when a preview really needs one.
+// canary, analysis, replicas). The template patches them back in when a preview really needs one.
 var previewDrops = [][]string{
-	{"env"}, {"env_file"}, {"secrets"}, {"uses"}, {"self"},
+	{"env"}, {"env_file"}, {"secrets"}, {"uses"}, {"self"}, {"replicas"},
 	{"before_activate"}, {"after_activate"}, {"publish"},
-	{"run", "volumes"}, {"run", "publish"}, {"run", "soak"}, {"run", "verify"}, {"run", "canary"}, {"run", "analysis"},
+	{"run", "volumes"}, {"run", "publish"}, {"run", "soak"}, {"run", "verify"}, {"run", "canary"}, {"run", "analysis"}, {"run", "balance"},
 }
 
 // bareService is the service without what a generated environment does not inherit (previewDrops).

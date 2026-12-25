@@ -77,6 +77,9 @@ type Serving struct {
 	// Container and HostPort say where a container service listens; empty and zero for the other kinds.
 	Container string
 	HostPort  int
+	// Replicas are the containers of a service that has several, nil for one that has one. What is above is then said of
+	// the one that serves best: the service is down when none does.
+	Replicas []Replica
 }
 
 // Healthy is true when the version serves and nothing says it should not.
@@ -221,8 +224,9 @@ type Run struct {
 	a Activator
 	// produced names the images the steps of the deployment built, by step name.
 	produced map[string]string
-	// live is where the new container of a container service listens, once it is up: what the soak watches.
-	live target
+	// live is where the new containers of a container service listen (one, or one per replica), once they are up: what the
+	// soak watches.
+	live []target
 	// rolloutSaved is when the roll out (Detail.Rollout) was last written: its progress is written at most every
 	// rolloutEvery.
 	rolloutSaved time.Time

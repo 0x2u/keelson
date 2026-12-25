@@ -68,7 +68,7 @@ export function Field({
   const marker = required ? <span className="font-normal text-faint"> (required)</span> : optional ? <span className="font-normal text-faint"> (optional)</span> : null;
   const Wrapper = group ? "fieldset" : "div";
   return (
-    <Wrapper className={cn("grid min-w-0 gap-2", className)} aria-describedby={group ? describeField(id, Boolean(hint), error)["aria-describedby"] : undefined}>
+    <Wrapper className={cn("grid min-w-0 content-start gap-2", className)} aria-describedby={group ? describeField(id, Boolean(hint), error)["aria-describedby"] : undefined}>
       {group ? (
         <legend className="mb-2 flex w-full items-center justify-between gap-3 text-[13px] leading-none font-medium text-fg">
           <span>

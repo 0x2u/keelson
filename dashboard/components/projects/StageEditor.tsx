@@ -23,6 +23,7 @@ import {
   rolloutErrors,
   rolloutForm,
   rolloutOps,
+  severalReplicas,
   STEP_KINDS,
   stepErrors,
   IMAGE_POLICIES,
@@ -38,13 +39,14 @@ import {
   type StepList,
   type TriggerDraft,
 } from "@/lib/stage-edit-core";
+import { BALANCES } from "@/lib/replicas-core";
 
 export type EditableStage = "trigger" | "build" | "rollout";
 
 const TITLE: Record<EditableStage, string> = { trigger: "What starts a deployment", build: "Build", rollout: "Roll out" };
 const LIST_LABEL: Record<StepList, string> = { before_build: "Steps before the build", steps: "Steps that make the files", before_activate: "Steps before the new version serves", after_activate: "Steps after it serves" };
 /** The keys of a service each form writes: an environment that patches one of them may override what is set here. */
-const KEYS: Record<EditableStage, string[]> = { trigger: ["on", "gate", "approvals", "self_approval"], build: ["image", "build", "before_build", "steps"], rollout: ["run", "before_activate", "after_activate"] };
+const KEYS: Record<EditableStage, string[]> = { trigger: ["on", "gate", "approvals", "self_approval"], build: ["image", "build", "before_build", "steps"], rollout: ["replicas", "run", "before_activate", "after_activate"] };
 const DEFAULT = "default";
 const NEVER = "never";
 const DAY_LABEL: Record<(typeof WEEKDAYS)[number], string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
@@ -271,6 +273,25 @@ function RolloutFields({ source, onChange }: FieldsProps) {
             <TextField id={`${id}-health`} label="Health check" placeholder="/api/health" hint="A path the new version must answer before it serves. Empty: it only has to keep running." value={d.health} onChange={(e) => set({ ...d, health: e.target.value })} error={errors.health} mono />
           ) : (
             <p className="text-[13px] text-muted">The health check is not a path (TCP, a command): edit it in the file.</p>
+          )}
+          <TextField
+            id={`${id}-replicas`}
+            label="Replicas"
+            placeholder="1"
+            hint="How many containers run it on this server, with the visitors shared between them."
+            value={d.replicas}
+            onChange={(e) => set({ ...d, replicas: e.target.value })}
+            error={errors.replicas}
+            inputMode="numeric"
+          />
+          {severalReplicas(d) && (
+            <SelectField
+              id={`${id}-balance`}
+              label="A visitor goes to"
+              value={d.balance || DEFAULT}
+              onValueChange={(v) => set({ ...d, balance: v === DEFAULT ? "" : (v as RolloutDraft["balance"]) })}
+              options={[{ value: DEFAULT, label: "Default", hint: "the least busy one" }, ...BALANCES]}
+            />
           )}
           <SelectField
             id={`${id}-block`}

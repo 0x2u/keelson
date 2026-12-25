@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/0x2u/keelson/agent/internal/build"
@@ -227,21 +228,55 @@ func (c *containerActivator) Serving(ctx context.Context, in Instance) (Serving,
 	case !errors.Is(err, store.ErrNotFound):
 		return Serving{}, err
 	}
-	det, err := c.e.eng.Inspect(ctx, name)
-	if docker.IsNotFound(err) {
-		return Serving{Container: name}, nil
-	}
-	if err != nil {
-		return Serving{}, err
-	}
-	sv := Serving{
-		Version: det.Image, Present: true, Running: det.State.Running, Restarting: det.State.Restarting,
-		Health: det.State.Health, ExitCode: det.State.ExitCode, Container: name, HostPort: st.HostPort,
+	sv := Serving{Container: name}
+	if len(st.Others) == 0 {
+		det, err := c.e.eng.Inspect(ctx, name)
+		if docker.IsNotFound(err) {
+			return sv, nil
+		}
+		if err != nil {
+			return Serving{}, err
+		}
+		sv = servingIn(det, name, st.HostPort)
+	} else {
+		best := len(replicaRank)
+		for _, r := range st.Replicas() {
+			det, err := c.e.eng.Inspect(ctx, r.Container)
+			if err != nil && !docker.IsNotFound(err) {
+				return Serving{}, err
+			}
+			if err != nil {
+				det = nil
+			}
+			rep := c.e.replicaOf(r.Container, det)
+			reps := append(sv.Replicas, rep)
+			if rank := slices.Index(replicaRank, rep.State); det != nil && rank < best {
+				best, sv = rank, servingIn(det, r.Container, r.HostPort)
+				if rep.State == ReplicaFailing {
+					sv.Health = "unhealthy" // its image may have no health check: the probe of the file says so
+				}
+			}
+			sv.Replicas = reps
+		}
+		if !sv.Present {
+			return sv, nil
+		}
 	}
 	if st.Version != "" {
 		sv.Version = st.Version
 	}
 	return sv, nil
+}
+
+// replicaRank orders the replicas of a service from the one that serves best.
+var replicaRank = []ReplicaState{ReplicaServing, ReplicaFailing, ReplicaRestarting, ReplicaStopped, ReplicaGone}
+
+// servingIn is what a container says of the version it serves.
+func servingIn(det *docker.Detail, name string, port int) Serving {
+	return Serving{
+		Version: det.Image, Present: true, Running: det.State.Running, Restarting: det.State.Restarting,
+		Health: det.State.Health, ExitCode: det.State.ExitCode, Container: name, HostPort: port,
+	}
 }
 
 // Previous is the first candidate that can still be run: a version this server built is only usable while its image is

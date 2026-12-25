@@ -26,7 +26,7 @@ The schema keeps the names of what is planned, so a file written today does not 
 | Publish targets | everything but `local`: registries, npm, PyPI, crates, Maven, NuGet, RubyGems, Cloudflare Pages and Workers, S3, rsync, GitHub releases, git tags, Chrome, Edge and Firefox stores, Play Store, TestFlight, webhooks |
 | Steps | `if`, `needs`, `parallel`, `runs_on` |
 | Recipes | `matrix`, `cache`, `artifacts`, `tests`, `report`, `window` |
-| Services | `replicas`, `extends`, `needs` |
+| Services | `extends`, `needs` |
 | Routes | `dns`, `tcp`; `access.oidc` |
 | Other | `resources.gpu`, `server.targets`, `platform.events`, `project.owner`, a heartbeat health probe |
 
@@ -37,6 +37,7 @@ The schema keeps the names of what is planned, so a file written today does not 
 - **SMTP.** An `smtp` connection is a notification channel only with `to`. Mail is plain text, one refused recipient fails the whole delivery, and the only authentication is `PLAIN` or `LOGIN`.
 - **Remote builds (`build.on`) have rules.** They apply to **commits** only: a tag, a digest, a version, a rollback or a promotion goes to the server that runs the service. The builder must hold the same project file as the server that runs the service, and its build variables (scope `build:project/service@env`) in its own secret store; the dashboard needs a deploy secret for both servers. A server that runs a service refuses to build its commits itself when `build.on` names another server, and so does an agent called directly (`409`): without the dashboard's handoff, nothing is built. Pull-request previews of such a service are not handed off and are refused for the same reason. A builder keeps the newest `platform.build_limits.keep_images` images it built, and a build that is cancelled in the dashboard is stopped on the builder, but an image already moved stays on the serving server until pruned. See [Building on another machine](./build-on.md).
 - **Build ceilings are enforced on the builder only.** A build-only deployment (`build.on` naming this server) is checked against `platform.build_limits` before anything is downloaded and refused with the ceiling named. A build of a service that runs on the same server is not checked against them: its author owns the machine.
+- **Replicas.** `replicas` runs several containers of a service on **one** server. There is no way to spread a service over several servers, nor to change the number by itself with the load.
 - **Previews.** Every service of a pull request environment is deployed with the same version.
 
 ## What has been tested

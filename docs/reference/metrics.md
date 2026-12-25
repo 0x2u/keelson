@@ -40,7 +40,8 @@ Labels: `project`, `environment`, `service` and `kind` for a service; `project`,
 | `keelson_host_memory_bytes{kind}` | `total` and `available`. |
 | `keelson_host_disk_bytes{path,kind}` | `total` and `free` of the disk Docker keeps its data on (the root when that cannot be read). |
 | `keelson_host_disk_full_timestamp_seconds` | When the disk is full if it keeps filling as it did over the last week. Absent when it does not, or when that is more than 90 days away. |
-| `keelson_service_up` | 1 when the service serves and is healthy (live, or live but stale). Absent for a service the file stops (`enabled: false`): it is not down, so `keelson_service_up == 0` does not match it. |
+| `keelson_service_up` | 1 when the service serves and is healthy (live, or live but stale), also with some of its replicas missing. Absent for a service the file stops (`enabled: false`): it is not down, so `keelson_service_up == 0` does not match it. |
+| `keelson_service_replicas{kind}` | For a service that runs several [replicas](./deployments.md#replicas): how many there are (`total`) and how many serve (`serving`). Absent for a service with one container. |
 | `keelson_service_enabled` | 0 when the file stops the service (`enabled: false`), 1 otherwise. |
 | `keelson_service_stale` | 1 when a secret or a connection the service uses changed since its last deployment. |
 | `keelson_service_deploying` | 1 while a deployment or an action holds the service. |

@@ -161,12 +161,12 @@ var Endpoints = []Endpoint{
 	// ---- services
 	list[ServiceView, ServicesQuery]("/projects/{project}/services", "The services of a project, one per environment."),
 	get("/services/{ref}", "One service of an environment: computed state, what serves, what is stale, its last deployment.", of[ServiceView]()),
-	get("/services/{ref}/logs", "The container's log: the tail, then the new lines.", of[LogLine]()).query(of[LogsQuery]()).stream(),
+	get("/services/{ref}/logs", "The container's log, or that of all the replicas in the order they were written: the tail, then the new lines.", of[LogLine]()).query(of[LogsQuery]()).stream(),
 	get("/services/{ref}/logs/search", "Lines of the current log and of every past one, searched together, newest first.", of[LogSearch]()).query(of[LogSearchQuery]()),
 	get("/services/{ref}/logs/past", "The logs of the containers that deployments replaced, newest first.", of[PastLogs]()),
 	get("/services/{ref}/logs/past/{id}", "Lines of one past log, searched.", of[PastLogLines]()).query(of[PastLogQuery]()),
 	get("/services/{ref}/stats", "The recorded resource history of the service.", of[StatsHistory]()).query(of[StatsQuery]()),
-	get("/services/{ref}/stats/stream", "Live resource readings of the service's container.", of[StatsSample]()).stream(),
+	get("/services/{ref}/stats/stream", "Live resource readings of the service's container, or of all its replicas together.", of[StatsSample]()).query(of[StatsStreamQuery]()).stream(),
 	get("/services/{ref}/availability", "How much of a window the service was up, and its incidents.", of[store.Availability]()).query(of[AvailabilityQuery]()),
 	post("/services/{ref}/actions", "Start, stop or restart the running service.", of[ActionRequest](), of[ServiceView]()),
 

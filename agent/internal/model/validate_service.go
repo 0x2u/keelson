@@ -201,6 +201,33 @@ func (v *val) glob(g string, keys []any) {
 
 // ---- container ------------------------------------------------------------------------------------------------------
 
+// replicas checks several copies of a container on one server: each has its own port, and the new ones start before the
+// old ones stop.
+func (v *val) replicas(c *Container, run *Run, at func(...any) []any) {
+	switch run.Balance {
+	case "", BalanceLeastConn, BalanceRoundRobin, BalanceSticky:
+	default:
+		v.fail(CodeBadValue, at("run", "balance"), "balance must be least_conn, round_robin or sticky")
+	}
+	n := c.Copies()
+	if n < 1 || n > MaxReplicas {
+		v.fail(CodeBadValue, at("replicas"), "replicas must be between 1 and %d (`enabled: false` stops a service)", MaxReplicas)
+	}
+	if n <= 1 {
+		return
+	}
+	switch {
+	case c.Self:
+		v.fail(CodeConflict, at("replicas"), "the dashboard runs as one container: it keeps its data in a file of its own")
+	case run.Network == "host":
+		v.fail(CodeConflict, at("replicas"), "replicas would all listen on the same port of the host network: give the service a network of its own and its `run.port`")
+	case len(run.Publish) > 0:
+		v.fail(CodeConflict, at("replicas"), "publish maps fixed host ports, which several containers cannot share: remove publish and give `run.port`, which gets a port of its own in each")
+	case run.Order == OrderStopFirst:
+		v.fail(CodeConflict, at("replicas"), "stop_first never runs two containers of the service at once: remove `run.order`, or keep one replica")
+	}
+}
+
 func (v *val) container(c *Container, s *Service, sc *scope, keys []any) {
 	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
 	if c.Image == "" && c.Build == nil {
@@ -254,6 +281,7 @@ func (v *val) container(c *Container, s *Service, sc *scope, keys []any) {
 	if run.Order == "start_first" && (len(run.Publish) > 0 || len(run.Port.Host) > 0) {
 		v.fail(CodeConflict, at("run", "order"), "start_first runs two versions at once, which fixed host ports cannot allow: use stop_first, or `port` with strategy switch")
 	}
+	v.replicas(c, run, at)
 	if routed && !hasPort && len(run.Publish) == 0 {
 		v.fail(CodeRequired, at("run", "port"), "a route reaches this service: give its port in `run.port`")
 	}

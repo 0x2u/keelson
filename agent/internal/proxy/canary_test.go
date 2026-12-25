@@ -30,7 +30,7 @@ func TestACanaryKeepsABrowserOnItsVersionWithACookieKeyedByTheStep(t *testing.T)
 
 func TestTheWeightsOfACanaryAddUpToTheShareAndAreSpreadOverTheCycle(t *testing.T) {
 	for _, percent := range []int{1, 10, 20, 25, 33, 50, 60, 90, 99} {
-		ups, weights := canaryPool("stable", "new", percent)
+		ups, weights := canaryPool([]string{"stable"}, []string{"new"}, percent)
 		if len(ups) != len(weights) {
 			t.Fatalf("%d%%: %d upstreams, %d weights", percent, len(ups), len(weights))
 		}

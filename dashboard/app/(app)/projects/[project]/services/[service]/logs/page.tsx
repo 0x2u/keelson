@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { HeaderActions } from "@/components/service/header-actions";
 import { serviceTabHref } from "@/components/service/nav";
 import { LogSearch } from "@/components/service/LogSearch";
+import { ReplicaPills } from "@/components/service/Replicas";
 import { PastLogList, PastLogView } from "@/components/service/PastLogs";
 import { servicePage } from "@/components/service/service-page";
 import { ServiceLive } from "@/components/service/ServiceLive";
@@ -15,6 +16,7 @@ import { load } from "@/lib/data";
 import { logSearchProblem, logSearchQuery, parseLogSearch } from "@/lib/log-search-core";
 import { PAST_LINES, parsePastLog, pastLogsProblem } from "@/lib/past-logs-core";
 import { loadServiceDeployments } from "@/lib/project-data";
+import { parseReplica } from "@/lib/replicas-core";
 import { serverAgent } from "@/lib/server-data";
 import { requireSession } from "@/lib/session";
 
@@ -60,6 +62,7 @@ export default async function ServiceLogsPage({ params, searchParams }: { params
     ]);
     const base = serviceTabHref(ref, "logs", Array.isArray(query.server) ? query.server[0] : query.server);
     const [path, rest] = base.split("?");
+    const replica = parseReplica(query.replica, view.replicas);
     const hidden: [string, string][] = [...new URLSearchParams(rest)];
     return {
       actions: <HeaderActions ctx={ctx} deployments={deployments} />,
@@ -75,7 +78,10 @@ export default async function ServiceLogsPage({ params, searchParams }: { params
               <PastLogView result={open.data} selection={selection} base={base} path={path} hidden={hidden} />
             )
           ) : search ? null : (
-            <ServiceLive key={view.updated_at} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} show="logs" />
+            <>
+              <ReplicaPills replicas={view.replicas} selected={replica} base={base} />
+              <ServiceLive key={`${view.updated_at} ${replica}`} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} replica={replica} show="logs" />
+            </>
           )}
           <Section title="Past logs" description="Of the containers a deployment replaced, or removed because they failed." actions={open && <TextLink href={base} className="text-[13px]">Back to the live log</TextLink>}>
             {"problem" in list ? (

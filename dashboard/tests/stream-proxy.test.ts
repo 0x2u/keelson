@@ -58,9 +58,9 @@ describe("the stream the browser follows", () => {
   });
 
   it("passes on only the query parameters the stream allows", async () => {
-    const res = await proxyAgentStream(request("/x?tail=50&token=evil&since=1h"), "s1", "GET /v2/services/{ref}/logs", { params: { ref: "shop/web@production" } });
+    const res = await proxyAgentStream(request("/x?tail=50&token=evil&since=1h&replica=web-2"), "s1", "GET /v2/services/{ref}/logs", { params: { ref: "shop/web@production" } });
     await res.body?.cancel();
-    expect(fake.requests.at(-1)?.uri).toBe("/v2/services/shop%2Fweb%40production/logs?since=1h&tail=50");
+    expect(fake.requests.at(-1)?.uri).toBe("/v2/services/shop%2Fweb%40production/logs?replica=web-2&since=1h&tail=50");
   });
 
   it("gives an account held to some projects the streams of those, and answers for the rest as if it did not exist", async () => {

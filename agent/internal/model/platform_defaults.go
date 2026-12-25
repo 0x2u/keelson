@@ -270,7 +270,7 @@ func (s *Server) ImageUpdatesEvery() (time.Duration, bool) {
 // the success of every routine deployment.
 var defaultEvents = []string{
 	"deployment.failed", "deployment.rolled_back", "deployment.rollback_failed", "deployment.pending_approval",
-	"service.down", "service.recovered", "job.failed", "job.recovered",
+	"service.down", "service.degraded", "service.recovered", "job.failed", "job.recovered",
 	"certificate.expiring", "certificate.renewed", "proxy.drifted", "traffic.errors", "traffic.recovered",
 	"image.outdated", "image.vulnerable", "disk.filling", "server.unreachable", "server.recovered",
 }

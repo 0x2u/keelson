@@ -429,6 +429,9 @@ CREATE TABLE approval_votes (
   PRIMARY KEY (deployment_id, who)
 );
 INSERT INTO approval_votes SELECT deployment_id, decided_by, decided_at FROM approvals WHERE decision = 'approved' AND decided_at IS NOT NULL;
+`, `
+-- The other containers of a service that runs several replicas, as JSON: [{"container", "host_port"}].
+ALTER TABLE service_state ADD COLUMN others TEXT NOT NULL DEFAULT '';
 `}
 
 // Open opens (creating if needed) the database at path.

@@ -95,6 +95,7 @@ function rolloutFacts(r: RolloutPlan | undefined, plan: ServicePlan, kind: Servi
     const port = r.port ? ` on ${r.port}` : "";
     out.push(r.strategy === "switch" ? `Blue/green${port}` : `Replace${r.order === "stop_first" ? ", stop first" : ""}${port}`);
     out.push(r.health ? `Health ${r.health}` : "Health: the container runs");
+    if (r.replicas) out.push(`${r.replicas} replicas`);
     if (r.canary.length > 0) out.push(`Canary ${r.canary.join(" → ")} %`);
     if (r.soak && r.soak !== "0s") out.push(`Watched ${r.soak}`);
     if (r.verify.length > 0) out.push(`Checks ${r.verify.join(", ")}`);

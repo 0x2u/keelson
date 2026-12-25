@@ -270,6 +270,8 @@ services:
 | `image` | none | The repository, with an optional `:tag` (the tag deployed when none is asked for). A request chooses a tag or a digest, never the repository. |
 | `build` | none | Build the image from the project's source: see [Builds](./builds.md). |
 | `self` | `false` | Marks the dashboard itself: it replaces itself only once the new version is healthy. |
+| `replicas` | `1` | How many containers run it on its server, up to 20, with the visitors shared between them: see [Replicas](./deployments.md#replicas). |
+| `run.balance` | `least_conn` | With several replicas, which one gets a visitor: `least_conn`, `round_robin` or `sticky` (always the same one, by a cookie). |
 | `run.strategy` | `switch` when a route targets the service, else `replace` | `switch` is blue/green behind the proxy; `replace` stops the old version and starts the new one in its place. |
 | `run.order` | `start_first`, or `stop_first` with fixed host ports | For `replace`: `stop_first` never runs two instances. |
 | `run.port` | none | The container port the proxy forwards to (`port: 3000`), or `{container: 3000}`, or `{host: [3000, 3001], env: PORT}` for a service on the host network that alternates between two host ports and is told which one through `env` (default `PORT`). |

@@ -161,7 +161,6 @@ var registry = func() map[Family]map[string]Capability {
 
 	add(capEntries(FamField, Reserved,
 		[2]string{"service.needs", "order between services of one change"},
-		[2]string{"service.replicas", "several instances of one service"},
 		[2]string{"service.extends", "a template a service inherits from"},
 		[2]string{"pipeline.matrix", "run a pipeline over a matrix of values"},
 		[2]string{"pipeline.cache", "cache directories between runs"},

@@ -4,7 +4,6 @@ import (
 	"context"
 	"path/filepath"
 	"sort"
-	"strconv"
 
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/proxy"
@@ -171,7 +170,13 @@ func (in desiredInput) handler(g envGroup, to []string) (proxy.Handler, model.Re
 			st, deployed := in.states[inst.Ref]
 			switch {
 			case deployed && st.HostPort != 0:
-				up := proxy.Upstream{Address: "127.0.0.1:" + strconv.Itoa(st.HostPort)}
+				up := proxy.Upstream{Address: loopback(st.HostPort)}
+				for _, r := range st.Others {
+					up.More = append(up.More, loopback(r.HostPort))
+				}
+				if len(up.More) > 0 {
+					up.Balance = sp.Run.BalancePolicy()
+				}
 				if c, ok := in.canaries[inst.Ref]; ok {
 					up.Canary = &c
 				}
@@ -181,7 +186,7 @@ func (in desiredInput) handler(g envGroup, to []string) (proxy.Handler, model.Re
 				// Not deployed yet: the container the service ran as before it was managed (docker compose, on that very
 				// port) keeps serving through the proxy until the first deployment takes it over, with no gap at the moment
 				// the service is declared. While nothing listens there the answer is 502.
-				return proxy.Upstream{Address: "127.0.0.1:" + strconv.Itoa(sp.Run.Port.Host[0])}, inst.Ref, true
+				return proxy.Upstream{Address: loopback(sp.Run.Port.Host[0])}, inst.Ref, true
 			}
 			return nil, inst.Ref, false
 		case *model.Static:

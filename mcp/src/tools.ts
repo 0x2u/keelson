@@ -320,10 +320,11 @@ export const TOOLS: Tool[] = [
         tail: z.number().int().min(1).max(1000).default(200).describe("How many lines from the end, 1 to 1000 (default 200)."),
         stream: z.enum(["stdout", "stderr"]).optional().describe("One stream only; both when absent."),
         since: timestamp.optional().describe("Only the lines written at or after this time."),
+        replica: z.string().min(1).max(200).optional().describe("One container only of a service that runs several (its name, from `replicas` of keelson_get_service); all of them when absent, each line then says which."),
       })
       .strict(),
     run: async (a, client) => {
-      const body = await client.get(servicePath(a, "/logs"), { tail: a.tail, stream: a.stream, since: a.since });
+      const body = await client.get(servicePath(a, "/logs"), { tail: a.tail, stream: a.stream, since: a.since, replica: a.replica });
       const { lines, truncated } = isRecord(body) ? body : {};
       if (!Array.isArray(lines)) throw unexpected("no log lines");
       const text = lines.map((l) => sanitize(String(l))).join("\n");
@@ -354,7 +355,7 @@ export const TOOLS: Tool[] = [
       const text = body.lines
         .filter(isRecord)
         .reverse()
-        .map((l) => sanitize(`${l.time} ${l.log ? `[past log ${l.log}] ` : ""}${l.level ? `${l.level} ` : ""}${l.line}`))
+        .map((l) => sanitize(`${l.time} ${l.log ? `[past log ${l.log}] ` : ""}${l.replica ? `[${l.replica}] ` : ""}${l.level ? `${l.level} ` : ""}${l.line}`))
         .join("\n");
       return shape({ service: `${a.project}/${a.service}@${a.env}`, line_count: body.lines.length, logs_read: body.logs, logs_kept: body.of, more: body.more === true, logs: text }, { maxString: 60_000 });
     },

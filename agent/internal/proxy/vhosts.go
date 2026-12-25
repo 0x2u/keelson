@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // sortedVhosts returns the vhosts in the order their routes are tried. Caddy takes the first route that matches, so a
@@ -290,17 +292,36 @@ func reverseProxy(p Platform, dial string) map[string]any {
 // canaryCookie names the cookie that keeps a browser on the version it was given.
 const canaryCookie = "keelson_canary"
 
-// upstreamProxy is the reverse proxy of a service: one upstream, or, during a canary, both versions. The visitors who
-// carry the cookie stay where it points; a visitor without one is given a version by the weights, and Caddy sets the
-// cookie. Both are Caddy's own selection policies.
+// replicaCookie names the cookie that keeps a browser on the replica it was given (run.balance: sticky).
+const replicaCookie = "keelson_replica"
+
+// A replica that refuses a connection or breaks it is left out for restAfterFailure, and its requests go to the others:
+// the agent, which looks at every replica, only does so every few seconds. It is less than retryFor, so that a request
+// that finds every replica resting still waits for one.
+const restAfterFailure = "3s"
+
+// upstreamProxy is the reverse proxy of a service: its replicas, or, during a canary, those of both versions. The visitors
+// who carry the cookie stay where it points; a visitor without one is given a version by the weights, and Caddy sets the
+// cookie. All are Caddy's own selection policies.
 func upstreamProxy(p Platform, u Upstream) map[string]any {
 	h := reverseProxy(p, u.Address)
 	balancing := map[string]any{"try_duration": retryFor, "try_interval": retryEvery}
 	h["load_balancing"] = balancing
+	if len(u.More) > 0 || u.Canary != nil && len(u.Canary.More) > 0 {
+		h["health_checks"] = map[string]any{"passive": map[string]any{"fail_duration": restAfterFailure, "max_fails": 1}}
+	}
 	if u.Canary == nil {
+		if len(u.More) > 0 {
+			upstreams := []any{}
+			for _, a := range u.addresses() {
+				upstreams = append(upstreams, map[string]any{"dial": a})
+			}
+			h["upstreams"] = upstreams
+			balancing["selection_policy"] = balancePolicy(u.Balance)
+		}
 		return h
 	}
-	upstreams, weights := canaryPool(u.Address, u.Canary.Upstream, u.Canary.Percent)
+	upstreams, weights := canaryPool(u.addresses(), u.Canary.addresses(), u.Canary.Percent)
 	h["upstreams"] = upstreams
 	balancing["selection_policy"] = map[string]any{
 		"policy": "cookie",
@@ -314,6 +335,18 @@ func upstreamProxy(p Platform, u Upstream) map[string]any {
 	return h
 }
 
+// balancePolicy is how Caddy picks a replica.
+func balancePolicy(balance string) map[string]any {
+	least := map[string]any{"policy": "least_conn"}
+	switch balance {
+	case model.BalanceRoundRobin:
+		return map[string]any{"policy": "round_robin"}
+	case model.BalanceSticky:
+		return map[string]any{"policy": "cookie", "name": replicaCookie, "fallback": least}
+	}
+	return least
+}
+
 // canaryPool lists the upstreams, and their weights, that share the visitors between the serving version and the new
 // one. Caddy's weighted round robin walks a cycle of 100 draws in the order of the list: with [stable 90, canary 10] the
 // first 90 visitors of every cycle go to the stable version and the next 10 to the new one, so a site with fifty visitors
@@ -321,13 +354,17 @@ func upstreamProxy(p Platform, u Upstream) map[string]any {
 // that brings the running share over a whole number of percent (10%: nine stable, one new, ten times; 33%: a new one
 // every third draw or so), then runs of the same version are listed once with their length as weight. A version listed
 // several times is one upstream to Caddy: the cookie of a visitor points at its address, whichever entry it was drawn from.
-func canaryPool(stable, canary string, percent int) (upstreams, weights []any) {
+// The draws of a version go to its replicas in turn, over as many cycles as it takes for each to have had the same number.
+func canaryPool(stable, canary []string, percent int) (upstreams, weights []any) {
 	last := ""
-	for i := range 100 {
-		dial := stable
+	drawn := [2]int{}
+	for i := range 100 * cycles(100-percent, len(stable), percent, len(canary)) {
+		from, k := stable, 0
 		if (i+1)*percent/100 > i*percent/100 {
-			dial = canary
+			from, k = canary, 1
 		}
+		dial := from[drawn[k]%len(from)]
+		drawn[k]++
 		if dial == last {
 			weights[len(weights)-1] = weights[len(weights)-1].(int) + 1
 			continue
@@ -337,6 +374,18 @@ func canaryPool(stable, canary string, percent int) (upstreams, weights []any) {
 		last = dial
 	}
 	return upstreams, weights
+}
+
+// cycles is how many cycles of 100 draws share the draws of both versions evenly between their replicas, up to a bound:
+// beyond it the last replicas get one draw less than the others.
+func cycles(stable, stables, canary, canaries int) int {
+	const most = 5
+	for n := 1; n < most; n++ {
+		if stable*n%stables == 0 && canary*n%canaries == 0 {
+			return n
+		}
+	}
+	return most
 }
 
 // errorRoutes are what answers an error (a file that is not there, an upstream that does not answer) before Caddy's own plain

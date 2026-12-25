@@ -560,7 +560,7 @@ export class FakeAgent {
       return;
     }
     // A service's log: the lines the test put in state.logs, then the end.
-    if (key === "GET /v2/services/{ref}/logs") for (const l of this.state.logs) res.write(`event: log\ndata: ${JSON.stringify(l)}\n\n`);
+    if (key === "GET /v2/services/{ref}/logs") for (const l of this.state.logs.filter((x) => !url.searchParams.get("replica") || x.replica === url.searchParams.get("replica"))) res.write(`event: log\ndata: ${JSON.stringify(l)}\n\n`);
     // Any other stream (stats): the end.
     res.write(`event: end\ndata: {}\n\n`);
     res.end();

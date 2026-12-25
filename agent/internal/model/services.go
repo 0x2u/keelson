@@ -49,9 +49,8 @@ type Common struct {
 
 	Concurrency *Concurrency `yaml:"concurrency"`
 
-	Needs    *yaml.Node `yaml:"needs" reserved:"service.needs"`
-	Replicas *yaml.Node `yaml:"replicas" reserved:"service.replicas"`
-	Extends  *yaml.Node `yaml:"extends" reserved:"service.extends"`
+	Needs   *yaml.Node `yaml:"needs" reserved:"service.needs"`
+	Extends *yaml.Node `yaml:"extends" reserved:"service.extends"`
 }
 
 func (c *Common) common() *Common { return c }
@@ -100,6 +99,9 @@ type Container struct {
 	Image string `yaml:"image"`
 	Build *Build `yaml:"build"`
 	Run   *Run   `yaml:"run"`
+	// Replicas is how many copies of the container run side by side on the server, the visitors shared between them
+	// (run.balance). Default 1.
+	Replicas *int `yaml:"replicas"`
 	// Self marks the dashboard itself: it replaces itself only once the new version is healthy.
 	Self   bool        `yaml:"self"`
 	Docker *DockerOpts `yaml:"docker"`
@@ -123,8 +125,10 @@ type Run struct {
 	Drain       *Duration `yaml:"drain"`
 	Soak        *Duration `yaml:"soak"`
 	Canary      *Canary   `yaml:"canary"`
-	Verify      []Verify  `yaml:"verify"`
-	Analysis    *Analysis `yaml:"analysis"`
+	// Balance is how the visitors are shared between the replicas: least_conn (default), round_robin or sticky.
+	Balance  string    `yaml:"balance"`
+	Verify   []Verify  `yaml:"verify"`
+	Analysis *Analysis `yaml:"analysis"`
 	// Vulnerabilities refuses an image with known vulnerabilities, before anything of a deployment starts.
 	Vulnerabilities *Vulnerabilities    `yaml:"vulnerabilities"`
 	Log             *LogOpts            `yaml:"log"`

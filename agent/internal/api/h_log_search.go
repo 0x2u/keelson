@@ -81,11 +81,9 @@ func (s *Server) searchLogs(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	out := apitypes.LogSearch{Lines: []apitypes.LogHit{}, Of: len(past)}
-	add := func(lines []docker.LogLine, matched int, log string) {
-		out.Logs++
+	add := func(lines []line, matched int, log string) {
 		for _, l := range slices.Backward(lines) {
-			out.Lines = append(out.Lines, apitypes.LogHit{LogLine: apitypes.LogLine{Time: l.Time.UTC(), Stream: apitypes.LogStream(l.Stream), Line: l.Line},
-				Level: apitypes.LogLevel(pastlogs.LevelOf(l.Line).String()), Log: log})
+			out.Lines = append(out.Lines, apitypes.LogHit{LogLine: l.view(), Level: apitypes.LogLevel(pastlogs.LevelOf(l.Line).String()), Log: log})
 			q.MaxBytes -= len(l.Line)
 		}
 		q.Limit -= len(lines)
@@ -93,29 +91,34 @@ func (s *Server) searchLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.d.Docker != nil {
-		id, err := s.containerOf(ctx, ref)
+		list, err := s.containersOf(ctx, ref)
 		switch {
 		case errors.Is(err, errNoContainer):
 		case err != nil:
 			s.fail(w, r, err)
 			return
 		default:
-			out.Of++
+			out.Of += len(list)
 			opt := docker.LogOptions{Tail: strconv.Itoa(searchTail)}
 			if !q.Since.IsZero() {
 				opt.Since = strconv.FormatInt(q.Since.Unix(), 10)
 			}
-			kept := pastlogs.NewNewest(q)
-			err := s.d.Docker.Logs(ctx, id, opt, func(l docker.LogLine) error {
-				kept.Add(l)
-				return nil
+			found := make([]*pastlogs.Newest, len(list))
+			err := together(list, func(i int, c running) error {
+				found[i] = pastlogs.NewNewest(q)
+				return s.d.Docker.Logs(ctx, c.id, opt, func(l docker.LogLine) error {
+					found[i].Add(l)
+					return nil
+				})
 			})
 			if err != nil && ctx.Err() == nil {
 				s.fail(w, r, err)
 				return
 			}
 			if ctx.Err() == nil { // cut short, what was read are its oldest lines, not its newest
-				add(kept.Lines(), kept.Matched, "")
+				out.Logs += len(list)
+				lines, matched := newestOf(list, found, q)
+				add(lines, matched, "")
 			}
 		}
 	}
@@ -136,7 +139,12 @@ func (s *Server) searchLogs(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		case err == nil:
-			add(lines, matched, l.ID)
+			out.Logs++
+			hits := make([]line, len(lines))
+			for i, x := range lines {
+				hits[i] = line{LogLine: x}
+			}
+			add(hits, matched, l.ID)
 		}
 	}
 	if r.Context().Err() != nil {
@@ -144,4 +152,26 @@ func (s *Server) searchLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	out.More = out.More || out.Logs < out.Of
 	writeJSON(w, r, http.StatusOK, out)
+}
+
+// newestOf merges what a search found in the logs of the containers of a service: the newest lines of them all, oldest
+// first, within the bounds of the query, and how many match in all.
+func newestOf(list []running, found []*pastlogs.Newest, q pastlogs.Query) ([]line, int) {
+	var lines []line
+	matched := 0
+	for i, n := range found {
+		matched += n.Matched
+		for _, l := range n.Lines() {
+			lines = append(lines, line{l, list[i].replica})
+		}
+	}
+	slices.SortStableFunc(lines, func(a, b line) int { return a.Time.Compare(b.Time) })
+	lines = lines[max(0, len(lines)-q.Limit):]
+	size := 0
+	for i, l := range slices.Backward(lines) {
+		if size += len(l.Line); size > q.MaxBytes && i < len(lines)-1 {
+			return lines[i+1:], matched
+		}
+	}
+	return lines, matched
 }

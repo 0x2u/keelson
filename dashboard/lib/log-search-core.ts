@@ -56,6 +56,8 @@ export interface HitRow {
   stderr: boolean;
   level?: LogLevel;
   text: string;
+  /** The container that wrote it, for a service that runs several. */
+  replica?: string;
 }
 
 /** Lines of one log that follow one another in the answer; `log` is absent for the container that serves. */
@@ -73,7 +75,7 @@ export function hitGroups(lines: readonly LogHit[], logs: readonly PastLog[]): H
     const of = l.log ?? "";
     let group = groups.at(-1);
     if (group?.id !== of) groups.push((group = { id: of, log: byId.get(of), rows: [] }));
-    group.rows.push({ id, time: l.time.startsWith("0001-") ? "" : l.time, stderr: l.stream === "stderr", ...(l.level ? { level: l.level } : {}), text: stripAnsi(l.line) });
+    group.rows.push({ id, time: l.time.startsWith("0001-") ? "" : l.time, stderr: l.stream === "stderr", ...(l.level ? { level: l.level } : {}), text: stripAnsi(l.line), ...(l.replica ? { replica: l.replica } : {}) });
   });
   return groups;
 }

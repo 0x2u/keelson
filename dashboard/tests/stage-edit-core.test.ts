@@ -6,6 +6,7 @@ import {
   describeOps,
   joinWords,
   newStep,
+  rolloutErrors,
   rolloutForm,
   rolloutOps,
   serviceSource,
@@ -188,6 +189,24 @@ describe("the roll out form", () => {
     expect(rollout({}, "critical")).toEqual([{ op: "set", path: [...path, "block"], value: "critical" }]);
     expect(rollout({ vulnerabilities: { block: "critical", on_error: "allow" } }, "")).toEqual([{ op: "delete", path }]);
     expect(rollout({ vulnerabilities: { block: "high", ignore: [{ id: "CVE-1", reason: "x" }] } }, "")).toEqual([{ op: "delete", path: [...path, "block"] }]);
+  });
+
+  it("sets how many containers run it, on the service, and how the visitors are shared", () => {
+    const at = (raw: Record<string, unknown>) => serviceSource({ services: { web: { kind: "container", ...raw } } }, "web", "production", "container", true)!;
+    const plain = at({ run: { port: 3000 } });
+    const form = rolloutForm(plain);
+    expect(form.draft).toMatchObject({ replicas: "", balance: "" });
+    expect(rolloutOps(plain, form, form.draft, { ...form.draft, replicas: "3", balance: "sticky" })).toEqual([
+      { op: "set", path: ["services", "web", "replicas"], value: 3 },
+      { op: "set", path: ["services", "web", "run", "balance"], value: "sticky" },
+    ]);
+    const three = at({ replicas: 3, run: { balance: "sticky" } });
+    const draft = rolloutForm(three).draft;
+    expect(draft).toMatchObject({ replicas: "3", balance: "sticky" });
+    for (const one of ["", "1"]) expect(rolloutOps(three, rolloutForm(three), draft, { ...draft, replicas: one })).toEqual([{ op: "delete", path: ["services", "web", "replicas"] }]);
+    expect(rolloutErrors(draft)).toEqual({});
+    for (const bad of ["0", "21", "2.5", "two", "-1"]) expect(rolloutErrors({ ...draft, replicas: bad }), bad).toHaveProperty("replicas");
+    expect(rolloutErrors({ ...draft, order: "stop_first" })).toHaveProperty("replicas");
   });
 
   it("says what a step lacks before it is sent", () => {

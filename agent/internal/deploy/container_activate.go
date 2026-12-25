@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -40,10 +41,14 @@ func (c *containerActivator) Activate(ctx context.Context, r *Run) (Undo, error)
 	return c.activateReplace(ctx, r)
 }
 
-// stateOf is the state to record for the container that now serves.
-func (c *containerActivator) stateOf(r *Run, name string, port int) store.ServiceState {
+// stateOf is the state to record for the containers that now serve.
+func (c *containerActivator) stateOf(r *Run, live []target) store.ServiceState {
 	raw, _ := json.Marshal(stateDetail{Digest: r.Detail.Digest, Strategy: r.Detail.Strategy, Built: r.Detail.Built, Follows: r.Detail.Follows})
-	return store.ServiceState{Ref: r.Ref, Kind: "container", Version: r.Version, Container: name, HostPort: port, Detail: raw}
+	st := store.ServiceState{Ref: r.Ref, Kind: "container", Version: r.Version, Container: live[0].name, HostPort: live[0].hostPort, Detail: raw}
+	for _, t := range live[1:] {
+		st.Others = append(st.Others, store.Replica{Container: t.name, HostPort: t.hostPort})
+	}
+	return st
 }
 
 // removeContainer stops and removes a container of the service, saying what it cannot do, and reports whether it is gone.
@@ -59,16 +64,33 @@ func (c *containerActivator) removeContainer(ctx context.Context, ref model.Ref,
 	return true
 }
 
+// errStays says a container could not be removed; removeContainer has said why.
+var errStays = errors.New("the container stays")
+
+// removeContainers is removeContainer for every replica of a version, together: their stop may take the whole
+// stop_timeout. It reports whether all are gone.
+func (c *containerActivator) removeContainers(ctx context.Context, ref model.Ref, log Log, names []string, stop int) bool {
+	errs := each(names, func(name string) error {
+		if !c.removeContainer(ctx, ref, log, name, stop) {
+			return errStays
+		}
+		return nil
+	})
+	return errors.Join(errs...) == nil
+}
+
 // startNew creates and starts the container of the new version, waits for it to be stable, then runs the health probe of
-// the file against it. It returns where it listens. The roll out shows each check as it goes; a failure is recorded by
-// the caller, which knows what it does next.
-func (c *containerActivator) startNew(ctx context.Context, r *Run, spec docker.ContainerSpec, hostPort int) (target, error) {
+// the file against it; then, of a service with replicas, it starts the others (specs after the first) the same way: the
+// first one proves the version. It returns where each listens. The roll out shows each check as it goes; a failure is
+// recorded by the caller, which knows what it does next.
+func (c *containerActivator) startNew(ctx context.Context, r *Run, specs []docker.ContainerSpec, hostPort int) ([]target, error) {
 	e := c.e
+	spec := specs[0]
 	if _, err := e.eng.Create(ctx, spec); err != nil {
-		return target{}, fmt.Errorf("create container: %w", err)
+		return nil, fmt.Errorf("create container: %w", err)
 	}
 	if err := e.eng.Start(ctx, spec.Name); err != nil {
-		return target{}, fmt.Errorf("start container: %w", err)
+		return nil, fmt.Errorf("start container: %w", err)
 	}
 	h := r.Container().Run.HealthSpec()
 	ro := r.Detail.Rollout
@@ -78,6 +100,9 @@ func (c *containerActivator) startNew(ctx context.Context, r *Run, spec docker.C
 	}
 	if p := h.Probe(); p.Kind == model.ProbeHTTP || p.Kind == model.ProbeTCP || p.Kind == model.ProbeExec {
 		health.Checks = append(health.Checks, apitypes.RolloutCheck{Name: string(p.Kind) + " probe", Status: apitypes.RolloutPending})
+	}
+	if n := len(specs) - 1; n > 0 {
+		health.Checks = append(health.Checks, apitypes.RolloutCheck{Name: "the other replicas", Status: apitypes.RolloutPending})
 	}
 	ro.Health = health
 	r.slotTo(&ro.New, apitypes.SlotStarting)
@@ -89,13 +114,21 @@ func (c *containerActivator) startNew(ctx context.Context, r *Run, spec docker.C
 		r.rolloutProgress()
 	})
 	var t target
+	var others []target
 	if err == nil {
 		health.Checks[0].Status = apitypes.RolloutPassed
 		t, err = e.targetOf(ctx, spec.Name, r.Container().Run, hostPort)
 	}
 	if err == nil {
 		ro.New.HostPort = t.hostPort
-		err = e.probe(ctx, r, t)
+		err = e.probe(ctx, r, t, health.Checks)
+	}
+	if err == nil && len(specs) > 1 {
+		check := &health.Checks[len(health.Checks)-1]
+		check.Status = apitypes.RolloutRunning
+		if others, err = c.startReplicas(ctx, r, specs[1:], check); err == nil {
+			check.Status = apitypes.RolloutPassed
+		}
 	}
 	now := e.now().UTC()
 	health.FinishedAt = &now
@@ -107,13 +140,13 @@ func (c *containerActivator) startNew(ctx context.Context, r *Run, spec docker.C
 				break
 			}
 		}
-		return target{}, err
+		return nil, err
 	}
 	health.Status = apitypes.RolloutPassed
 	r.slotTo(&ro.New, apitypes.SlotHealthy)
 	r.rolloutMoved(apitypes.RolloutNewHealthy, 0, "")
 	r.Log.Info("%s is healthy", spec.Name)
-	return t, nil
+	return append([]target{t}, others...), nil
 }
 
 // servingState returns what currently serves the service: its state or, on the very first deployment of a service whose
@@ -207,7 +240,7 @@ func envPort(env []string, key string) int {
 // activateSwitch deploys a blue/green service. The new container starts beside the old one and has to become healthy
 // while the old one keeps serving; only then does the proxy switch, and the old container stays until the deployment
 // is final (Undo.Commit). A failure anywhere before the switch removes the new container and leaves the old version
-// serving, untouched.
+// serving, untouched. A service with replicas has all of the new version's fit to serve before the switch.
 func (c *containerActivator) activateSwitch(ctx context.Context, r *Run) (undo Undo, err error) {
 	e := c.e
 	run := r.Container().Run
@@ -215,7 +248,13 @@ func (c *containerActivator) activateSwitch(ctx context.Context, r *Run) (undo U
 	if err != nil {
 		return nil, err
 	}
-	name := r.Ref.Base() + "-" + r.ID
+	if hadOld {
+		if old, err = c.present(ctx, old); err != nil {
+			return nil, err
+		}
+	}
+	names := replicaNames(r.Ref.Base()+"-"+r.ID, r.Container().Copies())
+	name := names[0]
 	swapping := false
 	fail := func(cause error) (Undo, error) {
 		e.dropCanary(ctx, r.Ref) // no-op unless a canary is under way: no visitor may be sent to a container about to go
@@ -224,12 +263,17 @@ func (c *containerActivator) activateSwitch(ctx context.Context, r *Run) (undo U
 		if r.Detail.Rollout.Traffic.To == apitypes.TrafficSplit {
 			r.trafficBack()
 		}
-		e.recordOutput(r.ID, name) // before the container goes: its output is the cause
+		e.recordOutput(r.ID, failedReplica(cause, name)) // before the container goes: its output is the cause
 		cctx, cancel := cleanupContext(ctx)
 		defer cancel()
-		if err := e.discard(cctx, r.Ref, name); err != nil && !docker.IsNotFound(err) {
-			r.Log.Warn("could not remove failed container %s: %v", name, err)
-		} else {
+		gone := true
+		for _, name := range names {
+			if err := e.discard(cctx, r.Ref, name); err != nil && !docker.IsNotFound(err) {
+				r.Log.Warn("could not remove failed container %s: %v", name, err)
+				gone = false
+			}
+		}
+		if gone {
 			r.rolloutMoved(apitypes.RolloutNewRemoved, 0, "")
 		}
 		if swapping {
@@ -247,28 +291,31 @@ func (c *containerActivator) activateSwitch(ctx context.Context, r *Run) (undo U
 		port = pickHostPort(hp, old.HostPort, hadOld)
 		r.Log.Info("%s will listen on port %d (%s)", name, port, run.PortEnvName())
 	}
-	spec, err := c.containerSpec(r, name, port)
-	if err != nil {
-		return nil, err
+	specs := make([]docker.ContainerSpec, len(names))
+	for i, name := range names {
+		if specs[i], err = c.containerSpec(r, name, port); err != nil {
+			return nil, err
+		}
 	}
 	r.beginRollout(model.OrderStartFirst, old, hadOld, name, port)
 	sctx, cancel := context.WithTimeout(ctx, healthBudget(run))
-	t, err := c.startNew(sctx, r, spec, port)
+	live, err := c.startNew(sctx, r, specs, port)
 	cancel()
 	if err != nil {
 		return fail(err)
 	}
-	if t.hostPort == 0 && r.Routed() {
+	if r.Routed() && slices.ContainsFunc(live, func(t target) bool { return t.hostPort == 0 }) {
 		return fail(fmt.Errorf("container port %d is not published on the host", containerPortOf(run)))
 	}
-	r.live = t
+	r.live = live
+	t := live[0]
 
 	bctx, cancelBudget := context.WithTimeout(ctx, soakBudget(run, r.Detail.Strategy))
 	defer cancelBudget()
 	if run != nil && run.Canary != nil {
 		if hadOld {
-			if err := c.rollout(bctx, r, t, old); err != nil {
-				status, rerr := c.undoCanary(ctx, r, name, err)
+			if err := c.rollout(bctx, r, live, old); err != nil {
+				status, rerr := c.undoCanary(ctx, r, names, err)
 				return nil, &Failure{Status: status, Err: rerr}
 			}
 		} else {
@@ -276,11 +323,11 @@ func (c *containerActivator) activateSwitch(ctx context.Context, r *Run) (undo U
 		}
 	}
 
-	r.Log.Info("switching traffic to 127.0.0.1:%d", t.hostPort)
+	r.Log.Info("switching traffic to %s", strings.Join(addressesOf(live), ", "))
 	// From the switch until the end of the deployment the service is being replaced: it is not judged by the watcher.
 	e.BeginSwap(r.Ref)
 	swapping = true
-	if err := e.switchTrafficFrom(bctx, c.stateOf(r, name, t.hostPort), old.HostPort); err != nil {
+	if err := e.switchTrafficFrom(bctx, c.stateOf(r, live), old.HostPort); err != nil {
 		return fail(fmt.Errorf("switch traffic: %w", err))
 	}
 	r.Detail.Container, r.Detail.HostPort = name, t.hostPort
@@ -299,15 +346,14 @@ func (c *containerActivator) activateSwitch(ctx context.Context, r *Run) (undo U
 	if hadOld {
 		drain(bctx, r, run.DrainFor(r.Detail.Strategy))
 	}
-	return &switchUndo{c: c, r: r, name: name, port: t.hostPort, old: old, hadOld: hadOld}, nil
+	return &switchUndo{c: c, r: r, names: names, old: old, hadOld: hadOld}, nil
 }
 
 // switchUndo is a blue/green activation that is not final yet: the previous container still runs.
 type switchUndo struct {
 	c      *containerActivator
 	r      *Run
-	name   string
-	port   int
+	names  []string
 	old    store.ServiceState
 	hadOld bool
 }
@@ -321,12 +367,12 @@ func (u *switchUndo) Revert(ctx context.Context, cause error) (string, error) {
 	defer e.EndSwap(r.Ref)
 	r.Log.Error("the new version failed after the switch: %v", cause)
 	r.newFailed(cause)
-	e.recordOutput(r.ID, u.name) // before the container goes: its output is the cause
+	e.recordOutput(r.ID, failedReplica(cause, u.names[0])) // before the container goes: its output is the cause
 	if !u.hadOld {
-		r.Log.Warn("nothing was serving before this version, so there is no previous version to go back to: %s stays", u.name)
+		r.Log.Warn("nothing was serving before this version, so there is no previous version to go back to: %s stays", strings.Join(u.names, ", "))
 		return store.StatusFailed, fmt.Errorf("the new version failed and nothing was serving before it: %w", cause)
 	}
-	if det, err := e.eng.Inspect(ctx, u.old.Container); err != nil || !det.State.Running {
+	if !slices.ContainsFunc(containerNames(u.old), func(name string) bool { _, ok := e.containerRunning(ctx, name); return ok }) {
 		r.Log.Error("the previous version (%s) is not running any more: traffic cannot go back to it", u.old.Version)
 		r.slotTo(r.Detail.Rollout.Previous, apitypes.SlotStopped)
 		r.rolloutMoved(apitypes.RolloutBackFailed, 0, "the previous version is not running any more")
@@ -340,7 +386,7 @@ func (u *switchUndo) Revert(ctx context.Context, cause error) (string, error) {
 	}
 	r.Log.Info("traffic goes to the previous version again")
 	r.trafficBack()
-	if u.c.removeContainer(ctx, r.Ref, r.Log, u.name, int(r.Container().Run.Stop().Seconds())) {
+	if u.c.removeContainers(ctx, r.Ref, r.Log, u.names, int(r.Container().Run.Stop().Seconds())) {
 		r.rolloutMoved(apitypes.RolloutNewRemoved, 0, "")
 	}
 	return store.StatusRolledBack, fmt.Errorf("the new version failed: %w", cause)
@@ -352,34 +398,53 @@ func (u *switchUndo) Commit(ctx context.Context) error {
 	e, r := u.c.e, u.r
 	defer e.EndSwap(r.Ref)
 	var err error
-	if u.hadOld && u.old.Container != u.name {
+	if u.hadOld && u.old.Container != u.names[0] {
 		e.dropPrevious(ctx, r.Ref)
-		r.Log.Info("stopping previous container %s (%s)", u.old.Container, u.old.Version)
+		old := containerNames(u.old)
+		r.Log.Info("stopping previous container %s (%s)", strings.Join(old, ", "), u.old.Version)
 		stop := int(r.Container().Run.Stop().Seconds())
-		if serr := e.eng.Stop(ctx, u.old.Container, stop); serr != nil && !docker.IsNotFound(serr) {
-			r.Log.Warn("could not stop %s: %v", u.old.Container, serr)
-		} else {
+		stopped := true
+		for i, serr := range each(old, func(name string) error { return e.eng.Stop(ctx, name, stop) }) {
+			if serr != nil && !docker.IsNotFound(serr) {
+				r.Log.Warn("could not stop %s: %v", old[i], serr)
+				stopped = false
+			}
+		}
+		if stopped {
 			r.slotTo(r.Detail.Rollout.Previous, apitypes.SlotStopped)
 			r.rolloutMoved(apitypes.RolloutPrevStopped, 0, "")
 		}
-		if rerr := e.discard(ctx, r.Ref, u.old.Container); rerr != nil && !docker.IsNotFound(rerr) {
-			err = fmt.Errorf("remove %s: %w", u.old.Container, rerr)
+		for _, name := range old {
+			if rerr := e.discard(ctx, r.Ref, name); rerr != nil && !docker.IsNotFound(rerr) && err == nil {
+				err = fmt.Errorf("remove %s: %w", name, rerr)
+			}
 		}
 	}
 	u.c.pruneImages(ctx, r)
 	return err
 }
 
+// addressesOf is where the containers of a version listen, as the proxy reaches them.
+func addressesOf(live []target) []string {
+	out := make([]string, len(live))
+	for i, t := range live {
+		out[i] = loopback(t.hostPort)
+	}
+	return out
+}
+
+func loopback(port int) string { return "127.0.0.1:" + strconv.Itoa(port) }
+
 // rollout shares the visitors between the version that serves and the new one, a step at a time: each step gives the new
 // version its share, then watches it (the container, the verify paths, the metrics) for the hold. It ends when the last
 // step held; the caller then switches everything. An error is a step that failed, with the share it was at.
-func (c *containerActivator) rollout(ctx context.Context, r *Run, t target, old store.ServiceState) error {
+func (c *containerActivator) rollout(ctx context.Context, r *Run, live []target, old store.ServiceState) error {
 	run := r.Container().Run
 	ro := r.Detail.Rollout
-	upstream := "127.0.0.1:" + strconv.Itoa(t.hostPort)
+	upstreams := addressesOf(live)
 	for i, pct := range run.Canary.Steps {
 		r.Log.Info("canary %d%%: %d%% of the visitors go to the new version, the others stay on %s", pct, pct, old.Version)
-		canary := proxy.Canary{Upstream: upstream, Percent: pct, Key: r.ID + "-" + strconv.Itoa(pct)}
+		canary := proxy.Canary{Upstream: upstreams[0], More: upstreams[1:], Percent: pct, Key: r.ID + "-" + strconv.Itoa(pct)}
 		if err := c.e.setCanary(ctx, r.Ref, canary); err != nil {
 			return fmt.Errorf("canary %d%%: share the traffic: %w", pct, err)
 		}
@@ -390,7 +455,7 @@ func (c *containerActivator) rollout(ctx context.Context, r *Run, t target, old 
 		}
 		r.startWatch(w)
 		r.rolloutMoved(apitypes.RolloutTrafficSplit, pct, "")
-		if err := c.e.watch(ctx, r, t, run.Canary.HoldFor(), fmt.Sprintf("canary %d%%: ", pct), w); err != nil {
+		if err := c.e.watch(ctx, r, live, run.Canary.HoldFor(), fmt.Sprintf("canary %d%%: ", pct), w); err != nil {
 			return fmt.Errorf("canary %d%%: %w", pct, err)
 		}
 	}
@@ -401,10 +466,10 @@ func (c *containerActivator) rollout(ctx context.Context, r *Run, t target, old 
 // undoCanary is what a failure during the canary does. The previous version never stopped and kept the visitors who were
 // not sent to the new one: the proxy goes back to it alone, and the new container is removed (its last output kept as
 // events). The deployment ends rolled back.
-func (c *containerActivator) undoCanary(ctx context.Context, r *Run, name string, cause error) (string, error) {
+func (c *containerActivator) undoCanary(ctx context.Context, r *Run, names []string, cause error) (string, error) {
 	r.Log.Error("the canary failed: %v", cause)
 	r.newFailed(cause)
-	c.e.recordOutput(r.ID, name) // before the container goes: its output is the cause
+	c.e.recordOutput(r.ID, failedReplica(cause, names[0])) // before the container goes: its output is the cause
 	cctx, cancel := cleanupContext(ctx)
 	defer cancel()
 	r.Log.Warn("sending every visitor back to the previous version")
@@ -415,7 +480,7 @@ func (c *containerActivator) undoCanary(ctx context.Context, r *Run, name string
 	}
 	r.Log.Info("every visitor is on the previous version again")
 	r.trafficBack()
-	if c.removeContainer(cctx, r.Ref, r.Log, name, int(r.Container().Run.Stop().Seconds())) {
+	if c.removeContainers(cctx, r.Ref, r.Log, names, int(r.Container().Run.Stop().Seconds())) {
 		r.rolloutMoved(apitypes.RolloutNewRemoved, 0, "")
 	}
 	return store.StatusRolledBack, fmt.Errorf("the canary failed: %w", cause)

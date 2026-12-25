@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,6 +42,10 @@ type proxyState struct {
 	// previous are the addresses of the versions just replaced and still running, by service: the proxy asks them for the
 	// files of their pages (see proxy.Upstream). Memory only, as the canaries are.
 	previous map[model.Ref]string
+	// misses are how many looks in a row each replica of a service that has several failed, and aside the replicas that are
+	// being restarted: neither gets visitors (see inRotation).
+	misses map[string]int
+	aside  map[string]bool
 	// leaving are the environments being removed: their routes are out of the proxy for good, even though their rows are
 	// still in the store, so that the reconciler does not bring a route back while the containers are being stopped.
 	leaving map[envKey]bool
@@ -79,10 +82,10 @@ func (e *Engine) desired(ctx context.Context, o desiredOpts) (proxy.Desired, rul
 	}
 	byRef := make(map[model.Ref]store.ServiceState, len(states)+1)
 	for _, s := range states {
-		byRef[s.Ref] = s
+		byRef[s.Ref] = e.inRotation(s)
 	}
 	if o.override != nil {
-		byRef[o.override.Ref] = *o.override
+		byRef[o.override.Ref] = e.inRotation(*o.override)
 	}
 	groups, err := e.groups(ctx)
 	if err != nil {
@@ -164,7 +167,7 @@ func (e *Engine) switchTrafficFrom(ctx context.Context, st store.ServiceState, p
 		if e.px.previous == nil {
 			e.px.previous = map[model.Ref]string{}
 		}
-		e.px.previous[st.Ref] = "127.0.0.1:" + strconv.Itoa(previous)
+		e.px.previous[st.Ref] = loopback(previous)
 	}
 
 	// From here st alone serves the service: a canary ends with the switch, in the same step, so that the visitors never
@@ -330,38 +333,45 @@ func (e *Engine) liveStates(ctx context.Context) ([]store.ServiceState, error) {
 			out = append(out, st) // a stopped service has its own route, whatever its container is
 			continue
 		}
-		det, err := e.eng.Inspect(ctx, st.Container)
-		if err != nil {
+		reps := st.Replicas()
+		running, moved, gone := false, false, 0
+		for i := range reps {
+			det, err := e.eng.Inspect(ctx, reps[i].Container)
 			if docker.IsNotFound(err) {
-				if e.SwapOpen(st.Ref) {
-					out = append(out, st)
-					continue
-				}
-				e.log.Warn("a container of a service is gone; its routes have no upstream", "service", st.Ref.String(), "container", st.Container)
+				gone++
 				continue
 			}
-			return nil, err
-		}
-		// The engine may have given a restarted container another host port: what the container publishes says where it
-		// listens. The file only names which of its ports to look for, and a file changed since the container started
-		// (another network, another port) describes the next deployment: until then the container keeps serving where it
-		// was recorded, rather than losing its route.
-		port := st.HostPort
-		if cp := containerPort(ct); len(hostPortsOf(ct.Run)) == 0 && cp > 0 {
-			if p := hostPortIn(det, cp); p != 0 {
-				port = p
+			if err != nil {
+				return nil, err
+			}
+			if !det.State.Running {
+				continue
+			}
+			running = true
+			// The engine may have given a restarted container another host port: what the container publishes says where it
+			// listens. The file only names which of its ports to look for, and a file changed since the container started
+			// (another network, another port) describes the next deployment: until then the container keeps serving where it
+			// was recorded, rather than losing its route.
+			if cp := containerPort(ct); len(hostPortsOf(ct.Run)) == 0 && cp > 0 {
+				if p := hostPortIn(det, cp); p != 0 && p != reps[i].HostPort {
+					reps[i].HostPort, moved = p, true
+				}
 			}
 		}
-		if !det.State.Running {
+		if !running {
 			if e.SwapOpen(st.Ref) {
 				out = append(out, st)
 				continue
 			}
-			e.log.Warn("a container of a service is not serving; its routes have no upstream", "service", st.Ref.String(), "container", st.Container)
+			what := "a container of a service is not serving; its routes have no upstream"
+			if gone == len(reps) {
+				what = "a container of a service is gone; its routes have no upstream"
+			}
+			e.log.Warn(what, "service", st.Ref.String(), "container", strings.Join(containerNames(st), ", "))
 			continue
 		}
-		if port != st.HostPort {
-			st.HostPort = port
+		if moved {
+			st.HostPort, st.Others = reps[0].HostPort, reps[1:]
 			if err := e.st.SetServiceState(ctx, st, e.now()); err != nil {
 				return nil, err
 			}
@@ -387,6 +397,9 @@ func hostPortIn(det *docker.Detail, containerPort int) int {
 func (e *Engine) Reconcile(ctx context.Context) error {
 	if e.proxyDriver() == nil {
 		return nil
+	}
+	if err := e.lookAtReplicas(ctx); err != nil {
+		return err
 	}
 	e.px.mu.Lock()
 	defer e.px.mu.Unlock()
@@ -547,14 +560,13 @@ func (e *Engine) View(ctx context.Context) (*ProxyView, error) {
 		if st, ok := byRef[out.Service]; ok {
 			out.Version, out.Label, out.Container, out.UpdatedAt = st.Version, versionOf(st.Version), st.Container, st.UpdatedAt
 			if st.Container != "" && rv.Kind == proxy.KindUpstream {
-				det, err := e.eng.Inspect(ctx, st.Container)
-				switch {
-				case err == nil:
-					out.Running = det.State.Running
-				case docker.IsNotFound(err):
-					out.Running = false // the reconciler drops the route, and the view says so meanwhile
-				default:
-					return nil, err
+				out.Running = false // when none runs the reconciler drops the route, and the view says so meanwhile
+				for _, name := range containerNames(st) {
+					det, err := e.eng.Inspect(ctx, name)
+					if err != nil && !docker.IsNotFound(err) {
+						return nil, err
+					}
+					out.Running = out.Running || err == nil && det.State.Running
 				}
 			}
 		}

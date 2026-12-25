@@ -8,6 +8,7 @@ import { ContainerControls } from "@/components/service/ContainerControls";
 import { ContainerUsage } from "@/components/service/ContainerUsage";
 import { HeaderActions } from "@/components/service/header-actions";
 import { servicePage, type ServiceContext } from "@/components/service/service-page";
+import { ReplicasCard } from "@/components/service/Replicas";
 import { ServingCard } from "@/components/service/ServingCard";
 import { DatabaseServerBackupHint, VolumeBackupHint } from "@/components/projects/ServiceEditors";
 import { TrafficGlance } from "@/components/traffic/TrafficView";
@@ -111,6 +112,7 @@ export default async function ServicePage({ params, searchParams }: { params: Pa
                   )
                 }
               />
+              {view.replicas && <ReplicasCard replicas={view.replicas} logs={serviceTabHref(ref, "logs", server)} />}
             </Section>
           ) : (
             <ServingCard service={view} probe={healthProbe(view.health, capabilities)} serverId={serverId} />

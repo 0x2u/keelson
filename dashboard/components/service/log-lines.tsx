@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/overlay";
 import type { LogLevel } from "@/contract/types";
+import { replicaLabel } from "@/lib/replicas-core";
 import { cn } from "@/lib/utils";
 
 // The lines of a container's log, the same whether it still runs or was replaced.
@@ -17,12 +18,14 @@ export interface LogRow {
   /** How serious the line says it is, when the agent looked. */
   level?: LogLevel;
   text: string;
+  /** The container that wrote it, for a service that runs several. */
+  replica?: string;
 }
 
 /** What marks the text searched for in a line; null for no search. */
 export const highlight = (text: string): RegExp | null => (text ? new RegExp(`(${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "i") : null);
 
-export const plainText = (row: LogRow): string => `${row.time ? `${row.time} ` : ""}${row.stderr ? "[stderr] " : ""}${row.text}`;
+export const plainText = (row: LogRow): string => `${row.time ? `${row.time} ` : ""}${row.replica ? `[${replicaLabel(row.replica)}] ` : ""}${row.stderr ? "[stderr] " : ""}${row.text}`;
 
 /** `dated` puts the day before the time, for lines that may be weeks apart. */
 export const LogRowLine = memo(function LogRowLine({ row, pattern, wrap, timestamps, dated = false }: { row: LogRow; pattern: RegExp | null; wrap: boolean; timestamps: boolean; dated?: boolean }) {
@@ -32,6 +35,12 @@ export const LogRowLine = memo(function LogRowLine({ row, pattern, wrap, timesta
       {timestamps && (
         <span className="shrink-0 text-term-faint select-none" title={row.time}>
           {row.time ? (dated ? row.time.slice(5, 19).replace("T", " ") : row.time.slice(11, 23)) : "\u00a0".repeat(dated ? 14 : 12)}
+        </span>
+      )}
+      {row.replica && (
+        <span className="min-w-[1ch] shrink-0 text-term-faint select-none" title={row.replica}>
+          <span className="sr-only">Replica </span>
+          {replicaLabel(row.replica)}
         </span>
       )}
       <span className={cn(wrap ? "break-all whitespace-pre-wrap" : "whitespace-pre", row.level === "error" ? "text-term-danger" : row.stderr || row.level === "warn" ? "text-term-warning" : "text-term-fg")}>

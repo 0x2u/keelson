@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 What is meant to become 1.0: project and server files, the HTTP API and the command line now have a compatibility promise ([Stability](docs/stability.md)). Update the agents along with the dashboard: most of what follows needs both.
 
 ### Added
+- **Replicas and load balancing.** `replicas: 3` runs several containers of a service on its server and shares the visitors between them: to the least busy, in turn, or always the same one with a cookie. Deployments replace them all together, restarts go through them a few at a time, and one that dies or stops answering gets no more visitors until it answers again: the service is then *Degraded* and `service.degraded` says so. The service's page, logs and metrics show each replica ([how](docs/reference/deployments.md#replicas)).
 - **Accounts.** *Settings, Accounts* lets others sign in, each with a role (viewer, deployer, admin), the projects they see, and their own password, second factor and sessions. The logs say who did what ([how](docs/accounts.md)).
 - **Single sign-on.** Accounts can sign in with an OpenID Connect provider (Google, Microsoft Entra, Okta, Keycloak), as another way in or as the only one. The owner's password always works.
 - **Approvals by several people.** With `gate: manual`, `approvals: 2` asks for two different people and `self_approval: false` for somebody other than who asked ([how](docs/reference/deployments.md#gates-concurrency-and-approvals)).
@@ -51,6 +52,8 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 ### Fixed
 - **A deployment no longer cuts the WebSockets of every other site** of the server. Any change of a route closed them all; they now go on, and those of the deployed service last until its old container stops.
 - **A page open during a deployment no longer loses its scripts and styles.** The proxy answers for the versioned files of the version before: from the old container until it stops, and from the last versions on disk for a static site.
+- After a `stop_first` deployment that failed late and went back to the version before, the service is no longer recorded under the container of the version that failed: its log, *Restart* and *Stop* reach the one that serves.
+- Fields side by side in a form line up.
 - A single-page application no longer has browsers keep its index for a year under the path of a script that does not exist, when that path is declared immutable.
 - Downloads and event streams under way are cut an hour after a change of the routes, not five minutes.
 - **New databases were given nightly backups that could only fail.** *New service*, a project made from a repository and the examples wrote backups without a key, and a backup is only kept encrypted. If a database of yours has never been backed up, give its server a key.

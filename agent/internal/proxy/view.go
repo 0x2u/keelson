@@ -24,7 +24,7 @@ type RouteView struct {
 	PathPrefix string `json:"path_prefix,omitempty"`
 	// Kind is one of the Kind constants.
 	Kind string `json:"kind"`
-	// Target is the address of an upstream or a proxy, the roots of files in order (comma separated), or the redirect as
+	// Target is the address of an upstream (of each of its replicas, comma separated) or of a proxy, the roots of files in order (comma separated), or the redirect as
 	// "301 https://...". Empty for a service that is down.
 	Target string `json:"target,omitempty"`
 	// Canary is the share of visitors sent to the new version of an upstream, 0 when there is no canary.
@@ -47,7 +47,7 @@ func Describe(d Desired) []RouteView {
 			}
 			switch h := r.Handler.(type) {
 			case Upstream:
-				rv.Kind, rv.Target = KindUpstream, h.Address
+				rv.Kind, rv.Target = KindUpstream, strings.Join(h.addresses(), ", ")
 				if h.Canary != nil {
 					rv.Canary = h.Canary.Percent
 				}

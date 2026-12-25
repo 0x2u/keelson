@@ -120,7 +120,8 @@ What is about the server itself (disk, memory, engine, the agent, the dashboard 
 | `deployment.rollback_failed` | The new version failed **and** the previous one could not be restored: the service may be down. | on |
 | `deployment.pending_approval` | A deployment waits behind a manual `gate`. | on |
 | `service.down` | A container service has been not running, restarting in a loop, unhealthy or gone for three checks in a row (15 s apart). Never for a service stopped with `enabled: false`. | on |
-| `service.recovered` | The service is back; the message says how long it was down. | on |
+| `service.degraded` | A service with [replicas](./deployments.md#replicas) has had fewer of them serving than it runs for three checks in a row, and still serves. | on |
+| `service.recovered` | The service is back, or has all its replicas again; the message says how long it was down. | on |
 | `job.failed` | A job has failed `alert_after` times in a row (default 1). Sent once per streak; again at the next failed run (at least 15 minutes later) when the alert did not get through, and again every `realert_after` (24h by default, `0s` never) while the streak goes on. An HTTP job's response body is never in the message. | on |
 | `job.recovered` | A job that had raised `job.failed` succeeded again. | on |
 | `job.missed` | Scheduled runs did not happen because the agent, or the server, was not running (found when the agent starts). With `catch_up: true` on the job it then runs once, late. | off |
