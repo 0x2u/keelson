@@ -73,13 +73,22 @@ function Or() {
 }
 
 /** `named`: the dashboard has more accounts than its owner's, so the form asks whose password this is. */
-export function LoginForm({ showPasskey, named, user: known = "" }: { showPasskey: boolean; named: boolean; user?: string }) {
+export function LoginForm({ showPasskey, named, user: known = "", sso = null }: { showPasskey: boolean; named: boolean; user?: string; sso?: { name: string; only: boolean } | null }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(login, {});
   const [user, setUser] = useState(known);
   const [password, setPassword] = useState("");
   const [missing, setMissing] = useState(false);
   return (
     <div className="grid gap-5">
+      {sso && (
+        <>
+          {/* A plain link: the answer is a redirect to another site. */}
+          <Button asChild variant={sso.only ? "primary" : "secondary"} size="lg" className="w-full">
+            <a href="/api/auth/sso/start">Continue with {sso.name}</a>
+          </Button>
+          <Or />
+        </>
+      )}
       <form
         action={action}
         noValidate
@@ -103,13 +112,13 @@ export function LoginForm({ showPasskey, named, user: known = "" }: { showPasske
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
-            autoFocus={known === ""}
+            autoFocus={known === "" && !sso}
           />
         )}
         <PasswordField
           id="password"
           name="password"
-          label="Password"
+          label={sso?.only ? "Owner's password" : "Password"}
           error={missing && password === "" ? "Enter your password" : state.error}
           value={password}
           onChange={(next) => {
@@ -117,9 +126,9 @@ export function LoginForm({ showPasskey, named, user: known = "" }: { showPasske
             setMissing(false);
           }}
           autoComplete="current-password"
-          autoFocus={!named || known !== ""}
+          autoFocus={(!named || known !== "") && !sso?.only}
         />
-        <Button type="submit" variant="primary" size="lg" loading={pending} className="w-full">
+        <Button type="submit" variant={sso?.only ? "secondary" : "primary"} size="lg" loading={pending} className="w-full">
           Sign in
         </Button>
       </form>

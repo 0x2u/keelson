@@ -12,10 +12,13 @@ import {
   PENDING_SECONDS,
   SESSION_COOKIE,
   SESSION_SECONDS,
+  SSO_COOKIE,
+  SSO_SECONDS,
   sessionIdFromToken,
   signToken,
   verifyToken,
 } from "@/lib/session-token";
+import type { SsoFlow } from "@/lib/sso-core";
 
 export interface ClientInfo {
   /** "local" when the dashboard cannot tell clients apart (not behind a trusted proxy). */
@@ -163,4 +166,19 @@ export async function pendingLogin(): Promise<{ id: string; account: Account } |
 export async function finishPendingLogin(pid: string): Promise<void> {
   endPendingLogin(pid);
   (await cookies()).delete(PENDING_COOKIE);
+}
+
+const SSO_PATH = "/api/auth/sso";
+
+/** Remembers, in this browser only, what the identity provider must answer. SameSite=Lax: the provider's site sends the browser back. */
+export async function startSsoLogin(flow: SsoFlow): Promise<void> {
+  (await cookies()).set(SSO_COOKIE, await signToken("sso", { ...flow }, SSO_SECONDS), { httpOnly: true, sameSite: "lax", secure: secureCookies(), path: SSO_PATH, maxAge: SSO_SECONDS });
+}
+
+/** What was remembered, once: the cookie goes with it. */
+export async function takeSsoFlow(): Promise<SsoFlow | null> {
+  const jar = await cookies();
+  const flow = await verifyToken("sso", jar.get(SSO_COOKIE)?.value);
+  jar.set(SSO_COOKIE, "", { path: SSO_PATH, maxAge: 0 });
+  return flow && typeof flow.state === "string" && typeof flow.nonce === "string" && typeof flow.verifier === "string" ? { state: flow.state, nonce: flow.nonce, verifier: flow.verifier } : null;
 }

@@ -92,6 +92,8 @@ const NO_UNLOCK: Record<string, string> = {
   "auth-actions.ts:disableTotpAction": "asks for the password again (confirmPassword)",
   "auth-actions.ts:regenerateRecoveryCodesAction": "asks for the password again (confirmPassword)",
   "auth-actions.ts:changePasswordAction": "asks for the current password again (confirmPassword)",
+  "sso-actions.ts:saveSsoAction": "asks for the password again (confirmPassword)",
+  "sso-actions.ts:removeSsoAction": "asks for the password again (confirmPassword)",
   "account-actions.ts:createAccountAction": "asks for the password again (confirmPassword)",
   "account-actions.ts:updateAccountAction": "asks for the password again (confirmPassword)",
   "account-actions.ts:setAccountDisabledAction": "takes access away; enabling gives back what an admin had given, to a password or a link already there",

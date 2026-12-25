@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { LINK_TTL_MS, OWNER, type Account, type AccountValues, type Role } from "@/lib/accounts-core";
+import type { Identity, SsoProblem } from "@/lib/sso-core";
 import { db } from "@/lib/db";
 import { adminPasswordHash } from "@/lib/env";
 
@@ -12,6 +13,7 @@ interface Row {
   role: Role;
   projects: string | null;
   password_hash: string | null;
+  sso_issuer: string | null;
   sso_subject: string | null;
   created_at: number;
   disabled_at: number | null;
@@ -82,6 +84,24 @@ export function recordAccountLogin(id: string, now: number = Date.now()): void {
   db().prepare("UPDATE accounts SET last_login_at = ? WHERE id = ?").run(now, id);
 }
 
+/**
+ * The account of someone the identity provider vouches for: the one its identity is tied to, else the one an admin gave that
+ * address to, which is tied to it from then on. An address handed to somebody else at the provider does not open the account
+ * of whoever had it. Never the owner's: it is the way in when the provider is not.
+ */
+export function accountOfIdentity(who: Identity): { account: Account } | { problem: SsoProblem } {
+  const open = (row: Row) => (row.disabled_at === null ? { account: getAccount(row.id)! } : { problem: "disabled" as const });
+  const tied = one("sso_issuer = ? AND sso_subject = ? AND id <> 'owner'", who.issuer, who.subject);
+  if (tied) return open(tied);
+  if (who.email === null) return { problem: who.unverified ? "unverified" : "unknown" };
+  const named = one("email = ? AND id <> 'owner'", who.email);
+  if (!named) return { problem: "unknown" };
+  if (named.disabled_at !== null) return { problem: "disabled" };
+  if (named.sso_subject !== null && named.sso_issuer === who.issuer) return { problem: "taken" };
+  db().prepare("UPDATE accounts SET sso_issuer = ?, sso_subject = ? WHERE id = ?").run(who.issuer, who.subject, named.id);
+  return open(named);
+}
+
 // ---- Managing them ----------------------------------------------------------------------------
 
 /** Another account already has that username or that address. */
@@ -106,13 +126,25 @@ export function createAccount(v: AccountValues, now: number = Date.now()): Accou
   return getAccount(id)!;
 }
 
-/** Changes what an account is and may do. The username stays: the logs name the account by it. False for the owner and for one that is gone. */
+/**
+ * Changes what an account is and may do. The username stays: the logs name the account by it. Another address unties the
+ * identity it had at the provider, and ends the sessions that one opened: the next sign-in there ties the new one. False for the owner and for one that
+ * is gone.
+ */
 export function updateAccount(id: string, v: Omit<AccountValues, "login">): boolean {
   refuseTakenEmail(v.email, id);
-  const changed = db()
-    .prepare("UPDATE accounts SET name = ?, email = ?, role = ?, projects = ? WHERE id = ? AND id <> 'owner'")
-    .run(v.name, v.email, v.role, v.projects === null ? null : JSON.stringify(v.projects), id);
-  return Number(changed.changes) === 1;
+  const before = one("id = ? AND id <> 'owner'", id);
+  if (!before) return false;
+  return inTransaction(() => {
+    if (before.sso_subject !== null && before.email !== v.email) {
+      db().prepare("UPDATE accounts SET sso_issuer = NULL, sso_subject = NULL WHERE id = ?").run(id);
+      db().prepare("UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND method = 'sso' AND revoked_at IS NULL").run(Date.now(), id);
+    }
+    db()
+      .prepare("UPDATE accounts SET name = ?, email = ?, role = ?, projects = ? WHERE id = ?")
+      .run(v.name, v.email, v.role, v.projects === null ? null : JSON.stringify(v.projects), id);
+    return true;
+  });
 }
 
 /** Signs an account out everywhere and drops what would let it in again half-way: its sessions, sign-ins under way and link. */

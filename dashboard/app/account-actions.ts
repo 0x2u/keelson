@@ -6,6 +6,7 @@ import { OWNER, ROLE_LABELS, checkAccount, type Account, type AccountErrors, typ
 import { confirmPassword } from "@/lib/auth/confirm";
 import { record } from "@/lib/auth/record";
 import { requireSession } from "@/lib/session";
+import { ssoOnlyFor } from "@/lib/sso";
 
 // Who signs in, managed by admins from the browser and nowhere else: no API token can reach any of this. Whatever gives
 // access asks for the admin's password again, as a new API token does: a stolen session must not be able to outlive itself.
@@ -32,11 +33,13 @@ function taken(err: unknown): AccountState {
   throw err;
 }
 
-/** Opens an account. Its password is set by the person it is for, with the link this answers. */
+/** Opens an account. Its password is set by the person it is for, with the link this answers; there is none when accounts only sign in at the identity provider. */
 export async function createAccountAction(input: AccountInput, password: string): Promise<AccountState> {
   await requireSession();
   const checked = checkAccount(input);
   if (!checked.ok) return { errors: checked.errors };
+  const sso = ssoOnlyFor(null);
+  if (sso && checked.value.email === null) return { errors: { email: `The address this person has at ${sso.name}` } };
   const refused = await confirm(password);
   if (refused) return { password: refused };
   let account: Account;
@@ -45,10 +48,11 @@ export async function createAccountAction(input: AccountInput, password: string)
   } catch (err) {
     return taken(err);
   }
-  const token = issueLink(account.id);
+  // Where the provider is the only way in there is no password to set: the address is the invitation.
+  const token = ssoOnlyFor(account.id) ? null : issueLink(account.id);
   await record("account_created", `${account.login} (${grant(checked.value)})`);
   revalidatePath(PAGE);
-  return { ok: true, link: { login: account.login, token } };
+  return token === null ? { ok: true } : { ok: true, link: { login: account.login, token } };
 }
 
 async function confirm(password: string): Promise<string | null> {

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { accountByLogin, hasMembers, passwordHashOf } from "@/lib/accounts";
 import { OWNER, actorOfAccount } from "@/lib/accounts-core";
 import { adminPasswordHash } from "@/lib/env";
+import { ssoOnlyFor } from "@/lib/sso";
 import { PasswordBusyError, verifyPassword } from "@/lib/password";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
@@ -63,6 +64,9 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
   const password = form.get("password");
   // No username is the owner: the form asks for one only when there are other accounts.
   const login = text(form, "login").toLowerCase() || OWNER;
+  // Said to every name but the owner's, known or not, before its password is looked at.
+  const sso = ssoOnlyFor(login);
+  if (sso) return { error: `Accounts sign in with ${sso.name} here. Only the owner's has a password.` };
   const account = accountByLogin(login);
   const hash = account && account.disabledAt === null ? passwordHashOf(account.id) : null;
   // A hash is always computed, against the owner's when there is none to check, so the time taken tells neither whether the

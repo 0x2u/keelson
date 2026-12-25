@@ -8,12 +8,15 @@ export const PENDING_COOKIE = "keelson_pending";
 /** How long a session cookie, and the session behind it, lives at most (it is SESSION_MAX_MS in lib/auth/store.ts). */
 export const SESSION_SECONDS = 30 * 24 * 60 * 60;
 export const PENDING_SECONDS = 5 * 60;
+/** Holds what a sign-in at the identity provider must come back with. */
+export const SSO_COOKIE = "keelson_sso";
+export const SSO_SECONDS = 10 * 60;
 
 /**
  * What a signed token is for. The kind is inside the signature, so a token issued for one purpose
  * (half-way through a login, or holding a WebAuthn challenge) can never be replayed as another.
  */
-export type TokenKind = "session" | "pending" | "webauthn";
+export type TokenKind = "session" | "pending" | "webauthn" | "sso";
 
 export async function signToken(kind: TokenKind, claims: Record<string, unknown>, seconds: number): Promise<string> {
   return new SignJWT({ ...claims, typ: kind, pwv: passwordFingerprint() })

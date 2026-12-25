@@ -29,14 +29,18 @@ type Link = NonNullable<AccountState["link"]>;
 
 const ROLE_TONE: Record<Role, "muted" | "info" | "accent"> = { read: "muted", deploy: "info", admin: "accent" };
 
-function statusOf(a: AccountView): StatusView {
+/** The identity provider accounts sign in with, when there is one. */
+type Sso = { name: string; only: boolean } | null;
+
+function statusOf(a: AccountView, sso: Sso): StatusView {
   if (a.disabledAt !== null) return { tone: "muted", label: "Disabled" };
-  if (a.hasPassword || a.sso) return { tone: "success", label: "Active" };
+  if ((a.hasPassword && !sso?.only) || a.id === OWNER || (a.sso && sso)) return { tone: "success", label: "Active" };
+  if (sso?.only || (sso && a.email)) return a.email ? { tone: "info", label: "Never signed in" } : { tone: "warning", label: "No address" };
   return a.linkUntil === null ? { tone: "warning", label: "Link expired" } : { tone: "info", label: "Invited" };
 }
 
 /** Who signs in here: the owner first, each with its role, the projects it is held to and how it is protected. */
-export function AccountsSection({ accounts, projects, me }: { accounts: AccountView[]; projects: string[]; me: string }) {
+export function AccountsSection({ accounts, projects, me, sso }: { accounts: AccountView[]; projects: string[]; me: string; sso: Sso }) {
   const [editing, setEditing] = useState<AccountView | "new" | null>(null);
   const [link, setLink] = useState<Link | null>(null);
   return (
@@ -91,7 +95,7 @@ export function AccountsSection({ accounts, projects, me }: { accounts: AccountV
                 <TD>{a.secondFactor ? "On" : <span className={a.role === "admin" && a.disabledAt === null ? "text-warning-text" : "text-muted"}>Off</span>}</TD>
                 <TD className="whitespace-nowrap">{a.lastLoginAt === null ? <span className="text-muted">Never</span> : <RelativeTime at={a.lastLoginAt} />}</TD>
                 <TD>
-                  <StatusBadge view={statusOf(a)} />
+                  <StatusBadge view={statusOf(a, sso)} />
                 </TD>
                 <TD className="text-right">{a.id !== OWNER && a.id !== me && <RowMenu account={a} onEdit={() => setEditing(a)} onLink={setLink} />}</TD>
               </TR>
@@ -105,6 +109,7 @@ export function AccountsSection({ accounts, projects, me }: { accounts: AccountV
             <AccountForm
               account={editing === "new" ? null : editing}
               projects={projects}
+              sso={sso}
               onDone={(made) => {
                 setEditing(null);
                 if (made) setLink(made);
@@ -218,7 +223,7 @@ function RowMenu({ account: a, onEdit, onLink }: { account: AccountView; onEdit:
   );
 }
 
-function AccountForm({ account, projects, onDone }: { account: AccountView | null; projects: string[]; onDone: (link?: Link) => void }) {
+function AccountForm({ account, projects, sso, onDone }: { account: AccountView | null; projects: string[]; sso: Sso; onDone: (link?: Link) => void }) {
   const id = useId();
   const [login, setLogin] = useState(account?.login ?? "");
   const [name, setName] = useState(account?.name ?? "");
@@ -255,13 +260,13 @@ function AccountForm({ account, projects, onDone }: { account: AccountView | nul
 
   return (
     <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
-      <DialogHeader title={account ? `Edit ${account.login}` : "Add an account"} description={account ? "Changes hold from the account's next request." : "You get a link to give to this person: they choose their password with it."} />
+      <DialogHeader title={account ? `Edit ${account.login}` : "Add an account"} description={account ? "Changes hold from the account's next request." : sso?.only ? `This person signs in with ${sso.name}: the email address is what finds the account.` : "You get a link to give to this person: they choose their password with it."} />
       <DialogBody className="grid gap-5">
         <div className="grid items-start gap-5 sm:grid-cols-2">
           <TextField id={`${id}-name`} label="Name" optional error={errors.name} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" autoFocus={account !== null} />
           {!account && <TextField id={`${id}-login`} label="Username" hint="What they sign in with. It cannot be changed later." error={errors.login} value={login} onChange={(e) => setLogin(e.target.value)} maxLength={40} autoComplete="off" autoCapitalize="none" autoFocus />}
         </div>
-        <TextField id={`${id}-email`} label="Email" optional type="email" error={errors.email} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
+        <TextField id={`${id}-email`} label="Email" optional={!sso?.only} type="email" hint={sso ? `The address this person has at ${sso.name}: it is what finds the account.${account?.sso ? " Another one unties the identity it has there now." : ""}` : undefined} error={errors.email} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
         <Field id={`${id}-role`} label="Role" group error={errors.role}>
           <ChoiceCards label="Role" value={role} onChange={setRole} columns={3} options={ROLES.map((r) => ({ value: r, title: ROLE_LABELS[r], description: ROLE_DETAILS[r] }))} />
         </Field>

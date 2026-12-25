@@ -330,6 +330,9 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   account_factors_cleared: event("Second factor removed", "danger", "security", withDetail("Removed the second factor of an account")),
   account_password_set: event("Password set", "warning", "security", "Set a password with a link"),
   account_link_refused: event("Password link refused", "danger", "security", "Refused a link that does not work"),
+  sso_saved: event("Single sign-on set", "warning", "security", withDetail("Set the identity provider")),
+  sso_removed: event("Single sign-on removed", "warning", "security", withDetail("Removed the identity provider")),
+  sso_failed: event("Single sign-on failed", "danger", "security", withDetail("A sign-in at the identity provider failed")),
   password_changed: event("Password changed", "warning", "security", "Changed their password"),
 
   // What an operator, or an API token, asked a server for (lib/ops): the agent's audit log says it too when it got through.
@@ -425,7 +428,7 @@ const INTEGRATION_EVENT = /^(github_|webhook_|cloudflare_)/;
 /** The settings page where a dashboard event can be looked into; none for what has no page of its own. */
 export function dashboardAuditHref(event: string): string | undefined {
   if (event === "api_denied" || event.startsWith("api_token")) return "/settings/api-tokens";
-  if (event.startsWith("account_")) return "/settings/accounts";
+  if (event.startsWith("account_") || event.startsWith("sso_")) return "/settings/accounts";
   if (event.startsWith("connection_")) return "/settings/connections";
   if (INTEGRATION_EVENT.test(event)) return "/settings/connections";
   if (event === "dashboard_backup") return "/settings/backup";

@@ -478,6 +478,19 @@ export const migrations: string[] = [
   DROP TABLE inbox_dismissed;
   ALTER TABLE inbox_dismissed_new RENAME TO inbox_dismissed;
   `,
+  // The identity provider members may sign in with (OpenID Connect): one at most.
+  `
+  CREATE TABLE sso_provider (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    name        TEXT NOT NULL,
+    issuer      TEXT NOT NULL,
+    client_id   TEXT NOT NULL,
+    secret_enc  TEXT NOT NULL,
+    only        INTEGER NOT NULL DEFAULT 0,
+    trust_email INTEGER NOT NULL DEFAULT 0,
+    updated_at  INTEGER NOT NULL
+  );
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */
