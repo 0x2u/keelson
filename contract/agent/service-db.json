@@ -8,7 +8,7 @@
       "keep_days": 0,
       "next_run": "2026-01-01T00:00:00Z",
       "paused": false,
-      "recipients": 0,
+      "recipients": 1,
       "schedule": "40 3 * * *"
     },
     "database": "blog",
