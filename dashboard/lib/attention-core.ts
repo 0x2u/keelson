@@ -27,7 +27,8 @@ export type AttentionKind =
   | "connection"
   | "job"
   | "backup"
-  | "proxy";
+  | "proxy"
+  | "certificate";
 
 export interface AttentionAction {
   label: string;
@@ -278,6 +279,41 @@ function proxyItems(s: ServerSnapshot): AttentionItem[] {
   return [];
 }
 
+/** How long before a certificate ends the fleet says so. */
+export const CERTIFICATE_WARNING_MS = 60 * 24 * 3600_000;
+
+/**
+ * Certificates of the connection between the dashboard and a server that end within 60 days: past the end they cannot talk
+ * any more. The agent renews its own well before this, so one listed here needs a person.
+ */
+function certificateItems(s: ServerSnapshot, now: number): AttentionItem[] {
+  // A machine that connects out is reached over the connection it opens: its own certificates are on no path of ours.
+  if (s.server.transport === "relay") return [];
+  const ends = [
+    { key: "server", what: "server certificate", end: Date.parse(s.info?.certificates?.server_not_after ?? ""), remedy: "the agent did not renew it" },
+    { key: "ca", what: "certificate authority", end: Date.parse(s.info?.certificates?.ca_not_after ?? ""), remedy: "nothing renews it: install the agent again" },
+    { key: "client", what: "dashboard's client certificate", end: s.server.clientCertExpires ?? Number.NaN, remedy: "rotate the server's credentials" },
+  ];
+  return ends.flatMap(({ key, what, end, remedy }) => {
+    const left = end - now;
+    // An unknown date (NaN) warns of nothing.
+    if (!(left <= CERTIFICATE_WARNING_MS)) return [];
+    const when = left > 0 ? `ends in ${spanText(left)}` : `ended ${spanText(-left)} ago`;
+    return [
+      {
+        id: `${s.server.id}:certificate:${key}`,
+        severity: left > 0 ? ("warning" as const) : ("critical" as const),
+        kind: "certificate" as const,
+        server: s.server,
+        subject: what,
+        message: `The ${what} of ${s.server.name} ${when}: ${remedy}`,
+        since: null,
+        actions: [{ label: "Settings", href: serverTabHref(s.server.id, "settings") }],
+      },
+    ];
+  });
+}
+
 function hostItems(s: ServerSnapshot): AttentionItem[] {
   const out: AttentionItem[] = (s.system ? signals(s.system) : []).map((sig) => ({
     id: `${s.server.id}:${sig.kind}`,
@@ -341,6 +377,7 @@ export function attentionItems(snapshots: readonly ServerSnapshot[], now: number
   for (const s of snapshots) {
     if (!canRunServices(s.server)) continue;
     if (s.reach === "loading") continue;
+    items.push(...certificateItems(s, now));
     if (s.reach === "down") {
       items.push(unreachableItem(s, now));
       continue;

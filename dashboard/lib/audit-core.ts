@@ -90,6 +90,10 @@ export const AGENT_ACTIONS: Record<string, AgentAction> = {
   "database.clone": action("Database clone", "warning", "backup", "Cloned", "Could not clone"),
   "database.rotate_password": action("Database password rotated", "warning", "security", "Rotated the password of", "Could not rotate the password of"),
   enroll: action("Dashboard enrolment", "warning", "security", "Enrolled a dashboard with this agent", "Refused a dashboard's enrolment"),
+  "credentials.rotate": action("Credential rotation", "warning", "security", "Took new credentials, next to the old ones", "Refused new credentials"),
+  "credentials.confirm": action("Credentials rotated", "warning", "security", "Replaced its credentials: the old ones no longer work", "Could not confirm new credentials"),
+  "credentials.abort": action("Credential rotation dropped", "warning", "security", "Dropped a rotation of its credentials", "Could not drop a rotation of its credentials"),
+  "certificates.renew": action("Certificate renewed", "info", "security", "Renewed its server certificate", "Could not renew its server certificate"),
 };
 
 export interface AuditOutcome {
@@ -295,6 +299,16 @@ export const DASHBOARD_EVENTS: Record<string, DashboardEvent> = {
   agent_update_requested: event("Agent update requested", "warning", "security", (d) => (d === "" ? "Requested an update of a server's agent" : `Requested an update of a server's agent (${d})`)),
   proxy_enable_requested: event("Proxy enabled", "warning", "change", (d) => (d === "" ? "Enabled the proxy of a server" : `Enabled the proxy of a server (${d})`)),
   dashboard_update_requested: event("Dashboard update requested", "warning", "security", (d) => (d === "" ? "Requested an update of the dashboard" : `Requested an update of the dashboard (${d})`)),
+
+  server_rotation_started: event("Credential rotation", "warning", "security", (d) => (d === "" ? "Started rotating a server's credentials" : `Started rotating the credentials of ${d}`)),
+  server_rotated: event("Credentials rotated", "warning", "security", (d) => (d === "" ? "Rotated a server's credentials" : `Rotated the credentials of ${d}`)),
+  server_rotation_abandoned: event("Credential rotation dropped", "warning", "security", (d) => (d === "" ? "A rotation of a server's credentials was not completed" : `The rotation of the credentials of ${d} was not completed`)),
+
+  // "Revoke all access" (lib/revoke-core.ts), from the Security page or the command line: one entry per part.
+  access_sessions_revoked: event("Sessions revoked", "danger", "security", (d) => `Signed every session out: ${d}`),
+  access_tokens_revoked: event("API tokens revoked", "danger", "security", (d) => `Revoked every API token: ${d}`),
+  access_logins_dropped: event("Pending sign-ins dropped", "danger", "security", (d) => `Dropped the sign-ins that were under way: ${d}`),
+  access_codes_dropped: event("Enrolment codes dropped", "danger", "security", (d) => `Dropped the unused enrolment codes: ${d}`),
 
   // What an operator, or an API token, asked a server for (lib/ops): the agent's audit log says it too when it got through.
   ...operation("deployment_deploy", "Deploy", "deployment", "Deployed", "Could not deploy"),

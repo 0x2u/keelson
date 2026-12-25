@@ -403,6 +403,11 @@ export function revokeSession(id: string, now: number = Date.now()): boolean {
   return Number(db().prepare("UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").run(now, id).changes) > 0;
 }
 
+/** False once a session was revoked. Unlike liveSession, it does not count as activity: an open stream must not keep a session alive. */
+export function sessionStands(id: string): boolean {
+  return db().prepare("SELECT 1 FROM sessions WHERE id = ? AND revoked_at IS NULL").get(id) !== undefined;
+}
+
 /** How long a fresh password + second factor lets a session change configuration, secrets and servers. */
 export const STEP_UP_MS = 10 * 60 * 1000;
 

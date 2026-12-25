@@ -1,7 +1,7 @@
 import "server-only";
 import { agentFor, type StreamKey, type StreamOptions } from "@/lib/agent";
 import { AgentError } from "@/lib/agent-core";
-import { hasSession } from "@/lib/session";
+import { hasSession, sessionSignal } from "@/lib/session";
 import { getCredentials } from "@/lib/servers";
 
 /** The query parameters of each stream that may pass through from the browser: nothing else reaches the agent. */
@@ -35,7 +35,8 @@ export async function proxyAgentStream<K extends StreamKey>(request: Request, se
   const lastEventId = request.headers.get("last-event-id") ?? undefined;
 
   try {
-    const upstream = await agentFor(server).stream(key, { ...opts, query, lastEventId, signal: request.signal } as unknown as StreamOptions<K>);
+    const signal = await sessionSignal(request.signal);
+    const upstream = await agentFor(server).stream(key, { ...opts, query, lastEventId, signal } as unknown as StreamOptions<K>);
     // undici and the DOM declare the same web stream with different types.
     const body = upstream.body as unknown as ReadableStream<Uint8Array>;
     return new Response(body, {

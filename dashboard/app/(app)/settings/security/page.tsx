@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PasskeysSection } from "@/components/security/PasskeysSection";
 import { RecoveryCodesSection } from "@/components/security/RecoveryCodesSection";
+import { RevokeSection } from "@/components/security/RevokeSection";
 import { SessionsSection } from "@/components/security/SessionsSection";
 import { TotpSection } from "@/components/security/TotpSection";
 import { StatusBadge } from "@/components/ui/badge";
@@ -64,6 +65,11 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         >
           <SessionsSection sessions={sessions} currentId={current?.id ?? null} />
         </Section>
+        {!required && (
+          <Section id="leak" title="Suspected leak" description="Take back every access handed out, then give each server new credentials.">
+            <RevokeSection />
+          </Section>
+        )}
       </PageBody>
     </>
   );

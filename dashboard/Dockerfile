@@ -69,6 +69,9 @@ WORKDIR /app
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=agent --chown=node:node /out /app/agent-bin
+# "Revoke all access" without a browser: docker compose exec dashboard node scripts/revoke-access.ts
+COPY --from=build --chown=node:node /app/scripts/revoke-access.ts ./scripts/
+COPY --from=build --chown=node:node /app/lib/revoke-core.ts ./lib/
 COPY --from=data --chown=node:node /data /data
 USER node
 VOLUME /data

@@ -16,6 +16,8 @@ export interface ServerMeta {
   /** A machine that connects out can be a build machine only (serves false): its absence is not an incident. */
   serves: boolean;
   canDeploy: boolean;
+  /** When the client certificate the dashboard presents to this server ends (milliseconds); absent without one. */
+  clientCertExpires?: number;
 }
 
 /** Everything one server says, as the pages read it. */

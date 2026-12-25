@@ -12,10 +12,10 @@ const tables = (db: ReturnType<typeof open>) => (db.prepare("SELECT name FROM sq
 const columns = (db: ReturnType<typeof open>, table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((r) => r.name);
 
 describe("the schema of the v2 model", () => {
-  it("is the v2 schema plus the notifications, the handoffs and the handoff log migrations, applied at once to a new database", () => {
+  it("is the v2 schema plus the notifications, the handoffs, the handoff log and the rotations migrations, applied at once to a new database", () => {
     const db = open();
-    expect(SCHEMA_VERSION).toBe(4);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 4 });
+    expect(SCHEMA_VERSION).toBe(5);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 5 });
     db.close();
   });
 
@@ -41,6 +41,7 @@ describe("the schema of the v2 model", () => {
       "pending_logins",
       "recovery_codes",
       "relay_codes",
+      "server_rotations",
       "servers",
       "sessions",
       "setup_recovery",

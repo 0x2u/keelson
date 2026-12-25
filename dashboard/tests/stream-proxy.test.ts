@@ -4,7 +4,7 @@ import { FakeAgent } from "./fake-agent";
 let fake: FakeAgent;
 let signedIn = true;
 let creds: Record<string, unknown> | null = null;
-vi.mock("@/lib/session", () => ({ hasSession: async () => signedIn }));
+vi.mock("@/lib/session", () => ({ hasSession: async () => signedIn, sessionSignal: async (signal: AbortSignal) => signal }));
 vi.mock("@/lib/servers", () => ({ getCredentials: () => creds }));
 
 const { proxyAgentStream } = await import("@/lib/stream-proxy");
