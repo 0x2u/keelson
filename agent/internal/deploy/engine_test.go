@@ -188,11 +188,8 @@ func TestTheVersionBeforeAnswersForItsFilesUntilItStops(t *testing.T) {
 func TestAVersionThatIsPutBackIsAskedAlone(t *testing.T) {
 	r := newRig(t, shopYAML(shopOpts{}))
 	old := r.serve(webRef, webV1)
-	r.dk.onStart = func(c *fakeContainer) {
-		if c.image == webV2 {
-			time.AfterFunc(10*time.Millisecond, func() { r.dk.modify(c.name, func(c *fakeContainer) { c.running, c.exitCode = false, 1 }) })
-		}
-	}
+	// healthy for the gate (two looks), dead once the proxy points at it
+	r.dk.onStart = func(c *fakeContainer) { c.crashAfter = 2 }
 	wantStatus(t, r.deploy(webRef, Request{Tag: "v2"}), store.StatusRolledBack)
 	if st := r.state(webRef); st.Container != old {
 		t.Fatalf("state %+v", st)
