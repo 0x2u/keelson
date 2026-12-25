@@ -52,7 +52,7 @@ cleanup() {
   fi
   # Only what carries this demo's name or label: the agent's containers of the project, the registry, the images.
   docker ps -aq --filter "label=keelson.project=$project" | xargs -r docker rm -f >/dev/null 2>&1 || true
-  docker rm -f kls-e2e-demo-registry >/dev/null 2>&1 || true
+  docker rm -fv kls-e2e-demo-registry >/dev/null 2>&1 || true
   docker network ls -q --filter "name=^$project" | xargs -r docker network rm >/dev/null 2>&1 || true
   docker rmi "$image:v1" "$image:v2" >/dev/null 2>&1 || true
   rm -rf "$work"
@@ -69,7 +69,7 @@ else
 fi
 
 say "Preparing two versions of a site in a throwaway registry on $registry"
-docker rm -f kls-e2e-demo-registry >/dev/null 2>&1 || true
+docker rm -fv kls-e2e-demo-registry >/dev/null 2>&1 || true
 docker run -d --name kls-e2e-demo-registry -p "127.0.0.1:$reg_port:5000" registry:2 >/dev/null
 docker pull -q nginx:alpine >/dev/null
 docker tag nginx:alpine "$image:v1"
