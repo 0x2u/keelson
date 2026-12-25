@@ -102,7 +102,8 @@ CI checks `action/deploy.sh` with ShellCheck, and runs the tests in `deploy/test
 
 The pages of `docs/` also make a [VitePress](https://vitepress.dev) site.
 
-- `docs/index.md` is its home page. `docs/README.md` is only for GitHub.
+- `docs/index.md` has the words of its home page, and `docs/.vitepress/theme/Home.vue` its layout. `docs/README.md` is only for GitHub.
+- Its colours, in `docs/.vitepress/theme/theme.css`, are copied from the dashboard's `globals.css`. Change both.
 - A new page needs an entry in `docs/.vitepress/config.mts`.
 - A dead link fails the build.
 - Screenshots are in dark mode.

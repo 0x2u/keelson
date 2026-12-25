@@ -2,7 +2,7 @@
 
 A deployment puts a version of a service in place. The new version takes over only if it is healthy. Otherwise the previous one keeps serving.
 
-To deploy from the dashboard, see [Everyday use](../everyday.md). This page has every setting.
+To deploy from the dashboard, see [Everyday tasks](../everyday.md). This page has every setting.
 
 ## What starts one
 

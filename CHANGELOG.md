@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Documentation
 - The README and every page are rewritten: shorter, with the step or the answer first and the details in the reference. *Everyday tasks* is new, and the screenshots are in dark mode.
+- The documentation site looks like the dashboard, and its home page starts from what you want to do.
 
 ## [1.0.0-rc.2] - 2026-12-26
 

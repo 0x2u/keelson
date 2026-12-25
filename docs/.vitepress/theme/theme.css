@@ -1,0 +1,125 @@
+/*
+ * The dashboard's look on the documentation site. The values are those of dashboard/app/globals.css, and docs/design.md says
+ * what each is for: chassis (bars) < canvas (the page) < surface (panes), grey first, one blue for what is picked and links.
+ */
+:root {
+  --k-chassis: #dde1e2;
+  --k-canvas: #e8ebec;
+  --k-surface: #f8f9f9;
+  --k-overlay: #ffffff;
+  --k-raised: rgb(16 28 32 / 0.05);
+  --k-raised-strong: rgb(16 28 32 / 0.1);
+  --k-line: rgb(16 28 32 / 0.13);
+  --k-line-strong: rgb(16 28 32 / 0.24);
+  --k-fg: #14191b;
+  --k-muted: #434c50;
+  --k-faint: #4d575b;
+  --k-accent: #1d62c9;
+  --k-accent-text: #174fa3;
+  --k-term: #f1f3f3;
+  --k-key: inset 0 0 0 1px var(--k-line-strong), 0 1px 0 rgb(16 28 32 / 0.14);
+
+  --vp-c-success-1: #1a5f36;
+  --vp-c-warning-1: #7a4800;
+  --vp-c-danger-1: #a31c23;
+}
+
+.dark {
+  --k-chassis: #111315;
+  --k-canvas: #17191c;
+  --k-surface: #1e2124;
+  --k-overlay: #282c30;
+  --k-raised: rgb(226 240 245 / 0.06);
+  --k-raised-strong: rgb(226 240 245 / 0.11);
+  --k-line: rgb(226 240 245 / 0.1);
+  --k-line-strong: rgb(226 240 245 / 0.2);
+  --k-fg: #e8ecee;
+  --k-muted: #b0b9bc;
+  --k-faint: #a0a9ad;
+  --k-accent: #62a0f5;
+  --k-accent-text: #8ebcfb;
+  --k-term: #141619;
+  --k-key: inset 0 0 0 1px var(--k-line-strong), 0 1px 0 rgb(0 0 0 / 0.4);
+
+  --vp-c-success-1: #8fcfa6;
+  --vp-c-warning-1: #f5c26b;
+  --vp-c-danger-1: #ff9d9a;
+}
+
+:root,
+.dark {
+  --k-accent-soft: color-mix(in srgb, var(--k-accent) 13%, transparent);
+
+  --vp-font-family-base: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', monospace;
+
+  --vp-c-bg: var(--k-canvas);
+  --vp-c-bg-alt: var(--k-chassis);
+  --vp-c-bg-elv: var(--k-overlay);
+  --vp-c-bg-soft: var(--k-surface);
+  --vp-c-border: var(--k-line-strong);
+  --vp-c-divider: var(--k-line);
+  --vp-c-gutter: var(--k-line);
+  --vp-c-text-1: var(--k-fg);
+  --vp-c-text-2: var(--k-muted);
+  --vp-c-text-3: var(--k-faint);
+  --vp-c-default-soft: var(--k-raised);
+  --vp-c-brand-1: var(--k-accent-text);
+  --vp-c-brand-2: var(--k-accent);
+  --vp-c-brand-3: var(--k-accent);
+  --vp-c-brand-soft: var(--k-accent-soft);
+
+  --vp-nav-bg-color: var(--k-chassis);
+  --vp-local-nav-bg-color: var(--k-chassis);
+  --vp-nav-screen-bg-color: var(--k-chassis);
+  --vp-sidebar-bg-color: var(--k-chassis);
+  --vp-code-color: var(--k-fg);
+  --vp-code-block-bg: var(--k-term);
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* The bar is one piece, edge to edge, also at the top of a page. */
+.VPNavBar.VPNavBar,
+.VPNavBar.VPNavBar .content-body {
+  background-color: var(--k-chassis);
+}
+.VPNavBar.VPNavBar .divider-line {
+  background-color: var(--k-line);
+}
+
+/* Corners of 2 to 5 px. */
+.vp-doc div[class*='language-'],
+.vp-doc .custom-block,
+.VPNavBarSearch .DocSearch-Button,
+.VPMenu,
+.pager-link.pager-link {
+  border-radius: 5px;
+}
+.vp-doc :not(pre) > code {
+  border-radius: 3px;
+}
+.vp-doc div[class*='language-'] {
+  box-shadow: 0 0 0 1px var(--k-line);
+}
+.vp-doc img {
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--k-line);
+}
+
+/* Hierarchy comes from weight, not size. */
+.vp-doc h1 {
+  font-size: 28px;
+  line-height: 36px;
+}
+.vp-doc th {
+  font-size: 13px;
+  font-stretch: 85%;
+  color: var(--k-muted);
+}
+.vp-doc tr:nth-child(2n) {
+  background-color: transparent;
+}
