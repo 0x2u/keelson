@@ -2,16 +2,18 @@
 
 import type { ConfigOutcome, Op } from "@/contract/types";
 import { imageScanOps } from "@/lib/image-scan-core";
-import { imageUpdatesOps } from "@/lib/image-updates-core";
+import { imagePolicyOps, imageUpdatesOps } from "@/lib/image-updates-core";
 import { serverTabHref } from "@/lib/nav-core";
 import { runOp } from "@/lib/ops/action";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
+import { patchConfig } from "@/lib/ops/config";
 import { patchServerConfig } from "@/lib/ops/server-config";
+import { projectDocument } from "@/lib/project-pipeline-data";
 import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
 
-// Both edit the server's file on the `baseHash` the page was shown with (a file changed since is refused, not overwritten). Like
+// The first two edit the server's file on the `baseHash` the page was shown with (a file changed since is refused, not overwritten). Like
 // any other edit of that file, they ask for the unlock.
 
 const edit = (serverId: string, baseHash: string, ops: Op[], comment: string): Promise<ActionOutcome<ConfigOutcome>> =>
@@ -35,4 +37,23 @@ export async function setImageUpdatesAction(serverId: string, baseHash: string, 
   const locked = await stepUpError(stepUp.configEdit(ops), `${what} of the server`);
   if (locked) return refusal(locked);
   return edit(serverId, baseHash, ops, what);
+}
+
+/**
+ * Has a service take the updates of its image: `services.<name>.on.image_update` of its project's file. The file is read
+ * here, so the edit goes onto what it says now.
+ */
+export async function setImagePolicyAction(serverId: string, project: string, service: string, policy: string): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  const ops = imagePolicyOps(service, policy);
+  if (!ops) return refusal("Pick how far an update may go.", "invalid");
+  const what = `have ${service} update its image by itself`;
+  const locked = await stepUpError(stepUp.configEdit(ops), `${what} in ${project}`);
+  if (locked) return refusal(locked);
+  const file = await projectDocument(serverId, project);
+  if (!file) return refusal(`The file of ${project} could not be read.`);
+  return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash: file.hash, comment: `${service}: image updates, from the images page` }), {
+    refresh: [{ kind: "project", project }],
+    paths: [serverTabHref(serverId, "images")],
+  });
 }

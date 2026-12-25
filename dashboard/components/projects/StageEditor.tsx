@@ -7,6 +7,7 @@ import { toastSaved } from "@/components/config/saved-toast";
 import { DurationField, moveItem, ReorderButtons, SaveProblems, StringListField } from "@/components/config/FormParts";
 import { useOpAction } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTrigger } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import { CheckboxField, SelectField, TextField } from "@/components/ui/form";
@@ -24,8 +25,11 @@ import {
   rolloutOps,
   STEP_KINDS,
   stepErrors,
+  IMAGE_POLICIES,
+  triggerErrors,
   triggerForm,
   triggerOps,
+  WEEKDAYS,
   type BuildDraft,
   type RolloutDraft,
   type ServiceSource,
@@ -42,6 +46,8 @@ const LIST_LABEL: Record<StepList, string> = { before_build: "Steps before the b
 /** The keys of a service each form writes: an environment that patches one of them may override what is set here. */
 const KEYS: Record<EditableStage, string[]> = { trigger: ["on", "gate"], build: ["image", "build", "before_build", "steps"], rollout: ["run", "before_activate", "after_activate"] };
 const DEFAULT = "default";
+const NEVER = "never";
+const DAY_LABEL: Record<(typeof WEEKDAYS)[number], string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 
 /** The pencil of a stage: a dialog with the stage's form, saved into the project's file. */
 export function StageEditButton({ serverId, project, baseHash, stage, source }: { serverId: string; project: string; baseHash: string; stage: EditableStage; source: ServiceSource }) {
@@ -121,7 +127,8 @@ function useDraft<D>(initial: D, report: (next: D) => void): [D, (next: D) => vo
 function TriggerFields({ source, onChange }: FieldsProps) {
   const id = useId();
   const [form] = useState(() => triggerForm(source));
-  const [d, set] = useDraft<TriggerDraft>(form.draft, (next) => onChange(triggerOps(source, form.draft, next), false));
+  const [d, set] = useDraft<TriggerDraft>(form.draft, (next) => onChange(triggerOps(source, form.draft, next), Object.keys(triggerErrors(next)).length > 0));
+  const errors = triggerErrors(d);
   return (
     <div className="space-y-4">
       {form.scope === "environment" && (
@@ -137,6 +144,43 @@ function TriggerFields({ source, onChange }: FieldsProps) {
         </div>
       )}
       {form.canWatch && <CheckboxField id={`${id}-watch`} label="A change of its files publishes it" hint="The files of the project's source folder, once they settle for 10 seconds." checked={d.watch} onCheckedChange={(v) => set({ ...d, watch: v === true })} />}
+      {form.canUpdate && (
+        <div className="space-y-3">
+          <SelectField
+            id={`${id}-update`}
+            label="Take new images by itself"
+            hint="The agent deploys them like any deployment, and never a later major version."
+            value={d.imagePolicy || NEVER}
+            onValueChange={(v) => set({ ...d, imagePolicy: v === NEVER ? "" : (v as TriggerDraft["imagePolicy"]) })}
+            options={[{ value: NEVER, label: "Never" }, ...IMAGE_POLICIES]}
+          />
+          {d.imagePolicy && (
+            <Disclosure variant="inline" summary="When and how soon" contentClassName="space-y-4 pt-3 pl-5.5">
+              <fieldset className="space-y-2">
+                <legend className="text-[13px] font-medium">Days</legend>
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
+                  {WEEKDAYS.map((day) => (
+                    <CheckboxField
+                      key={day}
+                      id={`${id}-day-${day}`}
+                      label={DAY_LABEL[day]}
+                      checked={d.windowDays.includes(day)}
+                      onCheckedChange={(v) => set({ ...d, windowDays: v === true ? [...d.windowDays, day] : d.windowDays.filter((x) => x !== day) })}
+                    />
+                  ))}
+                </div>
+                <p className="text-xs text-muted">None ticked: every day.</p>
+              </fieldset>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <TextField id={`${id}-from`} label="From" hint="Empty: any time." error={errors.window} value={d.windowFrom} onChange={(e) => set({ ...d, windowFrom: e.target.value })} placeholder="03:00" />
+                <TextField id={`${id}-to`} label="To" hint="Before From: past midnight." value={d.windowTo} onChange={(e) => set({ ...d, windowTo: e.target.value })} placeholder="05:00" />
+                <TextField id={`${id}-zone`} label="Time zone" hint="Empty: UTC." error={errors.timezone} value={d.timezone} onChange={(e) => set({ ...d, timezone: e.target.value })} placeholder="Europe/Paris" />
+              </div>
+              <DurationField id={`${id}-age`} label="Only once it is this old" help="Counted from when the agent first saw it. Empty: at once." error={errors.minAge} value={d.minAge} onChange={(minAge) => set({ ...d, minAge })} placeholder="48h" />
+            </Disclosure>
+          )}
+        </div>
+      )}
       <CheckboxField
         id={`${id}-gate`}
         label="Wait for an approval"

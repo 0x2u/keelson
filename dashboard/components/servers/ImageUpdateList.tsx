@@ -1,11 +1,14 @@
+import Link from "next/link";
 import { ImageName, UsedBy } from "@/components/servers/ImageScans";
+import { TurnOnImageUpdates } from "@/components/servers/ImageUpdatePolicy";
 import { StatusText } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/time";
 import type { ImageUpdate } from "@/contract/types";
-import { listedUpdates, unlistedSummary } from "@/lib/image-updates-core";
+import { listedUpdates, offeredPolicies, policiesOf, policyService, policyText, unlistedSummary } from "@/lib/image-updates-core";
+import { deploymentHref } from "@/lib/nav-core";
 
 function Available({ update }: { update: ImageUpdate }) {
   const { newer, rebuilt, major, error } = update;
@@ -24,8 +27,36 @@ function Available({ update }: { update: ImageUpdate }) {
   );
 }
 
+/** What the services of an image do with its updates, a line each, and the offer to those that do nothing. */
+function Policies({ update, serverId, canDeploy }: { update: ImageUpdate; serverId: string; canDeploy: boolean }) {
+  return (
+    <div className="grid justify-items-start gap-0.5 text-[13px]">
+      {policiesOf(update).map((p) => (
+        <span key={`${p.project}/${p.service}@${p.env}`} className="text-muted">
+          <span className="text-fg">{policyService(p)}</span> {policyText(p, update.image)}
+          {p.at && (
+            <>
+              {" "}
+              (<RelativeTime at={p.at} />)
+            </>
+          )}
+          {p.deployment_id && (
+            <>
+              {" · "}
+              <Link href={deploymentHref(p.deployment_id, serverId)} className="relative z-10 underline underline-offset-4">
+                deployment
+              </Link>
+            </>
+          )}
+        </span>
+      ))}
+      {canDeploy && offeredPolicies(update).map((p) => <TurnOnImageUpdates key={`${p.project}/${p.service}@${p.env}`} serverId={serverId} policy={p} canDeploy={canDeploy} />)}
+    </div>
+  );
+}
+
 /** The images an update exists for, what to take first; the others are counted under the table. */
-export function ImageUpdateList({ items }: { items: readonly ImageUpdate[] }) {
+export function ImageUpdateList({ items, serverId, canDeploy }: { items: readonly ImageUpdate[]; serverId: string; canDeploy: boolean }) {
   const listed = listedUpdates(items);
   const rest = unlistedSummary(items);
   if (items.length === 0) {
@@ -62,6 +93,7 @@ export function ImageUpdateList({ items }: { items: readonly ImageUpdate[] }) {
                   </TD>
                   <TD>
                     <Available update={update} />
+                    <Policies update={update} serverId={serverId} canDeploy={canDeploy} />
                   </TD>
                   <TD className="hidden md:table-cell">
                     <UsedBy users={update.used_by} />

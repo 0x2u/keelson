@@ -34,6 +34,8 @@ export interface ServiceSource {
   databases: string[];
   /** A route serves the service: its roll out is blue/green unless the file says otherwise. */
   routed: boolean;
+  /** The server's agent can take the updates of an image by itself. */
+  imageUpdates?: boolean;
 }
 
 /**
@@ -123,7 +125,26 @@ export interface TriggerDraft {
   paths: string[];
   watch: boolean;
   gate: boolean;
+  /** `on.image_update`: "" for none. */
+  imagePolicy: "" | ImagePolicyName;
+  /** Its window: all empty for any time. */
+  windowDays: string[];
+  windowFrom: string;
+  windowTo: string;
+  timezone: string;
+  minAge: string;
 }
+
+export type ImagePolicyName = "digest" | "patch" | "minor";
+
+/** What `on.image_update.policy` may be, as a form offers it. */
+export const IMAGE_POLICIES: { value: ImagePolicyName; label: string }[] = [
+  { value: "digest", label: "New builds of the same tag" },
+  { value: "patch", label: "Patch versions and new builds" },
+  { value: "minor", label: "Minor and patch versions, and new builds" },
+];
+
+export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
 export interface TriggerForm {
   draft: TriggerDraft;
@@ -133,6 +154,8 @@ export interface TriggerForm {
   envGate: boolean;
   /** Only a static or a files service is published again when its folder changes. */
   canWatch: boolean;
+  /** Only a container run from an image of a registry takes its updates. */
+  canUpdate: boolean;
   /** The triggers the form does not edit, kept as written. */
   others: string[];
 }
@@ -146,8 +169,24 @@ function triggerBase(s: ServiceSource): { path: Path; on: Raw | undefined; scope
 export function triggerForm(s: ServiceSource): TriggerForm {
   const { on, scope } = triggerBase(s);
   const push = on?.push;
+  const update = isMap(on?.image_update) ? on.image_update : undefined;
+  const window = isMap(update?.window) ? update.window : undefined;
+  const policy = IMAGE_POLICIES.find((p) => p.value === update?.policy)?.value ?? "";
   return {
-    draft: { push: push !== undefined, branches: isMap(push) ? list(push.branches) : [], paths: isMap(push) ? list(push.paths) : [], watch: on?.watch === true, gate: s.raw.gate === "manual" },
+    draft: {
+      push: push !== undefined,
+      branches: isMap(push) ? list(push.branches) : [],
+      paths: isMap(push) ? list(push.paths) : [],
+      watch: on?.watch === true,
+      gate: s.raw.gate === "manual",
+      imagePolicy: policy,
+      windowDays: list(window?.days),
+      windowFrom: text(window?.from),
+      windowTo: text(window?.to),
+      timezone: text(window?.timezone),
+      minAge: text(update?.min_age),
+    },
+    canUpdate: s.kind === "container" && text(s.raw.image) !== "" && !s.raw.build && (s.imageUpdates === true || update !== undefined),
     scope,
     envGate: s.envRaw?.gate === "manual",
     canWatch: s.kind === "static" || s.kind === "files",
@@ -155,16 +194,60 @@ export function triggerForm(s: ServiceSource): TriggerForm {
   };
 }
 
+/** `on.image_update` as the draft says it; undefined for none. */
+function imageUpdateValue(d: TriggerDraft): Raw | undefined {
+  if (!d.imagePolicy) return undefined;
+  const window: Raw = {};
+  // In the order of the week, however they were ticked.
+  const days = WEEKDAYS.filter((day) => d.windowDays.includes(day));
+  if (days.length > 0) window.days = days;
+  if (d.windowFrom.trim()) window.from = d.windowFrom.trim();
+  if (d.windowTo.trim()) window.to = d.windowTo.trim();
+  if (d.timezone.trim()) window.timezone = d.timezone.trim();
+  return { policy: d.imagePolicy, ...(Object.keys(window).length > 0 ? { window } : {}), ...(d.minAge.trim() ? { min_age: d.minAge.trim() } : {}) };
+}
+
+export type TriggerErrors = Partial<Record<"window" | "timezone" | "minAge", string>>;
+
+/** What the agent would refuse, said at the field. */
+export function triggerErrors(d: TriggerDraft): TriggerErrors {
+  if (!d.imagePolicy) return {};
+  const errors: TriggerErrors = {};
+  const from = d.windowFrom.trim();
+  const to = d.windowTo.trim();
+  const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if ((from || to) && !(clock.test(from) && clock.test(to))) errors.window = "Give both times as HH:MM, or neither.";
+  else if (from && from === to) errors.window = "The two times are the same: leave both empty for the whole day.";
+  const zone = d.timezone.trim();
+  if (zone && !isTimeZone(zone)) errors.timezone = "Not a time zone, such as Europe/Paris.";
+  const age = durationError(d.minAge);
+  if (age) errors.minAge = age;
+  return errors;
+}
+
+function isTimeZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function triggerOps(s: ServiceSource, before: TriggerDraft, after: TriggerDraft): Op[] {
   const { path, on } = triggerBase(s);
   const ops: Op[] = [];
   const pushChanged = before.push !== after.push || !same(before.branches, after.branches) || !same(before.paths, after.paths);
-  if (pushChanged || before.watch !== after.watch) {
+  const updateChanged = !same(imageUpdateValue(before), imageUpdateValue(after));
+  if (pushChanged || updateChanged || before.watch !== after.watch) {
     const branches = listOrUndefined(after.branches);
     const paths = listOrUndefined(after.paths);
     const next: Raw = { ...on };
     delete next.push;
     delete next.watch;
+    delete next.image_update;
+    const update = updateChanged ? imageUpdateValue(after) : on?.image_update;
+    if (update !== undefined) next.image_update = update;
     if (after.push) next.push = pushChanged ? { ...(branches ? { branches } : {}), ...(paths ? { paths } : {}) } : on?.push;
     if (after.watch) next.watch = true;
     if (Object.keys(next).length === 0) {
@@ -173,7 +256,7 @@ export function triggerOps(s: ServiceSource, before: TriggerDraft, after: Trigge
     } else if (!on) {
       ops.push({ op: "set", path, value: next });
     } else {
-      ops.push(...keyOps(path, on, { push: next.push, watch: next.watch }));
+      ops.push(...keyOps(path, on, { push: next.push, watch: next.watch, image_update: next.image_update }));
     }
   }
   if (before.gate !== after.gate) ops.push(...keyOps(servicePath(s), s.raw, { gate: after.gate ? "manual" : undefined }));

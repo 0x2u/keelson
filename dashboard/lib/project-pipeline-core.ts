@@ -61,6 +61,7 @@ export function triggerFacts(t: TriggerSummary, source: SourceView | undefined):
   if (t.workflow) out.push(`After the ${t.workflow} workflow`);
   if (t.watch) out.push(source?.dir ? `Files change in ${source.dir}` : "Files change in the source folder");
   if (t.pull_request) out.push("A pull request opens a preview");
+  if (t.image_update) out.push(t.image_update === "digest" ? "A new build of its image" : `A new ${t.image_update} version of its image`);
   if (out.length === 0) out.push("On demand");
   return out;
 }
