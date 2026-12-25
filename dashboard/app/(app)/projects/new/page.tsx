@@ -17,6 +17,7 @@ import { fleetSnapshots } from "@/lib/fleet-cache";
 import { githubAppSummary, githubConnection } from "@/lib/integrations";
 import { loadRepos, loadWizardServers } from "@/lib/new-project";
 import { optionsOf, WRITTEN_PROVIDERS, WRITTEN_TRIGGERS, wizardHref } from "@/lib/new-project-wizard-core";
+import { requireSession } from "@/lib/session";
 import { templateHref, viewOf } from "@/lib/templates-core";
 import type { BackupTarget } from "@/lib/service-edit-core";
 import { requireSession } from "@/lib/session";

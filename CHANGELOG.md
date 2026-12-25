@@ -97,6 +97,7 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 - The SSH check of the machine's health no longer answers *Cannot tell* because one file of `sshd_config.d` is readable by root only (cloud images and hardening files often are). A value found in a file the agent can read stands; what only an unreadable file could decide is said as not known.
 
 ### Security
+- **A session that was signed out or revoked can no longer read pages.** Its cookie was refused when a page was loaded, but not when moving between two pages inside the dashboard, so whoever held a copy of the cookie could go on reading until it expired, up to 30 days. Changes were always refused. The same gap let a session that still owes a second factor (`KEELSON_REQUIRE_2FA`) read pages, and download a copy of the dashboard's data.
 - The agent is built with Go 1.27.5, which fixes four vulnerabilities of the standard library the agent calls (among them GO-2026-7038, memory use of `encoding/json`).
 
 ## [0.8.0] - 2026-12-06
