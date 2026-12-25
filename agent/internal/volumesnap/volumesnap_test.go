@@ -358,6 +358,49 @@ func TestAnArchiveThatWouldWriteOutsideTheVolumeIsRefused(t *testing.T) {
 	}
 }
 
+func TestTheFilesOfARunningPostgresAreNotABackup(t *testing.T) {
+	dir, out := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(dir, "pg/data/PG_VERSION"), "17\n", 0o600)
+	write(t, filepath.Join(dir, "pg/data/postmaster.pid"), "1\n", 0o600)
+	dst := filepath.Join(out, "dump")
+	if _, err := Create(t.Context(), dir, dst, t.TempDir(), ""); err == nil || !strings.Contains(err.Error(), "/pg/data holds the files of a running PostgreSQL") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+		t.Fatalf("an archive was left: %v", err)
+	}
+	if _, err := Measure(t.Context(), dir); err != nil {
+		t.Fatalf("it can still be measured: %v", err)
+	}
+	// Stopped cleanly, its files are those of one moment.
+	must(t, os.Remove(filepath.Join(dir, "pg/data/postmaster.pid")))
+	if _, err := Create(t.Context(), dir, dst, t.TempDir(), ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestARestoreThatWouldFillTheDiskLeavesTheFilesAsTheyWere(t *testing.T) {
+	src, dir := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(src, "a"), "new", 0o644)
+	write(t, filepath.Join(dir, "a"), "old", 0o644)
+	archive := filepath.Join(t.TempDir(), "dump")
+	if _, err := Create(t.Context(), src, archive, t.TempDir(), ""); err != nil {
+		t.Fatal(err)
+	}
+	before := freeBytes
+	freeBytes = func(string) (uint64, error) { return keepFree + 2, nil } // one byte short
+	t.Cleanup(func() { freeBytes = before })
+	if _, err := Restore(t.Context(), archive, dir); err == nil || !strings.Contains(err.Error(), "not enough free space") {
+		t.Fatalf("err = %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "a")); err != nil || string(b) != "old" {
+		t.Fatalf("a = %q, %v", b, err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatalf("left %v, %v", entries, err)
+	}
+}
+
 func TestACutArchiveIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "a"), strings.Repeat("some content ", 1000), 0o644)

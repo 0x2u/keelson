@@ -201,6 +201,9 @@ func (w *walker) children(ctx context.Context, dir string) error {
 		return err
 	}
 	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	if w.tw != nil && isRunningPostgres(entries) {
+		return fmt.Errorf("%s holds the files of a running PostgreSQL server: a copy of them is not a backup, declare the database as a service of engine postgres instead", path.Join("/", dir))
+	}
 	for _, e := range entries {
 		if dir == "." && strings.HasPrefix(e.Name(), LeftoverPrefix) {
 			continue
@@ -213,6 +216,15 @@ func (w *walker) children(ctx context.Context, dir string) error {
 		}
 	}
 	return nil
+}
+
+// isRunningPostgres says a directory is the data directory of a PostgreSQL server that runs, or that did not stop cleanly:
+// its files, read one after the other, are of no single moment and may not start again.
+func isRunningPostgres(entries []fs.DirEntry) bool {
+	has := func(name string) bool {
+		return slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == name })
+	}
+	return has("PG_VERSION") && has("postmaster.pid")
 }
 
 func (w *walker) entry(ctx context.Context, rel string) error {

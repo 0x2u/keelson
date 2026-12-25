@@ -124,6 +124,11 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 	if err := s.requireSpace(dir, b, known); err != nil {
 		return err
 	}
+	if db.Engine == engineVolume && len(known) == 0 {
+		if err := s.requireVolumeSpace(ctx, db, dir); err != nil {
+			return err
+		}
+	}
 
 	// The dump is dir/dump, read back and checked before anything is stored; content says what it holds.
 	var content string

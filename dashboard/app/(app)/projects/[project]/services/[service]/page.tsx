@@ -9,7 +9,7 @@ import { ContainerUsage } from "@/components/service/ContainerUsage";
 import { HeaderActions } from "@/components/service/header-actions";
 import { servicePage, type ServiceContext } from "@/components/service/service-page";
 import { ServingCard } from "@/components/service/ServingCard";
-import { VolumeBackupHint } from "@/components/projects/ServiceEditors";
+import { DatabaseServerBackupHint, VolumeBackupHint } from "@/components/projects/ServiceEditors";
 import { TrafficGlance } from "@/components/traffic/TrafficView";
 import { Callout, EmptyState, Skeleton } from "@/components/ui/feedback";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ import { loadCapabilities, loadServiceDeployments } from "@/lib/project-data";
 import { projectDocument } from "@/lib/project-pipeline-data";
 import { serverTraffic, serviceStats } from "@/lib/server-data";
 import { deploymentRail, healthProbe } from "@/lib/service-view-core";
-import { unbackedVolumes, volumeDatabaseName } from "@/lib/volume-backup-core";
+import { runsDatabaseServer, unbackedVolumes, volumeDatabaseName } from "@/lib/volume-backup-core";
 import { volumeBackupSupport } from "@/lib/volume-backup-data";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +43,7 @@ async function VolumeHints({ ctx }: { ctx: ServiceContext }) {
   if (!file) return null;
   const volumes = unbackedVolumes(file.doc, ref.service, ref.env);
   if (volumes.length === 0) return null;
+  if (runsDatabaseServer(file.doc, ref.service, ref.env)) return volumes.map((volume) => <DatabaseServerBackupHint key={volume} volume={volume} />);
   const support = await volumeBackupSupport(serverId, snapshot.projects);
   if (!support.supported) return null;
   return volumes.map((volume) => (

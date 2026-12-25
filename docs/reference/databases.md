@@ -201,7 +201,8 @@ A run starts `keelson-agent volume-snapshot` in a throwaway container: the agent
 - Modes, owners (uid and gid), symbolic links, hard links, modification times, empty directories and long names are kept. Sockets, pipes and devices are left out, and the output says which.
 - A file that changes while it is read is cut or padded to the size it had when the read started, and one that vanishes is left out; both are counted in the output. Neither fails the backup, so a file an application rewrites in place may be torn in the copy.
 - A SQLite database found in the volume, whatever its name, is stored as a consistent copy (as the [sqlite](#sqlite) engine makes it), without its `-wal`, `-shm` and `-journal` files. A database that stays locked fails the backup.
-- Only SQLite gets that care. The files of a running PostgreSQL, MySQL or other database server are **not** a usable backup: give it its own database service or dump it from a job.
+- Only SQLite gets that care. The files of a running PostgreSQL, MySQL or other database server are **not** a usable backup: give it its own database service or dump it from a job. The backup of a volume that holds a running PostgreSQL fails and says so; other servers are not recognised.
+- The first backup of a volume needs free space for twice its size, since how well its files compress is not known yet; the following ones need 2.5 times the size of the last backup.
 
 `GET /v2/services/{ref}/live` answers the size and the number of files (`size_bytes`, `files`). There is no table to browse: the explorer answers `409`.
 
@@ -215,7 +216,7 @@ A run starts `keelson-agent volume-snapshot` in a throwaway container: the agent
 4. A throwaway container extracts the archive into a temporary directory inside the volume, then swaps the old files for the new ones by renames. A sqlite file is replaced atomically and its old `-wal` and `-shm` are removed. Entries with an absolute path or `..`, hard links that point outside and writes through a symbolic link are refused.
 5. The containers are started again, also when the restore failed: the old files are put back first. Only if they cannot be put back do the containers stay stopped, and the run says so.
 
-An agent that dies in the middle finishes the job at its next start: it puts the files back in order and starts the containers it had stopped. The volume needs room for both copies for the duration. A scheduled job that *starts* while a restore runs is not held back: pause the jobs that write the data first.
+An agent that dies in the middle finishes the job at its next start: it puts the files back in order and starts the containers it had stopped. The volume needs room for both copies for the duration, and a restore that would leave less than 256 MiB free on its disk stops there and changes nothing. A scheduled job that *starts* while a restore runs is not held back: pause the jobs that write the data first.
 
 Symbolic links are restored as they were, so one with an absolute target means what it meant inside the application's container.
 

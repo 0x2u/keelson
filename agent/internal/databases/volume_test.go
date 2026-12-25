@@ -210,6 +210,23 @@ func TestAVolumeBackupMountsItReadOnlyAndStoresAnEncryptedArchive(t *testing.T) 
 	}
 }
 
+func TestAFirstVolumeBackupThatCouldFillTheDiskIsRefused(t *testing.T) {
+	h, _, _ := newVolumeHarness(t)
+	before := freeSpace
+	t.Cleanup(func() { freeSpace = before })
+	freeSpace = func(string) (uint64, error) { return 17, nil } // the volume holds 9 bytes
+	if _, err := h.backup(); err == nil || !strings.Contains(err.Error(), "not enough free space") {
+		t.Fatalf("err = %v", err)
+	}
+	if n := len(h.eng.specsOf("volume-snapshot")); n != 0 || len(h.dest.keys()) != 0 {
+		t.Fatalf("%d archives were made, stored %v", n, h.dest.keys())
+	}
+	freeSpace = func(string) (uint64, error) { return 18, nil }
+	if out, err := h.backup(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 func TestAVolumeThatDoesNotExistIsNotBackedUpAsAnEmptyOne(t *testing.T) {
 	h, _, _ := newVolumeHarness(t)
 	delete(h.eng.volumes, shopVolume)

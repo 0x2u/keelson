@@ -57,6 +57,23 @@ func describeContent(sum volumesnap.Summary) string {
 	return text
 }
 
+// requireVolumeSpace refuses to archive a volume the staging directory could not hold, when no earlier backup says how well
+// its files compress: at worst not at all, and the archive and its encrypted copy are on disk at once.
+func (s *Service) requireVolumeSpace(ctx context.Context, db resolved, staging string) error {
+	free, err := freeSpace(staging)
+	if err != nil {
+		return nil // not measurable here, as in requireSpace
+	}
+	holds, err := s.measureVolume(ctx, db)
+	if err != nil {
+		return fmt.Errorf("measure the volume: %w", err)
+	}
+	if free < 2*uint64(holds.Bytes) {
+		return fmt.Errorf("not enough free space on %s: %s free, and the volume holds %s, of which a first copy may need twice the size: free some first", staging, size(int64(free)), size(holds.Bytes))
+	}
+	return nil
+}
+
 // snapshotVolume archives the volume into dir/dump and reads the archive back to its end. It says what the archive holds.
 func (s *Service) snapshotVolume(ctx context.Context, db resolved, image, dir string, out func(string)) (string, error) {
 	if err := s.requireVolume(ctx, db.mount); err != nil {

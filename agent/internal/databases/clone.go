@@ -153,9 +153,14 @@ func (s *Service) clone(ctx context.Context, from, to resolved, key string, iden
 		if key != "" {
 			err = s.stageFiles(ctx, from, key, identity, dir, out)
 		} else {
-			var content string
-			if content, err = s.dump(ctx, from, fromImage, dir, out); err == nil {
-				out(content)
+			if from.Engine == engineVolume {
+				err = s.requireVolumeSpace(ctx, from, dir)
+			}
+			if err == nil {
+				var content string
+				if content, err = s.dump(ctx, from, fromImage, dir, out); err == nil {
+					out(content)
+				}
 			}
 		}
 		if err != nil {

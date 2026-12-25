@@ -165,6 +165,18 @@ func Restore(ctx context.Context, archive, dir string) (Summary, error) {
 	return sum, nil
 }
 
+// keepFree is the room a restore leaves on the disk of the volume, which other services write to as well.
+const keepFree = 256 << 20
+
+// freeBytes is the space left on the filesystem of dir; a variable so that a test can say how much there is.
+var freeBytes = func(dir string) (uint64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil {
+		return 0, err
+	}
+	return uint64(st.Bavail) * uint64(st.Bsize), nil
+}
+
 // extract writes the archive into the empty directory dir and returns the entry of the root of the volume.
 func extract(ctx context.Context, archive, dir string) (Summary, *tar.Header, error) {
 	root, err := os.OpenRoot(dir)
@@ -187,6 +199,13 @@ func extract(ctx context.Context, archive, dir string) (Summary, *tar.Header, er
 			dirs = append(dirs, &d)
 			return root.Mkdir(name, 0o700)
 		case tar.TypeReg:
+			free, err := freeBytes(dir)
+			if err != nil {
+				return err
+			}
+			if free < uint64(h.Size)+keepFree {
+				return errors.New("not enough free space on the disk of the volume, which must hold the current and the restored files at once: free some first")
+			}
 			f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {
 				return err

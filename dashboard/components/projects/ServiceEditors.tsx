@@ -129,6 +129,15 @@ interface VolumeBackupProps {
   target?: BackupTarget;
 }
 
+/** Said instead of VolumeBackupHint for a database server: copying the files it is writing would look like a backup and not be one. */
+export function DatabaseServerBackupHint({ volume }: { volume: string }) {
+  return (
+    <Callout tone="muted" title={`The volume ${volume} is not backed up`}>
+      It holds the files of a database server, which cannot be copied while it runs. Back it up as a PostgreSQL database service, or dump it from a scheduled job.
+    </Callout>
+  );
+}
+
 /** Said on the page of a service whose volume nothing saves, with the one action that adds its backup to the project's file. */
 export function VolumeBackupHint({ canDeploy, ...props }: VolumeBackupProps & { canDeploy: boolean }) {
   return (

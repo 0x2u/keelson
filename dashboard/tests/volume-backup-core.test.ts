@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupTargetOf, canBackUpVolumes, unbackedVolumes, volumeDatabase, volumeDatabaseName } from "@/lib/volume-backup-core";
+import { backupTargetOf, canBackUpVolumes, runsDatabaseServer, unbackedVolumes, volumeDatabase, volumeDatabaseName } from "@/lib/volume-backup-core";
 
 const project = (services: Record<string, unknown> = {}, environments?: unknown) => ({
   project: "shop",
@@ -31,6 +31,20 @@ describe("the volumes nothing backs up", () => {
     expect(unbackedVolumes(project({ nightly: { kind: "job", run: { volumes: ["uploads:/u"] } } }), "nightly", "production")).toEqual([]);
     expect(unbackedVolumes(project(), "absent", "production")).toEqual([]);
     expect(unbackedVolumes(undefined, "web", "production")).toEqual([]);
+  });
+});
+
+describe("a container that is a database server", () => {
+  const runs = (image: string) => runsDatabaseServer({ services: { db: { kind: "container", image } } }, "db", "production");
+
+  it("is known by its image, whatever its registry, tag or variant", () => {
+    for (const image of ["postgres", "postgres:17-alpine", "docker.io/library/mariadb:11", "timescale/timescaledb-ha:pg17", "pgvector/pgvector:pg17", "bitnami/postgresql", "localhost:5000/mysql@sha256:abc", "mongo:8"]) {
+      expect(runs(image), image).toBe(true);
+    }
+  });
+
+  it("is not an application that only names one", () => {
+    for (const image of ["ghcr.io/postgres/app", "phpmyadmin:5", "mongo-express", "postgres-exporter", "nginx:postgres", ""]) expect(runs(image), image).toBe(false);
   });
 });
 

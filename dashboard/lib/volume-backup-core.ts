@@ -62,6 +62,13 @@ export function unbackedVolumes(doc: unknown, service: string, env: string): str
   return [...new Set(mounted)].filter((name) => Object.hasOwn(declared, name) && !saved.has(name));
 }
 
+const DATABASE_SERVERS = /(^|\/)(postgres(ql)?|postgis|pgvector|timescaledb(-ha)?|mysql(-server)?|mariadb|percona(-server)?|mongo(db)?)([:@].*)?$/;
+
+/** Whether a container runs a database server, by its image: a copy of the files it is writing is no backup of its data. */
+export function runsDatabaseServer(doc: unknown, service: string, env: string): boolean {
+  return DATABASE_SERVERS.test(text(inEnvironment(doc, service, env).image));
+}
+
 /** A free service name for the database of a volume: `data-files`, then `data-files-2`. */
 export function volumeDatabaseName(doc: unknown, volume: string): string {
   const taken = new Set(serviceNames(doc));
