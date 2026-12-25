@@ -36,8 +36,8 @@ Every setup has two doors. The first door is one click or one command: Keelson t
 | Public name of the dashboard | Type a domain: Keelson creates the DNS record (through the Cloudflare connection), adds the route, sets `KEELSON_PUBLIC_URL` and checks the certificate | planned |
 | AI assistant (MCP) and API tokens | *Connect an assistant*: pick the tool, get a scoped token and the ready-to-paste configuration, with a copy button | planned |
 | Two-factor and passkeys | One guided screen: scan the code or tap the key, save the recovery codes, done | planned |
-| Telegram | Paste the bot token, press *Start* on the bot in Telegram: the chat id is read from the first message | planned |
-| Slack and other channels | An incoming-webhook link with a test message; no field except the URL | planned |
+| Telegram | Paste the bot token, press *Start* on the bot in Telegram, choose the chat: a test message arrives and the connection is added | done |
+| Slack and other channels | An incoming-webhook link with a test message, no field except the URL; mail through an SMTP relay | done |
 | S3 backups | Presets for AWS, Cloudflare R2, Backblaze and Scaleway with the endpoint filled in, and a *Test and create the bucket* button | planned |
 | Servers | One command or an SSH wizard (done); *Import* from a previous Keelson | done in part |
 
@@ -66,13 +66,13 @@ Done: the Graphite interface (one sidebar for all the navigation, a phone layout
 | Metrics | `GET /v2/metrics` (Prometheus text), requests, errors and latency per host, CPU and memory per service, tested alert rules, DORA numbers |
 | Gates | `run.analysis` against a Prometheus-compatible API, canary, soak, rollback |
 | Audit | Local audit trail of the dashboard and of each server |
-| Alerts | Events, Telegram and Slack channels, thresholds, heartbeat |
+| Alerts | Events, Telegram, Slack and mail channels, thresholds, heartbeat, items put aside with an end |
 | Backups | Encrypted PostgreSQL backups, S3, restore tests |
 | Updates | One-click dashboard update (pinned version), agent update by command |
 
 ## 1. Logs and observability
 
-Gaps today: no search across the logs of a service, nor by level; no network and restart metrics per container, no histograms of the agent's own work; no disk trend.
+Gaps today: no search across the logs of a service, nor by level; no disk trend.
 
 | Item | Detail |
 |---|---|
@@ -80,8 +80,8 @@ Gaps today: no search across the logs of a service, nor by level; no network and
 | Log shipping | Forward to Loki, OTLP, syslog or a file, per service or per server, with labels `project`, `environment`, `service`, `server`, `version` |
 | Structured fields | Parse JSON lines, show fields, link a line to the deployment that was serving |
 | Proxy metrics | *Shipped*: `keelson_http_*` in `/v2/metrics`, requests, errors and latency histograms per host, from Caddy's access log (which Caddy rotates), with alert rules |
-| Container metrics | *Shipped*: CPU and memory per service. Still to do: network and restarts; latency histograms for the agent's own work (deployments, builds, backups) |
-| Grafana | Ready dashboards (JSON, provisioned) for a server, a project and delivery; a documented Alertmanager setup beside the existing rules |
+| Container metrics | *Shipped*: CPU, memory, network and restarts per service, a histogram of deployment durations, the duration of the last backup. Still to do: a histogram of build durations |
+| Grafana | *Shipped*: provisioned dashboards for servers and for delivery. Still to do: a documented Alertmanager setup beside the existing rules |
 | OpenTelemetry | Metrics and traces export of the agent, deployment steps as spans |
 | Trends | Disk time-to-full, memory and CPU trends in the dashboard; SLOs per service (availability and latency objective, error budget, burn-rate alerts) |
 | Status | A read-only status page per project |
@@ -92,12 +92,12 @@ Gaps today: the audit trail stays on the server; images are scanned only once th
 
 | Item | Detail |
 |---|---|
-| Image scanning | *Shipped*: the images that run are scanned for known vulnerabilities when first seen and on a schedule, on the server's *Images* tab. Still to do: scan before the switch, an SBOM, Java archives, and a policy such as "block a deployment with a critical fixable CVE" as a gate |
+| Image scanning | *Shipped*: the images that run are scanned for known vulnerabilities when first seen and on a schedule, on the server's *Images* tab, and a service can have its deployments refuse an image with a fixable critical or high one (`run.vulnerabilities`). Still to do: an SBOM and Java archives |
 | Secrets scan | Look for secrets in the repository checkout, build arguments and image layers |
 | Host audit | Docker daemon and host checks in the spirit of CIS Docker Benchmark: exposed ports, host-network services, docker socket mounts, privileged containers, SSH and firewall settings, rootless gaps |
 | Config audit | Services running as root, no healthcheck, no resource limits, no backup on a database, backups only on the same disk, secrets stale for long |
 | TLS and exposure | Certificate expiry and chain as a visitor sees it, security headers per route, open ports compared to what the file declares |
-| Findings | One page of findings with severity, first seen, owner, acknowledge with a reason and an expiry, mute; new findings raise a notification; export as JSON and SARIF |
+| Findings | *Shipped*: a vulnerability is accepted with a reason and an end date, and an item of *Needs attention* is put aside until it changes or for a time. Still to do: one page of findings with first seen and owner; new findings raise a notification; export as JSON and SARIF |
 | Supply chain | Verify image signatures (cosign) and digests; pin by digest |
 | Audit trail | Ship it (syslog, S3, webhook), hash-chain it so a gap is detectable; a command to revoke all tokens and sessions and rotate agent credentials, and renewal of the agent's CA and client certificates |
 
@@ -112,7 +112,7 @@ Gaps today: updates of images are told, not taken; no watching of the base image
 | Security-driven updates | When a scan finds a fixable CVE and a patched image exists, propose or run the update |
 | Source updates | Pull requests that bump the base image or the preset's runtime in a repository |
 | Agent fleet | Update the agents of all servers from the dashboard, one at a time, with a health check and rollback; version skew shown |
-| Host updates | Report pending operating system updates and reboot-required; optional unattended security updates with a window; never reboots without a rule |
+| Host updates | *Shipped*: pending operating system updates and reboot-required are reported. Still to do: optional unattended security updates with a window; never reboots without a rule |
 | Managed databases | Minor upgrades with a backup and a restore test first; assisted major upgrades |
 
 ## 4. Teams and operations
@@ -122,7 +122,7 @@ Gaps today: updates of images are told, not taken; no watching of the base image
 | Access | Accounts, roles, per-service and per-environment token scopes, single sign-on (OIDC), enforced two-factor |
 | Approvals | Gates that ask for N approvers, with notification and expiry |
 | Change history | Who changed what in the files, with diff and a required comment; configuration as code from a Git repository |
-| On-call | Notification routing by severity and schedule, PagerDuty, Opsgenie, email through SMTP as a channel, acknowledge and mute for "Needs attention" |
+| On-call | *Shipped*: mail through SMTP as a channel, putting items of *Needs attention* aside. Still to do: notification routing by severity and schedule, PagerDuty, Opsgenie |
 | Incidents | A timeline of one incident across deployments, alerts and log lines |
 | API | A stable, versioned API and Terraform provider |
 
@@ -135,13 +135,13 @@ Gaps today: updates of images are told, not taken; no watching of the base image
 | Sources | GitLab, Gitea, Forgejo, polled Git |
 | Runtimes | Kubernetes and Nomad drivers; Docker Compose import |
 | Builds | **Build on another machine (`build.on`), end to end: the dashboard asks the builder to build, the image moves to the serving server, the build runs where its database tunnel and secrets are (first, it blocks migrating projects that build against a database)**; BuildKit, build secrets, cache pruning, enforced build limits |
-| Proxy | Other drivers, TCP routes, OIDC and basic auth in front of a route |
+| Proxy | *Shipped*: a password in front of a route, timeouts and upload limits. Still to do: other drivers, TCP routes, OIDC in front of a route |
 
 ## Suggested order
 
-0. A read-only health page per server: disk, pending operating system updates and reboot-required, SSH and firewall settings, unused images, certificates. It is the Host audit and Host updates reports below, and it comes with the image findings of the next step, because both answer the same question: what needs attention on this machine.
+0. *Shipped*: a read-only health page per server (disk, pending operating system updates and reboot-required, SSH and firewall settings, exposed ports, images).
 1. *Shipped*: persistent logs and the proxy RED metrics, because every later feature (SLOs, canary decisions, incident timelines) reads them.
-2. Image scanning (*shipped*), then a findings page with acknowledge and mute, then the deployment policy gate.
+2. *Shipped*: image scanning, accepting a finding, and the deployment gate. A page of all findings comes next.
 3. Image update watch with notify-only (*shipped*), then automatic updates inside a window using the existing canary and rollback.
 4. Audit trail shipping, roles and single sign-on.
 5. Everything in section 5, driven by demand.

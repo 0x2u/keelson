@@ -27,14 +27,14 @@ The schema keeps the names of what is planned, so a file written today does not 
 | Steps | `if`, `needs`, `parallel`, `runs_on` |
 | Recipes | `matrix`, `cache`, `artifacts`, `tests`, `report`, `window` |
 | Services | `replicas`, `extends`, `needs` |
-| Routes | `dns`, `tcp`, `proxy` (timeouts, flush interval); `access.basic_auth` and `access.oidc` |
+| Routes | `dns`, `tcp`; `access.oidc` |
 | Other | `resources.gpu`, `server.targets`, `platform.events`, `project.owner`, a heartbeat health probe |
 
 ## Implemented in part
 
 - **SQLite databases.** A `database` service of engine `sqlite` is backed up (a consistent copy, encrypted, verified, kept like a PostgreSQL dump), probed and restore-tested, but a restore over the file is not implemented: it answers an error and is done by hand ([Databases](./reference/databases.md#restoring-a-sqlite-file)).
 - **Cloning a database.** `POST /v2/services/{ref}/clone` is in the API table, and this agent answers `unavailable` to it.
-- **SMTP.** An `smtp` connection can be declared and handed to a service as variables, but it cannot be a notification channel: it names no recipient.
+- **SMTP.** An `smtp` connection is a notification channel only with `to`. Mail is plain text, one refused recipient fails the whole delivery, and the only authentication is `PLAIN` or `LOGIN`.
 - **Remote builds (`build.on`) have rules.** They apply to **commits** only: a tag, a digest, a version, a rollback or a promotion goes to the server that runs the service. The builder must hold the same project file as the server that runs the service, and its build variables (scope `build:project/service@env`) in its own secret store; the dashboard needs a deploy secret for both servers. A server that runs a service refuses to build its commits itself when `build.on` names another server, and so does an agent called directly (`409`): without the dashboard's handoff, nothing is built. Pull-request previews of such a service are not handed off and are refused for the same reason. A builder keeps the newest `platform.build_limits.keep_images` images it built, and a build that is cancelled in the dashboard is stopped on the builder, but an image already moved stays on the serving server until pruned. See [Building on another machine](./build-on.md).
 - **Build ceilings are enforced on the builder only.** A build-only deployment (`build.on` naming this server) is checked against `platform.build_limits` before anything is downloaded and refused with the ceiling named. A build of a service that runs on the same server is not checked against them: its author owns the machine.
 - **Previews.** Every service of a pull request environment is deployed with the same version.
@@ -71,7 +71,7 @@ Not tested on real servers:
 
 - Only the engine's classic builder is used, so BuildKit features (`RUN --mount`, `# syntax=`) are not available. `platform` builds are the exception: they use `docker build --platform`, without memory or CPU limits.
 - There are no build secrets, only plain build arguments.
-- The build cache is never pruned.
+- The build cache is pruned only when `platform.retention.build_cache` is set, and the limit covers BuildKit's cache: the layers of the engine's own builder are images. The pruning has been tested against a fake engine only.
 - A build with `network: host` runs repository code in the host network namespace. Enable it only for repositories you trust.
 - A large Next.js build can need several GiB. Set `build.memory` from a measurement, not from the default.
 - Presets have no pre-build step, do not detect Nuxt, SvelteKit, Remix or Astro, and only read the root of a monorepo.
@@ -102,15 +102,18 @@ Not tested on real servers:
 - An event raised while the agent is not running is never raised at all, and one still queued when the agent is killed is lost. What reached the history unsent (`failed`, `dropped`, `no_channel`) is sent again when channels come back, within 24 hours and three attempts. The agent cannot report its own death: use the heartbeat.
 - `dashboard.unreachable` is raised by an agent that connects out and loses the link for three minutes. It says nothing about an agent on a listener, or about a server that is gone altogether: the heartbeat, or `up == 0` on a Prometheus scraping `/metrics`, is what covers those.
 - `proxy.drifted` says that the proxy no longer served what the agent had applied and was put right. It does not say what changed it, and a drift that lasts is reported once an hour.
-- The Telegram and Slack APIs have not been exercised in tests. The secret half of a channel must be written on each agent before it can send.
-- Host and container statistics are kept for 24 hours by default (`platform.retention.stats`); longer history and trends are for a Prometheus scraping `/metrics` ([Metrics](reference/metrics.md)), which has no per-container CPU and memory and no histograms. There is no trend or time-to-full for the disk in the dashboard.
+- The Telegram and Slack APIs and SMTP relays have only been exercised against fakes. The secret half of a channel must be written on each agent before it can send.
+- An item of *Needs attention* is put aside for this dashboard only: it stops no notification, and the server's own pages still show it.
+- Pending system updates are read from the package lists the machine already has: the agent refreshes nothing, and says *Cannot tell* when they are old. The checks for Fedora, RHEL, Arch and Alpine are tested on recorded output, not on real servers.
+- Host and container statistics are kept for 24 hours by default (`platform.retention.stats`); longer history and trends are for a Prometheus scraping `/metrics` ([Metrics](reference/metrics.md)), which has CPU, memory, network and restarts per service, not per container. There is no trend or time-to-full for the disk in the dashboard.
 - The delivery numbers (DORA) are computed from what the agent recorded: deployments it made and outages it watched, over 30 days at most. A deployment started outside Keelson is invisible, and the lead time only covers the deployments whose commit time the caller sent: the page says what share that is.
 - The dashboard colours resource usage at fixed 85 and 95 percent. The agent alerts at the configured `disk_percent` and `memory_percent`.
 
 ## Security and API
 
 - The audit trail is not shipped off the server. There is no command to revoke everything or to rotate credentials.
-- The [image scan](./reference/security.md#image-scanning) covers the packages of the distribution and those of most languages, not Java archives (`.jar`). It looks at images that run, not at one before it is deployed, and cannot refuse a deployment. A finding cannot be acknowledged or muted, and sends no notification of its own: alert on `keelson_image_vulnerabilities` for that.
+- The [image scan](./reference/security.md#image-scanning) covers the packages of the distribution and those of most languages, not Java archives (`.jar`), and so does the [gate](./reference/security.md#refusing-vulnerable-images). The gate judges when a deployment is made: a vulnerability published later does not stop an image that serves. A finding is accepted per service in a project's file, so an image of a container that is no service cannot be acknowledged. A finding sends no notification of its own: alert on `keelson_image_vulnerabilities` for that.
+- A route's [password protection](./reference/proxy.md#password-protection) is HTTP basic authentication: one shared list per route, no session, no logout, no second factor. It needs Caddy 2.8 or later.
 - API tokens have three scopes: `read`, `deploy` and `config`. A `deploy` token can deploy any service on its servers, with no per-service limit, and a `config` token can also edit configuration and write secrets.
 - A service on the host network may listen on all interfaces and bypass a CDN unless the firewall closes the ports.
 - A full disk makes signed requests fail with `507`.
