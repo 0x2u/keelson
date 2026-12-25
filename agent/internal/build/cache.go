@@ -11,6 +11,9 @@ import (
 // cacheEvery is how often the cache is checked besides after a build: what was built by hand counts too.
 const cacheEvery = 24 * time.Hour
 
+// pruneTimeout bounds one prune: builds wait for it, and an engine that hangs must not hold them for ever.
+const pruneTimeout = 10 * time.Minute
+
 // Idle runs fn while no build runs, holding back the ones that ask meanwhile; it reports false, without running it, when
 // one runs.
 func (b *Builder) Idle(fn func()) bool {
@@ -41,7 +44,12 @@ func (b *Builder) KeepCache(ctx context.Context, limit func() int64, prune func(
 		}
 		var freed int64
 		var err error
-		if b.Idle(func() { freed, err = prune(ctx, keep) }) && ctx.Err() == nil {
+		ran := b.Idle(func() {
+			pctx, cancel := context.WithTimeout(ctx, pruneTimeout)
+			defer cancel()
+			freed, err = prune(pctx, keep)
+		})
+		if ran && ctx.Err() == nil {
 			report(freed, keep, err)
 		}
 	}

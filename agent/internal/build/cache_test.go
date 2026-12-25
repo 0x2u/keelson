@@ -18,7 +18,13 @@ func TestTheCacheIsNotPrunedWhileABuildRuns(t *testing.T) {
 	go func() {
 		defer close(done)
 		b.KeepCache(keepCtx, func() int64 { return 100 },
-			func(_ context.Context, keep int64) (int64, error) { prunes <- keep; return 7, nil },
+			func(ctx context.Context, keep int64) (int64, error) {
+				if _, bounded := ctx.Deadline(); !bounded {
+					t.Error("a prune with no time limit: an engine that hangs would hold every build")
+				}
+				prunes <- keep
+				return 7, nil
+			},
 			func(freed, limit int64, _ error) { reports <- pruned{freed: freed, limit: limit} })
 	}()
 	defer func() { stopKeeping(); <-done }()
