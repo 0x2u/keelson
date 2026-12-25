@@ -1,0 +1,12 @@
+# A SQLite service replaced in place, its data copied before activation.
+schema: 2
+project: notes
+services:
+  app:
+    kind: container
+    image: ghcr.io/example/notes
+    run: {strategy: replace, volumes: ["notes-data:/data"], port: 8080, health: {path: /healthz}}
+    before_activate:
+      - {name: snapshot, host: [sh, -c, "cp -a /var/lib/keelson/volumes/notes-data /var/backups/notes-$(date +%s)"]}
+resources: {volumes: {notes-data: {}}}
+routes: [{host: notes.example.com, to: app}]

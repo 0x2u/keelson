@@ -30,7 +30,7 @@ function Available({ update }: { update: ImageUpdate }) {
 /** What the services of an image do with its updates, a line each, and the offer to those that do nothing. */
 function Policies({ update, serverId, canDeploy }: { update: ImageUpdate; serverId: string; canDeploy: boolean }) {
   return (
-    <div className="grid justify-items-start gap-0.5 text-[13px]">
+    <div className="grid min-w-52 justify-items-start gap-0.5 text-[13px]">
       {policiesOf(update).map((p) => (
         <span key={`${p.project}/${p.service}@${p.env}`} className="text-muted">
           <span className="text-fg">{policyService(p)}</span> {policyText(p, update.image)}

@@ -7,7 +7,7 @@ export function Card({ className, interactive, ...props }: ComponentProps<"div">
     <div
       data-slot="card"
       className={cn(
-        "relative rounded-xl bg-card shadow-card",
+        "relative min-w-0 rounded-xl bg-card shadow-card",
         interactive && "transition-shadow hover:shadow-[var(--shadow-card),inset_0_0_0_999px_var(--sunken)] dark:hover:shadow-[var(--shadow-card),inset_0_0_0_999px_rgb(255_255_255/0.03)]",
         className,
       )}

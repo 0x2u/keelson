@@ -28,6 +28,7 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 - **The build cache can be limited, and the disk cleaned up.** `platform.retention.build_cache` keeps the cache under a size; *Clean up* removes unused cache and images Keelson built, never volumes.
 
 ### Changed
+- *Add a connection* starts at Telegram where a bot fits, rather than at the first type of the alphabet.
 - Testing a `telegram`, `slack_webhook` or `smtp` connection sends a message.
 - A notification refused for good (HTTP 4xx, SMTP 5xx) is no longer tried three times.
 - Rolling back a service whose image tag was rebuilt goes back to the image that served, by digest.
@@ -38,6 +39,8 @@ What is meant to become 1.0: project and server files, the HTTP API and the comm
 - A restore no longer counts as the database's last successful backup in the metrics.
 - The backups form no longer says that backups without a key are stored unencrypted, nor that 7 are kept by default: they fail, and 14 are.
 - *Needs attention* and the search name a connection once (`s3/offsite`, not `s3/s3/offsite`).
+- On a phone, the *Images* tab no longer runs past the edge of the screen.
+- The health check about vulnerable images names an image deployed by digest by its tag.
 - The example `prometheus.yml` keeps the `job` label of scheduled jobs.
 - The dashboard's image no longer carries its source files and tests.
 

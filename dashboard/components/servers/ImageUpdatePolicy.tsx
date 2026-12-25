@@ -24,7 +24,7 @@ export function TurnOnImageUpdates({ serverId, policy, canDeploy }: { serverId: 
         setOpen(next);
       }}
       trigger={
-        <GatedButton canDeploy={canDeploy} variant="ghost" size="xs" className="relative z-10">
+        <GatedButton canDeploy={canDeploy} variant="ghost" size="xs" className="relative z-10 -ml-2">
           Update {name} automatically
         </GatedButton>
       }

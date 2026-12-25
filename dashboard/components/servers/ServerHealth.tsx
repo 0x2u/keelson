@@ -146,7 +146,7 @@ export async function DockerDisk({ serverId, canDeploy, disk }: { serverId: stri
     },
     { label: "Containers", size: u.containers.size, detail: `${u.containers.count}, writable layers only` },
     { label: "Volumes", size: u.volumes.size, detail: `${u.volumes.count}${u.volumes.unused > 0 ? ` (${u.volumes.unused} unused)` : ""}` },
-    { label: "Build cache", size: u.build_cache.size, detail: `${u.build_cache.count} entries, ${formatBytes(u.build_cache.reclaimable)} not in use` },
+    { label: "Build cache", size: u.build_cache.size, detail: `${u.build_cache.count} ${u.build_cache.count === 1 ? "entry" : "entries"}, ${formatBytes(u.build_cache.reclaimable)} not in use` },
   ];
   const total = rows.reduce((sum, r) => sum + r.size, 0);
   const reclaimable = u.images.reclaimable + u.build_cache.reclaimable;

@@ -161,12 +161,22 @@ func severityCounts(m map[imagescan.Severity]int) apitypes.SeverityCounts {
 	return apitypes.SeverityCounts{Critical: m[imagescan.Critical], High: m[imagescan.High], Medium: m[imagescan.Medium], Low: m[imagescan.Low], Unknown: m[imagescan.Unknown]}
 }
 
-// shortImage cuts the digest the engine names an image by once its tag has moved to a newer one.
+// shortImage cuts the digest the engine names an image by once its tag has moved to a newer one, and the one an automatic
+// update deploys a tag by.
 func shortImage(name string) string {
-	if d, ok := strings.CutPrefix(name, "sha256:"); ok && len(d) > 12 {
-		return d[:12]
+	repo, digest, ok := strings.Cut(name, "sha256:")
+	if !ok {
+		return name
 	}
-	return name
+	digest = digest[:min(len(digest), 12)]
+	repo, pinned := strings.CutSuffix(repo, "@")
+	switch {
+	case !pinned:
+		return digest
+	case strings.LastIndexByte(repo, ':') > strings.LastIndexByte(repo, '/'):
+		return repo
+	}
+	return repo + "@" + digest
 }
 
 // imagesCheck is the line of the machine's health about its images, when they are scanned. Only a critical vulnerability that

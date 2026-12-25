@@ -1,0 +1,2841 @@
+DELETE /v2/connections/{type}/{name} [signed]
+DELETE /v2/projects/{project} < stopped[] object
+DELETE /v2/projects/{project} < stopped[].env string
+DELETE /v2/projects/{project} < stopped[].project string
+DELETE /v2/projects/{project} < stopped[].service string
+DELETE /v2/projects/{project} < volume_policy string
+DELETE /v2/projects/{project} < volumes[] string
+DELETE /v2/projects/{project} > query comment? string
+DELETE /v2/projects/{project} > query volumes? string
+DELETE /v2/projects/{project} [signed]
+DELETE /v2/projects/{project}/environments/{pr} [signed]
+DELETE /v2/secrets < changed[] string
+DELETE /v2/secrets < removed[] string
+DELETE /v2/secrets < stale[] object
+DELETE /v2/secrets < stale[].env string
+DELETE /v2/secrets < stale[].project string
+DELETE /v2/secrets < stale[].service string
+DELETE /v2/secrets > query cursor? string
+DELETE /v2/secrets > query limit? number
+DELETE /v2/secrets > query scope? string
+DELETE /v2/secrets [signed]
+DELETE /v2/server/credentials/rotation/{id} < client_certificate bool
+DELETE /v2/server/credentials/rotation/{id} < pending.client_cert_pem? string
+DELETE /v2/server/credentials/rotation/{id} < pending.expires_at? string
+DELETE /v2/server/credentials/rotation/{id} < pending.id? string
+DELETE /v2/server/credentials/rotation/{id} < pending? object
+DELETE /v2/server/credentials/rotation/{id} < relay_credential bool
+DELETE /v2/server/credentials/rotation/{id} < rotated_at? string
+DELETE /v2/server/credentials/rotation/{id} < rotation_id? string
+DELETE /v2/server/credentials/rotation/{id} [signed]
+GET /v2/audit < items[] object
+GET /v2/audit < items[].action string
+GET /v2/audit < items[].actor? string
+GET /v2/audit < items[].at string
+GET /v2/audit < items[].detail? string
+GET /v2/audit < items[].id number
+GET /v2/audit < items[].ip? string
+GET /v2/audit < items[].method string
+GET /v2/audit < items[].path string
+GET /v2/audit < items[].status number
+GET /v2/audit < next? string
+GET /v2/audit > query actor? string
+GET /v2/audit > query cursor? string
+GET /v2/audit > query limit? number
+GET /v2/audit > query project? string
+GET /v2/audit > query since? string
+GET /v2/audit [read]
+GET /v2/capabilities < capabilities[] object
+GET /v2/capabilities < capabilities[].family string
+GET /v2/capabilities < capabilities[].name string
+GET /v2/capabilities < capabilities[].state string
+GET /v2/capabilities < capabilities[].summary string
+GET /v2/capabilities < connection_types[] object
+GET /v2/capabilities < connection_types[].fields[] object
+GET /v2/capabilities < connection_types[].fields[].env? string
+GET /v2/capabilities < connection_types[].fields[].kind string
+GET /v2/capabilities < connection_types[].fields[].name string
+GET /v2/capabilities < connection_types[].fields[].pattern? string
+GET /v2/capabilities < connection_types[].fields[].required bool
+GET /v2/capabilities < connection_types[].fields[].secret bool
+GET /v2/capabilities < connection_types[].free? bool
+GET /v2/capabilities < connection_types[].name string
+GET /v2/capabilities < connection_types[].probe bool
+GET /v2/capabilities < connection_types[].scope string
+GET /v2/capabilities < connection_types[].slots[] string
+GET /v2/capabilities < connection_types[].summary string
+GET /v2/capabilities < events[] string
+GET /v2/capabilities [read]
+GET /v2/connections < items[] object
+GET /v2/connections < items[].defined bool
+GET /v2/connections < items[].fields{} string
+GET /v2/connections < items[].fingerprint? string
+GET /v2/connections < items[].missing[] string
+GET /v2/connections < items[].name string
+GET /v2/connections < items[].secrets_set[] string
+GET /v2/connections < items[].type string
+GET /v2/connections < items[].updated_at? string
+GET /v2/connections < items[].used_by[] object
+GET /v2/connections < items[].used_by[].env string
+GET /v2/connections < items[].used_by[].project string
+GET /v2/connections < items[].used_by[].service string
+GET /v2/connections < next? string
+GET /v2/connections > query cursor? string
+GET /v2/connections > query limit? number
+GET /v2/connections [read]
+GET /v2/connections/{type}/{name}/fingerprint < fingerprint string
+GET /v2/connections/{type}/{name}/fingerprint < name string
+GET /v2/connections/{type}/{name}/fingerprint < updated_at string
+GET /v2/connections/{type}/{name}/fingerprint [read]
+GET /v2/delivery < change_failure_ratio? number
+GET /v2/delivery < days number
+GET /v2/delivery < deployments object
+GET /v2/delivery < deployments.failed number
+GET /v2/delivery < deployments.rollback_failed number
+GET /v2/delivery < deployments.rolled_back number
+GET /v2/delivery < deployments.succeeded number
+GET /v2/delivery < deployments.total number
+GET /v2/delivery < env? string
+GET /v2/delivery < from string
+GET /v2/delivery < lead_time object
+GET /v2/delivery < lead_time.covered? number
+GET /v2/delivery < lead_time.deployments number
+GET /v2/delivery < lead_time.median_seconds? number
+GET /v2/delivery < lead_time.p90_seconds? number
+GET /v2/delivery < lead_time.seconds[] number
+GET /v2/delivery < per_day number
+GET /v2/delivery < project? string
+GET /v2/delivery < restore object
+GET /v2/delivery < restore.incidents number
+GET /v2/delivery < restore.longest_seconds? number
+GET /v2/delivery < restore.median_seconds? number
+GET /v2/delivery < restore.ongoing number
+GET /v2/delivery < restore.seconds[] number
+GET /v2/delivery < service? string
+GET /v2/delivery < to string
+GET /v2/delivery > query days? number
+GET /v2/delivery > query env? string
+GET /v2/delivery > query project? string
+GET /v2/delivery > query service? string
+GET /v2/delivery [read]
+GET /v2/deployments < items[] object
+GET /v2/deployments < items[].actor? string
+GET /v2/deployments < items[].branch? string
+GET /v2/deployments < items[].change_id? string
+GET /v2/deployments < items[].commit_sha? string
+GET /v2/deployments < items[].created_at string
+GET /v2/deployments < items[].env string
+GET /v2/deployments < items[].error? string
+GET /v2/deployments < items[].finished_at? string
+GET /v2/deployments < items[].id string
+GET /v2/deployments < items[].kind string
+GET /v2/deployments < items[].previous_version? string
+GET /v2/deployments < items[].project string
+GET /v2/deployments < items[].service string
+GET /v2/deployments < items[].serving_version? string
+GET /v2/deployments < items[].started_at? string
+GET /v2/deployments < items[].status string
+GET /v2/deployments < items[].trigger string
+GET /v2/deployments < items[].version string
+GET /v2/deployments < items[].waiting_for? string
+GET /v2/deployments < next? string
+GET /v2/deployments > query change_id? string
+GET /v2/deployments > query cursor? string
+GET /v2/deployments > query env? string
+GET /v2/deployments > query kind? string
+GET /v2/deployments > query limit? number
+GET /v2/deployments > query project? string
+GET /v2/deployments > query service? string
+GET /v2/deployments > query since? string
+GET /v2/deployments > query status? string
+GET /v2/deployments > query trigger? string
+GET /v2/deployments > query waiting_for? string
+GET /v2/deployments [read]
+GET /v2/deployments/{id} < actor? string
+GET /v2/deployments/{id} < approval.decided_at? string
+GET /v2/deployments/{id} < approval.decided_by? string
+GET /v2/deployments/{id} < approval.decision? string
+GET /v2/deployments/{id} < approval.deployment_id? string
+GET /v2/deployments/{id} < approval.requested_at? string
+GET /v2/deployments/{id} < approval? object
+GET /v2/deployments/{id} < branch? string
+GET /v2/deployments/{id} < change_id? string
+GET /v2/deployments/{id} < commit_sha? string
+GET /v2/deployments/{id} < committed_at? string
+GET /v2/deployments/{id} < created_at string
+GET /v2/deployments/{id} < detail? any
+GET /v2/deployments/{id} < env string
+GET /v2/deployments/{id} < error? string
+GET /v2/deployments/{id} < finished_at? string
+GET /v2/deployments/{id} < id string
+GET /v2/deployments/{id} < kind string
+GET /v2/deployments/{id} < previous_version? string
+GET /v2/deployments/{id} < project string
+GET /v2/deployments/{id} < rollout.canary[].checks[].at? string
+GET /v2/deployments/{id} < rollout.canary[].checks[].attempts? number
+GET /v2/deployments/{id} < rollout.canary[].checks[].last? string
+GET /v2/deployments/{id} < rollout.canary[].checks[].name? string
+GET /v2/deployments/{id} < rollout.canary[].checks[].status? string
+GET /v2/deployments/{id} < rollout.canary[].checks[]? object
+GET /v2/deployments/{id} < rollout.canary[].duration_seconds? number
+GET /v2/deployments/{id} < rollout.canary[].error? string
+GET /v2/deployments/{id} < rollout.canary[].finished_at? string
+GET /v2/deployments/{id} < rollout.canary[].percent? number
+GET /v2/deployments/{id} < rollout.canary[].rounds? number
+GET /v2/deployments/{id} < rollout.canary[].started_at? string
+GET /v2/deployments/{id} < rollout.canary[].status? string
+GET /v2/deployments/{id} < rollout.canary[]? object
+GET /v2/deployments/{id} < rollout.drain.duration_seconds? number
+GET /v2/deployments/{id} < rollout.drain.finished_at? string
+GET /v2/deployments/{id} < rollout.drain.started_at? string
+GET /v2/deployments/{id} < rollout.drain.status? string
+GET /v2/deployments/{id} < rollout.drain? object
+GET /v2/deployments/{id} < rollout.health.checks[].at? string
+GET /v2/deployments/{id} < rollout.health.checks[].attempts? number
+GET /v2/deployments/{id} < rollout.health.checks[].last? string
+GET /v2/deployments/{id} < rollout.health.checks[].name? string
+GET /v2/deployments/{id} < rollout.health.checks[].status? string
+GET /v2/deployments/{id} < rollout.health.checks[]? object
+GET /v2/deployments/{id} < rollout.health.finished_at? string
+GET /v2/deployments/{id} < rollout.health.started_at? string
+GET /v2/deployments/{id} < rollout.health.status? string
+GET /v2/deployments/{id} < rollout.health.timeout_seconds? number
+GET /v2/deployments/{id} < rollout.health? object
+GET /v2/deployments/{id} < rollout.new.container? string
+GET /v2/deployments/{id} < rollout.new.host_port? number
+GET /v2/deployments/{id} < rollout.new.since? string
+GET /v2/deployments/{id} < rollout.new.state? string
+GET /v2/deployments/{id} < rollout.new.version? string
+GET /v2/deployments/{id} < rollout.new? object
+GET /v2/deployments/{id} < rollout.order? string
+GET /v2/deployments/{id} < rollout.previous.container? string
+GET /v2/deployments/{id} < rollout.previous.host_port? number
+GET /v2/deployments/{id} < rollout.previous.since? string
+GET /v2/deployments/{id} < rollout.previous.state? string
+GET /v2/deployments/{id} < rollout.previous.version? string
+GET /v2/deployments/{id} < rollout.previous? object
+GET /v2/deployments/{id} < rollout.routed? bool
+GET /v2/deployments/{id} < rollout.soak.checks[].at? string
+GET /v2/deployments/{id} < rollout.soak.checks[].attempts? number
+GET /v2/deployments/{id} < rollout.soak.checks[].last? string
+GET /v2/deployments/{id} < rollout.soak.checks[].name? string
+GET /v2/deployments/{id} < rollout.soak.checks[].status? string
+GET /v2/deployments/{id} < rollout.soak.checks[]? object
+GET /v2/deployments/{id} < rollout.soak.duration_seconds? number
+GET /v2/deployments/{id} < rollout.soak.error? string
+GET /v2/deployments/{id} < rollout.soak.finished_at? string
+GET /v2/deployments/{id} < rollout.soak.percent? number
+GET /v2/deployments/{id} < rollout.soak.rounds? number
+GET /v2/deployments/{id} < rollout.soak.started_at? string
+GET /v2/deployments/{id} < rollout.soak.status? string
+GET /v2/deployments/{id} < rollout.soak? object
+GET /v2/deployments/{id} < rollout.strategy? string
+GET /v2/deployments/{id} < rollout.traffic.percent? number
+GET /v2/deployments/{id} < rollout.traffic.since? string
+GET /v2/deployments/{id} < rollout.traffic.to? string
+GET /v2/deployments/{id} < rollout.traffic? object
+GET /v2/deployments/{id} < rollout.transitions[].at? string
+GET /v2/deployments/{id} < rollout.transitions[].detail? string
+GET /v2/deployments/{id} < rollout.transitions[].event? string
+GET /v2/deployments/{id} < rollout.transitions[].percent? number
+GET /v2/deployments/{id} < rollout.transitions[]? object
+GET /v2/deployments/{id} < rollout? object
+GET /v2/deployments/{id} < service string
+GET /v2/deployments/{id} < serving_version? string
+GET /v2/deployments/{id} < started_at? string
+GET /v2/deployments/{id} < status string
+GET /v2/deployments/{id} < steps[] object
+GET /v2/deployments/{id} < steps[].detail? string
+GET /v2/deployments/{id} < steps[].finished_at? string
+GET /v2/deployments/{id} < steps[].name string
+GET /v2/deployments/{id} < steps[].started_at? string
+GET /v2/deployments/{id} < steps[].status string
+GET /v2/deployments/{id} < trigger string
+GET /v2/deployments/{id} < version string
+GET /v2/deployments/{id} < waiting_for? string
+GET /v2/deployments/{id} [read]
+GET /v2/deployments/{id}/events < level string
+GET /v2/deployments/{id}/events < message string
+GET /v2/deployments/{id}/events < seq number
+GET /v2/deployments/{id}/events < step? string
+GET /v2/deployments/{id}/events < time string
+GET /v2/deployments/{id}/events > query after? number
+GET /v2/deployments/{id}/events [read]
+GET /v2/events < data? any
+GET /v2/events < deployment_id? string
+GET /v2/events < env string
+GET /v2/events < project string
+GET /v2/events < seq number
+GET /v2/events < service string
+GET /v2/events < time string
+GET /v2/events < type string
+GET /v2/events > query after? number
+GET /v2/events > query env? string
+GET /v2/events > query project? string
+GET /v2/events > query service? string
+GET /v2/events [read]
+GET /v2/health < ok bool
+GET /v2/health [public]
+GET /v2/info < api string
+GET /v2/info < certificates.ca_not_after? string
+GET /v2/info < certificates.server_not_after? string
+GET /v2/info < certificates? object
+GET /v2/info < config_hash string
+GET /v2/info < labels{} string
+GET /v2/info < last_event_seq number
+GET /v2/info < name string
+GET /v2/info < read_only bool
+GET /v2/info < schema number
+GET /v2/info < started_at string
+GET /v2/info < version string
+GET /v2/info [read]
+GET /v2/metrics [read]
+GET /v2/notifications/history < items[] object
+GET /v2/notifications/history < items[].deployment_id? string
+GET /v2/notifications/history < items[].env string
+GET /v2/notifications/history < items[].failed_channels[] string
+GET /v2/notifications/history < items[].message? string
+GET /v2/notifications/history < items[].project string
+GET /v2/notifications/history < items[].server string
+GET /v2/notifications/history < items[].service string
+GET /v2/notifications/history < items[].severity string
+GET /v2/notifications/history < items[].status string
+GET /v2/notifications/history < items[].time string
+GET /v2/notifications/history < items[].title string
+GET /v2/notifications/history < items[].type string
+GET /v2/notifications/history < items[].version? string
+GET /v2/notifications/history < next? string
+GET /v2/notifications/history > query cursor? string
+GET /v2/notifications/history > query limit? number
+GET /v2/notifications/history [read]
+GET /v2/projects < items[] object
+GET /v2/projects < items[].applied_hash string
+GET /v2/projects < items[].enabled bool
+GET /v2/projects < items[].environments[] string
+GET /v2/projects < items[].error? string
+GET /v2/projects < items[].hash string
+GET /v2/projects < items[].modified_at string
+GET /v2/projects < items[].name string
+GET /v2/projects < items[].repo? string
+GET /v2/projects < items[].services number
+GET /v2/projects < items[].stale number
+GET /v2/projects < items[].state string
+GET /v2/projects < next? string
+GET /v2/projects > query cursor? string
+GET /v2/projects > query limit? number
+GET /v2/projects [read]
+GET /v2/projects/{project} < applied_hash string
+GET /v2/projects/{project} < enabled bool
+GET /v2/projects/{project} < environments[] object
+GET /v2/projects/{project} < environments[].created_at? string
+GET /v2/projects/{project} < environments[].deployment_id? string
+GET /v2/projects/{project} < environments[].domain? string
+GET /v2/projects/{project} < environments[].enabled bool
+GET /v2/projects/{project} < environments[].expires_at? string
+GET /v2/projects/{project} < environments[].from? string
+GET /v2/projects/{project} < environments[].gate? string
+GET /v2/projects/{project} < environments[].hosts[] string
+GET /v2/projects/{project} < environments[].key? string
+GET /v2/projects/{project} < environments[].kind string
+GET /v2/projects/{project} < environments[].max? number
+GET /v2/projects/{project} < environments[].name string
+GET /v2/projects/{project} < environments[].per? string
+GET /v2/projects/{project} < environments[].server? string
+GET /v2/projects/{project} < environments[].services[] string
+GET /v2/projects/{project} < environments[].state string
+GET /v2/projects/{project} < environments[].template? string
+GET /v2/projects/{project} < environments[].ttl_seconds? number
+GET /v2/projects/{project} < environments[].updated_at? string
+GET /v2/projects/{project} < environments[].version? string
+GET /v2/projects/{project} < error? string
+GET /v2/projects/{project} < hash string
+GET /v2/projects/{project} < issues[] object
+GET /v2/projects/{project} < issues[].code? string
+GET /v2/projects/{project} < issues[].file? string
+GET /v2/projects/{project} < issues[].line? number
+GET /v2/projects/{project} < issues[].message string
+GET /v2/projects/{project} < issues[].path string
+GET /v2/projects/{project} < issues[].severity string
+GET /v2/projects/{project} < modified_at string
+GET /v2/projects/{project} < name string
+GET /v2/projects/{project} < notifications.channels[]? string
+GET /v2/projects/{project} < notifications.events[]? string
+GET /v2/projects/{project} < notifications? object
+GET /v2/projects/{project} < routes[] object
+GET /v2/projects/{project} < routes[].allow[] string
+GET /v2/projects/{project} < routes[].basic_auth.except[]? string
+GET /v2/projects/{project} < routes[].basic_auth.users[]? string
+GET /v2/projects/{project} < routes[].basic_auth? object
+GET /v2/projects/{project} < routes[].certificate? string
+GET /v2/projects/{project} < routes[].env string
+GET /v2/projects/{project} < routes[].headers{} string
+GET /v2/projects/{project} < routes[].hosts[] string
+GET /v2/projects/{project} < routes[].paths[] object
+GET /v2/projects/{project} < routes[].paths[].path string
+GET /v2/projects/{project} < routes[].paths[].to[] string
+GET /v2/projects/{project} < routes[].redirect.code? number
+GET /v2/projects/{project} < routes[].redirect.to? string
+GET /v2/projects/{project} < routes[].redirect? object
+GET /v2/projects/{project} < routes[].to[] string
+GET /v2/projects/{project} < routes[].upstream? string
+GET /v2/projects/{project} < secrets[] string
+GET /v2/projects/{project} < services[] object
+GET /v2/projects/{project} < services[].build_on? string
+GET /v2/projects/{project} < services[].build_only? bool
+GET /v2/projects/{project} < services[].database.backups.destinations[]? string
+GET /v2/projects/{project} < services[].database.backups.keep? number
+GET /v2/projects/{project} < services[].database.backups.keep_days? number
+GET /v2/projects/{project} < services[].database.backups.last_run.detail? string
+GET /v2/projects/{project} < services[].database.backups.last_run.env? string
+GET /v2/projects/{project} < services[].database.backups.last_run.finished_at? string
+GET /v2/projects/{project} < services[].database.backups.last_run.id? string
+GET /v2/projects/{project} < services[].database.backups.last_run.output? string
+GET /v2/projects/{project} < services[].database.backups.last_run.project? string
+GET /v2/projects/{project} < services[].database.backups.last_run.service? string
+GET /v2/projects/{project} < services[].database.backups.last_run.started_at? string
+GET /v2/projects/{project} < services[].database.backups.last_run.status? string
+GET /v2/projects/{project} < services[].database.backups.last_run.trigger? string
+GET /v2/projects/{project} < services[].database.backups.last_run? object
+GET /v2/projects/{project} < services[].database.backups.next_run? string
+GET /v2/projects/{project} < services[].database.backups.paused? bool
+GET /v2/projects/{project} < services[].database.backups.recipients? number
+GET /v2/projects/{project} < services[].database.backups.schedule? string
+GET /v2/projects/{project} < services[].database.backups.timezone? string
+GET /v2/projects/{project} < services[].database.backups? object
+GET /v2/projects/{project} < services[].database.database? string
+GET /v2/projects/{project} < services[].database.engine? string
+GET /v2/projects/{project} < services[].database.has_password? bool
+GET /v2/projects/{project} < services[].database.host? string
+GET /v2/projects/{project} < services[].database.managed? bool
+GET /v2/projects/{project} < services[].database.path? string
+GET /v2/projects/{project} < services[].database.port? number
+GET /v2/projects/{project} < services[].database.services[]? string
+GET /v2/projects/{project} < services[].database.user? string
+GET /v2/projects/{project} < services[].database.version? number
+GET /v2/projects/{project} < services[].database.volume? string
+GET /v2/projects/{project} < services[].database? object
+GET /v2/projects/{project} < services[].enabled bool
+GET /v2/projects/{project} < services[].env string
+GET /v2/projects/{project} < services[].gate? string
+GET /v2/projects/{project} < services[].health? string
+GET /v2/projects/{project} < services[].hosts[] string
+GET /v2/projects/{project} < services[].job.action? string
+GET /v2/projects/{project} < services[].job.last_run.detail? string
+GET /v2/projects/{project} < services[].job.last_run.env? string
+GET /v2/projects/{project} < services[].job.last_run.finished_at? string
+GET /v2/projects/{project} < services[].job.last_run.id? string
+GET /v2/projects/{project} < services[].job.last_run.output? string
+GET /v2/projects/{project} < services[].job.last_run.project? string
+GET /v2/projects/{project} < services[].job.last_run.service? string
+GET /v2/projects/{project} < services[].job.last_run.started_at? string
+GET /v2/projects/{project} < services[].job.last_run.status? string
+GET /v2/projects/{project} < services[].job.last_run.trigger? string
+GET /v2/projects/{project} < services[].job.last_run? object
+GET /v2/projects/{project} < services[].job.next_run? string
+GET /v2/projects/{project} < services[].job.paused? bool
+GET /v2/projects/{project} < services[].job.schedule? string
+GET /v2/projects/{project} < services[].job.timezone? string
+GET /v2/projects/{project} < services[].job? object
+GET /v2/projects/{project} < services[].kind string
+GET /v2/projects/{project} < services[].last_deployment.actor? string
+GET /v2/projects/{project} < services[].last_deployment.branch? string
+GET /v2/projects/{project} < services[].last_deployment.change_id? string
+GET /v2/projects/{project} < services[].last_deployment.commit_sha? string
+GET /v2/projects/{project} < services[].last_deployment.created_at? string
+GET /v2/projects/{project} < services[].last_deployment.env? string
+GET /v2/projects/{project} < services[].last_deployment.error? string
+GET /v2/projects/{project} < services[].last_deployment.finished_at? string
+GET /v2/projects/{project} < services[].last_deployment.id? string
+GET /v2/projects/{project} < services[].last_deployment.kind? string
+GET /v2/projects/{project} < services[].last_deployment.previous_version? string
+GET /v2/projects/{project} < services[].last_deployment.project? string
+GET /v2/projects/{project} < services[].last_deployment.service? string
+GET /v2/projects/{project} < services[].last_deployment.serving_version? string
+GET /v2/projects/{project} < services[].last_deployment.started_at? string
+GET /v2/projects/{project} < services[].last_deployment.status? string
+GET /v2/projects/{project} < services[].last_deployment.trigger? string
+GET /v2/projects/{project} < services[].last_deployment.version? string
+GET /v2/projects/{project} < services[].last_deployment.waiting_for? string
+GET /v2/projects/{project} < services[].last_deployment? object
+GET /v2/projects/{project} < services[].plan.after_activate[].action? string
+GET /v2/projects/{project} < services[].plan.after_activate[].detail? string
+GET /v2/projects/{project} < services[].plan.after_activate[].line? number
+GET /v2/projects/{project} < services[].plan.after_activate[].name? string
+GET /v2/projects/{project} < services[].plan.after_activate[]? object
+GET /v2/projects/{project} < services[].plan.before_activate[].action? string
+GET /v2/projects/{project} < services[].plan.before_activate[].detail? string
+GET /v2/projects/{project} < services[].plan.before_activate[].line? number
+GET /v2/projects/{project} < services[].plan.before_activate[].name? string
+GET /v2/projects/{project} < services[].plan.before_activate[]? object
+GET /v2/projects/{project} < services[].plan.before_build[].action? string
+GET /v2/projects/{project} < services[].plan.before_build[].detail? string
+GET /v2/projects/{project} < services[].plan.before_build[].line? number
+GET /v2/projects/{project} < services[].plan.before_build[].name? string
+GET /v2/projects/{project} < services[].plan.before_build[]? object
+GET /v2/projects/{project} < services[].plan.build.cpus? number
+GET /v2/projects/{project} < services[].plan.build.database? bool
+GET /v2/projects/{project} < services[].plan.build.dockerfile? string
+GET /v2/projects/{project} < services[].plan.build.memory? string
+GET /v2/projects/{project} < services[].plan.build.network? string
+GET /v2/projects/{project} < services[].plan.build.on? string
+GET /v2/projects/{project} < services[].plan.build.preset? string
+GET /v2/projects/{project} < services[].plan.build.timeout? string
+GET /v2/projects/{project} < services[].plan.build? object
+GET /v2/projects/{project} < services[].plan.image? string
+GET /v2/projects/{project} < services[].plan.line? number
+GET /v2/projects/{project} < services[].plan.publish[].connection? string
+GET /v2/projects/{project} < services[].plan.publish[].from[]? string
+GET /v2/projects/{project} < services[].plan.publish[].target? string
+GET /v2/projects/{project} < services[].plan.publish[].to? string
+GET /v2/projects/{project} < services[].plan.publish[]? object
+GET /v2/projects/{project} < services[].plan.rollout.canary[]? number
+GET /v2/projects/{project} < services[].plan.rollout.drain? string
+GET /v2/projects/{project} < services[].plan.rollout.health? string
+GET /v2/projects/{project} < services[].plan.rollout.order? string
+GET /v2/projects/{project} < services[].plan.rollout.port? string
+GET /v2/projects/{project} < services[].plan.rollout.published[]? string
+GET /v2/projects/{project} < services[].plan.rollout.soak? string
+GET /v2/projects/{project} < services[].plan.rollout.strategy? string
+GET /v2/projects/{project} < services[].plan.rollout.verify[]? string
+GET /v2/projects/{project} < services[].plan.rollout? object
+GET /v2/projects/{project} < services[].plan.steps[].action? string
+GET /v2/projects/{project} < services[].plan.steps[].detail? string
+GET /v2/projects/{project} < services[].plan.steps[].line? number
+GET /v2/projects/{project} < services[].plan.steps[].name? string
+GET /v2/projects/{project} < services[].plan.steps[]? object
+GET /v2/projects/{project} < services[].plan? object
+GET /v2/projects/{project} < services[].previous_version? string
+GET /v2/projects/{project} < services[].project string
+GET /v2/projects/{project} < services[].server? string
+GET /v2/projects/{project} < services[].service string
+GET /v2/projects/{project} < services[].stale[] object
+GET /v2/projects/{project} < services[].stale[].changed_at string
+GET /v2/projects/{project} < services[].stale[].kind string
+GET /v2/projects/{project} < services[].stale[].name string
+GET /v2/projects/{project} < services[].stale[].scope? string
+GET /v2/projects/{project} < services[].state string
+GET /v2/projects/{project} < services[].state_reason? string
+GET /v2/projects/{project} < services[].triggers object
+GET /v2/projects/{project} < services[].triggers.image_update? string
+GET /v2/projects/{project} < services[].triggers.manual bool
+GET /v2/projects/{project} < services[].triggers.pull_request bool
+GET /v2/projects/{project} < services[].triggers.push bool
+GET /v2/projects/{project} < services[].triggers.push_branches[] string
+GET /v2/projects/{project} < services[].triggers.push_paths[] string
+GET /v2/projects/{project} < services[].triggers.tag? string
+GET /v2/projects/{project} < services[].triggers.watch? bool
+GET /v2/projects/{project} < services[].triggers.workflow? string
+GET /v2/projects/{project} < services[].updated_at? string
+GET /v2/projects/{project} < services[].uses[] object
+GET /v2/projects/{project} < services[].uses[].connection? string
+GET /v2/projects/{project} < services[].uses[].database? string
+GET /v2/projects/{project} < services[].uses[].env{}? string
+GET /v2/projects/{project} < services[].uses[].variable? string
+GET /v2/projects/{project} < services[].version? string
+GET /v2/projects/{project} < source.branch? string
+GET /v2/projects/{project} < source.dir? string
+GET /v2/projects/{project} < source.hosts[]? string
+GET /v2/projects/{project} < source.provider? string
+GET /v2/projects/{project} < source.repo? string
+GET /v2/projects/{project} < source? object
+GET /v2/projects/{project} < uses[] object
+GET /v2/projects/{project} < uses[].connection? string
+GET /v2/projects/{project} < uses[].database? string
+GET /v2/projects/{project} < uses[].env{}? string
+GET /v2/projects/{project} < uses[].variable? string
+GET /v2/projects/{project} < volumes[] string
+GET /v2/projects/{project} [read]
+GET /v2/projects/{project}/config < applied_hash string
+GET /v2/projects/{project}/config < content string
+GET /v2/projects/{project}/config < error? string
+GET /v2/projects/{project}/config < hash string
+GET /v2/projects/{project}/config < issues[] object
+GET /v2/projects/{project}/config < issues[].code? string
+GET /v2/projects/{project}/config < issues[].file? string
+GET /v2/projects/{project}/config < issues[].line? number
+GET /v2/projects/{project}/config < issues[].message string
+GET /v2/projects/{project}/config < issues[].path string
+GET /v2/projects/{project}/config < issues[].severity string
+GET /v2/projects/{project}/config < modified_at string
+GET /v2/projects/{project}/config < project? string
+GET /v2/projects/{project}/config [read]
+GET /v2/projects/{project}/config/versions < items[] object
+GET /v2/projects/{project}/config/versions < items[].actor? string
+GET /v2/projects/{project}/config/versions < items[].at string
+GET /v2/projects/{project}/config/versions < items[].comment? string
+GET /v2/projects/{project}/config/versions < items[].content? string
+GET /v2/projects/{project}/config/versions < items[].hash string
+GET /v2/projects/{project}/config/versions < items[].id number
+GET /v2/projects/{project}/config/versions < items[].scope? string
+GET /v2/projects/{project}/config/versions < items[].source string
+GET /v2/projects/{project}/config/versions < next? string
+GET /v2/projects/{project}/config/versions > query cursor? string
+GET /v2/projects/{project}/config/versions > query limit? number
+GET /v2/projects/{project}/config/versions [read]
+GET /v2/projects/{project}/config/versions/{id} < actor? string
+GET /v2/projects/{project}/config/versions/{id} < at string
+GET /v2/projects/{project}/config/versions/{id} < comment? string
+GET /v2/projects/{project}/config/versions/{id} < content? string
+GET /v2/projects/{project}/config/versions/{id} < hash string
+GET /v2/projects/{project}/config/versions/{id} < id number
+GET /v2/projects/{project}/config/versions/{id} < scope? string
+GET /v2/projects/{project}/config/versions/{id} < source string
+GET /v2/projects/{project}/config/versions/{id} [read]
+GET /v2/projects/{project}/environments < items[] object
+GET /v2/projects/{project}/environments < items[].created_at? string
+GET /v2/projects/{project}/environments < items[].deployment_id? string
+GET /v2/projects/{project}/environments < items[].domain? string
+GET /v2/projects/{project}/environments < items[].enabled bool
+GET /v2/projects/{project}/environments < items[].expires_at? string
+GET /v2/projects/{project}/environments < items[].from? string
+GET /v2/projects/{project}/environments < items[].gate? string
+GET /v2/projects/{project}/environments < items[].hosts[] string
+GET /v2/projects/{project}/environments < items[].key? string
+GET /v2/projects/{project}/environments < items[].kind string
+GET /v2/projects/{project}/environments < items[].max? number
+GET /v2/projects/{project}/environments < items[].name string
+GET /v2/projects/{project}/environments < items[].per? string
+GET /v2/projects/{project}/environments < items[].server? string
+GET /v2/projects/{project}/environments < items[].services[] string
+GET /v2/projects/{project}/environments < items[].state string
+GET /v2/projects/{project}/environments < items[].template? string
+GET /v2/projects/{project}/environments < items[].ttl_seconds? number
+GET /v2/projects/{project}/environments < items[].updated_at? string
+GET /v2/projects/{project}/environments < items[].version? string
+GET /v2/projects/{project}/environments < next? string
+GET /v2/projects/{project}/environments > query cursor? string
+GET /v2/projects/{project}/environments > query limit? number
+GET /v2/projects/{project}/environments [read]
+GET /v2/projects/{project}/routes < items[] object
+GET /v2/projects/{project}/routes < items[].allow[] string
+GET /v2/projects/{project}/routes < items[].basic_auth.except[]? string
+GET /v2/projects/{project}/routes < items[].basic_auth.users[]? string
+GET /v2/projects/{project}/routes < items[].basic_auth? object
+GET /v2/projects/{project}/routes < items[].certificate? string
+GET /v2/projects/{project}/routes < items[].env string
+GET /v2/projects/{project}/routes < items[].headers{} string
+GET /v2/projects/{project}/routes < items[].hosts[] string
+GET /v2/projects/{project}/routes < items[].paths[] object
+GET /v2/projects/{project}/routes < items[].paths[].path string
+GET /v2/projects/{project}/routes < items[].paths[].to[] string
+GET /v2/projects/{project}/routes < items[].redirect.code? number
+GET /v2/projects/{project}/routes < items[].redirect.to? string
+GET /v2/projects/{project}/routes < items[].redirect? object
+GET /v2/projects/{project}/routes < items[].to[] string
+GET /v2/projects/{project}/routes < items[].upstream? string
+GET /v2/projects/{project}/routes < next? string
+GET /v2/projects/{project}/routes > query cursor? string
+GET /v2/projects/{project}/routes > query limit? number
+GET /v2/projects/{project}/routes [read]
+GET /v2/projects/{project}/services < items[] object
+GET /v2/projects/{project}/services < items[].build_on? string
+GET /v2/projects/{project}/services < items[].build_only? bool
+GET /v2/projects/{project}/services < items[].database.backups.destinations[]? string
+GET /v2/projects/{project}/services < items[].database.backups.keep? number
+GET /v2/projects/{project}/services < items[].database.backups.keep_days? number
+GET /v2/projects/{project}/services < items[].database.backups.last_run.detail? string
+GET /v2/projects/{project}/services < items[].database.backups.last_run.env? string
+GET /v2/projects/{project}/services < items[].database.backups.last_run.finished_at? string
+GET /v2/projects/{project}/services < items[].database.backups.last_run.id? string
+GET /v2/projects/{project}/services < items[].database.backups.last_run.output? string
+GET /v2/projects/{project}/services < items[].database.backups.last_run.project? string
+GET /v2/projects/{project}/services < items[].database.backups.last_run.service? string
+GET /v2/projects/{project}/services < items[].database.backups.last_run.started_at? string
+GET /v2/projects/{project}/services < items[].database.backups.last_run.status? string
+GET /v2/projects/{project}/services < items[].database.backups.last_run.trigger? string
+GET /v2/projects/{project}/services < items[].database.backups.last_run? object
+GET /v2/projects/{project}/services < items[].database.backups.next_run? string
+GET /v2/projects/{project}/services < items[].database.backups.paused? bool
+GET /v2/projects/{project}/services < items[].database.backups.recipients? number
+GET /v2/projects/{project}/services < items[].database.backups.schedule? string
+GET /v2/projects/{project}/services < items[].database.backups.timezone? string
+GET /v2/projects/{project}/services < items[].database.backups? object
+GET /v2/projects/{project}/services < items[].database.database? string
+GET /v2/projects/{project}/services < items[].database.engine? string
+GET /v2/projects/{project}/services < items[].database.has_password? bool
+GET /v2/projects/{project}/services < items[].database.host? string
+GET /v2/projects/{project}/services < items[].database.managed? bool
+GET /v2/projects/{project}/services < items[].database.path? string
+GET /v2/projects/{project}/services < items[].database.port? number
+GET /v2/projects/{project}/services < items[].database.services[]? string
+GET /v2/projects/{project}/services < items[].database.user? string
+GET /v2/projects/{project}/services < items[].database.version? number
+GET /v2/projects/{project}/services < items[].database.volume? string
+GET /v2/projects/{project}/services < items[].database? object
+GET /v2/projects/{project}/services < items[].enabled bool
+GET /v2/projects/{project}/services < items[].env string
+GET /v2/projects/{project}/services < items[].gate? string
+GET /v2/projects/{project}/services < items[].health? string
+GET /v2/projects/{project}/services < items[].hosts[] string
+GET /v2/projects/{project}/services < items[].job.action? string
+GET /v2/projects/{project}/services < items[].job.last_run.detail? string
+GET /v2/projects/{project}/services < items[].job.last_run.env? string
+GET /v2/projects/{project}/services < items[].job.last_run.finished_at? string
+GET /v2/projects/{project}/services < items[].job.last_run.id? string
+GET /v2/projects/{project}/services < items[].job.last_run.output? string
+GET /v2/projects/{project}/services < items[].job.last_run.project? string
+GET /v2/projects/{project}/services < items[].job.last_run.service? string
+GET /v2/projects/{project}/services < items[].job.last_run.started_at? string
+GET /v2/projects/{project}/services < items[].job.last_run.status? string
+GET /v2/projects/{project}/services < items[].job.last_run.trigger? string
+GET /v2/projects/{project}/services < items[].job.last_run? object
+GET /v2/projects/{project}/services < items[].job.next_run? string
+GET /v2/projects/{project}/services < items[].job.paused? bool
+GET /v2/projects/{project}/services < items[].job.schedule? string
+GET /v2/projects/{project}/services < items[].job.timezone? string
+GET /v2/projects/{project}/services < items[].job? object
+GET /v2/projects/{project}/services < items[].kind string
+GET /v2/projects/{project}/services < items[].last_deployment.actor? string
+GET /v2/projects/{project}/services < items[].last_deployment.branch? string
+GET /v2/projects/{project}/services < items[].last_deployment.change_id? string
+GET /v2/projects/{project}/services < items[].last_deployment.commit_sha? string
+GET /v2/projects/{project}/services < items[].last_deployment.created_at? string
+GET /v2/projects/{project}/services < items[].last_deployment.env? string
+GET /v2/projects/{project}/services < items[].last_deployment.error? string
+GET /v2/projects/{project}/services < items[].last_deployment.finished_at? string
+GET /v2/projects/{project}/services < items[].last_deployment.id? string
+GET /v2/projects/{project}/services < items[].last_deployment.kind? string
+GET /v2/projects/{project}/services < items[].last_deployment.previous_version? string
+GET /v2/projects/{project}/services < items[].last_deployment.project? string
+GET /v2/projects/{project}/services < items[].last_deployment.service? string
+GET /v2/projects/{project}/services < items[].last_deployment.serving_version? string
+GET /v2/projects/{project}/services < items[].last_deployment.started_at? string
+GET /v2/projects/{project}/services < items[].last_deployment.status? string
+GET /v2/projects/{project}/services < items[].last_deployment.trigger? string
+GET /v2/projects/{project}/services < items[].last_deployment.version? string
+GET /v2/projects/{project}/services < items[].last_deployment.waiting_for? string
+GET /v2/projects/{project}/services < items[].last_deployment? object
+GET /v2/projects/{project}/services < items[].plan.after_activate[].action? string
+GET /v2/projects/{project}/services < items[].plan.after_activate[].detail? string
+GET /v2/projects/{project}/services < items[].plan.after_activate[].line? number
+GET /v2/projects/{project}/services < items[].plan.after_activate[].name? string
+GET /v2/projects/{project}/services < items[].plan.after_activate[]? object
+GET /v2/projects/{project}/services < items[].plan.before_activate[].action? string
+GET /v2/projects/{project}/services < items[].plan.before_activate[].detail? string
+GET /v2/projects/{project}/services < items[].plan.before_activate[].line? number
+GET /v2/projects/{project}/services < items[].plan.before_activate[].name? string
+GET /v2/projects/{project}/services < items[].plan.before_activate[]? object
+GET /v2/projects/{project}/services < items[].plan.before_build[].action? string
+GET /v2/projects/{project}/services < items[].plan.before_build[].detail? string
+GET /v2/projects/{project}/services < items[].plan.before_build[].line? number
+GET /v2/projects/{project}/services < items[].plan.before_build[].name? string
+GET /v2/projects/{project}/services < items[].plan.before_build[]? object
+GET /v2/projects/{project}/services < items[].plan.build.cpus? number
+GET /v2/projects/{project}/services < items[].plan.build.database? bool
+GET /v2/projects/{project}/services < items[].plan.build.dockerfile? string
+GET /v2/projects/{project}/services < items[].plan.build.memory? string
+GET /v2/projects/{project}/services < items[].plan.build.network? string
+GET /v2/projects/{project}/services < items[].plan.build.on? string
+GET /v2/projects/{project}/services < items[].plan.build.preset? string
+GET /v2/projects/{project}/services < items[].plan.build.timeout? string
+GET /v2/projects/{project}/services < items[].plan.build? object
+GET /v2/projects/{project}/services < items[].plan.image? string
+GET /v2/projects/{project}/services < items[].plan.line? number
+GET /v2/projects/{project}/services < items[].plan.publish[].connection? string
+GET /v2/projects/{project}/services < items[].plan.publish[].from[]? string
+GET /v2/projects/{project}/services < items[].plan.publish[].target? string
+GET /v2/projects/{project}/services < items[].plan.publish[].to? string
+GET /v2/projects/{project}/services < items[].plan.publish[]? object
+GET /v2/projects/{project}/services < items[].plan.rollout.canary[]? number
+GET /v2/projects/{project}/services < items[].plan.rollout.drain? string
+GET /v2/projects/{project}/services < items[].plan.rollout.health? string
+GET /v2/projects/{project}/services < items[].plan.rollout.order? string
+GET /v2/projects/{project}/services < items[].plan.rollout.port? string
+GET /v2/projects/{project}/services < items[].plan.rollout.published[]? string
+GET /v2/projects/{project}/services < items[].plan.rollout.soak? string
+GET /v2/projects/{project}/services < items[].plan.rollout.strategy? string
+GET /v2/projects/{project}/services < items[].plan.rollout.verify[]? string
+GET /v2/projects/{project}/services < items[].plan.rollout? object
+GET /v2/projects/{project}/services < items[].plan.steps[].action? string
+GET /v2/projects/{project}/services < items[].plan.steps[].detail? string
+GET /v2/projects/{project}/services < items[].plan.steps[].line? number
+GET /v2/projects/{project}/services < items[].plan.steps[].name? string
+GET /v2/projects/{project}/services < items[].plan.steps[]? object
+GET /v2/projects/{project}/services < items[].plan? object
+GET /v2/projects/{project}/services < items[].previous_version? string
+GET /v2/projects/{project}/services < items[].project string
+GET /v2/projects/{project}/services < items[].server? string
+GET /v2/projects/{project}/services < items[].service string
+GET /v2/projects/{project}/services < items[].stale[] object
+GET /v2/projects/{project}/services < items[].stale[].changed_at string
+GET /v2/projects/{project}/services < items[].stale[].kind string
+GET /v2/projects/{project}/services < items[].stale[].name string
+GET /v2/projects/{project}/services < items[].stale[].scope? string
+GET /v2/projects/{project}/services < items[].state string
+GET /v2/projects/{project}/services < items[].state_reason? string
+GET /v2/projects/{project}/services < items[].triggers object
+GET /v2/projects/{project}/services < items[].triggers.image_update? string
+GET /v2/projects/{project}/services < items[].triggers.manual bool
+GET /v2/projects/{project}/services < items[].triggers.pull_request bool
+GET /v2/projects/{project}/services < items[].triggers.push bool
+GET /v2/projects/{project}/services < items[].triggers.push_branches[] string
+GET /v2/projects/{project}/services < items[].triggers.push_paths[] string
+GET /v2/projects/{project}/services < items[].triggers.tag? string
+GET /v2/projects/{project}/services < items[].triggers.watch? bool
+GET /v2/projects/{project}/services < items[].triggers.workflow? string
+GET /v2/projects/{project}/services < items[].updated_at? string
+GET /v2/projects/{project}/services < items[].uses[] object
+GET /v2/projects/{project}/services < items[].uses[].connection? string
+GET /v2/projects/{project}/services < items[].uses[].database? string
+GET /v2/projects/{project}/services < items[].uses[].env{}? string
+GET /v2/projects/{project}/services < items[].uses[].variable? string
+GET /v2/projects/{project}/services < items[].version? string
+GET /v2/projects/{project}/services < next? string
+GET /v2/projects/{project}/services > query cursor? string
+GET /v2/projects/{project}/services > query env? string
+GET /v2/projects/{project}/services > query kind? string
+GET /v2/projects/{project}/services > query limit? number
+GET /v2/projects/{project}/services [read]
+GET /v2/proofs < items[] object
+GET /v2/proofs < items[].at string
+GET /v2/proofs < items[].env string
+GET /v2/proofs < items[].kind string
+GET /v2/proofs < items[].project string
+GET /v2/proofs < items[].service string
+GET /v2/proofs < next? string
+GET /v2/proofs > query cursor? string
+GET /v2/proofs > query limit? number
+GET /v2/proofs [read]
+GET /v2/secrets < items[] object
+GET /v2/secrets < items[].name string
+GET /v2/secrets < items[].scope string
+GET /v2/secrets < items[].updated_at string
+GET /v2/secrets < next? string
+GET /v2/secrets > query cursor? string
+GET /v2/secrets > query limit? number
+GET /v2/secrets > query scope? string
+GET /v2/secrets [read]
+GET /v2/server/config < applied_hash string
+GET /v2/server/config < content string
+GET /v2/server/config < error? string
+GET /v2/server/config < hash string
+GET /v2/server/config < issues[] object
+GET /v2/server/config < issues[].code? string
+GET /v2/server/config < issues[].file? string
+GET /v2/server/config < issues[].line? number
+GET /v2/server/config < issues[].message string
+GET /v2/server/config < issues[].path string
+GET /v2/server/config < issues[].severity string
+GET /v2/server/config < modified_at string
+GET /v2/server/config < project? string
+GET /v2/server/config [read]
+GET /v2/server/config/versions < items[] object
+GET /v2/server/config/versions < items[].actor? string
+GET /v2/server/config/versions < items[].at string
+GET /v2/server/config/versions < items[].comment? string
+GET /v2/server/config/versions < items[].content? string
+GET /v2/server/config/versions < items[].hash string
+GET /v2/server/config/versions < items[].id number
+GET /v2/server/config/versions < items[].scope? string
+GET /v2/server/config/versions < items[].source string
+GET /v2/server/config/versions < next? string
+GET /v2/server/config/versions > query cursor? string
+GET /v2/server/config/versions > query limit? number
+GET /v2/server/config/versions [read]
+GET /v2/server/config/versions/{id} < actor? string
+GET /v2/server/config/versions/{id} < at string
+GET /v2/server/config/versions/{id} < comment? string
+GET /v2/server/config/versions/{id} < content? string
+GET /v2/server/config/versions/{id} < hash string
+GET /v2/server/config/versions/{id} < id number
+GET /v2/server/config/versions/{id} < scope? string
+GET /v2/server/config/versions/{id} < source string
+GET /v2/server/config/versions/{id} [read]
+GET /v2/server/credentials < client_certificate bool
+GET /v2/server/credentials < pending.client_cert_pem? string
+GET /v2/server/credentials < pending.expires_at? string
+GET /v2/server/credentials < pending.id? string
+GET /v2/server/credentials < pending? object
+GET /v2/server/credentials < relay_credential bool
+GET /v2/server/credentials < rotated_at? string
+GET /v2/server/credentials < rotation_id? string
+GET /v2/server/credentials [read]
+GET /v2/server/observed < items[] object
+GET /v2/server/observed < items[].adoptable bool
+GET /v2/server/observed < items[].container string
+GET /v2/server/observed < items[].created string
+GET /v2/server/observed < items[].image string
+GET /v2/server/observed < items[].network? string
+GET /v2/server/observed < items[].ports[] object
+GET /v2/server/observed < items[].ports[].ip? string
+GET /v2/server/observed < items[].ports[].private_port number
+GET /v2/server/observed < items[].ports[].public_port? number
+GET /v2/server/observed < items[].ports[].type string
+GET /v2/server/observed < items[].reason? string
+GET /v2/server/observed < items[].restart? string
+GET /v2/server/observed < items[].state string
+GET /v2/server/observed < items[].status string
+GET /v2/server/observed < items[].volumes[] string
+GET /v2/server/observed < next? string
+GET /v2/server/observed > query cursor? string
+GET /v2/server/observed > query limit? number
+GET /v2/server/observed [read]
+GET /v2/server/postgres < container string
+GET /v2/server/postgres < databases[] object
+GET /v2/server/postgres < databases[].database string
+GET /v2/server/postgres < databases[].env string
+GET /v2/server/postgres < databases[].project string
+GET /v2/server/postgres < databases[].service string
+GET /v2/server/postgres < databases[].user string
+GET /v2/server/postgres < exists bool
+GET /v2/server/postgres < health? string
+GET /v2/server/postgres < host string
+GET /v2/server/postgres < image string
+GET /v2/server/postgres < major number
+GET /v2/server/postgres < memory_bytes number
+GET /v2/server/postgres < network string
+GET /v2/server/postgres < port number
+GET /v2/server/postgres < running bool
+GET /v2/server/postgres < server_version? string
+GET /v2/server/postgres < settings_current bool
+GET /v2/server/postgres < size_bytes number
+GET /v2/server/postgres < state string
+GET /v2/server/postgres < volume string
+GET /v2/server/postgres [read]
+GET /v2/server/proxy < admin string
+GET /v2/server/proxy < generated string
+GET /v2/server/proxy < in_sync? bool
+GET /v2/server/proxy < live_error? string
+GET /v2/server/proxy < routes[] object
+GET /v2/server/proxy < routes[].closed? string
+GET /v2/server/proxy < routes[].hosts[] string
+GET /v2/server/proxy < routes[].kind string
+GET /v2/server/proxy < routes[].protected? bool
+GET /v2/server/proxy < routes[].running bool
+GET /v2/server/proxy < routes[].service.env? string
+GET /v2/server/proxy < routes[].service.project? string
+GET /v2/server/proxy < routes[].service.service? string
+GET /v2/server/proxy < routes[].service? object
+GET /v2/server/proxy < routes[].target string
+GET /v2/server/proxy < routes[].updated_at? string
+GET /v2/server/proxy < routes[].version? string
+GET /v2/server/proxy < type string
+GET /v2/server/proxy < unrouted[] object
+GET /v2/server/proxy < unrouted[].env string
+GET /v2/server/proxy < unrouted[].project string
+GET /v2/server/proxy < unrouted[].reason string
+GET /v2/server/proxy < unrouted[].service string
+GET /v2/server/proxy [read]
+GET /v2/server/proxy/status < admin string
+GET /v2/server/proxy/status < answering bool
+GET /v2/server/proxy/status < configured bool
+GET /v2/server/proxy/status < container.image? string
+GET /v2/server/proxy/status < container.name? string
+GET /v2/server/proxy/status < container.state? string
+GET /v2/server/proxy/status < container? object
+GET /v2/server/proxy/status < managed bool
+GET /v2/server/proxy/status [read]
+GET /v2/server/update < available bool
+GET /v2/server/update < finished_at? string
+GET /v2/server/update < from? string
+GET /v2/server/update < message? string
+GET /v2/server/update < phase? string
+GET /v2/server/update < started_at? string
+GET /v2/server/update < state string
+GET /v2/server/update < to? string
+GET /v2/server/update [read]
+GET /v2/services/{ref} < build_on? string
+GET /v2/services/{ref} < build_only? bool
+GET /v2/services/{ref} < database.backups.destinations[]? string
+GET /v2/services/{ref} < database.backups.keep? number
+GET /v2/services/{ref} < database.backups.keep_days? number
+GET /v2/services/{ref} < database.backups.last_run.detail? string
+GET /v2/services/{ref} < database.backups.last_run.env? string
+GET /v2/services/{ref} < database.backups.last_run.finished_at? string
+GET /v2/services/{ref} < database.backups.last_run.id? string
+GET /v2/services/{ref} < database.backups.last_run.output? string
+GET /v2/services/{ref} < database.backups.last_run.project? string
+GET /v2/services/{ref} < database.backups.last_run.service? string
+GET /v2/services/{ref} < database.backups.last_run.started_at? string
+GET /v2/services/{ref} < database.backups.last_run.status? string
+GET /v2/services/{ref} < database.backups.last_run.trigger? string
+GET /v2/services/{ref} < database.backups.last_run? object
+GET /v2/services/{ref} < database.backups.next_run? string
+GET /v2/services/{ref} < database.backups.paused? bool
+GET /v2/services/{ref} < database.backups.recipients? number
+GET /v2/services/{ref} < database.backups.schedule? string
+GET /v2/services/{ref} < database.backups.timezone? string
+GET /v2/services/{ref} < database.backups? object
+GET /v2/services/{ref} < database.database? string
+GET /v2/services/{ref} < database.engine? string
+GET /v2/services/{ref} < database.has_password? bool
+GET /v2/services/{ref} < database.host? string
+GET /v2/services/{ref} < database.managed? bool
+GET /v2/services/{ref} < database.path? string
+GET /v2/services/{ref} < database.port? number
+GET /v2/services/{ref} < database.services[]? string
+GET /v2/services/{ref} < database.user? string
+GET /v2/services/{ref} < database.version? number
+GET /v2/services/{ref} < database.volume? string
+GET /v2/services/{ref} < database? object
+GET /v2/services/{ref} < enabled bool
+GET /v2/services/{ref} < env string
+GET /v2/services/{ref} < gate? string
+GET /v2/services/{ref} < health? string
+GET /v2/services/{ref} < hosts[] string
+GET /v2/services/{ref} < job.action? string
+GET /v2/services/{ref} < job.last_run.detail? string
+GET /v2/services/{ref} < job.last_run.env? string
+GET /v2/services/{ref} < job.last_run.finished_at? string
+GET /v2/services/{ref} < job.last_run.id? string
+GET /v2/services/{ref} < job.last_run.output? string
+GET /v2/services/{ref} < job.last_run.project? string
+GET /v2/services/{ref} < job.last_run.service? string
+GET /v2/services/{ref} < job.last_run.started_at? string
+GET /v2/services/{ref} < job.last_run.status? string
+GET /v2/services/{ref} < job.last_run.trigger? string
+GET /v2/services/{ref} < job.last_run? object
+GET /v2/services/{ref} < job.next_run? string
+GET /v2/services/{ref} < job.paused? bool
+GET /v2/services/{ref} < job.schedule? string
+GET /v2/services/{ref} < job.timezone? string
+GET /v2/services/{ref} < job? object
+GET /v2/services/{ref} < kind string
+GET /v2/services/{ref} < last_deployment.actor? string
+GET /v2/services/{ref} < last_deployment.branch? string
+GET /v2/services/{ref} < last_deployment.change_id? string
+GET /v2/services/{ref} < last_deployment.commit_sha? string
+GET /v2/services/{ref} < last_deployment.created_at? string
+GET /v2/services/{ref} < last_deployment.env? string
+GET /v2/services/{ref} < last_deployment.error? string
+GET /v2/services/{ref} < last_deployment.finished_at? string
+GET /v2/services/{ref} < last_deployment.id? string
+GET /v2/services/{ref} < last_deployment.kind? string
+GET /v2/services/{ref} < last_deployment.previous_version? string
+GET /v2/services/{ref} < last_deployment.project? string
+GET /v2/services/{ref} < last_deployment.service? string
+GET /v2/services/{ref} < last_deployment.serving_version? string
+GET /v2/services/{ref} < last_deployment.started_at? string
+GET /v2/services/{ref} < last_deployment.status? string
+GET /v2/services/{ref} < last_deployment.trigger? string
+GET /v2/services/{ref} < last_deployment.version? string
+GET /v2/services/{ref} < last_deployment.waiting_for? string
+GET /v2/services/{ref} < last_deployment? object
+GET /v2/services/{ref} < plan.after_activate[].action? string
+GET /v2/services/{ref} < plan.after_activate[].detail? string
+GET /v2/services/{ref} < plan.after_activate[].line? number
+GET /v2/services/{ref} < plan.after_activate[].name? string
+GET /v2/services/{ref} < plan.after_activate[]? object
+GET /v2/services/{ref} < plan.before_activate[].action? string
+GET /v2/services/{ref} < plan.before_activate[].detail? string
+GET /v2/services/{ref} < plan.before_activate[].line? number
+GET /v2/services/{ref} < plan.before_activate[].name? string
+GET /v2/services/{ref} < plan.before_activate[]? object
+GET /v2/services/{ref} < plan.before_build[].action? string
+GET /v2/services/{ref} < plan.before_build[].detail? string
+GET /v2/services/{ref} < plan.before_build[].line? number
+GET /v2/services/{ref} < plan.before_build[].name? string
+GET /v2/services/{ref} < plan.before_build[]? object
+GET /v2/services/{ref} < plan.build.cpus? number
+GET /v2/services/{ref} < plan.build.database? bool
+GET /v2/services/{ref} < plan.build.dockerfile? string
+GET /v2/services/{ref} < plan.build.memory? string
+GET /v2/services/{ref} < plan.build.network? string
+GET /v2/services/{ref} < plan.build.on? string
+GET /v2/services/{ref} < plan.build.preset? string
+GET /v2/services/{ref} < plan.build.timeout? string
+GET /v2/services/{ref} < plan.build? object
+GET /v2/services/{ref} < plan.image? string
+GET /v2/services/{ref} < plan.line? number
+GET /v2/services/{ref} < plan.publish[].connection? string
+GET /v2/services/{ref} < plan.publish[].from[]? string
+GET /v2/services/{ref} < plan.publish[].target? string
+GET /v2/services/{ref} < plan.publish[].to? string
+GET /v2/services/{ref} < plan.publish[]? object
+GET /v2/services/{ref} < plan.rollout.canary[]? number
+GET /v2/services/{ref} < plan.rollout.drain? string
+GET /v2/services/{ref} < plan.rollout.health? string
+GET /v2/services/{ref} < plan.rollout.order? string
+GET /v2/services/{ref} < plan.rollout.port? string
+GET /v2/services/{ref} < plan.rollout.published[]? string
+GET /v2/services/{ref} < plan.rollout.soak? string
+GET /v2/services/{ref} < plan.rollout.strategy? string
+GET /v2/services/{ref} < plan.rollout.verify[]? string
+GET /v2/services/{ref} < plan.rollout? object
+GET /v2/services/{ref} < plan.steps[].action? string
+GET /v2/services/{ref} < plan.steps[].detail? string
+GET /v2/services/{ref} < plan.steps[].line? number
+GET /v2/services/{ref} < plan.steps[].name? string
+GET /v2/services/{ref} < plan.steps[]? object
+GET /v2/services/{ref} < plan? object
+GET /v2/services/{ref} < previous_version? string
+GET /v2/services/{ref} < project string
+GET /v2/services/{ref} < server? string
+GET /v2/services/{ref} < service string
+GET /v2/services/{ref} < stale[] object
+GET /v2/services/{ref} < stale[].changed_at string
+GET /v2/services/{ref} < stale[].kind string
+GET /v2/services/{ref} < stale[].name string
+GET /v2/services/{ref} < stale[].scope? string
+GET /v2/services/{ref} < state string
+GET /v2/services/{ref} < state_reason? string
+GET /v2/services/{ref} < triggers object
+GET /v2/services/{ref} < triggers.image_update? string
+GET /v2/services/{ref} < triggers.manual bool
+GET /v2/services/{ref} < triggers.pull_request bool
+GET /v2/services/{ref} < triggers.push bool
+GET /v2/services/{ref} < triggers.push_branches[] string
+GET /v2/services/{ref} < triggers.push_paths[] string
+GET /v2/services/{ref} < triggers.tag? string
+GET /v2/services/{ref} < triggers.watch? bool
+GET /v2/services/{ref} < triggers.workflow? string
+GET /v2/services/{ref} < updated_at? string
+GET /v2/services/{ref} < uses[] object
+GET /v2/services/{ref} < uses[].connection? string
+GET /v2/services/{ref} < uses[].database? string
+GET /v2/services/{ref} < uses[].env{}? string
+GET /v2/services/{ref} < uses[].variable? string
+GET /v2/services/{ref} < version? string
+GET /v2/services/{ref} [read]
+GET /v2/services/{ref}/availability < covered_seconds number
+GET /v2/services/{ref}/availability < down_seconds number
+GET /v2/services/{ref}/availability < from string
+GET /v2/services/{ref}/availability < incidents[] object
+GET /v2/services/{ref}/availability < incidents[].duration_seconds number
+GET /v2/services/{ref}/availability < incidents[].end? string
+GET /v2/services/{ref}/availability < incidents[].start string
+GET /v2/services/{ref}/availability < since? string
+GET /v2/services/{ref}/availability < to string
+GET /v2/services/{ref}/availability < uptime_percent? number
+GET /v2/services/{ref}/availability > query range? string
+GET /v2/services/{ref}/availability [read]
+GET /v2/services/{ref}/backups < items[] object
+GET /v2/services/{ref}/backups < items[].created_at string
+GET /v2/services/{ref}/backups < items[].key string
+GET /v2/services/{ref}/backups < items[].kind? string
+GET /v2/services/{ref}/backups < items[].name string
+GET /v2/services/{ref}/backups < items[].size_bytes number
+GET /v2/services/{ref}/backups < next? string
+GET /v2/services/{ref}/backups > query cursor? string
+GET /v2/services/{ref}/backups > query limit? number
+GET /v2/services/{ref}/backups [read]
+GET /v2/services/{ref}/explore < connections? number
+GET /v2/services/{ref}/explore < database string
+GET /v2/services/{ref}/explore < engine string
+GET /v2/services/{ref}/explore < journal_mode? string
+GET /v2/services/{ref}/explore < long_queries? number
+GET /v2/services/{ref}/explore < max_connections? number
+GET /v2/services/{ref}/explore < page_count? number
+GET /v2/services/{ref}/explore < page_size? number
+GET /v2/services/{ref}/explore < server_version string
+GET /v2/services/{ref}/explore < size_bytes number
+GET /v2/services/{ref}/explore < started_at? string
+GET /v2/services/{ref}/explore < tables[] object
+GET /v2/services/{ref}/explore < tables[].indexes number
+GET /v2/services/{ref}/explore < tables[].kind string
+GET /v2/services/{ref}/explore < tables[].name string
+GET /v2/services/{ref}/explore < tables[].row_count string
+GET /v2/services/{ref}/explore < tables[].rows number
+GET /v2/services/{ref}/explore < tables[].schema string
+GET /v2/services/{ref}/explore < tables[].size_bytes? number
+GET /v2/services/{ref}/explore < tables_capped bool
+GET /v2/services/{ref}/explore [read]
+GET /v2/services/{ref}/live < client_image string
+GET /v2/services/{ref}/live < files? number
+GET /v2/services/{ref}/live < server_version string
+GET /v2/services/{ref}/live < size_bytes number
+GET /v2/services/{ref}/live [read]
+GET /v2/services/{ref}/logs < line string
+GET /v2/services/{ref}/logs < stream string
+GET /v2/services/{ref}/logs < time string
+GET /v2/services/{ref}/logs > query since? string
+GET /v2/services/{ref}/logs > query stream? string
+GET /v2/services/{ref}/logs > query tail? number
+GET /v2/services/{ref}/logs [read]
+GET /v2/services/{ref}/logs/past < items[] object
+GET /v2/services/{ref}/logs/past < items[].bytes number
+GET /v2/services/{ref}/logs/past < items[].container string
+GET /v2/services/{ref}/logs/past < items[].deployment_id? string
+GET /v2/services/{ref}/logs/past < items[].ended_at string
+GET /v2/services/{ref}/logs/past < items[].from? string
+GET /v2/services/{ref}/logs/past < items[].id string
+GET /v2/services/{ref}/logs/past < items[].lines number
+GET /v2/services/{ref}/logs/past < items[].to? string
+GET /v2/services/{ref}/logs/past < items[].truncated bool
+GET /v2/services/{ref}/logs/past < items[].version? string
+GET /v2/services/{ref}/logs/past [read]
+GET /v2/services/{ref}/logs/past/{id} < lines[] object
+GET /v2/services/{ref}/logs/past/{id} < lines[].line string
+GET /v2/services/{ref}/logs/past/{id} < lines[].stream string
+GET /v2/services/{ref}/logs/past/{id} < lines[].time string
+GET /v2/services/{ref}/logs/past/{id} < log object
+GET /v2/services/{ref}/logs/past/{id} < log.bytes number
+GET /v2/services/{ref}/logs/past/{id} < log.container string
+GET /v2/services/{ref}/logs/past/{id} < log.deployment_id? string
+GET /v2/services/{ref}/logs/past/{id} < log.ended_at string
+GET /v2/services/{ref}/logs/past/{id} < log.from? string
+GET /v2/services/{ref}/logs/past/{id} < log.id string
+GET /v2/services/{ref}/logs/past/{id} < log.lines number
+GET /v2/services/{ref}/logs/past/{id} < log.to? string
+GET /v2/services/{ref}/logs/past/{id} < log.truncated bool
+GET /v2/services/{ref}/logs/past/{id} < log.version? string
+GET /v2/services/{ref}/logs/past/{id} < matched number
+GET /v2/services/{ref}/logs/past/{id} > query limit? number
+GET /v2/services/{ref}/logs/past/{id} > query q? string
+GET /v2/services/{ref}/logs/past/{id} > query stream? string
+GET /v2/services/{ref}/logs/past/{id} [read]
+GET /v2/services/{ref}/restore-tests < items[] object
+GET /v2/services/{ref}/restore-tests < items[].- string
+GET /v2/services/{ref}/restore-tests < items[].backup string
+GET /v2/services/{ref}/restore-tests < items[].backup_time string
+GET /v2/services/{ref}/restore-tests < items[].env string
+GET /v2/services/{ref}/restore-tests < items[].error? string
+GET /v2/services/{ref}/restore-tests < items[].finished_at? string
+GET /v2/services/{ref}/restore-tests < items[].id string
+GET /v2/services/{ref}/restore-tests < items[].project string
+GET /v2/services/{ref}/restore-tests < items[].service string
+GET /v2/services/{ref}/restore-tests < items[].started_at string
+GET /v2/services/{ref}/restore-tests < items[].status string
+GET /v2/services/{ref}/restore-tests < items[].tables[] object
+GET /v2/services/{ref}/restore-tests < items[].tables[].backup_rows? number
+GET /v2/services/{ref}/restore-tests < items[].tables[].live_rows? number
+GET /v2/services/{ref}/restore-tests < items[].tables[].name string
+GET /v2/services/{ref}/restore-tests < next? string
+GET /v2/services/{ref}/restore-tests > query cursor? string
+GET /v2/services/{ref}/restore-tests > query limit? number
+GET /v2/services/{ref}/restore-tests [read]
+GET /v2/services/{ref}/runs < items[] object
+GET /v2/services/{ref}/runs < items[].detail? string
+GET /v2/services/{ref}/runs < items[].env string
+GET /v2/services/{ref}/runs < items[].finished_at? string
+GET /v2/services/{ref}/runs < items[].id string
+GET /v2/services/{ref}/runs < items[].output? string
+GET /v2/services/{ref}/runs < items[].project string
+GET /v2/services/{ref}/runs < items[].service string
+GET /v2/services/{ref}/runs < items[].started_at string
+GET /v2/services/{ref}/runs < items[].status string
+GET /v2/services/{ref}/runs < items[].trigger string
+GET /v2/services/{ref}/runs < next? string
+GET /v2/services/{ref}/runs > query cursor? string
+GET /v2/services/{ref}/runs > query limit? number
+GET /v2/services/{ref}/runs [read]
+GET /v2/services/{ref}/stats < env string
+GET /v2/services/{ref}/stats < points[] object
+GET /v2/services/{ref}/stats < points[].cpu_max number
+GET /v2/services/{ref}/stats < points[].cpu_percent number
+GET /v2/services/{ref}/stats < points[].mem_limit number
+GET /v2/services/{ref}/stats < points[].mem_max number
+GET /v2/services/{ref}/stats < points[].mem_usage number
+GET /v2/services/{ref}/stats < points[].time string
+GET /v2/services/{ref}/stats < project string
+GET /v2/services/{ref}/stats < service string
+GET /v2/services/{ref}/stats < step_seconds number
+GET /v2/services/{ref}/stats > query range? string
+GET /v2/services/{ref}/stats [read]
+GET /v2/services/{ref}/stats/stream < cpu_percent number
+GET /v2/services/{ref}/stats/stream < mem_limit number
+GET /v2/services/{ref}/stats/stream < mem_percent number
+GET /v2/services/{ref}/stats/stream < mem_usage number
+GET /v2/services/{ref}/stats/stream < net_rx_bytes number
+GET /v2/services/{ref}/stats/stream < net_tx_bytes number
+GET /v2/services/{ref}/stats/stream < pids number
+GET /v2/services/{ref}/stats/stream < time string
+GET /v2/services/{ref}/stats/stream [read]
+GET /v2/system < arch? string
+GET /v2/system < build object
+GET /v2/system < build.limits object
+GET /v2/system < build.limits.cpus number
+GET /v2/system < build.limits.host_network bool
+GET /v2/system < build.limits.keep_images number
+GET /v2/system < build.limits.max_source_bytes number
+GET /v2/system < build.limits.memory_bytes number
+GET /v2/system < build.limits.source_hosts[] string
+GET /v2/system < build.limits.timeout_seconds number
+GET /v2/system < build.parallel number
+GET /v2/system < build.queue_capacity number
+GET /v2/system < build.queued number
+GET /v2/system < build.running number
+GET /v2/system < engine.containers? number
+GET /v2/system < engine.cpus? number
+GET /v2/system < engine.images? number
+GET /v2/system < engine.mem_total? number
+GET /v2/system < engine.name? string
+GET /v2/system < engine.os? string
+GET /v2/system < engine.root_dir? string
+GET /v2/system < engine.running? number
+GET /v2/system < engine.version? string
+GET /v2/system < engine? object
+GET /v2/system < engine_error? string
+GET /v2/system < host object
+GET /v2/system < host.cpus number
+GET /v2/system < host.disk.-? number
+GET /v2/system < host.disk.free? number
+GET /v2/system < host.disk.path? string
+GET /v2/system < host.disk.total? number
+GET /v2/system < host.disk? object
+GET /v2/system < host.hostname? string
+GET /v2/system < host.load.fifteen? number
+GET /v2/system < host.load.five? number
+GET /v2/system < host.load.one? number
+GET /v2/system < host.load? object
+GET /v2/system < host.memory.available? number
+GET /v2/system < host.memory.swap_free? number
+GET /v2/system < host.memory.swap_total? number
+GET /v2/system < host.memory.total? number
+GET /v2/system < host.memory? object
+GET /v2/system < host.uptime_seconds? number
+GET /v2/system < os? string
+GET /v2/system < storage object
+GET /v2/system < storage.artifacts_bytes number
+GET /v2/system < storage.database_bytes number
+GET /v2/system < storage.retention object
+GET /v2/system < storage.retention.artifacts_seconds number
+GET /v2/system < storage.retention.build_cache_bytes? number
+GET /v2/system < storage.retention.deployments number
+GET /v2/system < storage.retention.logs_seconds number
+GET /v2/system < storage.retention.stats_seconds number
+GET /v2/system < storage.tables[] object
+GET /v2/system < storage.tables[].bytes number
+GET /v2/system < storage.tables[].name string
+GET /v2/system < storage.tables[].rows number
+GET /v2/system < time string
+GET /v2/system [read]
+GET /v2/system/disk < build_cache object
+GET /v2/system/disk < build_cache.count number
+GET /v2/system/disk < build_cache.reclaimable number
+GET /v2/system/disk < build_cache.size number
+GET /v2/system/disk < cleanup.image_bytes? number
+GET /v2/system/disk < cleanup.images[].created? string
+GET /v2/system/disk < cleanup.images[].id? string
+GET /v2/system/disk < cleanup.images[].size? number
+GET /v2/system/disk < cleanup.images[].tags[]? string
+GET /v2/system/disk < cleanup.images[]? object
+GET /v2/system/disk < cleanup? object
+GET /v2/system/disk < containers object
+GET /v2/system/disk < containers.count number
+GET /v2/system/disk < containers.size number
+GET /v2/system/disk < images object
+GET /v2/system/disk < images.count number
+GET /v2/system/disk < images.largest[] object
+GET /v2/system/disk < images.largest[].created string
+GET /v2/system/disk < images.largest[].id string
+GET /v2/system/disk < images.largest[].size number
+GET /v2/system/disk < images.largest[].tags[] string
+GET /v2/system/disk < images.reclaimable number
+GET /v2/system/disk < images.size number
+GET /v2/system/disk < images.unused number
+GET /v2/system/disk < volumes object
+GET /v2/system/disk < volumes.count number
+GET /v2/system/disk < volumes.size number
+GET /v2/system/disk < volumes.unused number
+GET /v2/system/disk [read]
+GET /v2/system/health < checked_at string
+GET /v2/system/health < checks[] object
+GET /v2/system/health < checks[].category string
+GET /v2/system/health < checks[].detail string
+GET /v2/system/health < checks[].fix? string
+GET /v2/system/health < checks[].id string
+GET /v2/system/health < checks[].status string
+GET /v2/system/health < checks[].title string
+GET /v2/system/health [read]
+GET /v2/system/history < cpus number
+GET /v2/system/history < points[] object
+GET /v2/system/history < points[].disk_percent? number
+GET /v2/system/history < points[].disk_percent_max? number
+GET /v2/system/history < points[].load? number
+GET /v2/system/history < points[].load_max? number
+GET /v2/system/history < points[].mem_percent? number
+GET /v2/system/history < points[].mem_percent_max? number
+GET /v2/system/history < points[].time string
+GET /v2/system/history < step_seconds number
+GET /v2/system/history > query range? string
+GET /v2/system/history [read]
+GET /v2/system/image-updates < enabled bool
+GET /v2/system/image-updates < every_seconds number
+GET /v2/system/image-updates < items[] object
+GET /v2/system/image-updates < items[].checked_at? string
+GET /v2/system/image-updates < items[].error? string
+GET /v2/system/image-updates < items[].id string
+GET /v2/system/image-updates < items[].image string
+GET /v2/system/image-updates < items[].major? string
+GET /v2/system/image-updates < items[].newer? string
+GET /v2/system/image-updates < items[].policies[].at? string
+GET /v2/system/image-updates < items[].policies[].deployment_id? string
+GET /v2/system/image-updates < items[].policies[].env? string
+GET /v2/system/image-updates < items[].policies[].policy? string
+GET /v2/system/image-updates < items[].policies[].project? string
+GET /v2/system/image-updates < items[].policies[].service? string
+GET /v2/system/image-updates < items[].policies[].status? string
+GET /v2/system/image-updates < items[].policies[].version? string
+GET /v2/system/image-updates < items[].policies[]? object
+GET /v2/system/image-updates < items[].rebuilt bool
+GET /v2/system/image-updates < items[].untracked? string
+GET /v2/system/image-updates < items[].used_by[] object
+GET /v2/system/image-updates < items[].used_by[].container string
+GET /v2/system/image-updates < items[].used_by[].env? string
+GET /v2/system/image-updates < items[].used_by[].project? string
+GET /v2/system/image-updates < items[].used_by[].service? string
+GET /v2/system/image-updates [read]
+GET /v2/system/images < database_at? string
+GET /v2/system/images < enabled bool
+GET /v2/system/images < every_seconds number
+GET /v2/system/images < items[] object
+GET /v2/system/images < items[].accepted_fixable object
+GET /v2/system/images < items[].accepted_fixable.critical number
+GET /v2/system/images < items[].accepted_fixable.high number
+GET /v2/system/images < items[].accepted_fixable.low number
+GET /v2/system/images < items[].accepted_fixable.medium number
+GET /v2/system/images < items[].accepted_fixable.unknown number
+GET /v2/system/images < items[].error? string
+GET /v2/system/images < items[].fixable object
+GET /v2/system/images < items[].fixable.critical number
+GET /v2/system/images < items[].fixable.high number
+GET /v2/system/images < items[].fixable.low number
+GET /v2/system/images < items[].fixable.medium number
+GET /v2/system/images < items[].fixable.unknown number
+GET /v2/system/images < items[].found object
+GET /v2/system/images < items[].found.critical number
+GET /v2/system/images < items[].found.high number
+GET /v2/system/images < items[].found.low number
+GET /v2/system/images < items[].found.medium number
+GET /v2/system/images < items[].found.unknown number
+GET /v2/system/images < items[].id string
+GET /v2/system/images < items[].image string
+GET /v2/system/images < items[].os? string
+GET /v2/system/images < items[].scanned_at? string
+GET /v2/system/images < items[].used_by[] object
+GET /v2/system/images < items[].used_by[].container string
+GET /v2/system/images < items[].used_by[].env? string
+GET /v2/system/images < items[].used_by[].project? string
+GET /v2/system/images < items[].used_by[].service? string
+GET /v2/system/images < problem? string
+GET /v2/system/images < scanner string
+GET /v2/system/images [read]
+GET /v2/system/images/{id} < image object
+GET /v2/system/images/{id} < image.accepted_fixable object
+GET /v2/system/images/{id} < image.accepted_fixable.critical number
+GET /v2/system/images/{id} < image.accepted_fixable.high number
+GET /v2/system/images/{id} < image.accepted_fixable.low number
+GET /v2/system/images/{id} < image.accepted_fixable.medium number
+GET /v2/system/images/{id} < image.accepted_fixable.unknown number
+GET /v2/system/images/{id} < image.error? string
+GET /v2/system/images/{id} < image.fixable object
+GET /v2/system/images/{id} < image.fixable.critical number
+GET /v2/system/images/{id} < image.fixable.high number
+GET /v2/system/images/{id} < image.fixable.low number
+GET /v2/system/images/{id} < image.fixable.medium number
+GET /v2/system/images/{id} < image.fixable.unknown number
+GET /v2/system/images/{id} < image.found object
+GET /v2/system/images/{id} < image.found.critical number
+GET /v2/system/images/{id} < image.found.high number
+GET /v2/system/images/{id} < image.found.low number
+GET /v2/system/images/{id} < image.found.medium number
+GET /v2/system/images/{id} < image.found.unknown number
+GET /v2/system/images/{id} < image.id string
+GET /v2/system/images/{id} < image.image string
+GET /v2/system/images/{id} < image.os? string
+GET /v2/system/images/{id} < image.scanned_at? string
+GET /v2/system/images/{id} < image.used_by[] object
+GET /v2/system/images/{id} < image.used_by[].container string
+GET /v2/system/images/{id} < image.used_by[].env? string
+GET /v2/system/images/{id} < image.used_by[].project? string
+GET /v2/system/images/{id} < image.used_by[].service? string
+GET /v2/system/images/{id} < items[] object
+GET /v2/system/images/{id} < items[].acceptances[].env? string
+GET /v2/system/images/{id} < items[].acceptances[].project? string
+GET /v2/system/images/{id} < items[].acceptances[].reason? string
+GET /v2/system/images/{id} < items[].acceptances[].service? string
+GET /v2/system/images/{id} < items[].acceptances[].until? string
+GET /v2/system/images/{id} < items[].acceptances[]? object
+GET /v2/system/images/{id} < items[].accepted? bool
+GET /v2/system/images/{id} < items[].fixed? string
+GET /v2/system/images/{id} < items[].id string
+GET /v2/system/images/{id} < items[].installed string
+GET /v2/system/images/{id} < items[].package string
+GET /v2/system/images/{id} < items[].path? string
+GET /v2/system/images/{id} < items[].severity string
+GET /v2/system/images/{id} < items[].title? string
+GET /v2/system/images/{id} < items[].url? string
+GET /v2/system/images/{id} < truncated bool
+GET /v2/system/images/{id} [read]
+GET /v2/traffic < alert_percent number
+GET /v2/traffic < errors[] object
+GET /v2/traffic < errors[].duration_ms number
+GET /v2/traffic < errors[].host string
+GET /v2/traffic < errors[].method string
+GET /v2/traffic < errors[].path string
+GET /v2/traffic < errors[].service.env? string
+GET /v2/traffic < errors[].service.project? string
+GET /v2/traffic < errors[].service.service? string
+GET /v2/traffic < errors[].service? object
+GET /v2/traffic < errors[].status number
+GET /v2/traffic < errors[].time string
+GET /v2/traffic < hosts[] object
+GET /v2/traffic < hosts[].host string
+GET /v2/traffic < hosts[].points[] object
+GET /v2/traffic < hosts[].points[].bytes number
+GET /v2/traffic < hosts[].points[].error_percent number
+GET /v2/traffic < hosts[].points[].p50_ms number
+GET /v2/traffic < hosts[].points[].p95_ms number
+GET /v2/traffic < hosts[].points[].p99_ms number
+GET /v2/traffic < hosts[].points[].requests number
+GET /v2/traffic < hosts[].points[].status_2xx number
+GET /v2/traffic < hosts[].points[].status_3xx number
+GET /v2/traffic < hosts[].points[].status_4xx number
+GET /v2/traffic < hosts[].points[].status_5xx number
+GET /v2/traffic < hosts[].points[].time string
+GET /v2/traffic < hosts[].service.env? string
+GET /v2/traffic < hosts[].service.project? string
+GET /v2/traffic < hosts[].service.service? string
+GET /v2/traffic < hosts[].service? object
+GET /v2/traffic < hosts[].totals object
+GET /v2/traffic < hosts[].totals.bytes number
+GET /v2/traffic < hosts[].totals.error_percent number
+GET /v2/traffic < hosts[].totals.p50_ms number
+GET /v2/traffic < hosts[].totals.p95_ms number
+GET /v2/traffic < hosts[].totals.p99_ms number
+GET /v2/traffic < hosts[].totals.requests number
+GET /v2/traffic < hosts[].totals.status_2xx number
+GET /v2/traffic < hosts[].totals.status_3xx number
+GET /v2/traffic < hosts[].totals.status_4xx number
+GET /v2/traffic < hosts[].totals.status_5xx number
+GET /v2/traffic < points[] object
+GET /v2/traffic < points[].bytes number
+GET /v2/traffic < points[].error_percent number
+GET /v2/traffic < points[].p50_ms number
+GET /v2/traffic < points[].p95_ms number
+GET /v2/traffic < points[].p99_ms number
+GET /v2/traffic < points[].requests number
+GET /v2/traffic < points[].status_2xx number
+GET /v2/traffic < points[].status_3xx number
+GET /v2/traffic < points[].status_4xx number
+GET /v2/traffic < points[].status_5xx number
+GET /v2/traffic < points[].time string
+GET /v2/traffic < range string
+GET /v2/traffic < source object
+GET /v2/traffic < source.access_log? string
+GET /v2/traffic < source.error? string
+GET /v2/traffic < source.last_line? string
+GET /v2/traffic < source.reading bool
+GET /v2/traffic < step_seconds number
+GET /v2/traffic < totals object
+GET /v2/traffic < totals.bytes number
+GET /v2/traffic < totals.error_percent number
+GET /v2/traffic < totals.p50_ms number
+GET /v2/traffic < totals.p95_ms number
+GET /v2/traffic < totals.p99_ms number
+GET /v2/traffic < totals.requests number
+GET /v2/traffic < totals.status_2xx number
+GET /v2/traffic < totals.status_3xx number
+GET /v2/traffic < totals.status_4xx number
+GET /v2/traffic < totals.status_5xx number
+GET /v2/traffic > query host? string
+GET /v2/traffic > query project? string
+GET /v2/traffic > query range? string
+GET /v2/traffic > query service? string
+GET /v2/traffic [read]
+PATCH /v2/projects/{project}/config < content string
+PATCH /v2/projects/{project}/config < hash string
+PATCH /v2/projects/{project}/config < issues[] object
+PATCH /v2/projects/{project}/config < issues[].code? string
+PATCH /v2/projects/{project}/config < issues[].file? string
+PATCH /v2/projects/{project}/config < issues[].line? number
+PATCH /v2/projects/{project}/config < issues[].message string
+PATCH /v2/projects/{project}/config < issues[].path string
+PATCH /v2/projects/{project}/config < issues[].severity string
+PATCH /v2/projects/{project}/config < unchanged bool
+PATCH /v2/projects/{project}/config < version number
+PATCH /v2/projects/{project}/config > body base_hash string
+PATCH /v2/projects/{project}/config > body comment? string
+PATCH /v2/projects/{project}/config > body force? bool
+PATCH /v2/projects/{project}/config > body ops[] object
+PATCH /v2/projects/{project}/config > body ops[].index? number
+PATCH /v2/projects/{project}/config > body ops[].op string
+PATCH /v2/projects/{project}/config > body ops[].path[] any
+PATCH /v2/projects/{project}/config > body ops[].value? any
+PATCH /v2/projects/{project}/config [signed]
+PATCH /v2/server/config < content string
+PATCH /v2/server/config < hash string
+PATCH /v2/server/config < issues[] object
+PATCH /v2/server/config < issues[].code? string
+PATCH /v2/server/config < issues[].file? string
+PATCH /v2/server/config < issues[].line? number
+PATCH /v2/server/config < issues[].message string
+PATCH /v2/server/config < issues[].path string
+PATCH /v2/server/config < issues[].severity string
+PATCH /v2/server/config < unchanged bool
+PATCH /v2/server/config < version number
+PATCH /v2/server/config > body base_hash string
+PATCH /v2/server/config > body comment? string
+PATCH /v2/server/config > body force? bool
+PATCH /v2/server/config > body ops[] object
+PATCH /v2/server/config > body ops[].index? number
+PATCH /v2/server/config > body ops[].op string
+PATCH /v2/server/config > body ops[].path[] any
+PATCH /v2/server/config > body ops[].value? any
+PATCH /v2/server/config [signed]
+POST /v2/artifacts/export > body env string
+POST /v2/artifacts/export > body kind string
+POST /v2/artifacts/export > body project string
+POST /v2/artifacts/export > body service string
+POST /v2/artifacts/export > body sha256? string
+POST /v2/artifacts/export > body version string
+POST /v2/artifacts/export [signed]
+POST /v2/connections/{type}/{name}/test < ok bool
+POST /v2/connections/{type}/{name}/test < reason? string
+POST /v2/connections/{type}/{name}/test [signed]
+POST /v2/deployments/{id}/approve < actor? string
+POST /v2/deployments/{id}/approve < approval.decided_at? string
+POST /v2/deployments/{id}/approve < approval.decided_by? string
+POST /v2/deployments/{id}/approve < approval.decision? string
+POST /v2/deployments/{id}/approve < approval.deployment_id? string
+POST /v2/deployments/{id}/approve < approval.requested_at? string
+POST /v2/deployments/{id}/approve < approval? object
+POST /v2/deployments/{id}/approve < branch? string
+POST /v2/deployments/{id}/approve < change_id? string
+POST /v2/deployments/{id}/approve < commit_sha? string
+POST /v2/deployments/{id}/approve < committed_at? string
+POST /v2/deployments/{id}/approve < created_at string
+POST /v2/deployments/{id}/approve < detail? any
+POST /v2/deployments/{id}/approve < env string
+POST /v2/deployments/{id}/approve < error? string
+POST /v2/deployments/{id}/approve < finished_at? string
+POST /v2/deployments/{id}/approve < id string
+POST /v2/deployments/{id}/approve < kind string
+POST /v2/deployments/{id}/approve < previous_version? string
+POST /v2/deployments/{id}/approve < project string
+POST /v2/deployments/{id}/approve < rollout.canary[].checks[].at? string
+POST /v2/deployments/{id}/approve < rollout.canary[].checks[].attempts? number
+POST /v2/deployments/{id}/approve < rollout.canary[].checks[].last? string
+POST /v2/deployments/{id}/approve < rollout.canary[].checks[].name? string
+POST /v2/deployments/{id}/approve < rollout.canary[].checks[].status? string
+POST /v2/deployments/{id}/approve < rollout.canary[].checks[]? object
+POST /v2/deployments/{id}/approve < rollout.canary[].duration_seconds? number
+POST /v2/deployments/{id}/approve < rollout.canary[].error? string
+POST /v2/deployments/{id}/approve < rollout.canary[].finished_at? string
+POST /v2/deployments/{id}/approve < rollout.canary[].percent? number
+POST /v2/deployments/{id}/approve < rollout.canary[].rounds? number
+POST /v2/deployments/{id}/approve < rollout.canary[].started_at? string
+POST /v2/deployments/{id}/approve < rollout.canary[].status? string
+POST /v2/deployments/{id}/approve < rollout.canary[]? object
+POST /v2/deployments/{id}/approve < rollout.drain.duration_seconds? number
+POST /v2/deployments/{id}/approve < rollout.drain.finished_at? string
+POST /v2/deployments/{id}/approve < rollout.drain.started_at? string
+POST /v2/deployments/{id}/approve < rollout.drain.status? string
+POST /v2/deployments/{id}/approve < rollout.drain? object
+POST /v2/deployments/{id}/approve < rollout.health.checks[].at? string
+POST /v2/deployments/{id}/approve < rollout.health.checks[].attempts? number
+POST /v2/deployments/{id}/approve < rollout.health.checks[].last? string
+POST /v2/deployments/{id}/approve < rollout.health.checks[].name? string
+POST /v2/deployments/{id}/approve < rollout.health.checks[].status? string
+POST /v2/deployments/{id}/approve < rollout.health.checks[]? object
+POST /v2/deployments/{id}/approve < rollout.health.finished_at? string
+POST /v2/deployments/{id}/approve < rollout.health.started_at? string
+POST /v2/deployments/{id}/approve < rollout.health.status? string
+POST /v2/deployments/{id}/approve < rollout.health.timeout_seconds? number
+POST /v2/deployments/{id}/approve < rollout.health? object
+POST /v2/deployments/{id}/approve < rollout.new.container? string
+POST /v2/deployments/{id}/approve < rollout.new.host_port? number
+POST /v2/deployments/{id}/approve < rollout.new.since? string
+POST /v2/deployments/{id}/approve < rollout.new.state? string
+POST /v2/deployments/{id}/approve < rollout.new.version? string
+POST /v2/deployments/{id}/approve < rollout.new? object
+POST /v2/deployments/{id}/approve < rollout.order? string
+POST /v2/deployments/{id}/approve < rollout.previous.container? string
+POST /v2/deployments/{id}/approve < rollout.previous.host_port? number
+POST /v2/deployments/{id}/approve < rollout.previous.since? string
+POST /v2/deployments/{id}/approve < rollout.previous.state? string
+POST /v2/deployments/{id}/approve < rollout.previous.version? string
+POST /v2/deployments/{id}/approve < rollout.previous? object
+POST /v2/deployments/{id}/approve < rollout.routed? bool
+POST /v2/deployments/{id}/approve < rollout.soak.checks[].at? string
+POST /v2/deployments/{id}/approve < rollout.soak.checks[].attempts? number
+POST /v2/deployments/{id}/approve < rollout.soak.checks[].last? string
+POST /v2/deployments/{id}/approve < rollout.soak.checks[].name? string
+POST /v2/deployments/{id}/approve < rollout.soak.checks[].status? string
+POST /v2/deployments/{id}/approve < rollout.soak.checks[]? object
+POST /v2/deployments/{id}/approve < rollout.soak.duration_seconds? number
+POST /v2/deployments/{id}/approve < rollout.soak.error? string
+POST /v2/deployments/{id}/approve < rollout.soak.finished_at? string
+POST /v2/deployments/{id}/approve < rollout.soak.percent? number
+POST /v2/deployments/{id}/approve < rollout.soak.rounds? number
+POST /v2/deployments/{id}/approve < rollout.soak.started_at? string
+POST /v2/deployments/{id}/approve < rollout.soak.status? string
+POST /v2/deployments/{id}/approve < rollout.soak? object
+POST /v2/deployments/{id}/approve < rollout.strategy? string
+POST /v2/deployments/{id}/approve < rollout.traffic.percent? number
+POST /v2/deployments/{id}/approve < rollout.traffic.since? string
+POST /v2/deployments/{id}/approve < rollout.traffic.to? string
+POST /v2/deployments/{id}/approve < rollout.traffic? object
+POST /v2/deployments/{id}/approve < rollout.transitions[].at? string
+POST /v2/deployments/{id}/approve < rollout.transitions[].detail? string
+POST /v2/deployments/{id}/approve < rollout.transitions[].event? string
+POST /v2/deployments/{id}/approve < rollout.transitions[].percent? number
+POST /v2/deployments/{id}/approve < rollout.transitions[]? object
+POST /v2/deployments/{id}/approve < rollout? object
+POST /v2/deployments/{id}/approve < service string
+POST /v2/deployments/{id}/approve < serving_version? string
+POST /v2/deployments/{id}/approve < started_at? string
+POST /v2/deployments/{id}/approve < status string
+POST /v2/deployments/{id}/approve < steps[] object
+POST /v2/deployments/{id}/approve < steps[].detail? string
+POST /v2/deployments/{id}/approve < steps[].finished_at? string
+POST /v2/deployments/{id}/approve < steps[].name string
+POST /v2/deployments/{id}/approve < steps[].started_at? string
+POST /v2/deployments/{id}/approve < steps[].status string
+POST /v2/deployments/{id}/approve < trigger string
+POST /v2/deployments/{id}/approve < version string
+POST /v2/deployments/{id}/approve < waiting_for? string
+POST /v2/deployments/{id}/approve > body comment? string
+POST /v2/deployments/{id}/approve [signed]
+POST /v2/deployments/{id}/cancel < actor? string
+POST /v2/deployments/{id}/cancel < approval.decided_at? string
+POST /v2/deployments/{id}/cancel < approval.decided_by? string
+POST /v2/deployments/{id}/cancel < approval.decision? string
+POST /v2/deployments/{id}/cancel < approval.deployment_id? string
+POST /v2/deployments/{id}/cancel < approval.requested_at? string
+POST /v2/deployments/{id}/cancel < approval? object
+POST /v2/deployments/{id}/cancel < branch? string
+POST /v2/deployments/{id}/cancel < change_id? string
+POST /v2/deployments/{id}/cancel < commit_sha? string
+POST /v2/deployments/{id}/cancel < committed_at? string
+POST /v2/deployments/{id}/cancel < created_at string
+POST /v2/deployments/{id}/cancel < detail? any
+POST /v2/deployments/{id}/cancel < env string
+POST /v2/deployments/{id}/cancel < error? string
+POST /v2/deployments/{id}/cancel < finished_at? string
+POST /v2/deployments/{id}/cancel < id string
+POST /v2/deployments/{id}/cancel < kind string
+POST /v2/deployments/{id}/cancel < previous_version? string
+POST /v2/deployments/{id}/cancel < project string
+POST /v2/deployments/{id}/cancel < rollout.canary[].checks[].at? string
+POST /v2/deployments/{id}/cancel < rollout.canary[].checks[].attempts? number
+POST /v2/deployments/{id}/cancel < rollout.canary[].checks[].last? string
+POST /v2/deployments/{id}/cancel < rollout.canary[].checks[].name? string
+POST /v2/deployments/{id}/cancel < rollout.canary[].checks[].status? string
+POST /v2/deployments/{id}/cancel < rollout.canary[].checks[]? object
+POST /v2/deployments/{id}/cancel < rollout.canary[].duration_seconds? number
+POST /v2/deployments/{id}/cancel < rollout.canary[].error? string
+POST /v2/deployments/{id}/cancel < rollout.canary[].finished_at? string
+POST /v2/deployments/{id}/cancel < rollout.canary[].percent? number
+POST /v2/deployments/{id}/cancel < rollout.canary[].rounds? number
+POST /v2/deployments/{id}/cancel < rollout.canary[].started_at? string
+POST /v2/deployments/{id}/cancel < rollout.canary[].status? string
+POST /v2/deployments/{id}/cancel < rollout.canary[]? object
+POST /v2/deployments/{id}/cancel < rollout.drain.duration_seconds? number
+POST /v2/deployments/{id}/cancel < rollout.drain.finished_at? string
+POST /v2/deployments/{id}/cancel < rollout.drain.started_at? string
+POST /v2/deployments/{id}/cancel < rollout.drain.status? string
+POST /v2/deployments/{id}/cancel < rollout.drain? object
+POST /v2/deployments/{id}/cancel < rollout.health.checks[].at? string
+POST /v2/deployments/{id}/cancel < rollout.health.checks[].attempts? number
+POST /v2/deployments/{id}/cancel < rollout.health.checks[].last? string
+POST /v2/deployments/{id}/cancel < rollout.health.checks[].name? string
+POST /v2/deployments/{id}/cancel < rollout.health.checks[].status? string
+POST /v2/deployments/{id}/cancel < rollout.health.checks[]? object
+POST /v2/deployments/{id}/cancel < rollout.health.finished_at? string
+POST /v2/deployments/{id}/cancel < rollout.health.started_at? string
+POST /v2/deployments/{id}/cancel < rollout.health.status? string
+POST /v2/deployments/{id}/cancel < rollout.health.timeout_seconds? number
+POST /v2/deployments/{id}/cancel < rollout.health? object
+POST /v2/deployments/{id}/cancel < rollout.new.container? string
+POST /v2/deployments/{id}/cancel < rollout.new.host_port? number
+POST /v2/deployments/{id}/cancel < rollout.new.since? string
+POST /v2/deployments/{id}/cancel < rollout.new.state? string
+POST /v2/deployments/{id}/cancel < rollout.new.version? string
+POST /v2/deployments/{id}/cancel < rollout.new? object
+POST /v2/deployments/{id}/cancel < rollout.order? string
+POST /v2/deployments/{id}/cancel < rollout.previous.container? string
+POST /v2/deployments/{id}/cancel < rollout.previous.host_port? number
+POST /v2/deployments/{id}/cancel < rollout.previous.since? string
+POST /v2/deployments/{id}/cancel < rollout.previous.state? string
+POST /v2/deployments/{id}/cancel < rollout.previous.version? string
+POST /v2/deployments/{id}/cancel < rollout.previous? object
+POST /v2/deployments/{id}/cancel < rollout.routed? bool
+POST /v2/deployments/{id}/cancel < rollout.soak.checks[].at? string
+POST /v2/deployments/{id}/cancel < rollout.soak.checks[].attempts? number
+POST /v2/deployments/{id}/cancel < rollout.soak.checks[].last? string
+POST /v2/deployments/{id}/cancel < rollout.soak.checks[].name? string
+POST /v2/deployments/{id}/cancel < rollout.soak.checks[].status? string
+POST /v2/deployments/{id}/cancel < rollout.soak.checks[]? object
+POST /v2/deployments/{id}/cancel < rollout.soak.duration_seconds? number
+POST /v2/deployments/{id}/cancel < rollout.soak.error? string
+POST /v2/deployments/{id}/cancel < rollout.soak.finished_at? string
+POST /v2/deployments/{id}/cancel < rollout.soak.percent? number
+POST /v2/deployments/{id}/cancel < rollout.soak.rounds? number
+POST /v2/deployments/{id}/cancel < rollout.soak.started_at? string
+POST /v2/deployments/{id}/cancel < rollout.soak.status? string
+POST /v2/deployments/{id}/cancel < rollout.soak? object
+POST /v2/deployments/{id}/cancel < rollout.strategy? string
+POST /v2/deployments/{id}/cancel < rollout.traffic.percent? number
+POST /v2/deployments/{id}/cancel < rollout.traffic.since? string
+POST /v2/deployments/{id}/cancel < rollout.traffic.to? string
+POST /v2/deployments/{id}/cancel < rollout.traffic? object
+POST /v2/deployments/{id}/cancel < rollout.transitions[].at? string
+POST /v2/deployments/{id}/cancel < rollout.transitions[].detail? string
+POST /v2/deployments/{id}/cancel < rollout.transitions[].event? string
+POST /v2/deployments/{id}/cancel < rollout.transitions[].percent? number
+POST /v2/deployments/{id}/cancel < rollout.transitions[]? object
+POST /v2/deployments/{id}/cancel < rollout? object
+POST /v2/deployments/{id}/cancel < service string
+POST /v2/deployments/{id}/cancel < serving_version? string
+POST /v2/deployments/{id}/cancel < started_at? string
+POST /v2/deployments/{id}/cancel < status string
+POST /v2/deployments/{id}/cancel < steps[] object
+POST /v2/deployments/{id}/cancel < steps[].detail? string
+POST /v2/deployments/{id}/cancel < steps[].finished_at? string
+POST /v2/deployments/{id}/cancel < steps[].name string
+POST /v2/deployments/{id}/cancel < steps[].started_at? string
+POST /v2/deployments/{id}/cancel < steps[].status string
+POST /v2/deployments/{id}/cancel < trigger string
+POST /v2/deployments/{id}/cancel < version string
+POST /v2/deployments/{id}/cancel < waiting_for? string
+POST /v2/deployments/{id}/cancel [signed]
+POST /v2/deployments/{id}/reject < actor? string
+POST /v2/deployments/{id}/reject < approval.decided_at? string
+POST /v2/deployments/{id}/reject < approval.decided_by? string
+POST /v2/deployments/{id}/reject < approval.decision? string
+POST /v2/deployments/{id}/reject < approval.deployment_id? string
+POST /v2/deployments/{id}/reject < approval.requested_at? string
+POST /v2/deployments/{id}/reject < approval? object
+POST /v2/deployments/{id}/reject < branch? string
+POST /v2/deployments/{id}/reject < change_id? string
+POST /v2/deployments/{id}/reject < commit_sha? string
+POST /v2/deployments/{id}/reject < committed_at? string
+POST /v2/deployments/{id}/reject < created_at string
+POST /v2/deployments/{id}/reject < detail? any
+POST /v2/deployments/{id}/reject < env string
+POST /v2/deployments/{id}/reject < error? string
+POST /v2/deployments/{id}/reject < finished_at? string
+POST /v2/deployments/{id}/reject < id string
+POST /v2/deployments/{id}/reject < kind string
+POST /v2/deployments/{id}/reject < previous_version? string
+POST /v2/deployments/{id}/reject < project string
+POST /v2/deployments/{id}/reject < rollout.canary[].checks[].at? string
+POST /v2/deployments/{id}/reject < rollout.canary[].checks[].attempts? number
+POST /v2/deployments/{id}/reject < rollout.canary[].checks[].last? string
+POST /v2/deployments/{id}/reject < rollout.canary[].checks[].name? string
+POST /v2/deployments/{id}/reject < rollout.canary[].checks[].status? string
+POST /v2/deployments/{id}/reject < rollout.canary[].checks[]? object
+POST /v2/deployments/{id}/reject < rollout.canary[].duration_seconds? number
+POST /v2/deployments/{id}/reject < rollout.canary[].error? string
+POST /v2/deployments/{id}/reject < rollout.canary[].finished_at? string
+POST /v2/deployments/{id}/reject < rollout.canary[].percent? number
+POST /v2/deployments/{id}/reject < rollout.canary[].rounds? number
+POST /v2/deployments/{id}/reject < rollout.canary[].started_at? string
+POST /v2/deployments/{id}/reject < rollout.canary[].status? string
+POST /v2/deployments/{id}/reject < rollout.canary[]? object
+POST /v2/deployments/{id}/reject < rollout.drain.duration_seconds? number
+POST /v2/deployments/{id}/reject < rollout.drain.finished_at? string
+POST /v2/deployments/{id}/reject < rollout.drain.started_at? string
+POST /v2/deployments/{id}/reject < rollout.drain.status? string
+POST /v2/deployments/{id}/reject < rollout.drain? object
+POST /v2/deployments/{id}/reject < rollout.health.checks[].at? string
+POST /v2/deployments/{id}/reject < rollout.health.checks[].attempts? number
+POST /v2/deployments/{id}/reject < rollout.health.checks[].last? string
+POST /v2/deployments/{id}/reject < rollout.health.checks[].name? string
+POST /v2/deployments/{id}/reject < rollout.health.checks[].status? string
+POST /v2/deployments/{id}/reject < rollout.health.checks[]? object
+POST /v2/deployments/{id}/reject < rollout.health.finished_at? string
+POST /v2/deployments/{id}/reject < rollout.health.started_at? string
+POST /v2/deployments/{id}/reject < rollout.health.status? string
+POST /v2/deployments/{id}/reject < rollout.health.timeout_seconds? number
+POST /v2/deployments/{id}/reject < rollout.health? object
+POST /v2/deployments/{id}/reject < rollout.new.container? string
+POST /v2/deployments/{id}/reject < rollout.new.host_port? number
+POST /v2/deployments/{id}/reject < rollout.new.since? string
+POST /v2/deployments/{id}/reject < rollout.new.state? string
+POST /v2/deployments/{id}/reject < rollout.new.version? string
+POST /v2/deployments/{id}/reject < rollout.new? object
+POST /v2/deployments/{id}/reject < rollout.order? string
+POST /v2/deployments/{id}/reject < rollout.previous.container? string
+POST /v2/deployments/{id}/reject < rollout.previous.host_port? number
+POST /v2/deployments/{id}/reject < rollout.previous.since? string
+POST /v2/deployments/{id}/reject < rollout.previous.state? string
+POST /v2/deployments/{id}/reject < rollout.previous.version? string
+POST /v2/deployments/{id}/reject < rollout.previous? object
+POST /v2/deployments/{id}/reject < rollout.routed? bool
+POST /v2/deployments/{id}/reject < rollout.soak.checks[].at? string
+POST /v2/deployments/{id}/reject < rollout.soak.checks[].attempts? number
+POST /v2/deployments/{id}/reject < rollout.soak.checks[].last? string
+POST /v2/deployments/{id}/reject < rollout.soak.checks[].name? string
+POST /v2/deployments/{id}/reject < rollout.soak.checks[].status? string
+POST /v2/deployments/{id}/reject < rollout.soak.checks[]? object
+POST /v2/deployments/{id}/reject < rollout.soak.duration_seconds? number
+POST /v2/deployments/{id}/reject < rollout.soak.error? string
+POST /v2/deployments/{id}/reject < rollout.soak.finished_at? string
+POST /v2/deployments/{id}/reject < rollout.soak.percent? number
+POST /v2/deployments/{id}/reject < rollout.soak.rounds? number
+POST /v2/deployments/{id}/reject < rollout.soak.started_at? string
+POST /v2/deployments/{id}/reject < rollout.soak.status? string
+POST /v2/deployments/{id}/reject < rollout.soak? object
+POST /v2/deployments/{id}/reject < rollout.strategy? string
+POST /v2/deployments/{id}/reject < rollout.traffic.percent? number
+POST /v2/deployments/{id}/reject < rollout.traffic.since? string
+POST /v2/deployments/{id}/reject < rollout.traffic.to? string
+POST /v2/deployments/{id}/reject < rollout.traffic? object
+POST /v2/deployments/{id}/reject < rollout.transitions[].at? string
+POST /v2/deployments/{id}/reject < rollout.transitions[].detail? string
+POST /v2/deployments/{id}/reject < rollout.transitions[].event? string
+POST /v2/deployments/{id}/reject < rollout.transitions[].percent? number
+POST /v2/deployments/{id}/reject < rollout.transitions[]? object
+POST /v2/deployments/{id}/reject < rollout? object
+POST /v2/deployments/{id}/reject < service string
+POST /v2/deployments/{id}/reject < serving_version? string
+POST /v2/deployments/{id}/reject < started_at? string
+POST /v2/deployments/{id}/reject < status string
+POST /v2/deployments/{id}/reject < steps[] object
+POST /v2/deployments/{id}/reject < steps[].detail? string
+POST /v2/deployments/{id}/reject < steps[].finished_at? string
+POST /v2/deployments/{id}/reject < steps[].name string
+POST /v2/deployments/{id}/reject < steps[].started_at? string
+POST /v2/deployments/{id}/reject < steps[].status string
+POST /v2/deployments/{id}/reject < trigger string
+POST /v2/deployments/{id}/reject < version string
+POST /v2/deployments/{id}/reject < waiting_for? string
+POST /v2/deployments/{id}/reject > body comment? string
+POST /v2/deployments/{id}/reject [signed]
+POST /v2/deployments/{id}/retry < actor? string
+POST /v2/deployments/{id}/retry < approval.decided_at? string
+POST /v2/deployments/{id}/retry < approval.decided_by? string
+POST /v2/deployments/{id}/retry < approval.decision? string
+POST /v2/deployments/{id}/retry < approval.deployment_id? string
+POST /v2/deployments/{id}/retry < approval.requested_at? string
+POST /v2/deployments/{id}/retry < approval? object
+POST /v2/deployments/{id}/retry < branch? string
+POST /v2/deployments/{id}/retry < change_id? string
+POST /v2/deployments/{id}/retry < commit_sha? string
+POST /v2/deployments/{id}/retry < committed_at? string
+POST /v2/deployments/{id}/retry < created_at string
+POST /v2/deployments/{id}/retry < detail? any
+POST /v2/deployments/{id}/retry < env string
+POST /v2/deployments/{id}/retry < error? string
+POST /v2/deployments/{id}/retry < finished_at? string
+POST /v2/deployments/{id}/retry < id string
+POST /v2/deployments/{id}/retry < kind string
+POST /v2/deployments/{id}/retry < previous_version? string
+POST /v2/deployments/{id}/retry < project string
+POST /v2/deployments/{id}/retry < rollout.canary[].checks[].at? string
+POST /v2/deployments/{id}/retry < rollout.canary[].checks[].attempts? number
+POST /v2/deployments/{id}/retry < rollout.canary[].checks[].last? string
+POST /v2/deployments/{id}/retry < rollout.canary[].checks[].name? string
+POST /v2/deployments/{id}/retry < rollout.canary[].checks[].status? string
+POST /v2/deployments/{id}/retry < rollout.canary[].checks[]? object
+POST /v2/deployments/{id}/retry < rollout.canary[].duration_seconds? number
+POST /v2/deployments/{id}/retry < rollout.canary[].error? string
+POST /v2/deployments/{id}/retry < rollout.canary[].finished_at? string
+POST /v2/deployments/{id}/retry < rollout.canary[].percent? number
+POST /v2/deployments/{id}/retry < rollout.canary[].rounds? number
+POST /v2/deployments/{id}/retry < rollout.canary[].started_at? string
+POST /v2/deployments/{id}/retry < rollout.canary[].status? string
+POST /v2/deployments/{id}/retry < rollout.canary[]? object
+POST /v2/deployments/{id}/retry < rollout.drain.duration_seconds? number
+POST /v2/deployments/{id}/retry < rollout.drain.finished_at? string
+POST /v2/deployments/{id}/retry < rollout.drain.started_at? string
+POST /v2/deployments/{id}/retry < rollout.drain.status? string
+POST /v2/deployments/{id}/retry < rollout.drain? object
+POST /v2/deployments/{id}/retry < rollout.health.checks[].at? string
+POST /v2/deployments/{id}/retry < rollout.health.checks[].attempts? number
+POST /v2/deployments/{id}/retry < rollout.health.checks[].last? string
+POST /v2/deployments/{id}/retry < rollout.health.checks[].name? string
+POST /v2/deployments/{id}/retry < rollout.health.checks[].status? string
+POST /v2/deployments/{id}/retry < rollout.health.checks[]? object
+POST /v2/deployments/{id}/retry < rollout.health.finished_at? string
+POST /v2/deployments/{id}/retry < rollout.health.started_at? string
+POST /v2/deployments/{id}/retry < rollout.health.status? string
+POST /v2/deployments/{id}/retry < rollout.health.timeout_seconds? number
+POST /v2/deployments/{id}/retry < rollout.health? object
+POST /v2/deployments/{id}/retry < rollout.new.container? string
+POST /v2/deployments/{id}/retry < rollout.new.host_port? number
+POST /v2/deployments/{id}/retry < rollout.new.since? string
+POST /v2/deployments/{id}/retry < rollout.new.state? string
+POST /v2/deployments/{id}/retry < rollout.new.version? string
+POST /v2/deployments/{id}/retry < rollout.new? object
+POST /v2/deployments/{id}/retry < rollout.order? string
+POST /v2/deployments/{id}/retry < rollout.previous.container? string
+POST /v2/deployments/{id}/retry < rollout.previous.host_port? number
+POST /v2/deployments/{id}/retry < rollout.previous.since? string
+POST /v2/deployments/{id}/retry < rollout.previous.state? string
+POST /v2/deployments/{id}/retry < rollout.previous.version? string
+POST /v2/deployments/{id}/retry < rollout.previous? object
+POST /v2/deployments/{id}/retry < rollout.routed? bool
+POST /v2/deployments/{id}/retry < rollout.soak.checks[].at? string
+POST /v2/deployments/{id}/retry < rollout.soak.checks[].attempts? number
+POST /v2/deployments/{id}/retry < rollout.soak.checks[].last? string
+POST /v2/deployments/{id}/retry < rollout.soak.checks[].name? string
+POST /v2/deployments/{id}/retry < rollout.soak.checks[].status? string
+POST /v2/deployments/{id}/retry < rollout.soak.checks[]? object
+POST /v2/deployments/{id}/retry < rollout.soak.duration_seconds? number
+POST /v2/deployments/{id}/retry < rollout.soak.error? string
+POST /v2/deployments/{id}/retry < rollout.soak.finished_at? string
+POST /v2/deployments/{id}/retry < rollout.soak.percent? number
+POST /v2/deployments/{id}/retry < rollout.soak.rounds? number
+POST /v2/deployments/{id}/retry < rollout.soak.started_at? string
+POST /v2/deployments/{id}/retry < rollout.soak.status? string
+POST /v2/deployments/{id}/retry < rollout.soak? object
+POST /v2/deployments/{id}/retry < rollout.strategy? string
+POST /v2/deployments/{id}/retry < rollout.traffic.percent? number
+POST /v2/deployments/{id}/retry < rollout.traffic.since? string
+POST /v2/deployments/{id}/retry < rollout.traffic.to? string
+POST /v2/deployments/{id}/retry < rollout.traffic? object
+POST /v2/deployments/{id}/retry < rollout.transitions[].at? string
+POST /v2/deployments/{id}/retry < rollout.transitions[].detail? string
+POST /v2/deployments/{id}/retry < rollout.transitions[].event? string
+POST /v2/deployments/{id}/retry < rollout.transitions[].percent? number
+POST /v2/deployments/{id}/retry < rollout.transitions[]? object
+POST /v2/deployments/{id}/retry < rollout? object
+POST /v2/deployments/{id}/retry < service string
+POST /v2/deployments/{id}/retry < serving_version? string
+POST /v2/deployments/{id}/retry < started_at? string
+POST /v2/deployments/{id}/retry < status string
+POST /v2/deployments/{id}/retry < steps[] object
+POST /v2/deployments/{id}/retry < steps[].detail? string
+POST /v2/deployments/{id}/retry < steps[].finished_at? string
+POST /v2/deployments/{id}/retry < steps[].name string
+POST /v2/deployments/{id}/retry < steps[].started_at? string
+POST /v2/deployments/{id}/retry < steps[].status string
+POST /v2/deployments/{id}/retry < trigger string
+POST /v2/deployments/{id}/retry < version string
+POST /v2/deployments/{id}/retry < waiting_for? string
+POST /v2/deployments/{id}/retry [signed]
+POST /v2/enroll < ca_pem string
+POST /v2/enroll < client_cert_pem string
+POST /v2/enroll < client_key_pem string
+POST /v2/enroll < deploy_secret string
+POST /v2/enroll < token string
+POST /v2/enroll > body code string
+POST /v2/enroll [public]
+POST /v2/notifications/test < channels[] object
+POST /v2/notifications/test < channels[].channel string
+POST /v2/notifications/test < channels[].ok bool
+POST /v2/notifications/test < channels[].reason? string
+POST /v2/notifications/test [signed]
+POST /v2/projects/{project}/config/validate < hash string
+POST /v2/projects/{project}/config/validate < issues[] object
+POST /v2/projects/{project}/config/validate < issues[].code? string
+POST /v2/projects/{project}/config/validate < issues[].file? string
+POST /v2/projects/{project}/config/validate < issues[].line? number
+POST /v2/projects/{project}/config/validate < issues[].message string
+POST /v2/projects/{project}/config/validate < issues[].path string
+POST /v2/projects/{project}/config/validate < issues[].severity string
+POST /v2/projects/{project}/config/validate < ok bool
+POST /v2/projects/{project}/config/validate > body content? string
+POST /v2/projects/{project}/config/validate > body ops[].index? number
+POST /v2/projects/{project}/config/validate > body ops[].op? string
+POST /v2/projects/{project}/config/validate > body ops[].path[]? any
+POST /v2/projects/{project}/config/validate > body ops[].value? any
+POST /v2/projects/{project}/config/validate > body ops[]? object
+POST /v2/projects/{project}/config/validate [signed]
+POST /v2/projects/{project}/config/versions/{id}/restore < content string
+POST /v2/projects/{project}/config/versions/{id}/restore < hash string
+POST /v2/projects/{project}/config/versions/{id}/restore < issues[] object
+POST /v2/projects/{project}/config/versions/{id}/restore < issues[].code? string
+POST /v2/projects/{project}/config/versions/{id}/restore < issues[].file? string
+POST /v2/projects/{project}/config/versions/{id}/restore < issues[].line? number
+POST /v2/projects/{project}/config/versions/{id}/restore < issues[].message string
+POST /v2/projects/{project}/config/versions/{id}/restore < issues[].path string
+POST /v2/projects/{project}/config/versions/{id}/restore < issues[].severity string
+POST /v2/projects/{project}/config/versions/{id}/restore < unchanged bool
+POST /v2/projects/{project}/config/versions/{id}/restore < version number
+POST /v2/projects/{project}/config/versions/{id}/restore > body base_hash string
+POST /v2/projects/{project}/config/versions/{id}/restore > body comment? string
+POST /v2/projects/{project}/config/versions/{id}/restore > body force? bool
+POST /v2/projects/{project}/config/versions/{id}/restore [signed]
+POST /v2/server/config/validate < hash string
+POST /v2/server/config/validate < issues[] object
+POST /v2/server/config/validate < issues[].code? string
+POST /v2/server/config/validate < issues[].file? string
+POST /v2/server/config/validate < issues[].line? number
+POST /v2/server/config/validate < issues[].message string
+POST /v2/server/config/validate < issues[].path string
+POST /v2/server/config/validate < issues[].severity string
+POST /v2/server/config/validate < ok bool
+POST /v2/server/config/validate > body content? string
+POST /v2/server/config/validate > body ops[].index? number
+POST /v2/server/config/validate > body ops[].op? string
+POST /v2/server/config/validate > body ops[].path[]? any
+POST /v2/server/config/validate > body ops[].value? any
+POST /v2/server/config/validate > body ops[]? object
+POST /v2/server/config/validate [signed]
+POST /v2/server/config/versions/{id}/restore < content string
+POST /v2/server/config/versions/{id}/restore < hash string
+POST /v2/server/config/versions/{id}/restore < issues[] object
+POST /v2/server/config/versions/{id}/restore < issues[].code? string
+POST /v2/server/config/versions/{id}/restore < issues[].file? string
+POST /v2/server/config/versions/{id}/restore < issues[].line? number
+POST /v2/server/config/versions/{id}/restore < issues[].message string
+POST /v2/server/config/versions/{id}/restore < issues[].path string
+POST /v2/server/config/versions/{id}/restore < issues[].severity string
+POST /v2/server/config/versions/{id}/restore < unchanged bool
+POST /v2/server/config/versions/{id}/restore < version number
+POST /v2/server/config/versions/{id}/restore > body base_hash string
+POST /v2/server/config/versions/{id}/restore > body comment? string
+POST /v2/server/config/versions/{id}/restore > body force? bool
+POST /v2/server/config/versions/{id}/restore [signed]
+POST /v2/server/credentials/rotation < client_certificate bool
+POST /v2/server/credentials/rotation < pending.client_cert_pem? string
+POST /v2/server/credentials/rotation < pending.expires_at? string
+POST /v2/server/credentials/rotation < pending.id? string
+POST /v2/server/credentials/rotation < pending? object
+POST /v2/server/credentials/rotation < relay_credential bool
+POST /v2/server/credentials/rotation < rotated_at? string
+POST /v2/server/credentials/rotation < rotation_id? string
+POST /v2/server/credentials/rotation > body client_public_key_pem? string
+POST /v2/server/credentials/rotation > body deploy_secret string
+POST /v2/server/credentials/rotation > body id string
+POST /v2/server/credentials/rotation > body relay_credential? string
+POST /v2/server/credentials/rotation > body token string
+POST /v2/server/credentials/rotation [signed]
+POST /v2/server/credentials/rotation/{id}/confirm < client_certificate bool
+POST /v2/server/credentials/rotation/{id}/confirm < pending.client_cert_pem? string
+POST /v2/server/credentials/rotation/{id}/confirm < pending.expires_at? string
+POST /v2/server/credentials/rotation/{id}/confirm < pending.id? string
+POST /v2/server/credentials/rotation/{id}/confirm < pending? object
+POST /v2/server/credentials/rotation/{id}/confirm < relay_credential bool
+POST /v2/server/credentials/rotation/{id}/confirm < rotated_at? string
+POST /v2/server/credentials/rotation/{id}/confirm < rotation_id? string
+POST /v2/server/credentials/rotation/{id}/confirm [signed]
+POST /v2/server/observed/{container}/adopt < content string
+POST /v2/server/observed/{container}/adopt < env string
+POST /v2/server/observed/{container}/adopt < hash string
+POST /v2/server/observed/{container}/adopt < issues[] object
+POST /v2/server/observed/{container}/adopt < issues[].code? string
+POST /v2/server/observed/{container}/adopt < issues[].file? string
+POST /v2/server/observed/{container}/adopt < issues[].line? number
+POST /v2/server/observed/{container}/adopt < issues[].message string
+POST /v2/server/observed/{container}/adopt < issues[].path string
+POST /v2/server/observed/{container}/adopt < issues[].severity string
+POST /v2/server/observed/{container}/adopt < project string
+POST /v2/server/observed/{container}/adopt < service string
+POST /v2/server/observed/{container}/adopt > body base_hash? string
+POST /v2/server/observed/{container}/adopt > body comment? string
+POST /v2/server/observed/{container}/adopt > body ref object
+POST /v2/server/observed/{container}/adopt > body ref.env string
+POST /v2/server/observed/{container}/adopt > body ref.project string
+POST /v2/server/observed/{container}/adopt > body ref.service string
+POST /v2/server/observed/{container}/adopt [signed]
+POST /v2/server/proxy/enable < config_written bool
+POST /v2/server/proxy/enable < container? string
+POST /v2/server/proxy/enable < image? string
+POST /v2/server/proxy/enable < in_sync bool
+POST /v2/server/proxy/enable < managed bool
+POST /v2/server/proxy/enable < message string
+POST /v2/server/proxy/enable < outcome string
+POST /v2/server/proxy/enable [signed]
+POST /v2/services/{ref}/actions < build_on? string
+POST /v2/services/{ref}/actions < build_only? bool
+POST /v2/services/{ref}/actions < database.backups.destinations[]? string
+POST /v2/services/{ref}/actions < database.backups.keep? number
+POST /v2/services/{ref}/actions < database.backups.keep_days? number
+POST /v2/services/{ref}/actions < database.backups.last_run.detail? string
+POST /v2/services/{ref}/actions < database.backups.last_run.env? string
+POST /v2/services/{ref}/actions < database.backups.last_run.finished_at? string
+POST /v2/services/{ref}/actions < database.backups.last_run.id? string
+POST /v2/services/{ref}/actions < database.backups.last_run.output? string
+POST /v2/services/{ref}/actions < database.backups.last_run.project? string
+POST /v2/services/{ref}/actions < database.backups.last_run.service? string
+POST /v2/services/{ref}/actions < database.backups.last_run.started_at? string
+POST /v2/services/{ref}/actions < database.backups.last_run.status? string
+POST /v2/services/{ref}/actions < database.backups.last_run.trigger? string
+POST /v2/services/{ref}/actions < database.backups.last_run? object
+POST /v2/services/{ref}/actions < database.backups.next_run? string
+POST /v2/services/{ref}/actions < database.backups.paused? bool
+POST /v2/services/{ref}/actions < database.backups.recipients? number
+POST /v2/services/{ref}/actions < database.backups.schedule? string
+POST /v2/services/{ref}/actions < database.backups.timezone? string
+POST /v2/services/{ref}/actions < database.backups? object
+POST /v2/services/{ref}/actions < database.database? string
+POST /v2/services/{ref}/actions < database.engine? string
+POST /v2/services/{ref}/actions < database.has_password? bool
+POST /v2/services/{ref}/actions < database.host? string
+POST /v2/services/{ref}/actions < database.managed? bool
+POST /v2/services/{ref}/actions < database.path? string
+POST /v2/services/{ref}/actions < database.port? number
+POST /v2/services/{ref}/actions < database.services[]? string
+POST /v2/services/{ref}/actions < database.user? string
+POST /v2/services/{ref}/actions < database.version? number
+POST /v2/services/{ref}/actions < database.volume? string
+POST /v2/services/{ref}/actions < database? object
+POST /v2/services/{ref}/actions < enabled bool
+POST /v2/services/{ref}/actions < env string
+POST /v2/services/{ref}/actions < gate? string
+POST /v2/services/{ref}/actions < health? string
+POST /v2/services/{ref}/actions < hosts[] string
+POST /v2/services/{ref}/actions < job.action? string
+POST /v2/services/{ref}/actions < job.last_run.detail? string
+POST /v2/services/{ref}/actions < job.last_run.env? string
+POST /v2/services/{ref}/actions < job.last_run.finished_at? string
+POST /v2/services/{ref}/actions < job.last_run.id? string
+POST /v2/services/{ref}/actions < job.last_run.output? string
+POST /v2/services/{ref}/actions < job.last_run.project? string
+POST /v2/services/{ref}/actions < job.last_run.service? string
+POST /v2/services/{ref}/actions < job.last_run.started_at? string
+POST /v2/services/{ref}/actions < job.last_run.status? string
+POST /v2/services/{ref}/actions < job.last_run.trigger? string
+POST /v2/services/{ref}/actions < job.last_run? object
+POST /v2/services/{ref}/actions < job.next_run? string
+POST /v2/services/{ref}/actions < job.paused? bool
+POST /v2/services/{ref}/actions < job.schedule? string
+POST /v2/services/{ref}/actions < job.timezone? string
+POST /v2/services/{ref}/actions < job? object
+POST /v2/services/{ref}/actions < kind string
+POST /v2/services/{ref}/actions < last_deployment.actor? string
+POST /v2/services/{ref}/actions < last_deployment.branch? string
+POST /v2/services/{ref}/actions < last_deployment.change_id? string
+POST /v2/services/{ref}/actions < last_deployment.commit_sha? string
+POST /v2/services/{ref}/actions < last_deployment.created_at? string
+POST /v2/services/{ref}/actions < last_deployment.env? string
+POST /v2/services/{ref}/actions < last_deployment.error? string
+POST /v2/services/{ref}/actions < last_deployment.finished_at? string
+POST /v2/services/{ref}/actions < last_deployment.id? string
+POST /v2/services/{ref}/actions < last_deployment.kind? string
+POST /v2/services/{ref}/actions < last_deployment.previous_version? string
+POST /v2/services/{ref}/actions < last_deployment.project? string
+POST /v2/services/{ref}/actions < last_deployment.service? string
+POST /v2/services/{ref}/actions < last_deployment.serving_version? string
+POST /v2/services/{ref}/actions < last_deployment.started_at? string
+POST /v2/services/{ref}/actions < last_deployment.status? string
+POST /v2/services/{ref}/actions < last_deployment.trigger? string
+POST /v2/services/{ref}/actions < last_deployment.version? string
+POST /v2/services/{ref}/actions < last_deployment.waiting_for? string
+POST /v2/services/{ref}/actions < last_deployment? object
+POST /v2/services/{ref}/actions < plan.after_activate[].action? string
+POST /v2/services/{ref}/actions < plan.after_activate[].detail? string
+POST /v2/services/{ref}/actions < plan.after_activate[].line? number
+POST /v2/services/{ref}/actions < plan.after_activate[].name? string
+POST /v2/services/{ref}/actions < plan.after_activate[]? object
+POST /v2/services/{ref}/actions < plan.before_activate[].action? string
+POST /v2/services/{ref}/actions < plan.before_activate[].detail? string
+POST /v2/services/{ref}/actions < plan.before_activate[].line? number
+POST /v2/services/{ref}/actions < plan.before_activate[].name? string
+POST /v2/services/{ref}/actions < plan.before_activate[]? object
+POST /v2/services/{ref}/actions < plan.before_build[].action? string
+POST /v2/services/{ref}/actions < plan.before_build[].detail? string
+POST /v2/services/{ref}/actions < plan.before_build[].line? number
+POST /v2/services/{ref}/actions < plan.before_build[].name? string
+POST /v2/services/{ref}/actions < plan.before_build[]? object
+POST /v2/services/{ref}/actions < plan.build.cpus? number
+POST /v2/services/{ref}/actions < plan.build.database? bool
+POST /v2/services/{ref}/actions < plan.build.dockerfile? string
+POST /v2/services/{ref}/actions < plan.build.memory? string
+POST /v2/services/{ref}/actions < plan.build.network? string
+POST /v2/services/{ref}/actions < plan.build.on? string
+POST /v2/services/{ref}/actions < plan.build.preset? string
+POST /v2/services/{ref}/actions < plan.build.timeout? string
+POST /v2/services/{ref}/actions < plan.build? object
+POST /v2/services/{ref}/actions < plan.image? string
+POST /v2/services/{ref}/actions < plan.line? number
+POST /v2/services/{ref}/actions < plan.publish[].connection? string
+POST /v2/services/{ref}/actions < plan.publish[].from[]? string
+POST /v2/services/{ref}/actions < plan.publish[].target? string
+POST /v2/services/{ref}/actions < plan.publish[].to? string
+POST /v2/services/{ref}/actions < plan.publish[]? object
+POST /v2/services/{ref}/actions < plan.rollout.canary[]? number
+POST /v2/services/{ref}/actions < plan.rollout.drain? string
+POST /v2/services/{ref}/actions < plan.rollout.health? string
+POST /v2/services/{ref}/actions < plan.rollout.order? string
+POST /v2/services/{ref}/actions < plan.rollout.port? string
+POST /v2/services/{ref}/actions < plan.rollout.published[]? string
+POST /v2/services/{ref}/actions < plan.rollout.soak? string
+POST /v2/services/{ref}/actions < plan.rollout.strategy? string
+POST /v2/services/{ref}/actions < plan.rollout.verify[]? string
+POST /v2/services/{ref}/actions < plan.rollout? object
+POST /v2/services/{ref}/actions < plan.steps[].action? string
+POST /v2/services/{ref}/actions < plan.steps[].detail? string
+POST /v2/services/{ref}/actions < plan.steps[].line? number
+POST /v2/services/{ref}/actions < plan.steps[].name? string
+POST /v2/services/{ref}/actions < plan.steps[]? object
+POST /v2/services/{ref}/actions < plan? object
+POST /v2/services/{ref}/actions < previous_version? string
+POST /v2/services/{ref}/actions < project string
+POST /v2/services/{ref}/actions < server? string
+POST /v2/services/{ref}/actions < service string
+POST /v2/services/{ref}/actions < stale[] object
+POST /v2/services/{ref}/actions < stale[].changed_at string
+POST /v2/services/{ref}/actions < stale[].kind string
+POST /v2/services/{ref}/actions < stale[].name string
+POST /v2/services/{ref}/actions < stale[].scope? string
+POST /v2/services/{ref}/actions < state string
+POST /v2/services/{ref}/actions < state_reason? string
+POST /v2/services/{ref}/actions < triggers object
+POST /v2/services/{ref}/actions < triggers.image_update? string
+POST /v2/services/{ref}/actions < triggers.manual bool
+POST /v2/services/{ref}/actions < triggers.pull_request bool
+POST /v2/services/{ref}/actions < triggers.push bool
+POST /v2/services/{ref}/actions < triggers.push_branches[] string
+POST /v2/services/{ref}/actions < triggers.push_paths[] string
+POST /v2/services/{ref}/actions < triggers.tag? string
+POST /v2/services/{ref}/actions < triggers.watch? bool
+POST /v2/services/{ref}/actions < triggers.workflow? string
+POST /v2/services/{ref}/actions < updated_at? string
+POST /v2/services/{ref}/actions < uses[] object
+POST /v2/services/{ref}/actions < uses[].connection? string
+POST /v2/services/{ref}/actions < uses[].database? string
+POST /v2/services/{ref}/actions < uses[].env{}? string
+POST /v2/services/{ref}/actions < uses[].variable? string
+POST /v2/services/{ref}/actions < version? string
+POST /v2/services/{ref}/actions > body action string
+POST /v2/services/{ref}/actions [signed]
+POST /v2/services/{ref}/backups < detail? string
+POST /v2/services/{ref}/backups < env string
+POST /v2/services/{ref}/backups < finished_at? string
+POST /v2/services/{ref}/backups < id string
+POST /v2/services/{ref}/backups < output? string
+POST /v2/services/{ref}/backups < project string
+POST /v2/services/{ref}/backups < service string
+POST /v2/services/{ref}/backups < started_at string
+POST /v2/services/{ref}/backups < status string
+POST /v2/services/{ref}/backups < trigger string
+POST /v2/services/{ref}/backups > body note? string
+POST /v2/services/{ref}/backups [signed]
+POST /v2/services/{ref}/clone < detail? string
+POST /v2/services/{ref}/clone < env string
+POST /v2/services/{ref}/clone < finished_at? string
+POST /v2/services/{ref}/clone < id string
+POST /v2/services/{ref}/clone < output? string
+POST /v2/services/{ref}/clone < project string
+POST /v2/services/{ref}/clone < service string
+POST /v2/services/{ref}/clone < started_at string
+POST /v2/services/{ref}/clone < status string
+POST /v2/services/{ref}/clone < trigger string
+POST /v2/services/{ref}/clone > body backup? string
+POST /v2/services/{ref}/clone > body confirm string
+POST /v2/services/{ref}/clone > body from object
+POST /v2/services/{ref}/clone > body from.env string
+POST /v2/services/{ref}/clone > body from.project string
+POST /v2/services/{ref}/clone > body from.service string
+POST /v2/services/{ref}/clone > body identity? string
+POST /v2/services/{ref}/clone [signed]
+POST /v2/services/{ref}/deployments < actor? string
+POST /v2/services/{ref}/deployments < approval.decided_at? string
+POST /v2/services/{ref}/deployments < approval.decided_by? string
+POST /v2/services/{ref}/deployments < approval.decision? string
+POST /v2/services/{ref}/deployments < approval.deployment_id? string
+POST /v2/services/{ref}/deployments < approval.requested_at? string
+POST /v2/services/{ref}/deployments < approval? object
+POST /v2/services/{ref}/deployments < branch? string
+POST /v2/services/{ref}/deployments < change_id? string
+POST /v2/services/{ref}/deployments < commit_sha? string
+POST /v2/services/{ref}/deployments < committed_at? string
+POST /v2/services/{ref}/deployments < created_at string
+POST /v2/services/{ref}/deployments < detail? any
+POST /v2/services/{ref}/deployments < env string
+POST /v2/services/{ref}/deployments < error? string
+POST /v2/services/{ref}/deployments < finished_at? string
+POST /v2/services/{ref}/deployments < id string
+POST /v2/services/{ref}/deployments < kind string
+POST /v2/services/{ref}/deployments < previous_version? string
+POST /v2/services/{ref}/deployments < project string
+POST /v2/services/{ref}/deployments < rollout.canary[].checks[].at? string
+POST /v2/services/{ref}/deployments < rollout.canary[].checks[].attempts? number
+POST /v2/services/{ref}/deployments < rollout.canary[].checks[].last? string
+POST /v2/services/{ref}/deployments < rollout.canary[].checks[].name? string
+POST /v2/services/{ref}/deployments < rollout.canary[].checks[].status? string
+POST /v2/services/{ref}/deployments < rollout.canary[].checks[]? object
+POST /v2/services/{ref}/deployments < rollout.canary[].duration_seconds? number
+POST /v2/services/{ref}/deployments < rollout.canary[].error? string
+POST /v2/services/{ref}/deployments < rollout.canary[].finished_at? string
+POST /v2/services/{ref}/deployments < rollout.canary[].percent? number
+POST /v2/services/{ref}/deployments < rollout.canary[].rounds? number
+POST /v2/services/{ref}/deployments < rollout.canary[].started_at? string
+POST /v2/services/{ref}/deployments < rollout.canary[].status? string
+POST /v2/services/{ref}/deployments < rollout.canary[]? object
+POST /v2/services/{ref}/deployments < rollout.drain.duration_seconds? number
+POST /v2/services/{ref}/deployments < rollout.drain.finished_at? string
+POST /v2/services/{ref}/deployments < rollout.drain.started_at? string
+POST /v2/services/{ref}/deployments < rollout.drain.status? string
+POST /v2/services/{ref}/deployments < rollout.drain? object
+POST /v2/services/{ref}/deployments < rollout.health.checks[].at? string
+POST /v2/services/{ref}/deployments < rollout.health.checks[].attempts? number
+POST /v2/services/{ref}/deployments < rollout.health.checks[].last? string
+POST /v2/services/{ref}/deployments < rollout.health.checks[].name? string
+POST /v2/services/{ref}/deployments < rollout.health.checks[].status? string
+POST /v2/services/{ref}/deployments < rollout.health.checks[]? object
+POST /v2/services/{ref}/deployments < rollout.health.finished_at? string
+POST /v2/services/{ref}/deployments < rollout.health.started_at? string
+POST /v2/services/{ref}/deployments < rollout.health.status? string
+POST /v2/services/{ref}/deployments < rollout.health.timeout_seconds? number
+POST /v2/services/{ref}/deployments < rollout.health? object
+POST /v2/services/{ref}/deployments < rollout.new.container? string
+POST /v2/services/{ref}/deployments < rollout.new.host_port? number
+POST /v2/services/{ref}/deployments < rollout.new.since? string
+POST /v2/services/{ref}/deployments < rollout.new.state? string
+POST /v2/services/{ref}/deployments < rollout.new.version? string
+POST /v2/services/{ref}/deployments < rollout.new? object
+POST /v2/services/{ref}/deployments < rollout.order? string
+POST /v2/services/{ref}/deployments < rollout.previous.container? string
+POST /v2/services/{ref}/deployments < rollout.previous.host_port? number
+POST /v2/services/{ref}/deployments < rollout.previous.since? string
+POST /v2/services/{ref}/deployments < rollout.previous.state? string
+POST /v2/services/{ref}/deployments < rollout.previous.version? string
+POST /v2/services/{ref}/deployments < rollout.previous? object
+POST /v2/services/{ref}/deployments < rollout.routed? bool
+POST /v2/services/{ref}/deployments < rollout.soak.checks[].at? string
+POST /v2/services/{ref}/deployments < rollout.soak.checks[].attempts? number
+POST /v2/services/{ref}/deployments < rollout.soak.checks[].last? string
+POST /v2/services/{ref}/deployments < rollout.soak.checks[].name? string
+POST /v2/services/{ref}/deployments < rollout.soak.checks[].status? string
+POST /v2/services/{ref}/deployments < rollout.soak.checks[]? object
+POST /v2/services/{ref}/deployments < rollout.soak.duration_seconds? number
+POST /v2/services/{ref}/deployments < rollout.soak.error? string
+POST /v2/services/{ref}/deployments < rollout.soak.finished_at? string
+POST /v2/services/{ref}/deployments < rollout.soak.percent? number
+POST /v2/services/{ref}/deployments < rollout.soak.rounds? number
+POST /v2/services/{ref}/deployments < rollout.soak.started_at? string
+POST /v2/services/{ref}/deployments < rollout.soak.status? string
+POST /v2/services/{ref}/deployments < rollout.soak? object
+POST /v2/services/{ref}/deployments < rollout.strategy? string
+POST /v2/services/{ref}/deployments < rollout.traffic.percent? number
+POST /v2/services/{ref}/deployments < rollout.traffic.since? string
+POST /v2/services/{ref}/deployments < rollout.traffic.to? string
+POST /v2/services/{ref}/deployments < rollout.traffic? object
+POST /v2/services/{ref}/deployments < rollout.transitions[].at? string
+POST /v2/services/{ref}/deployments < rollout.transitions[].detail? string
+POST /v2/services/{ref}/deployments < rollout.transitions[].event? string
+POST /v2/services/{ref}/deployments < rollout.transitions[].percent? number
+POST /v2/services/{ref}/deployments < rollout.transitions[]? object
+POST /v2/services/{ref}/deployments < rollout? object
+POST /v2/services/{ref}/deployments < service string
+POST /v2/services/{ref}/deployments < serving_version? string
+POST /v2/services/{ref}/deployments < started_at? string
+POST /v2/services/{ref}/deployments < status string
+POST /v2/services/{ref}/deployments < steps[] object
+POST /v2/services/{ref}/deployments < steps[].detail? string
+POST /v2/services/{ref}/deployments < steps[].finished_at? string
+POST /v2/services/{ref}/deployments < steps[].name string
+POST /v2/services/{ref}/deployments < steps[].started_at? string
+POST /v2/services/{ref}/deployments < steps[].status string
+POST /v2/services/{ref}/deployments < trigger string
+POST /v2/services/{ref}/deployments < version string
+POST /v2/services/{ref}/deployments < waiting_for? string
+POST /v2/services/{ref}/deployments > body branch? string
+POST /v2/services/{ref}/deployments > body change_id? string
+POST /v2/services/{ref}/deployments > body committed_at? string
+POST /v2/services/{ref}/deployments > body digest? string
+POST /v2/services/{ref}/deployments > body sha? string
+POST /v2/services/{ref}/deployments > body source.public? bool
+POST /v2/services/{ref}/deployments > body source.token? string
+POST /v2/services/{ref}/deployments > body source.url? string
+POST /v2/services/{ref}/deployments > body source? object
+POST /v2/services/{ref}/deployments > body tag? string
+POST /v2/services/{ref}/deployments > body trigger? string
+POST /v2/services/{ref}/deployments > body version? string
+POST /v2/services/{ref}/deployments [signed]
+POST /v2/services/{ref}/explore/rows < columns[] object
+POST /v2/services/{ref}/explore/rows < columns[].binary bool
+POST /v2/services/{ref}/explore/rows < columns[].default? string
+POST /v2/services/{ref}/explore/rows < columns[].name string
+POST /v2/services/{ref}/explore/rows < columns[].nullable bool
+POST /v2/services/{ref}/explore/rows < columns[].primary_key bool
+POST /v2/services/{ref}/explore/rows < columns[].sensitive bool
+POST /v2/services/{ref}/explore/rows < columns[].type string
+POST /v2/services/{ref}/explore/rows < indexes[] object
+POST /v2/services/{ref}/explore/rows < indexes[].columns[] string
+POST /v2/services/{ref}/explore/rows < indexes[].definition? string
+POST /v2/services/{ref}/explore/rows < indexes[].name string
+POST /v2/services/{ref}/explore/rows < indexes[].primary bool
+POST /v2/services/{ref}/explore/rows < indexes[].unique bool
+POST /v2/services/{ref}/explore/rows < kind string
+POST /v2/services/{ref}/explore/rows < limit number
+POST /v2/services/{ref}/explore/rows < more bool
+POST /v2/services/{ref}/explore/rows < offset number
+POST /v2/services/{ref}/explore/rows < order_by[] string
+POST /v2/services/{ref}/explore/rows < revealed bool
+POST /v2/services/{ref}/explore/rows < rows[][] object
+POST /v2/services/{ref}/explore/rows < rows[][].hidden? bool
+POST /v2/services/{ref}/explore/rows < rows[][].null? bool
+POST /v2/services/{ref}/explore/rows < rows[][].size_bytes? number
+POST /v2/services/{ref}/explore/rows < rows[][].truncated? bool
+POST /v2/services/{ref}/explore/rows < rows[][].value? string
+POST /v2/services/{ref}/explore/rows < schema string
+POST /v2/services/{ref}/explore/rows < table string
+POST /v2/services/{ref}/explore/rows > body filter.column? string
+POST /v2/services/{ref}/explore/rows > body filter.op? string
+POST /v2/services/{ref}/explore/rows > body filter.value? string
+POST /v2/services/{ref}/explore/rows > body filter? object
+POST /v2/services/{ref}/explore/rows > body limit? number
+POST /v2/services/{ref}/explore/rows > body offset? number
+POST /v2/services/{ref}/explore/rows > body reveal? bool
+POST /v2/services/{ref}/explore/rows > body schema? string
+POST /v2/services/{ref}/explore/rows > body table string
+POST /v2/services/{ref}/explore/rows [signed]
+POST /v2/services/{ref}/promote < actor? string
+POST /v2/services/{ref}/promote < approval.decided_at? string
+POST /v2/services/{ref}/promote < approval.decided_by? string
+POST /v2/services/{ref}/promote < approval.decision? string
+POST /v2/services/{ref}/promote < approval.deployment_id? string
+POST /v2/services/{ref}/promote < approval.requested_at? string
+POST /v2/services/{ref}/promote < approval? object
+POST /v2/services/{ref}/promote < branch? string
+POST /v2/services/{ref}/promote < change_id? string
+POST /v2/services/{ref}/promote < commit_sha? string
+POST /v2/services/{ref}/promote < committed_at? string
+POST /v2/services/{ref}/promote < created_at string
+POST /v2/services/{ref}/promote < detail? any
+POST /v2/services/{ref}/promote < env string
+POST /v2/services/{ref}/promote < error? string
+POST /v2/services/{ref}/promote < finished_at? string
+POST /v2/services/{ref}/promote < id string
+POST /v2/services/{ref}/promote < kind string
+POST /v2/services/{ref}/promote < previous_version? string
+POST /v2/services/{ref}/promote < project string
+POST /v2/services/{ref}/promote < rollout.canary[].checks[].at? string
+POST /v2/services/{ref}/promote < rollout.canary[].checks[].attempts? number
+POST /v2/services/{ref}/promote < rollout.canary[].checks[].last? string
+POST /v2/services/{ref}/promote < rollout.canary[].checks[].name? string
+POST /v2/services/{ref}/promote < rollout.canary[].checks[].status? string
+POST /v2/services/{ref}/promote < rollout.canary[].checks[]? object
+POST /v2/services/{ref}/promote < rollout.canary[].duration_seconds? number
+POST /v2/services/{ref}/promote < rollout.canary[].error? string
+POST /v2/services/{ref}/promote < rollout.canary[].finished_at? string
+POST /v2/services/{ref}/promote < rollout.canary[].percent? number
+POST /v2/services/{ref}/promote < rollout.canary[].rounds? number
+POST /v2/services/{ref}/promote < rollout.canary[].started_at? string
+POST /v2/services/{ref}/promote < rollout.canary[].status? string
+POST /v2/services/{ref}/promote < rollout.canary[]? object
+POST /v2/services/{ref}/promote < rollout.drain.duration_seconds? number
+POST /v2/services/{ref}/promote < rollout.drain.finished_at? string
+POST /v2/services/{ref}/promote < rollout.drain.started_at? string
+POST /v2/services/{ref}/promote < rollout.drain.status? string
+POST /v2/services/{ref}/promote < rollout.drain? object
+POST /v2/services/{ref}/promote < rollout.health.checks[].at? string
+POST /v2/services/{ref}/promote < rollout.health.checks[].attempts? number
+POST /v2/services/{ref}/promote < rollout.health.checks[].last? string
+POST /v2/services/{ref}/promote < rollout.health.checks[].name? string
+POST /v2/services/{ref}/promote < rollout.health.checks[].status? string
+POST /v2/services/{ref}/promote < rollout.health.checks[]? object
+POST /v2/services/{ref}/promote < rollout.health.finished_at? string
+POST /v2/services/{ref}/promote < rollout.health.started_at? string
+POST /v2/services/{ref}/promote < rollout.health.status? string
+POST /v2/services/{ref}/promote < rollout.health.timeout_seconds? number
+POST /v2/services/{ref}/promote < rollout.health? object
+POST /v2/services/{ref}/promote < rollout.new.container? string
+POST /v2/services/{ref}/promote < rollout.new.host_port? number
+POST /v2/services/{ref}/promote < rollout.new.since? string
+POST /v2/services/{ref}/promote < rollout.new.state? string
+POST /v2/services/{ref}/promote < rollout.new.version? string
+POST /v2/services/{ref}/promote < rollout.new? object
+POST /v2/services/{ref}/promote < rollout.order? string
+POST /v2/services/{ref}/promote < rollout.previous.container? string
+POST /v2/services/{ref}/promote < rollout.previous.host_port? number
+POST /v2/services/{ref}/promote < rollout.previous.since? string
+POST /v2/services/{ref}/promote < rollout.previous.state? string
+POST /v2/services/{ref}/promote < rollout.previous.version? string
+POST /v2/services/{ref}/promote < rollout.previous? object
+POST /v2/services/{ref}/promote < rollout.routed? bool
+POST /v2/services/{ref}/promote < rollout.soak.checks[].at? string
+POST /v2/services/{ref}/promote < rollout.soak.checks[].attempts? number
+POST /v2/services/{ref}/promote < rollout.soak.checks[].last? string
+POST /v2/services/{ref}/promote < rollout.soak.checks[].name? string
+POST /v2/services/{ref}/promote < rollout.soak.checks[].status? string
+POST /v2/services/{ref}/promote < rollout.soak.checks[]? object
+POST /v2/services/{ref}/promote < rollout.soak.duration_seconds? number
+POST /v2/services/{ref}/promote < rollout.soak.error? string
+POST /v2/services/{ref}/promote < rollout.soak.finished_at? string
+POST /v2/services/{ref}/promote < rollout.soak.percent? number
+POST /v2/services/{ref}/promote < rollout.soak.rounds? number
+POST /v2/services/{ref}/promote < rollout.soak.started_at? string
+POST /v2/services/{ref}/promote < rollout.soak.status? string
+POST /v2/services/{ref}/promote < rollout.soak? object
+POST /v2/services/{ref}/promote < rollout.strategy? string
+POST /v2/services/{ref}/promote < rollout.traffic.percent? number
+POST /v2/services/{ref}/promote < rollout.traffic.since? string
+POST /v2/services/{ref}/promote < rollout.traffic.to? string
+POST /v2/services/{ref}/promote < rollout.traffic? object
+POST /v2/services/{ref}/promote < rollout.transitions[].at? string
+POST /v2/services/{ref}/promote < rollout.transitions[].detail? string
+POST /v2/services/{ref}/promote < rollout.transitions[].event? string
+POST /v2/services/{ref}/promote < rollout.transitions[].percent? number
+POST /v2/services/{ref}/promote < rollout.transitions[]? object
+POST /v2/services/{ref}/promote < rollout? object
+POST /v2/services/{ref}/promote < service string
+POST /v2/services/{ref}/promote < serving_version? string
+POST /v2/services/{ref}/promote < started_at? string
+POST /v2/services/{ref}/promote < status string
+POST /v2/services/{ref}/promote < steps[] object
+POST /v2/services/{ref}/promote < steps[].detail? string
+POST /v2/services/{ref}/promote < steps[].finished_at? string
+POST /v2/services/{ref}/promote < steps[].name string
+POST /v2/services/{ref}/promote < steps[].started_at? string
+POST /v2/services/{ref}/promote < steps[].status string
+POST /v2/services/{ref}/promote < trigger string
+POST /v2/services/{ref}/promote < version string
+POST /v2/services/{ref}/promote < waiting_for? string
+POST /v2/services/{ref}/promote > body to string
+POST /v2/services/{ref}/promote [signed]
+POST /v2/services/{ref}/restore < run_id string
+POST /v2/services/{ref}/restore < target string
+POST /v2/services/{ref}/restore > body backup string
+POST /v2/services/{ref}/restore > body confirm? string
+POST /v2/services/{ref}/restore > body identity string
+POST /v2/services/{ref}/restore > body overwrite? bool
+POST /v2/services/{ref}/restore > body target? string
+POST /v2/services/{ref}/restore [signed]
+POST /v2/services/{ref}/restore-test < backup string
+POST /v2/services/{ref}/restore-test < test_id string
+POST /v2/services/{ref}/restore-test > body backup? string
+POST /v2/services/{ref}/restore-test > body identity string
+POST /v2/services/{ref}/restore-test [signed]
+POST /v2/services/{ref}/rollback < actor? string
+POST /v2/services/{ref}/rollback < approval.decided_at? string
+POST /v2/services/{ref}/rollback < approval.decided_by? string
+POST /v2/services/{ref}/rollback < approval.decision? string
+POST /v2/services/{ref}/rollback < approval.deployment_id? string
+POST /v2/services/{ref}/rollback < approval.requested_at? string
+POST /v2/services/{ref}/rollback < approval? object
+POST /v2/services/{ref}/rollback < branch? string
+POST /v2/services/{ref}/rollback < change_id? string
+POST /v2/services/{ref}/rollback < commit_sha? string
+POST /v2/services/{ref}/rollback < committed_at? string
+POST /v2/services/{ref}/rollback < created_at string
+POST /v2/services/{ref}/rollback < detail? any
+POST /v2/services/{ref}/rollback < env string
+POST /v2/services/{ref}/rollback < error? string
+POST /v2/services/{ref}/rollback < finished_at? string
+POST /v2/services/{ref}/rollback < id string
+POST /v2/services/{ref}/rollback < kind string
+POST /v2/services/{ref}/rollback < previous_version? string
+POST /v2/services/{ref}/rollback < project string
+POST /v2/services/{ref}/rollback < rollout.canary[].checks[].at? string
+POST /v2/services/{ref}/rollback < rollout.canary[].checks[].attempts? number
+POST /v2/services/{ref}/rollback < rollout.canary[].checks[].last? string
+POST /v2/services/{ref}/rollback < rollout.canary[].checks[].name? string
+POST /v2/services/{ref}/rollback < rollout.canary[].checks[].status? string
+POST /v2/services/{ref}/rollback < rollout.canary[].checks[]? object
+POST /v2/services/{ref}/rollback < rollout.canary[].duration_seconds? number
+POST /v2/services/{ref}/rollback < rollout.canary[].error? string
+POST /v2/services/{ref}/rollback < rollout.canary[].finished_at? string
+POST /v2/services/{ref}/rollback < rollout.canary[].percent? number
+POST /v2/services/{ref}/rollback < rollout.canary[].rounds? number
+POST /v2/services/{ref}/rollback < rollout.canary[].started_at? string
+POST /v2/services/{ref}/rollback < rollout.canary[].status? string
+POST /v2/services/{ref}/rollback < rollout.canary[]? object
+POST /v2/services/{ref}/rollback < rollout.drain.duration_seconds? number
+POST /v2/services/{ref}/rollback < rollout.drain.finished_at? string
+POST /v2/services/{ref}/rollback < rollout.drain.started_at? string
+POST /v2/services/{ref}/rollback < rollout.drain.status? string
+POST /v2/services/{ref}/rollback < rollout.drain? object
+POST /v2/services/{ref}/rollback < rollout.health.checks[].at? string
+POST /v2/services/{ref}/rollback < rollout.health.checks[].attempts? number
+POST /v2/services/{ref}/rollback < rollout.health.checks[].last? string
+POST /v2/services/{ref}/rollback < rollout.health.checks[].name? string
+POST /v2/services/{ref}/rollback < rollout.health.checks[].status? string
+POST /v2/services/{ref}/rollback < rollout.health.checks[]? object
+POST /v2/services/{ref}/rollback < rollout.health.finished_at? string
+POST /v2/services/{ref}/rollback < rollout.health.started_at? string
+POST /v2/services/{ref}/rollback < rollout.health.status? string
+POST /v2/services/{ref}/rollback < rollout.health.timeout_seconds? number
+POST /v2/services/{ref}/rollback < rollout.health? object
+POST /v2/services/{ref}/rollback < rollout.new.container? string
+POST /v2/services/{ref}/rollback < rollout.new.host_port? number
+POST /v2/services/{ref}/rollback < rollout.new.since? string
+POST /v2/services/{ref}/rollback < rollout.new.state? string
+POST /v2/services/{ref}/rollback < rollout.new.version? string
+POST /v2/services/{ref}/rollback < rollout.new? object
+POST /v2/services/{ref}/rollback < rollout.order? string
+POST /v2/services/{ref}/rollback < rollout.previous.container? string
+POST /v2/services/{ref}/rollback < rollout.previous.host_port? number
+POST /v2/services/{ref}/rollback < rollout.previous.since? string
+POST /v2/services/{ref}/rollback < rollout.previous.state? string
+POST /v2/services/{ref}/rollback < rollout.previous.version? string
+POST /v2/services/{ref}/rollback < rollout.previous? object
+POST /v2/services/{ref}/rollback < rollout.routed? bool
+POST /v2/services/{ref}/rollback < rollout.soak.checks[].at? string
+POST /v2/services/{ref}/rollback < rollout.soak.checks[].attempts? number
+POST /v2/services/{ref}/rollback < rollout.soak.checks[].last? string
+POST /v2/services/{ref}/rollback < rollout.soak.checks[].name? string
+POST /v2/services/{ref}/rollback < rollout.soak.checks[].status? string
+POST /v2/services/{ref}/rollback < rollout.soak.checks[]? object
+POST /v2/services/{ref}/rollback < rollout.soak.duration_seconds? number
+POST /v2/services/{ref}/rollback < rollout.soak.error? string
+POST /v2/services/{ref}/rollback < rollout.soak.finished_at? string
+POST /v2/services/{ref}/rollback < rollout.soak.percent? number
+POST /v2/services/{ref}/rollback < rollout.soak.rounds? number
+POST /v2/services/{ref}/rollback < rollout.soak.started_at? string
+POST /v2/services/{ref}/rollback < rollout.soak.status? string
+POST /v2/services/{ref}/rollback < rollout.soak? object
+POST /v2/services/{ref}/rollback < rollout.strategy? string
+POST /v2/services/{ref}/rollback < rollout.traffic.percent? number
+POST /v2/services/{ref}/rollback < rollout.traffic.since? string
+POST /v2/services/{ref}/rollback < rollout.traffic.to? string
+POST /v2/services/{ref}/rollback < rollout.traffic? object
+POST /v2/services/{ref}/rollback < rollout.transitions[].at? string
+POST /v2/services/{ref}/rollback < rollout.transitions[].detail? string
+POST /v2/services/{ref}/rollback < rollout.transitions[].event? string
+POST /v2/services/{ref}/rollback < rollout.transitions[].percent? number
+POST /v2/services/{ref}/rollback < rollout.transitions[]? object
+POST /v2/services/{ref}/rollback < rollout? object
+POST /v2/services/{ref}/rollback < service string
+POST /v2/services/{ref}/rollback < serving_version? string
+POST /v2/services/{ref}/rollback < started_at? string
+POST /v2/services/{ref}/rollback < status string
+POST /v2/services/{ref}/rollback < steps[] object
+POST /v2/services/{ref}/rollback < steps[].detail? string
+POST /v2/services/{ref}/rollback < steps[].finished_at? string
+POST /v2/services/{ref}/rollback < steps[].name string
+POST /v2/services/{ref}/rollback < steps[].started_at? string
+POST /v2/services/{ref}/rollback < steps[].status string
+POST /v2/services/{ref}/rollback < trigger string
+POST /v2/services/{ref}/rollback < version string
+POST /v2/services/{ref}/rollback < waiting_for? string
+POST /v2/services/{ref}/rollback [signed]
+POST /v2/services/{ref}/rotate-password < stale[] object
+POST /v2/services/{ref}/rotate-password < stale[].env string
+POST /v2/services/{ref}/rotate-password < stale[].project string
+POST /v2/services/{ref}/rotate-password < stale[].service string
+POST /v2/services/{ref}/rotate-password > body confirm string
+POST /v2/services/{ref}/rotate-password [signed]
+POST /v2/services/{ref}/runs < detail? string
+POST /v2/services/{ref}/runs < env string
+POST /v2/services/{ref}/runs < finished_at? string
+POST /v2/services/{ref}/runs < id string
+POST /v2/services/{ref}/runs < output? string
+POST /v2/services/{ref}/runs < project string
+POST /v2/services/{ref}/runs < service string
+POST /v2/services/{ref}/runs < started_at string
+POST /v2/services/{ref}/runs < status string
+POST /v2/services/{ref}/runs < trigger string
+POST /v2/services/{ref}/runs > body note? string
+POST /v2/services/{ref}/runs [signed]
+POST /v2/services/{ref}/verify-key < backup? string
+POST /v2/services/{ref}/verify-key < backup_time? string
+POST /v2/services/{ref}/verify-key < ok bool
+POST /v2/services/{ref}/verify-key < reason? string
+POST /v2/services/{ref}/verify-key > body backup? string
+POST /v2/services/{ref}/verify-key > body identity string
+POST /v2/services/{ref}/verify-key [signed]
+POST /v2/system/cleanup < build_cache_bytes number
+POST /v2/system/cleanup < error? string
+POST /v2/system/cleanup < image_bytes number
+POST /v2/system/cleanup < images number
+POST /v2/system/cleanup > body build_cache? bool
+POST /v2/system/cleanup > body images[]? string
+POST /v2/system/cleanup [signed]
+PUT /v2/artifacts/import < bytes number
+PUT /v2/artifacts/import < env string
+PUT /v2/artifacts/import < existed bool
+PUT /v2/artifacts/import < kind string
+PUT /v2/artifacts/import < project string
+PUT /v2/artifacts/import < service string
+PUT /v2/artifacts/import < sha256? string
+PUT /v2/artifacts/import < version string
+PUT /v2/artifacts/import > query env? string
+PUT /v2/artifacts/import > query kind? string
+PUT /v2/artifacts/import > query project? string
+PUT /v2/artifacts/import > query service? string
+PUT /v2/artifacts/import > query sha256? string
+PUT /v2/artifacts/import > query version? string
+PUT /v2/artifacts/import [signed]
+PUT /v2/connections/{type}/{name} < defined bool
+PUT /v2/connections/{type}/{name} < fields{} string
+PUT /v2/connections/{type}/{name} < fingerprint? string
+PUT /v2/connections/{type}/{name} < missing[] string
+PUT /v2/connections/{type}/{name} < name string
+PUT /v2/connections/{type}/{name} < secrets_set[] string
+PUT /v2/connections/{type}/{name} < type string
+PUT /v2/connections/{type}/{name} < updated_at? string
+PUT /v2/connections/{type}/{name} < used_by[] object
+PUT /v2/connections/{type}/{name} < used_by[].env string
+PUT /v2/connections/{type}/{name} < used_by[].project string
+PUT /v2/connections/{type}/{name} < used_by[].service string
+PUT /v2/connections/{type}/{name} > body secrets{} string
+PUT /v2/connections/{type}/{name} [signed]
+PUT /v2/projects/{project}/config < content string
+PUT /v2/projects/{project}/config < hash string
+PUT /v2/projects/{project}/config < issues[] object
+PUT /v2/projects/{project}/config < issues[].code? string
+PUT /v2/projects/{project}/config < issues[].file? string
+PUT /v2/projects/{project}/config < issues[].line? number
+PUT /v2/projects/{project}/config < issues[].message string
+PUT /v2/projects/{project}/config < issues[].path string
+PUT /v2/projects/{project}/config < issues[].severity string
+PUT /v2/projects/{project}/config < unchanged bool
+PUT /v2/projects/{project}/config < version number
+PUT /v2/projects/{project}/config > body base_hash? string
+PUT /v2/projects/{project}/config > body comment? string
+PUT /v2/projects/{project}/config > body content string
+PUT /v2/projects/{project}/config > body force? bool
+PUT /v2/projects/{project}/config [signed]
+PUT /v2/projects/{project}/environments/{pr} < created bool
+PUT /v2/projects/{project}/environments/{pr} < created_at? string
+PUT /v2/projects/{project}/environments/{pr} < deployment_id? string
+PUT /v2/projects/{project}/environments/{pr} < deployments[] object
+PUT /v2/projects/{project}/environments/{pr} < deployments[].actor? string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].branch? string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].change_id? string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].commit_sha? string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].created_at string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].env string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].error? string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].finished_at? string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].id string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].kind string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].previous_version? string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].project string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].service string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].serving_version? string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].started_at? string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].status string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].trigger string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].version string
+PUT /v2/projects/{project}/environments/{pr} < deployments[].waiting_for? string
+PUT /v2/projects/{project}/environments/{pr} < domain? string
+PUT /v2/projects/{project}/environments/{pr} < enabled bool
+PUT /v2/projects/{project}/environments/{pr} < expires_at? string
+PUT /v2/projects/{project}/environments/{pr} < from? string
+PUT /v2/projects/{project}/environments/{pr} < gate? string
+PUT /v2/projects/{project}/environments/{pr} < hosts[] string
+PUT /v2/projects/{project}/environments/{pr} < key? string
+PUT /v2/projects/{project}/environments/{pr} < kind string
+PUT /v2/projects/{project}/environments/{pr} < max? number
+PUT /v2/projects/{project}/environments/{pr} < name string
+PUT /v2/projects/{project}/environments/{pr} < per? string
+PUT /v2/projects/{project}/environments/{pr} < server? string
+PUT /v2/projects/{project}/environments/{pr} < services[] string
+PUT /v2/projects/{project}/environments/{pr} < state string
+PUT /v2/projects/{project}/environments/{pr} < template? string
+PUT /v2/projects/{project}/environments/{pr} < ttl_seconds? number
+PUT /v2/projects/{project}/environments/{pr} < updated_at? string
+PUT /v2/projects/{project}/environments/{pr} < version? string
+PUT /v2/projects/{project}/environments/{pr} > body services{} object
+PUT /v2/projects/{project}/environments/{pr} > body services{}.branch? string
+PUT /v2/projects/{project}/environments/{pr} > body services{}.change_id? string
+PUT /v2/projects/{project}/environments/{pr} > body services{}.committed_at? string
+PUT /v2/projects/{project}/environments/{pr} > body services{}.digest? string
+PUT /v2/projects/{project}/environments/{pr} > body services{}.sha? string
+PUT /v2/projects/{project}/environments/{pr} > body services{}.source.public? bool
+PUT /v2/projects/{project}/environments/{pr} > body services{}.source.token? string
+PUT /v2/projects/{project}/environments/{pr} > body services{}.source.url? string
+PUT /v2/projects/{project}/environments/{pr} > body services{}.source? object
+PUT /v2/projects/{project}/environments/{pr} > body services{}.tag? string
+PUT /v2/projects/{project}/environments/{pr} > body services{}.trigger? string
+PUT /v2/projects/{project}/environments/{pr} > body services{}.version? string
+PUT /v2/projects/{project}/environments/{pr} > body template? string
+PUT /v2/projects/{project}/environments/{pr} [signed]
+PUT /v2/secrets < changed[] string
+PUT /v2/secrets < removed[] string
+PUT /v2/secrets < stale[] object
+PUT /v2/secrets < stale[].env string
+PUT /v2/secrets < stale[].project string
+PUT /v2/secrets < stale[].service string
+PUT /v2/secrets > body scope string
+PUT /v2/secrets > body set{}? string
+PUT /v2/secrets > body unset[]? string
+PUT /v2/secrets [signed]
+PUT /v2/server/config < content string
+PUT /v2/server/config < hash string
+PUT /v2/server/config < issues[] object
+PUT /v2/server/config < issues[].code? string
+PUT /v2/server/config < issues[].file? string
+PUT /v2/server/config < issues[].line? number
+PUT /v2/server/config < issues[].message string
+PUT /v2/server/config < issues[].path string
+PUT /v2/server/config < issues[].severity string
+PUT /v2/server/config < unchanged bool
+PUT /v2/server/config < version number
+PUT /v2/server/config > body base_hash? string
+PUT /v2/server/config > body comment? string
+PUT /v2/server/config > body content string
+PUT /v2/server/config > body force? bool
+PUT /v2/server/config [signed]
+PUT /v2/server/update < available bool
+PUT /v2/server/update < finished_at? string
+PUT /v2/server/update < from? string
+PUT /v2/server/update < message? string
+PUT /v2/server/update < phase? string
+PUT /v2/server/update < started_at? string
+PUT /v2/server/update < state string
+PUT /v2/server/update < to? string
+PUT /v2/server/update > query sha256? string
+PUT /v2/server/update > query version? string
+PUT /v2/server/update [signed]

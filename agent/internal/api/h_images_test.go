@@ -58,6 +58,8 @@ func TestTheHealthOfTheMachineSaysWhatItsImagesNeed(t *testing.T) {
 	}{
 		{"a critical one with a fix", nil, apitypes.HostCheckWarn, "web:v2 (1)"},
 		{"an image without a tag", func(s *imagescan.State) { s.Images[0].Image = "sha256:" + strings.Repeat("b", 64) }, apitypes.HostCheckWarn, "bbbbbbbbbbbb (1)."},
+		{"a tag deployed by digest", func(s *imagescan.State) { s.Images[0].Image = "reg:5000/web:v2@sha256:" + strings.Repeat("b", 64) }, apitypes.HostCheckWarn, "reg:5000/web:v2 (1)."},
+		{"a digest without a tag", func(s *imagescan.State) { s.Images[0].Image = "reg:5000/web@sha256:" + strings.Repeat("b", 64) }, apitypes.HostCheckWarn, "reg:5000/web@bbbbbbbbbbbb (1)."},
 		{"critical ones without a fix", func(s *imagescan.State) { s.Images[0].Fixable = nil }, apitypes.HostCheckOK, "No critical"},
 		{"no scanner", func(s *imagescan.State) { s.Images[0].Fixable, s.Problem = nil, "no room" }, apitypes.HostCheckUnknown, "no room"},
 		{"a scan that failed", func(s *imagescan.State) { s.Images[0].Fixable, s.Images[0].Error = nil, "bad" }, apitypes.HostCheckUnknown, "1 of 1"},

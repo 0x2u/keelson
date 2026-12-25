@@ -56,7 +56,7 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
   const router = useRouter();
   const base = useId();
   const creating = props.mode === "create";
-  const [typeName, setTypeName] = useState(creating ? (props.initialType ?? props.types[0]?.name ?? "") : props.type.name);
+  const [typeName, setTypeName] = useState(creating ? (props.initialType ?? (props.types.find((t) => t.name === "telegram") ?? props.types[0])?.name ?? "") : props.type.name);
   const type = creating ? props.types.find((t) => t.name === typeName) : props.type;
   const [draft, setDraft] = useState<Draft>(() => (props.mode === "edit" ? draftOf(props.row, props.type) : emptyDraft()));
   const [chosen, setChosen] = useState<string[]>(creating ? (props.assignTo ?? []) : []);

@@ -85,7 +85,7 @@ Not tested on real servers:
 - A stopped service (`enabled: false`) is not special to what calls it: its scheduled jobs that call it fail like any job whose target is down, and its domains answer `503`. There is no timed stop and no automatic start, and a stopped service is not counted in the availability record as an outage.
 - Tabs that stay open across a switch do not get the previous version's static assets.
 - Past logs are copied when the agent removes a container. The log of one removed by hand (`docker rm`), or that the engine had already rotated away (`run.log`), is not kept. A search looks in one past log at a time.
-- Automatic image updates are covered by automated tests only; the version lookup was also checked against Docker Hub, GHCR and Quay. None has run on a real server yet. A promotion deploys by digest: a target service with `on.image_update` stops updating until a tag is deployed there.
+- Automatic image updates have run from Docker Hub to the switch of traffic with a stand-in for the Docker engine, not on a real server yet. A promotion deploys by digest: a target service with `on.image_update` stops updating until a tag is deployed there.
 - A deployment of an image without a `HEALTHCHECK` waits the `stable_after` delay (about 10 s) at the switch step.
 - The agent's schema upgrade only goes forward. The database is copied first, and an older agent refuses a newer schema.
 
