@@ -49,7 +49,7 @@ export default async function ServerSystemPage({ params, searchParams }: { param
       <StorageSection snapshot={snapshot} />
       <PlatformSection snapshot={snapshot} bundledVersion={bundledAgentVersion()} machine={machine} />
       <Suspense fallback={<Skeleton aria-hidden className="h-12 w-full rounded-xl" />}>
-        <DockerDisk disk={serverDisk(id)} />
+        <DockerDisk serverId={id} canDeploy={snapshot.server.canDeploy} disk={serverDisk(id)} />
       </Suspense>
     </PageBody>
   );

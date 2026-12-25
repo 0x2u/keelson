@@ -50,14 +50,17 @@ const TONE: Record<HostCheck["status"], Tone> = { critical: "danger", warn: "war
  * system. Each says its worst finding by title, or that it is fine; a note is fine, what cannot be told says so.
  */
 export function securityLines(health: HostHealth): { key: "exposure" | "system"; label: string; tone: Tone; text: string; count: number }[] {
-  const line = (key: "exposure" | "system", label: string, cats: HostCheckCategory[], fine: string) => {
+  const line = (key: "exposure" | "system", label: string, cats: HostCheckCategory[], fine: string, fineTone: Tone = "success") => {
     const checks = sortedChecks(health.checks.filter((c) => cats.includes(c.category)));
     const problems = checks.filter((c) => c.status === "critical" || c.status === "warn");
     const worst = checks[0];
     if (worst === undefined) return { key, label, tone: "muted" as Tone, text: "Not checked", count: 0 };
     if (problems.length > 0) return { key, label, tone: TONE[worst.status], text: worst.title, count: problems.length };
     if (checks.every((c) => c.status === "unknown")) return { key, label, tone: "muted" as Tone, text: "Cannot tell", count: 0 };
-    return { key, label, tone: "success" as Tone, text: fine, count: 0 };
+    return { key, label, tone: fineTone, text: fine, count: 0 };
   };
-  return [line("exposure", "Exposure", ["exposure", "containers"], "Nothing exposed"), line("system", "System", ["system"], "Up to date")];
+  // "Up to date" is said only by the check that looked at the packages.
+  const updates = health.checks.find((c) => c.id === "updates")?.status;
+  const system = updates === "info" ? { fine: "Updates waiting", tone: "info" as Tone } : updates === "unknown" ? { fine: "Updates unknown", tone: "muted" as Tone } : { fine: "Up to date" };
+  return [line("exposure", "Exposure", ["exposure", "containers"], "Nothing exposed"), line("system", "System", ["system"], system.fine, system.tone)];
 }
