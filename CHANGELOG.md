@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2026-12-26
+
 ### Added
 - **Your sites are checked from outside.** Each minute, another of your servers, or the dashboard, visits every domain the way a visitor does. A broken DNS record, a closed port, a refused certificate or an error is told after three minutes, once, and again when the site is back. There is nothing to set up. *Routes* shows the last visit of each domain, *Needs attention* and the status pages count the outages. Update the agents along with the dashboard ([how](docs/reference/notifications.md#a-site-visitors-cannot-reach)).
 - **A new version that gives errors to your visitors is rolled back.** After the switch, and at each step of a canary, the agent reads what the proxy answers them. Five server errors or more, 10 % of the requests or more and twice the share of the hour before send the traffic back. It needs the proxy's access log, not Prometheus, and there is nothing to set ([how](docs/reference/deployments.md#the-soak)).
@@ -321,7 +323,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.3...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.4...HEAD
+[1.0.0-rc.4]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/0x2u/keelson/compare/v0.9.0...v1.0.0-rc.1
