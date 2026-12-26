@@ -1002,6 +1002,8 @@
     "image.outdated",
     "image.vulnerable",
     "server.unreachable",
-    "server.recovered"
+    "server.recovered",
+    "site.unreachable",
+    "site.recovered"
   ]
 }

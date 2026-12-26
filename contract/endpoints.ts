@@ -727,6 +727,20 @@ export const endpoints = {
     stream: false,
     summary: 'Tell this server\'s channels that another server stopped answering, or answers again.',
   },
+  'POST /v2/notifications/site': {
+    method: 'POST',
+    path: '/v2/notifications/site',
+    auth: 'signed',
+    stream: false,
+    summary: 'Tell this server\'s channels that a site cannot be visited from the internet, or can again.',
+  },
+  'POST /v2/sites/visit': {
+    method: 'POST',
+    path: '/v2/sites/visit',
+    auth: 'signed',
+    stream: false,
+    summary: 'Visit sites over HTTPS from this server, as a visitor from the internet would. Public addresses only.',
+  },
   'POST /v2/notifications/test': {
     method: 'POST',
     path: '/v2/notifications/test',
@@ -865,6 +879,8 @@ export interface EndpointTypes {
   'POST /v2/server/observed/{container}/adopt': { query: undefined; request: T.AdoptRequest; response: T.AdoptResult };
   'GET /v2/notifications/history': { query: T.PageQuery; request: undefined; response: T.Page<T.NotificationRecord> };
   'POST /v2/notifications/server': { query: undefined; request: T.ServerReport; response: T.ServerReportResult };
+  'POST /v2/notifications/site': { query: undefined; request: T.SiteReport; response: T.ServerReportResult };
+  'POST /v2/sites/visit': { query: undefined; request: T.SiteVisitRequest; response: T.SiteVisits };
   'POST /v2/notifications/test': { query: undefined; request: undefined; response: T.TestResult };
   'GET /v2/audit': { query: T.AuditQuery; request: undefined; response: T.Page<T.AuditEntry> };
   'GET /v2/delivery': { query: T.DeliveryQuery; request: undefined; response: T.Delivery };

@@ -67,7 +67,8 @@ What Keelson does not do, and what has not been tested. What an update may chang
 - Hiding an alarm in the dashboard does not stop the messages.
 - Mail is plain text, and one refused address stops the whole message.
 - Statistics are kept for 24 hours by default. For longer, use [Prometheus](./reference/metrics.md).
-- Certificates are checked on the server. If a CDN is in front, its own certificate is not watched.
+- The end date of a certificate is checked on the server. If a CDN is in front, you are not warned before its own certificate ends, only once [visitors cannot reach the site](./reference/notifications.md#a-site-visitors-cannot-reach).
+- Sites are visited by your other servers or by the dashboard. With everything on one machine, a port closed to the outside is not seen, and nothing is visited while the dashboard is off.
 
 ## Security
 

@@ -50,6 +50,7 @@ var auditActions = map[string]string{
 	"POST /v2/server/observed/{container}/adopt":               "observed.adopt",
 	"POST /v2/notifications/test":                              "notifications.test",
 	"POST /v2/notifications/server":                            "notifications.server",
+	"POST /v2/notifications/site":                              "notifications.site",
 	"POST /v2/artifacts/export":                                "artifact.export",
 	"PUT /v2/artifacts/import":                                 "artifact.import",
 	"PUT /v2/server/dashboard-backup":                          "server.dashboard-backup",

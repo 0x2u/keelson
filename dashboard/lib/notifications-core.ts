@@ -42,6 +42,8 @@ export const KNOWN_EVENTS: { value: string; label: string }[] = [
   { value: "image.vulnerable", label: "An image that runs has a new critical vulnerability to fix" },
   { value: "server.unreachable", label: "Another server stopped answering the dashboard" },
   { value: "server.recovered", label: "Another server answers again" },
+  { value: "site.unreachable", label: "Visitors cannot reach a site" },
+  { value: "site.recovered", label: "Visitors can reach a site again" },
 ];
 
 /** What a server sends when its file names no events (model.DefaultEvents): what needs attention, not every routine success. */
@@ -65,6 +67,8 @@ export const DEFAULT_EVENTS: readonly string[] = [
   "disk.filling",
   "server.unreachable",
   "server.recovered",
+  "site.unreachable",
+  "site.recovered",
 ];
 
 export const DEFAULT_DISK_PERCENT = 85;
@@ -306,6 +310,11 @@ export function effectiveEvents(server: readonly string[] | null, project: Notif
   return [...(server ?? DEFAULT_EVENTS)];
 }
 
+/** The default events a server's own list leaves out, among those its agent can send. None without a list: it follows the defaults. */
+export function missingEvents(chosen: readonly string[] | null, known: readonly string[]): string[] {
+  return chosen === null || chosen.length === 0 ? [] : DEFAULT_EVENTS.filter((e) => known.includes(e) && !chosen.includes(e));
+}
+
 /** A short line for a list of events: how many, or that the default applies. */
 export function eventsSummary(events: readonly string[] | null): string {
   if (events === null) return `Default events (${DEFAULT_EVENTS.length})`;
@@ -369,6 +378,8 @@ export interface ServerCard {
   /** The server's section, or why it cannot be shown. Absent when the server did not answer. */
   config?: Read<{ hash: string; block: NotificationsBlock }>;
   channels: ChannelStatus[];
+  /** Recommended events its list leaves out. */
+  missing: string[];
   overrides: ProjectOverride[];
   history: NotificationRecord[];
   picker: PickerData;
@@ -380,6 +391,8 @@ export interface CardInput {
   snapshot: Pick<ServerSnapshot, "server" | "reach" | "error" | "info" | "projects" | "connections">;
   /** The server's file: its hash and its section. Absent when it was not read. */
   config?: Read<{ hash: string; block: NotificationsBlock }>;
+  /** The events its agent can send; absent when it did not say. */
+  known?: readonly string[];
   history: readonly NotificationRecord[];
   picker: PickerData;
   dashboardUrl?: string | null;
@@ -397,7 +410,7 @@ function overrideOf(project: ProjectView, connections: readonly ConnectionView[]
 }
 
 /** What the page shows of one server, from its snapshot, its file and its history. */
-export function buildCard({ snapshot, config, history, picker, dashboardUrl = null }: CardInput): ServerCard {
+export function buildCard({ snapshot, config, known: sendable = [], history, picker, dashboardUrl = null }: CardInput): ServerCard {
   const { server, reach, info, connections } = snapshot;
   const known = reach === "up";
   return {
@@ -408,6 +421,7 @@ export function buildCard({ snapshot, config, history, picker, dashboardUrl = nu
     writable: known && server.canDeploy && !info?.read_only,
     ...(config === undefined ? {} : { config }),
     channels: channelStatuses(config?.ok ? config.value.block.channels : [], connections, known),
+    missing: config?.ok ? missingEvents(config.value.block.events, sendable) : [],
     overrides: snapshot.projects.map((p) => overrideOf(p, connections, known)).sort((a, b) => Number(b.overridden) - Number(a.overridden) || a.project.localeCompare(b.project)),
     history: [...history],
     picker,

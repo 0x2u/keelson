@@ -3,7 +3,8 @@ import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { signals } from "@/lib/health-core";
 import { deployEnding, deployNoun } from "@/lib/labels-core";
 import { canRunServices } from "@/lib/machine-core";
-import { deploymentHref, serverHref, serverTabHref, serviceHref } from "@/lib/nav-core";
+import { deploymentHref, projectTabHref, serverHref, serverTabHref, serviceHref } from "@/lib/nav-core";
+import { siteReason, type SiteCheck } from "@/lib/site-watch-core";
 import type { Tone } from "@/lib/status-core";
 
 // The one answer to "is everything fine, and if not, what and where": every rule that can say something is wrong, applied
@@ -29,6 +30,7 @@ export type AttentionKind =
   | "job"
   | "backup"
   | "proxy"
+  | "site"
   | "certificate";
 
 export interface AttentionAction {
@@ -239,9 +241,33 @@ export interface FailedBuild {
 export interface DashboardFacts {
   refused: readonly RefusedPush[];
   builds: readonly FailedBuild[];
+  /** The sites, as visited from outside their server. */
+  sites: readonly SiteCheck[];
 }
 
-const NO_FACTS: DashboardFacts = { refused: [], builds: [] };
+const NO_FACTS: DashboardFacts = { refused: [], builds: [], sites: [] };
+
+/** Sites visitors do not get. A service that is down says so itself, and its sites are not visited meanwhile. */
+function siteItems(s: ServerSnapshot, facts: DashboardFacts): AttentionItem[] {
+  return facts.sites
+    .filter((c) => c.serverId === s.server.id && c.down)
+    .flatMap((c): AttentionItem[] => {
+      const svc = c.service && s.projects.find((p) => p.name === c.service?.project)?.services.find((v) => v.service === c.service?.service && v.env === c.service.env);
+      if (svc && (!svc.enabled || svc.state === "stopped" || svc.state === "down")) return [];
+      return [
+        {
+          id: `${s.server.id}:site:${c.host}`,
+          severity: "critical",
+          kind: "site",
+          server: s.server,
+          subject: c.host,
+          message: `Visitors cannot reach ${c.host}: ${siteReason(c.outcome, c.status)}`,
+          since: c.failingSince === null ? null : new Date(c.failingSince).toISOString(),
+          actions: c.service ? [{ label: "Service", href: serviceHref(c.service) }, { label: "Routes", href: projectTabHref(c.service.project, "routes") }] : [{ label: "Proxy", href: serverTabHref(s.server.id, "proxy") }],
+        },
+      ];
+    });
+}
 
 /** What should have changed a service and did not: no deployment of its server says so, and what serves looks fine. Over as soon as something newer is deployed. */
 function undeployedItems(s: ServerSnapshot, facts: DashboardFacts, now: number): AttentionItem[] {
@@ -448,7 +474,7 @@ export function attentionItems(snapshots: readonly ServerSnapshot[], now: number
       items.push(unreachableItem(s, now));
       continue;
     }
-    items.push(...hostItems(s), ...serviceItems(s, facts, now), ...undeployedItems(s, facts, now), ...approvalItems(s), ...connectionItems(s), ...proxyItems(s));
+    items.push(...hostItems(s), ...serviceItems(s, facts, now), ...undeployedItems(s, facts, now), ...approvalItems(s), ...connectionItems(s), ...proxyItems(s), ...siteItems(s, facts));
   }
   return items.sort(compare);
 }

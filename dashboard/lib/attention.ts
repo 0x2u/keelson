@@ -4,6 +4,7 @@ import { attentionItems, type DashboardFacts, type Severity } from "@/lib/attent
 import { markOf, spentMarks, splitAside, type AsideFor, type AsideMark, type Attention } from "@/lib/attention-aside-core";
 import { db } from "@/lib/db";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import { siteChecks } from "@/lib/site-watch";
 
 // "Needs attention" as the operator sees it: the rules of lib/attention-core over what the servers say, without what was put
 // aside. Every page that gives a verdict reads it here, so none counts an item that another one hides.
@@ -18,11 +19,12 @@ interface MarkRow {
 const marks = (database: DatabaseSync): AsideMark[] =>
   (database.prepare("SELECT item_id, severity, since, until FROM attention_aside").all() as unknown as MarkRow[]).map((r) => ({ itemId: r.item_id, severity: r.severity, since: r.since, until: r.until }));
 
-/** The latest thing asked of each service, when it is one that came to nothing: a push that was refused, a build made elsewhere that failed. */
+/** The latest thing asked of each service, when it is one that came to nothing (a push that was refused, a build made elsewhere that failed), and what visitors get of the sites. */
 function facts(database: DatabaseSync): DashboardFacts {
   const text = (v: unknown): string => (typeof v === "string" ? v : "");
   const refOf = (r: Record<string, unknown>) => ({ project: text(r.project), service: text(r.service), env: text(r.env) });
   return {
+    sites: siteChecks(database),
     refused: database
       .prepare(
         `SELECT server_id, project, service, env, sha, branch, detail, at FROM webhook_deliveries AS d WHERE outcome = 'failed' AND service <> '*'

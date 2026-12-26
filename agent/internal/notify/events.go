@@ -31,4 +31,6 @@ const (
 	EventImageVulnerable           = "image.vulnerable"
 	EventServerUnreachable         = "server.unreachable"
 	EventServerRecovered           = "server.recovered"
+	EventSiteUnreachable           = "site.unreachable"
+	EventSiteRecovered             = "site.recovered"
 )

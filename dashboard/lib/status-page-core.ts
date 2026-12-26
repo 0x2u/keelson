@@ -1,5 +1,6 @@
 import type { Availability, ServiceState } from "@/contract/types";
 import { formatIncident, formatUptime } from "@/lib/availability-core";
+import { withOutages, type SiteOutage } from "@/lib/site-watch-core";
 import type { Tone } from "@/lib/status-core";
 
 // A public status page: what the visitors of a site may know of its services without signing in. Pure. Everything that leaves
@@ -74,6 +75,8 @@ export interface ComponentReading {
   state?: ServiceState;
   /** Absent when it was never read. */
   availability?: Availability;
+  /** When visitors did not get it although it ran. */
+  outages?: readonly SiteOutage[];
   /** The server answered this time: what it said last is its past, not its state. */
   fresh: boolean;
 }
@@ -153,7 +156,8 @@ function stateOf({ availability: a, state, fresh }: ComponentReading): Component
 }
 
 /** What visitors see. */
-export function publicStatus(page: Pick<StatusPage, "title" | "message">, readings: readonly ComponentReading[], now: number): PublicStatus {
+export function publicStatus(page: Pick<StatusPage, "title" | "message">, asked: readonly ComponentReading[], now: number): PublicStatus {
+  const readings = asked.map((r) => (r.availability && r.outages ? { ...r, availability: withOutages(r.availability, r.outages, now) } : r));
   const components = readings.map((r): PublicComponent => {
     const a = r.availability;
     return { label: r.label, state: stateOf(r), uptime: a && a.uptime_percent !== null ? formatUptime(a.uptime_percent, a.down_seconds) : null, days: daysOf(a, now) };

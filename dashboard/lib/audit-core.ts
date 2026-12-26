@@ -86,6 +86,7 @@ export const AGENT_ACTIONS: Record<string, AgentAction> = {
   "observed.adopt": action("Container adopted", "warning", "change", "Adopted container", "Could not adopt container"),
   "server.dashboard-backup": action("Dashboard copy stored", "info", "change", "Stored a copy of the dashboard's database", "Could not store a copy of the dashboard's database"),
   "notifications.server": { label: "Server report", tone: "info", kind: "change", done: () => "Told its channels about another server", failed: () => "Could not tell its channels about another server" },
+  "notifications.site": { label: "Site report", tone: "info", kind: "change", done: () => "Told its channels what visitors get of a site", failed: () => "Could not tell its channels what visitors get of a site" },
   "notifications.test": { label: "Test alert", tone: "info", kind: "change", done: () => "Sent a test alert", failed: () => "Could not send a test alert" },
   "job.run": action("Job run", "muted", "job", "Ran job", "Could not run job"),
   "database.backup": action("Backup", "info", "backup", "Backed up", "Could not back up"),
