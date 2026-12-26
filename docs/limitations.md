@@ -7,7 +7,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 - **Docker only.** No Kubernetes, Nomad or Swarm. Docker Compose files are not accepted.
 - **One service, one server.** [Replicas](./reference/deployments.md#replicas) run on the same server. Nothing moves to another one by itself.
 - **PostgreSQL and SQLite only.** No MySQL, MongoDB or Redis backups. You can back up the files of any volume, but copying the files of a running database is not a backup.
-- **Presets for Node.js, Next.js, Vite and static sites.** Anything else needs a Dockerfile.
+- **Node.js and static sites build without a Dockerfile.** [Which ones](./reference/builds.md#what-is-recognised). Anything else needs one.
 - **No server updates from the dashboard.** It tells you when updates or a restart are waiting, with the command to run.
 - **Three roles.** No custom roles, no groups, no rights per environment. Single sign-on is OpenID Connect only.
 - **One maintainer.** Fixes go in the latest version only.
@@ -45,7 +45,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 - A build with `network: host` can reach everything the server reaches. Use it only for code you trust.
 - `build.on` applies to commits only, and not to previews. [Building on another server](./build-on.md).
 - The build cache is only cleaned when `platform.retention.build_cache` is set.
-- Presets do not know Nuxt, SvelteKit, Remix or Astro, and look only at the root of the repository.
+- A new project reads the repository down to two folders, and six packages at most. In a monorepo with npm or yarn and no Turborepo, the packages a service imports are not built before it: add them to `build_command`.
 
 ## Databases and backups
 
