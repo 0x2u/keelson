@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.7] - 2026-12-26
+
 ### Added
 - **The right click works on every page**, not only on the console. On a service, a job, a database, a deployment, a server or a project, wherever it is shown: its actions, its settings, its pages, what to copy, and *Open in a new tab*. On any other line, such as a route: its buttons. Shift gives the menu of the browser ([how](docs/dashboard.md#find-your-way)).
 - **Run a script of your repository**, in Python, Node.js or Go, with no Dockerfile. A new project recognises it and asks when it runs: all the time, at set times or when you start it. Each push can build the next version, each run keeps its output, and you can roll back ([how](docs/reference/jobs.md#a-script-of-your-repository)). Update the agents along with the dashboard: an older agent refuses a job with a `build`.
@@ -360,7 +362,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.6...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.7...HEAD
+[1.0.0-rc.7]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.6...v1.0.0-rc.7
 [1.0.0-rc.6]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.5...v1.0.0-rc.6
 [1.0.0-rc.5]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.4...v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.3...v1.0.0-rc.4
