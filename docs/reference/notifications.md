@@ -65,6 +65,7 @@ Sent by default:
 | `image.outdated` | An image has an update. Needs [image updates](./servers.md#image-updates). |
 | `image.vulnerable` | A critical vulnerability that an update fixes. Needs [image scanning](./security.md#image-scanning). |
 | `server.unreachable`, `server.recovered` | [Another server](#a-server-that-is-gone) does not answer, or is back. |
+| `site.unreachable`, `site.recovered` | [Visitors cannot reach a site](#a-site-visitors-cannot-reach), or can again. |
 
 Sent only if you ask for them:
 
@@ -78,7 +79,7 @@ Sent only if you ask for them:
 | `agent.started` | The agent started. Shows a restart of the server. |
 | `dashboard.unreachable`, `dashboard.recovered` | The agent lost the dashboard for three minutes, or found it again. |
 
-If you list `events` yourself, **only those are sent**. New events of a later version are then not added for you.
+If you list `events` yourself, **only those are sent**. New events of a later version are then not added for you: *Settings, Notifications* shows the ones you miss, and **Turn them on** adds them.
 
 A service you stopped raises nothing, and neither do the deployments of a preview. A job that keeps failing is repeated once a day.
 
@@ -97,6 +98,17 @@ notifications:
 ```
 
 If the dashboard runs on the machine that died, only the heartbeat can tell.
+
+## A site visitors cannot reach
+
+A container can be healthy while nobody gets the site: a wrong DNS record, a closed port, a refused certificate. The dashboard has every site visited **from outside its server**, each minute. There is nothing to set up.
+
+- **Who visits:** another of your servers. With only one, the dashboard does. If it runs on the same machine, it cannot see a closed port.
+- **What is down:** no answer, a refused certificate, or an error `5xx`. A redirect, a `401` or a `404` is an answer.
+- **When you are told:** after three minutes of failures, confirmed from a second place when there is one. The message comes once, on the channels of the site's project, and again when the site is back.
+- **What is left out:** previews, wildcards, and a service that is already down, which has its own alert. A site that never worked from outside raises nothing, so a private name stays quiet.
+
+*Routes*, in the project, shows the last visit of each domain. The visits have the user agent `keelson-site-check` and are not counted in the *Traffic* page.
 
 ## In the server's file
 

@@ -230,6 +230,8 @@ var Endpoints = []Endpoint{
 	// ---- notifications, activity
 	list[NotificationRecord, PageQuery]("/notifications/history", "The notifications raised, with how their delivery ended, newest first."),
 	post("/notifications/server", "Tell this server's channels that another server stopped answering, or answers again.", of[ServerReport](), of[ServerReportResult]()),
+	post("/notifications/site", "Tell this server's channels that a site cannot be visited from the internet, or can again.", of[SiteReport](), of[ServerReportResult]()),
+	post("/sites/visit", "Visit sites over HTTPS from this server, as a visitor from the internet would. Public addresses only.", of[SiteVisitRequest](), of[SiteVisits]()),
 	post("/notifications/test", "Send a test notification on every channel.", nil, of[TestResult]()),
 	list[store.AuditEntry, AuditQuery]("/audit", "The audit log: every write the agent acted on, newest first."),
 	get("/delivery", "Delivery performance: frequency, failure ratio, restore and lead times.", of[store.Delivery]()).query(of[DeliveryQuery]()),

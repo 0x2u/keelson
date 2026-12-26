@@ -1,8 +1,11 @@
 package traffic
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/sitecheck"
 )
 
 // caddyLine is an access entry as Caddy 2 writes it with the JSON encoder (shortened headers).
@@ -32,6 +35,13 @@ func TestParseSkipsWhatIsNotAnAccessEntry(t *testing.T) {
 		if _, ok := Parse([]byte(line)); ok {
 			t.Errorf("%q must be skipped", line)
 		}
+	}
+}
+
+func TestTheChecksOfASiteAreNoTraffic(t *testing.T) {
+	line := strings.Replace(caddyLine, "curl/8", sitecheck.UserAgent, 1)
+	if _, ok := Parse([]byte(line)); ok {
+		t.Error("a visit of the site check was counted")
 	}
 }
 

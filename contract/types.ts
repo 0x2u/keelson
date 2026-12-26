@@ -2601,6 +2601,64 @@ export interface SeverityCounts {
   unknown: number;
 }
 
+/** SiteOutcome is how a visit of a site from the internet ended. */
+export type SiteOutcome =
+  /** SiteUp: the site answered, with anything but a 5xx (a redirect, a password asked and a missing page are answers). */
+  | 'up'
+  /** SiteError: it answered with a 5xx. */
+  | 'error'
+  /** SiteNoName: the name leads to no address. */
+  | 'no_name'
+  /** SiteUnresolved: no resolver could say where the name leads. It may be the resolver of the server that visits. */
+  | 'unresolved'
+  /** SiteBadCertificate: a browser would refuse the certificate, or there is none for the name. */
+  | 'bad_certificate'
+  /** SiteUnreachable: nothing answered in time at the address. */
+  | 'unreachable'
+  /** SitePrivate: the name leads to a private address, which is not visited. */
+  | 'private';
+
+/** SiteReport is the body of POST /v2/notifications/site: a site cannot be visited from the internet, or can again. The agent sends it on its channels (those of the project, when it is the server of the site) as site.unreachable or site.recovered. */
+export interface SiteReport {
+  host: string;
+  /** Service is what the site's route sends visitors to; absent when it is no service of this server. */
+  service?: Ref;
+  /** Server is the name of the server of the site. */
+  server: string;
+  state: SiteReportState;
+  /** Since is when it was first found so. */
+  since: string;
+  /** Outcome is how the last visit ended, and Status its HTTP status when there is one. */
+  outcome: SiteOutcome;
+  status?: number;
+}
+
+/** SiteReportState is what visitors get of a site. */
+export type SiteReportState =
+  | 'unreachable'
+  | 'recovered';
+
+/** SiteVisit is how one visit went. */
+export interface SiteVisit {
+  host: string;
+  outcome: SiteOutcome;
+  /** Status is the HTTP status; absent when nothing answered. */
+  status?: number;
+  /** DurationMs is how long the answer took, in milliseconds. */
+  duration_ms: number;
+}
+
+/** SiteVisitRequest is the body of POST /v2/sites/visit: the sites, by host name, to visit over HTTPS from this server. */
+export interface SiteVisitRequest {
+  /** Hosts are full host names, 20 at most: no address, no port, no wildcard. */
+  hosts: string[];
+}
+
+/** SiteVisits is the answer of POST /v2/sites/visit, in the order of the request. */
+export interface SiteVisits {
+  sites: SiteVisit[];
+}
+
 /**
  * SourceRef is where the agent downloads the source archive of a commit from: an https URL on a host the build allows (source_hosts, GitHub's by default) and a short-lived bearer token for it. The token is held in memory for the download and is never logged, stored, recorded in an event, an error or the audit log.
  *

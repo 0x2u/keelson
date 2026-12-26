@@ -307,6 +307,8 @@ See [Proxy](./proxy.md).
 |---|---|---|
 | `GET /v2/notifications/history` | read | The notifications raised and how their delivery ended, newest first. |
 | `POST /v2/notifications/server` | signed | Asks this server to say that another one, `{server, state, since}`, is `unreachable` or `recovered`. |
+| `POST /v2/notifications/site` | signed | Asks this server to say that a site, `{host, service, server, state, since, outcome, status}`, is `unreachable` or `recovered` for visitors. |
+| `POST /v2/sites/visit` | signed | Visits up to 20 `hosts` over HTTPS, as a visitor would, and says how each answered. Public addresses only. |
 | `POST /v2/notifications/test` | signed | Send a test notification on every channel. |
 | `GET /v2/audit?project=&actor=&since=` | read | The audit log: every write the agent acted on, newest first. |
 | `GET /v2/delivery?project=&service=&env=&days=` | read | Delivery performance ([Delivery](./delivery.md)). |

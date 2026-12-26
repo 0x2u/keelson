@@ -140,6 +140,7 @@ func (s *Server) handlers() map[string]http.HandlerFunc {
 	s.proxyRoutes(h)
 	s.trafficRoutes(h)
 	s.activityRoutes(h)
+	s.siteRoutes(h)
 	s.artifactRoutes(h)
 	s.updateRoutes(h)
 	s.credentialRoutes(h)

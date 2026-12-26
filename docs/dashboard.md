@@ -199,7 +199,7 @@ A public page that says whether your services are up, with the last 30 days and 
 
 Good to know:
 
-- Only containers are watched. One counts as down after three failed checks in a row, 15 seconds apart.
+- Only containers can be on a page. One counts as down after three failed checks in a row, 15 seconds apart, or when [visitors cannot reach its site](./reference/notifications.md#a-site-visitors-cannot-reach) for three minutes.
 - A service you stop is shown as down.
 - When a server does not answer, its services show *Not known*.
 - The page is only up when the dashboard is. `KEELSON_ALLOWED_IPS` applies to it too.

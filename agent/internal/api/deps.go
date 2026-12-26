@@ -92,6 +92,10 @@ type Deps struct {
 	ProxySetup ProxySetup
 	// Notifier gives the history of notifications and sends the test (*notify.Service); nil for none.
 	Notifier Notifier
+	// Sites visits the sites of other servers from this one (*sitecheck.Checker); nil answers CodeUnavailable.
+	Sites interface {
+		Check(ctx context.Context, hosts []string) []apitypes.SiteVisit
+	}
 	// Builds reports the build queue and holds builds back while the build cache is pruned (*build.Builder); nil when the
 	// agent cannot build.
 	Builds interface {

@@ -897,6 +897,8 @@ func TestEveryWriteAnswersWithItsDeclaredType(t *testing.T) {
 		"POST /v2/server/observed/{container}/adopt":   apitypes.AdoptRequest{Ref: model.Of("shop", "legacy", "production")},
 		"POST /v2/notifications/test":                  nil,
 		"POST /v2/notifications/server":                apitypes.ServerReport{Server: "helios", State: apitypes.ServerUnreachable, Since: time.Now().Add(-time.Hour)},
+		"POST /v2/notifications/site":                  apitypes.SiteReport{Host: "shop.example.com", Server: "helios", State: apitypes.SiteStateDown, Since: time.Now().Add(-time.Hour), Outcome: apitypes.SiteUnreachable},
+		"POST /v2/sites/visit":                         apitypes.SiteVisitRequest{Hosts: []string{"shop.example.com"}},
 		"POST /v2/connections/{type}/{name}/test":      nil,
 		"PUT /v2/connections/{type}/{name}":            apitypes.ConnectionPut{Secrets: map[string]string{"token": "T"}},
 		"PUT /v2/secrets":                              apitypes.SecretsChange{Scope: "project:shop", Set: map[string]string{"API_KEY": "v"}},

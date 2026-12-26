@@ -25,6 +25,7 @@ var knownEvents = []string{
 	"certificate.expiring", "certificate.renewed", "proxy.drifted", "engine.down", "engine.recovered",
 	"disk.high", "disk.recovered", "disk.filling", "memory.low", "agent.started", "dashboard.unreachable", "dashboard.recovered",
 	"traffic.errors", "traffic.recovered", "image.outdated", "image.vulnerable", "server.unreachable", "server.recovered",
+	"site.unreachable", "site.recovered",
 }
 
 // KnownEvents lists the events a channel can be told about.

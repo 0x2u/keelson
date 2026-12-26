@@ -4,6 +4,7 @@ import type { Availability, ServiceState } from "@/contract/types";
 import { refKey } from "@/lib/agent-core";
 import { db } from "@/lib/db";
 import { clientOf } from "@/lib/project-data";
+import { siteOutages } from "@/lib/site-watch";
 import { publicStatus, type ComponentReading, type PublicStatus, type StatusComponent, type StatusPage } from "@/lib/status-page-core";
 
 // The status pages of this dashboard: what they show is kept here, and what they say is asked of the agents.
@@ -94,5 +95,5 @@ export async function loadPublicStatus(slug: string, { now = Date.now, ask = ask
     });
     reading = entry.last = await entry.pending;
   }
-  return publicStatus(page, reading.components, reading.at);
+  return publicStatus(page, reading.components.map((r, i) => (page.components[i] ? { ...r, outages: siteOutages(page.components[i].server, page.components[i], database) } : r)), reading.at);
 }
