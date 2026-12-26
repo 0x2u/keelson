@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Deleting a project removes what it says.** *Delete them* for the volumes answered *unavailable*, and the stopped containers stayed on the server.
 - **The first deployment of a managed database waits for PostgreSQL to be installed**, instead of failing with *another operation is running*.
 - **A service on the host network receives an address of the managed PostgreSQL that it can reach** (`127.0.0.1:5442`), and so do its migrations and jobs.
+- **A backup can be restored into a new, empty database**, the case of a server that was lost. The safety backup taken first failed because there was nothing to save, and so did the backup before a first migration. A database that is empty although it has backups still fails, and says so.
 
 ## [1.0.0-rc.3] - 2026-12-26
 

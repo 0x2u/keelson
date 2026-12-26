@@ -203,6 +203,19 @@ func TestARestoreOverTheLiveDatabaseTakesASafetyBackupFirstAndStopsIfItFails(t *
 	}
 }
 
+// The server was lost: its backups are restored into the new database, which has nothing to save first.
+func TestARestoreOverAnEmptyDatabaseNeedsNoSafetyBackup(t *testing.T) {
+	h := newHarness(t, "", "")
+	h.seed(h.now.Add(-24*time.Hour), h.id)
+	h.eng.liveEmpty = true
+	if run := h.restoreLive(t); run.Status != store.JobSucceeded || !strings.Contains(run.Output, "nothing to save") {
+		t.Fatalf("%s: %s\n%s", run.Status, run.Detail, run.Output)
+	}
+	if string(h.eng.restored) != plainDump || h.rec.has("put") {
+		t.Errorf("restored %q: %v", h.eng.restored, h.rec.list())
+	}
+}
+
 // restoreLive restores the newest seeded backup over the live database and returns the run.
 func (h *harness) restoreLive(t *testing.T) store.JobRun {
 	t.Helper()
