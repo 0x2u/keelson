@@ -53,6 +53,7 @@ type Server struct {
 type Platform struct {
 	Proxy       *ProxyPlatform    `yaml:"proxy"`
 	Postgres    *PostgresPlatform `yaml:"postgres"`
+	MySQL       *MySQLPlatform    `yaml:"mysql"`
 	BuildLimits *BuildLimits      `yaml:"build_limits"`
 	Builds      *BuildsPlatform   `yaml:"builds"`
 	// Labels are what this server announces about itself (arch, os...).
@@ -104,6 +105,12 @@ type PostgresPlatform struct {
 	Version *int  `yaml:"version"`
 	Port    *int  `yaml:"port"`
 	Memory  *Size `yaml:"memory"`
+}
+
+// MySQLPlatform tunes the shared MySQL of the server.
+type MySQLPlatform struct {
+	Port   *int  `yaml:"port"`
+	Memory *Size `yaml:"memory"`
 }
 
 // NoBackupKey is why a backup that no key can read is not made.

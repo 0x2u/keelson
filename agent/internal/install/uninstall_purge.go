@@ -38,10 +38,30 @@ func operatorFiles(p Paths) []string {
 	return found
 }
 
-// postgresState says what a purge destroys of the managed PostgreSQL and its local backups, from the layout
-// internal/postgres keeps under the data directory. Only names and sizes are read, never contents.
-func postgresState(root string, p Paths) (lines []string) {
-	state := filepath.Join(p.DataDir(), "postgres")
+// databaseState says what a purge destroys of the managed databases and their local backups, from the layout
+// internal/platformdb keeps under the data directory. Only names and sizes are read, never contents.
+func databaseState(root string, p Paths) (lines []string) {
+	lines = append(passwordState(root, p, "postgres", "PostgreSQL"), passwordState(root, p, "mysql", "MySQL")...)
+	var n int
+	var total int64
+	_ = filepath.WalkDir(filepath.Join(p.DataDir(), "backups"), func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			n++
+			total += info.Size()
+		}
+		return nil
+	})
+	if n > 0 {
+		lines = append(lines, fmt.Sprintf("%s: %d local backup file(s), %d bytes, deleted with the data directory: nothing else holds them unless they are copied elsewhere", displayPath(root, filepath.Join(p.DataDir(), "backups")), n, total))
+	}
+	return lines
+}
+
+func passwordState(root string, p Paths, engine, name string) (lines []string) {
+	state := filepath.Join(p.DataDir(), engine)
 	var passwords []string
 	var size int64
 	add := func(path string, info fs.FileInfo) {
@@ -63,22 +83,7 @@ func postgresState(root string, p Paths) (lines []string) {
 		for i, f := range passwords {
 			names[i] = displayPath(root, f)
 		}
-		lines = append(lines, fmt.Sprintf("the managed PostgreSQL password files (the superuser's and every role's, %d file(s), %d bytes): %s. The managed PostgreSQL data cannot be used or recovered without them", len(passwords), size, strings.Join(names, ", ")))
-	}
-	var n int
-	var total int64
-	_ = filepath.WalkDir(filepath.Join(p.DataDir(), "backups"), func(_ string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
-		if info, err := d.Info(); err == nil {
-			n++
-			total += info.Size()
-		}
-		return nil
-	})
-	if n > 0 {
-		lines = append(lines, fmt.Sprintf("%s: %d local backup file(s), %d bytes, deleted with the data directory: nothing else holds them unless they are copied elsewhere", displayPath(root, filepath.Join(p.DataDir(), "backups")), n, total))
+		lines = append(lines, fmt.Sprintf("the managed %[1]s password files (the superuser's and every role's, %[2]d file(s), %[3]d bytes): %[4]s. The managed %[1]s data cannot be used or recovered without them", name, len(passwords), size, strings.Join(names, ", ")))
 	}
 	return lines
 }

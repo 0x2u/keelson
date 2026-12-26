@@ -255,24 +255,15 @@ func previewService(s *Service, shared []Use, patch *yaml.Node, siblings map[str
 	return &out, nil
 }
 
-// defaultDatabaseVariable is what receives the URL of a database whose use names no variable.
-const defaultDatabaseVariable = "DATABASE_URL"
-
-// Variable is the variable that receives the URL of a database.
-func (u Use) Variable() string {
-	if u.Env.Single != "" {
-		return u.Env.Single
-	}
-	return defaultDatabaseVariable
-}
-
-// ManagedPostgres says the service is a database the agent creates itself on the server's PostgreSQL.
-func (s *Service) ManagedPostgres() bool {
+// ManagedEngine is the engine of a database the agent creates itself on a server of the platform, "" for any other service.
+func (s *Service) ManagedEngine() string {
 	if s == nil {
-		return false
+		return ""
 	}
-	db, _ := s.Spec.(*Database)
-	return db != nil && db.Managed && db.Engine == "postgres"
+	if db, _ := s.Spec.(*Database); db != nil && db.Managed {
+		return db.Engine
+	}
+	return ""
 }
 
 // ownUses are the uses, as nodes, of the managed databases and the containers a container service reaches in the environment
@@ -297,25 +288,20 @@ func ownUses(s *Service, shared []Use, patch *yaml.Node, siblings map[string]*Se
 			key, name = "service", u.Service
 		}
 		used := siblings[name]
-		if used == nil || used == s || key == "database" && !used.ManagedPostgres() || key == "service" && used.Kind != "container" {
+		if used == nil || used == s || key == "database" && used.ManagedEngine() == "" || key == "service" && used.Kind != "container" {
 			continue
 		}
 		if !used.Common().IsEnabled() || used.Common().Server != s.Common().Server {
 			continue
 		}
-		env := scalar(u.Variable(), u.Line)
-		if key == "service" {
-			variables := u.AddressVariables()
-			env = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: u.Line}
-			for _, field := range slices.Sorted(maps.Keys(variables)) {
-				if !given[variables[field]] {
-					env.Content = append(env.Content, scalar(field, u.Line), scalar(variables[field], u.Line))
-				}
+		variables := u.AddressVariables()
+		env := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: u.Line}
+		for _, field := range slices.Sorted(maps.Keys(variables)) {
+			if !given[variables[field]] {
+				env.Content = append(env.Content, scalar(field, u.Line), scalar(variables[field], u.Line))
 			}
-			if len(env.Content) == 0 {
-				continue
-			}
-		} else if given[u.Variable()] {
+		}
+		if len(env.Content) == 0 {
 			continue
 		}
 		databases = databases || key == "database"
@@ -371,7 +357,7 @@ func (c *Config) PreviewDatabases() []Instance {
 			seen := map[string]bool{}
 			for _, in := range c.EnvInstances(p, env) {
 				for _, u := range slices.Concat(env.Uses, in.Service.Common().Uses) {
-					if db := p.Services[u.Database]; db.ManagedPostgres() && !seen[u.Database] {
+					if db := p.Services[u.Database]; db.ManagedEngine() != "" && !seen[u.Database] {
 						seen[u.Database] = true
 						out = append(out, Instance{Ref: Of(p.Name, u.Database, name), Project: p, Env: env, Service: db})
 					}

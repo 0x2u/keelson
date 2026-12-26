@@ -194,7 +194,8 @@ func (c *containerActivator) buildDatabaseNetwork(in Instance) string {
 		return model.BuildNetworkHost
 	case len(extra) > 0:
 		return extra[0]
-	case c.e.databaseNetwork(in) != "":
+	}
+	if network, _ := c.e.managedDatabases(in); network != "" {
 		return mode
 	}
 	return ""

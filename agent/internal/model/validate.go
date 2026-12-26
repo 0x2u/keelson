@@ -266,17 +266,10 @@ func (v *val) uses(us []Use, sc *scope, self *Service, keys []any) {
 				v.fail(CodeReference, append(slices.Clone(at), "database"), "database %q is not a service of this project", u.Database)
 			case s.Kind != "database":
 				v.fail(CodeReference, append(slices.Clone(at), "database"), "%q is a %s service, not a database", u.Database, s.Kind)
-			case sc.previews && !s.ManagedPostgres():
-				v.fail(CodeReference, append(slices.Clone(at), "database"), "a preview has a database of its own, which only a `managed` PostgreSQL can give it: %q is not one", u.Database)
+			case sc.previews && s.ManagedEngine() == "":
+				v.fail(CodeReference, append(slices.Clone(at), "database"), "a preview has a database of its own, which only a `managed` one can give it: %q is not one", u.Database)
 			}
-			if u.Env.Single == "" {
-				v.fail(CodeRequired, append(slices.Clone(at), "env"), "a database use needs `env:` naming the variable that receives its URL, such as DATABASE_URL")
-			} else if !envNamePattern.MatchString(u.Env.Single) {
-				v.fail(CodeBadValue, append(slices.Clone(at), "env"), "%q is not a variable name", u.Env.Single)
-			}
-			if len(u.Env.Map) > 0 {
-				v.fail(CodeBadValue, append(slices.Clone(at), "env"), "a database use takes one variable name, not a map")
-			}
+			v.addressVariables(u, slices.Clone(at))
 		default:
 			v.connectionUse(u, at)
 		}
@@ -339,8 +332,10 @@ func envSources(c *Common, sc *scope, p *Project) map[string][]string {
 	collect := func(us []Use) {
 		for _, u := range us {
 			switch {
-			case u.Database != "" && u.Env.Single != "":
-				add(u.Env.Single, "database "+u.Database)
+			case u.Database != "":
+				for _, name := range u.AddressVariables() {
+					add(name, "database "+u.Database)
+				}
 			case u.Service != "":
 				for _, name := range u.AddressVariables() {
 					add(name, "service "+u.Service)

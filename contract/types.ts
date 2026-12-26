@@ -541,7 +541,7 @@ export interface DashboardBackupParams {
 /** DatabaseInfo is what a database service shows. It holds no password and no path to one. */
 export interface DatabaseInfo {
   engine: string;
-  /** Managed is true for a database on the platform's PostgreSQL. */
+  /** Managed is true for a database on a server of the platform. */
   managed: boolean;
   host?: string;
   port?: number;
@@ -561,19 +561,19 @@ export interface DatabaseInfo {
 
 /** DatabaseOverview is GET /v2/services/{ref}/explore: what a database server says of itself and of its tables, read in a read-only session. It holds names, sizes and counts, never a row. */
 export interface DatabaseOverview {
-  /** Engine is the database service's: "postgres" or "sqlite". */
+  /** Engine is the database service's: "postgres", "mysql" or "sqlite". */
   engine: string;
-  /** ServerVersion is the PostgreSQL server's version, or the version of SQLite that read the file. */
+  /** ServerVersion is the version of the server, or the version of SQLite that read the file. */
   server_version: string;
   /** Database is the name of the database on its server, or the file's name. */
   database: string;
   size_bytes: number;
-  /** Connections are the sessions open on the database now, the explorer's own left out; MaxConnections is the server's limit. PostgreSQL only. */
+  /** Connections are the sessions open on the database now, the explorer's own left out; MaxConnections is the server's limit. Absent for a file. */
   connections?: number;
   max_connections?: number;
-  /** StartedAt is when the PostgreSQL server started. */
+  /** StartedAt is when the server started. */
   started_at?: string;
-  /** LongQueries are the queries running for more than a minute that the role can see (its own, unless it may read every session's statistics). PostgreSQL only. */
+  /** LongQueries are the queries running for more than a minute that the role can see (its own, unless it may read every session's statistics). Absent for a file. */
   long_queries?: number;
   /** PageSize, PageCount and JournalMode describe a SQLite file. */
   page_size?: number;
@@ -1023,7 +1023,7 @@ export interface ExploreRows {
 
 /** ExploreRowsRequest is the body of POST /v2/services/{ref}/explore/rows: one page of the rows of a table, read in a read-only transaction with a statement timeout. Every request is in the agent's audit log, with the table and the filter. */
 export interface ExploreRowsRequest {
-  /** Schema is the PostgreSQL schema, "public" when empty; SQLite ignores it. */
+  /** Schema is the PostgreSQL schema, "public" when empty; the other engines ignore it. */
   schema?: string;
   table: string;
   /** Limit is the number of rows, 1 to 200; 50 when 0. */
@@ -1037,7 +1037,7 @@ export interface ExploreRowsRequest {
 
 /** ExploreTable is one table or view of a database. */
 export interface ExploreTable {
-  /** Schema is the PostgreSQL schema; "main" for SQLite. */
+  /** Schema is the PostgreSQL schema; "main" for the engines without any. */
   schema: string;
   name: string;
   kind: TableKind;
@@ -2399,7 +2399,7 @@ export interface RouteView {
 export type RowCount =
   /** RowsExact is a count of every row. */
   | 'exact'
-  /** RowsEstimated is PostgreSQL's estimate, from its statistics: no row was counted. */
+  /** RowsEstimated is the server's estimate, from its statistics: no row was counted. */
   | 'estimated'
   /** RowsAtLeast is a count that stopped at a bound: there are at least that many rows. */
   | 'at_least'

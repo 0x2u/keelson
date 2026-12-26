@@ -28,7 +28,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
 	"github.com/0x2u/keelson/agent/internal/pastlogs"
-	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/platformdb"
 	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/sitecheck"
@@ -41,8 +41,8 @@ import (
 const (
 	// configPollEvery is how often the configuration files are checked for edits made by hand.
 	configPollEvery = 5 * time.Second
-	// postgresReconcileEvery is how often the managed PostgreSQL is checked and, when it is down, brought back.
-	postgresReconcileEvery = 30 * time.Second
+	// databaseReconcileEvery is how often a managed database server is checked and, when it is down, brought back.
+	databaseReconcileEvery = 30 * time.Second
 	// reconcileEvery is how often the engine puts the proxy back in line with the containers (Docker may give a restarted
 	// container another random host port) and keeps stopped services stopped.
 	reconcileEvery = 10 * time.Second
@@ -65,7 +65,8 @@ type stack struct {
 	engine   *deploy.Engine
 	sched    *jobs.Scheduler
 	dbs      *databases.Service
-	pg       *postgres.Manager
+	pg       *platformdb.Manager
+	mysql    *platformdb.Manager
 	notifier *notify.Service
 	traffic  *traffic.Recorder
 	pastLogs *pastlogs.Store
@@ -172,17 +173,19 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 		c.log.Warn("notifications are off until their connections are complete", "err", err)
 	}
 
-	// The managed PostgreSQL asks the database service whether a backup or restore runs; the database service reaches
+	// A managed database server asks the database service whether a backup or restore runs; the database service reaches
 	// the managed databases through the manager: each is given to the other once both exist.
-	s.pg = postgres.New(postgres.Options{Engine: s.admin, Connections: s.conns, Busy: func(ref model.Ref) bool { return s.dbs.Busy(ref) },
+	busy := func(ref model.Ref) bool { return s.dbs.Busy(ref) }
+	s.pg = platformdb.New(platformdb.Options{Engine: s.admin, Connections: s.conns, Busy: busy,
 		Deploying: func(ctx context.Context) bool {
 			running, err := s.st.Running(ctx)
 			return err != nil || len(running) > 0
 		},
 		Moved: func(version int) { s.postgresMoved(ctx, version) }, DataDir: c.dataDir, Log: c.log})
-	s.dbs = databases.New(databases.Options{Store: s.st, Engine: s.admin, Connections: s.conns, Managed: s.pg,
+	s.mysql = platformdb.New(platformdb.Options{Kind: platformdb.MySQL, Engine: s.admin, Connections: s.conns, Busy: busy, DataDir: c.dataDir, Log: c.log})
+	s.dbs = databases.New(databases.Options{Store: s.st, Engine: s.admin, Connections: s.conns, Managed: s.pg, MySQL: s.mysql,
 		Files: s.mgr, Secrets: s.sec, Version: c.version, Emit: s.notifier, DataDir: c.dataDir, Log: c.log})
-	seam := databaseSeam{pg: s.pg, dbs: s.dbs}
+	seam := databaseSeam{pg: s.pg, mysql: s.mysql, dbs: s.dbs}
 
 	runner := steps.New(steps.Deps{Engine: s.admin, Builder: s.builder, Registries: regs, Backups: s.dbs, Log: c.log})
 	workspaces := steps.NewWorkspaces(c.dataDir)
@@ -213,7 +216,9 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.dbs.SetServices(s.engine)
 	s.dbs.Reload(cfg.Instances(), cfg.Server)
 	// The deployments that resume need the addresses of their databases.
-	s.pg.Reload(append(cfg.Instances(), cfg.PreviewDatabases()...), cfg.Server)
+	managed := append(cfg.Instances(), cfg.PreviewDatabases()...)
+	s.pg.Reload(managed, cfg.Server)
+	s.mysql.Reload(managed, cfg.Server)
 	if err := s.dbs.RecoverRestores(); err != nil {
 		return s, fmt.Errorf("recover interrupted restores: %w", err)
 	}
@@ -244,7 +249,8 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.background(func() { s.dbs.RunServerBackups(ctx, time.Minute) })
 	// Nothing runs until a project declares a managed database; then the instance is brought up at once and kept up,
 	// whatever happened to its container (or to Docker) meanwhile.
-	s.background(func() { s.pg.Run(ctx, postgresReconcileEvery) })
+	s.background(func() { s.pg.Run(ctx, databaseReconcileEvery) })
+	s.background(func() { s.mysql.Run(ctx, databaseReconcileEvery) })
 
 	// A short record of what the containers and the host use, for the dashboard's charts; the disk is the one under the
 	// agent's data.
@@ -418,13 +424,13 @@ func (s *stack) apiDeps() api.Deps {
 	return api.Deps{
 		Version: s.cfg.version, Logger: s.log, DataDir: s.cfg.dataDir, DeploySecret: s.cfg.secret,
 		Store: s.st, Config: s.mgr, Secrets: s.sec,
-		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, Counters: s.recorder, HostCheck: s.hostCheck, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates, Sites: sitecheck.New(),
+		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, MySQL: s.mysql, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, Counters: s.recorder, HostCheck: s.hostCheck, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates, Sites: sitecheck.New(),
 		OnConnectionsChanged: s.reloadConnections,
 		ProbeConnection:      probeConnection(s.conns, s.log),
 		Clone:                s.dbs.Clone,
 		RemoveVolume:         s.admin.RemoveVolume,
 		RemoveNetwork: func(ctx context.Context, project string) error {
-			return s.admin.RemoveNetwork(ctx, model.ProjectNetwork(project), postgres.Container)
+			return s.admin.RemoveNetwork(ctx, model.ProjectNetwork(project), platformdb.PostgreSQL.Container, platformdb.MySQL.Container)
 		},
 	}
 }
@@ -444,12 +450,14 @@ type shutdownStep struct {
 // drainSteps are what is waited for after the API stopped taking requests, in the order they are waited for: the
 // deployments first (they are the longest and the reason for the long stop timeout of the unit); then the managed
 // PostgreSQL, whose operation is cut short by the shutdown and repeated by its client (every step is idempotent); then
-// the databases, which cancel the backups the scheduler runs and the restores, removing their containers; last the jobs.
+// the databases, which cancel the backups the scheduler runs and the restores, removing their containers; then the managed
+// MySQL, which drops what those made on it; last the jobs.
 func (s *stack) drainSteps() []shutdownStep {
 	return []shutdownStep{
 		{"deployments", 60 * time.Second, s.engine.Wait, "deployments still running at exit; they are reconciled at the next start"},
 		{"postgres", 30 * time.Second, s.pg.Shutdown, "an operation on the managed PostgreSQL is still running at exit; repeat it after the next start"},
 		{"databases", 30 * time.Second, s.dbs.Shutdown, "a backup or restore is still running at exit; it is marked failed at the next start"},
+		{"mysql", 30 * time.Second, s.mysql.Shutdown, "an operation on the managed MySQL is still running at exit; repeat it after the next start"},
 		{"jobs", 30 * time.Second, s.sched.Shutdown, "jobs still running at exit; they are marked failed at the next start"},
 	}
 }
@@ -534,7 +542,9 @@ func (c *stackCommit) Commit() {
 	c.s.engine.Reload(c.next)
 	c.s.sched.Reload(instances)
 	c.s.dbs.Reload(instances, c.next.Server)
-	c.s.pg.Reload(append(instances, c.next.PreviewDatabases()...), c.next.Server)
+	managed := append(instances, c.next.PreviewDatabases()...)
+	c.s.pg.Reload(managed, c.next.Server)
+	c.s.mysql.Reload(managed, c.next.Server)
 	c.notifications()
 }
 

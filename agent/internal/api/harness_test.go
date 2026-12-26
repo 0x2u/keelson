@@ -33,7 +33,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
 	"github.com/0x2u/keelson/agent/internal/pastlogs"
-	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/platformdb"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
@@ -487,8 +487,8 @@ func (fakeImageUpdates) State() imagewatch.State {
 
 type fakePostgres struct{}
 
-func (fakePostgres) Status(context.Context) (postgres.Status, error) {
-	return postgres.Status{Exists: true, State: "running", Running: true, Container: postgres.Container, Databases: []postgres.StatusDatabase{{Ref: dbRef, Name: "shop-db"}}}, nil
+func (fakePostgres) Status(context.Context) (platformdb.Status, error) {
+	return platformdb.Status{Exists: true, State: "running", Running: true, Container: platformdb.Container, Databases: []platformdb.StatusDatabase{{Ref: dbRef, Name: "shop-db"}}}, nil
 }
 func (fakePostgres) RotatePassword(context.Context, model.Ref) error { return nil }
 func (fakePostgres) StartUpgrade(context.Context, int, bool) error   { return nil }

@@ -21,7 +21,7 @@ services:
     kind: container
     image: ghcr.io/x/web
     env: {OTHER: "postgresql://u:p@elsewhere:5432/shop-db"}
-    uses: [{database: db, env: DATABASE_URL}]
+    uses: [{database: db, env: DATABASE_URL}, {database: db, env: {host: DB_HOST, user: DB_USER, password: DB_PASSWORD, database: DB_NAME}}]
     secrets: [DIRECT_URL]
     before_activate:
       - {name: backup, backup: db}
@@ -64,6 +64,9 @@ func TestAMigrationIsTriedOnACopyFirst(t *testing.T) {
 	}
 	if got := tried.Step.Run.Env["SHADOW"]; got != "postgresql://keelson-postgres:5432/copy" {
 		t.Errorf("a variable of the step does too: %s", got)
+	}
+	if tried.Env["DB_NAME"] != "copy" || real.Env["DB_NAME"] != "shop-db" || tried.Env["DB_HOST"] != "keelson-postgres" || tried.Env["DB_USER"] != "u" || tried.Env["DB_PASSWORD"] != "p" {
+		t.Errorf("the parts of the address: %v, then %v", tried.Env, real.Env)
 	}
 	if got := tried.Env["OTHER"]; got != "postgresql://u:p@elsewhere:5432/shop-db" {
 		t.Errorf("the address of another server was changed: %s", got)

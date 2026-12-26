@@ -21,7 +21,7 @@ import (
 
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
-	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/platformdb"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/sqlitesnap"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -1602,12 +1602,12 @@ func databaseInstance(ref model.Ref, spec *model.Database) model.Instance {
 var ghostRef = model.Of("shop", "ghost", "production")
 
 // fakeManaged plays the postgres package: it knows how to reach the managed databases it was given.
-type fakeManaged map[model.Ref]postgres.Access
+type fakeManaged map[model.Ref]platformdb.Access
 
-func (f fakeManaged) Access(ref model.Ref) (postgres.Access, error) {
+func (f fakeManaged) Access(ref model.Ref) (platformdb.Access, error) {
 	a, ok := f[ref]
 	if !ok {
-		return postgres.Access{}, errors.New("no such managed database")
+		return platformdb.Access{}, errors.New("no such managed database")
 	}
 	return a, nil
 }
@@ -1655,9 +1655,9 @@ func TestAnEngineWithoutBackupSupportIsListedButNeverDumpedRestoredOrProbed(t *t
 	h := newHarness(t, "", "")
 	lite := model.Of("shop", "lite", "production")
 	// The validator refuses a reserved engine; the service still never runs anything for one.
-	h.svc.Reload([]model.Instance{databaseInstance(lite, &model.Database{Engine: "mysql", Host: "db", Backups: &model.Backups{Schedule: "@daily"}})}, nil)
+	h.svc.Reload([]model.Instance{databaseInstance(lite, &model.Database{Engine: "mongodb", Host: "db", Backups: &model.Backups{Schedule: "@daily"}})}, nil)
 	views, err := h.svc.Databases(t.Context())
-	if err != nil || len(views) != 1 || views[0].Engine != "mysql" || views[0].Backup == nil {
+	if err != nil || len(views) != 1 || views[0].Engine != "mongodb" || views[0].Backup == nil {
 		t.Fatalf("%+v %v", views, err)
 	}
 	if err := h.svc.Backup(t.Context(), lite, func(string) {}); !errors.Is(err, ErrEngineNotImplemented) {

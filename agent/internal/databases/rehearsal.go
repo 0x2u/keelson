@@ -22,7 +22,7 @@ const (
 // dropWait is the wait between those tries; tests shorten it.
 var dropWait = time.Second
 
-// Rehearse copies a PostgreSQL database as it is now beside it, for a migration to be tried on. The copy belongs to the
+// Rehearse copies a database as it is now beside it, for a migration to be tried on. The copy belongs to the
 // same role, so its URL is that of the database with another name. An empty name means there is no room for a copy on the
 // disk, which out has said: that is no reason to refuse a deployment, a database only grows. drop removes the copy and must
 // be called. One rehearsal of a database runs at a time, the others wait for it until ctx ends.
@@ -31,8 +31,8 @@ func (s *Service) Rehearse(ctx context.Context, ref model.Ref, out func(string))
 	if err != nil {
 		return "", nil, err
 	}
-	if db.Engine != enginePostgres {
-		return "", nil, &RequestError{fmt.Sprintf("%s is a %s database: only PostgreSQL is copied for a rehearsal", ref, db.Engine)}
+	if fileEngine(db.Engine) {
+		return "", nil, &RequestError{fmt.Sprintf("%s is a %s database: only one on a server is copied for a rehearsal", ref, db.Engine)}
 	}
 	if db, err = s.connect(db); err != nil {
 		return "", nil, err
@@ -76,7 +76,7 @@ func (s *Service) Rehearse(ctx context.Context, ref model.Ref, out func(string))
 		return "", nil, err
 	}
 	out(fmt.Sprintf("copying %s (%s) to try the migration on", ref, size(info.sizeBytes)))
-	_, err = s.dumpPostgres(ctx, db, image, dir, func(string) {})
+	_, err = s.dump(ctx, db, image, dir, func(string) {})
 	unread()
 	empty := errors.Is(err, errNoObject) // the first deployment of a project: its copy is empty too
 	if err != nil && !empty {
@@ -102,7 +102,7 @@ func (s *Service) Rehearse(ctx context.Context, ref model.Ref, out func(string))
 		return "", nil, err
 	}
 	if err = s.createDatabase(ctx, db, d, scratch); err == nil && !empty {
-		_, err = s.pgRestore(ctx, db, d, scratch, false)
+		_, err = s.load(ctx, db, d, scratch, false)
 	}
 	if err != nil {
 		return "", nil, errors.Join(fmt.Errorf("copy %s: %w", ref, err), dropCopy())

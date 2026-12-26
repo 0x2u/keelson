@@ -61,7 +61,7 @@ func (e *Engine) ensurePreviewDatabases(ctx context.Context, r *Run) error {
 	}
 	seen := map[string]bool{}
 	for _, u := range uses(r.Instance) {
-		if seen[u.Database] || !r.Project.Services[u.Database].ManagedPostgres() {
+		if seen[u.Database] || r.Project.Services[u.Database].ManagedEngine() == "" {
 			continue
 		}
 		seen[u.Database] = true

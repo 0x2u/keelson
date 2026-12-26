@@ -48,7 +48,7 @@ func (e *Engine) rehearse(ctx context.Context, r *Run, list []model.Step) error 
 				r.Log.Warn("%v", err)
 			}
 		}()
-		copies = append(copies, copied{live: live, name: name})
+		copies = append(copies, copied{live: live, name: name, variables: nameVariables(r.Instance, u.Database)})
 	}
 	if len(copies) == 0 {
 		r.Log.Warn("`rehearse` has nothing to copy: the service uses no managed database")
@@ -68,8 +68,22 @@ func (e *Engine) rehearse(ctx context.Context, r *Run, list []model.Step) error 
 	return nil
 }
 
-// copied is a database that has a copy: its URL, and the name of the copy, on the same server.
-type copied struct{ live, name string }
+// copied is a database that has a copy: its URL, the name of the copy, on the same server, and the variables that hold
+// the name alone.
+type copied struct {
+	live, name string
+	variables  []string
+}
+
+// nameVariables are the variables that receive the name of a database.
+func nameVariables(in Instance, database string) (out []string) {
+	for _, u := range uses(in) {
+		if name := u.AddressVariables()["database"]; u.Database == database && name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
 
 // onCopies points every variable that holds the address of a copied database to its copy, whatever gave the variable: a
 // step that finds the live address in one of its secrets must not reach it either.
@@ -86,6 +100,11 @@ func onCopies(env map[string]string, copies []copied) {
 			if u, err := url.Parse(value); err == nil && u.Host == live.Host && u.Path == live.Path {
 				u.Path, u.RawPath = "/"+c.name, ""
 				env[name] = u.String()
+			}
+		}
+		for _, name := range c.variables {
+			if _, ok := env[name]; ok {
+				env[name] = c.name
 			}
 		}
 	}

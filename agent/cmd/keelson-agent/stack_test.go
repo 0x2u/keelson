@@ -287,7 +287,7 @@ func TestDrainWaitsForTheDeploymentsThenPostgresThenTheDatabasesThenTheJobs(t *t
 			t.Errorf("%s: a drain step has a timeout and says what is lost when it runs out", step.name)
 		}
 	}
-	if want := []string{"deployments", "postgres", "databases", "jobs"}; !slices.Equal(names, want) {
+	if want := []string{"deployments", "postgres", "databases", "mysql", "jobs"}; !slices.Equal(names, want) {
 		t.Errorf("order: %v, want %v", names, want)
 	}
 

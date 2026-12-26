@@ -33,7 +33,7 @@ const (
 	psqlBindMajor = 16
 )
 
-// QueryError is what PostgreSQL answered to a statement of the explorer: a timeout, a permission it lacks, a value it
+// QueryError is what a server answered to a statement of the explorer: a timeout, a permission it lacks, a value it
 // could not compare. Its text is the server's ERROR line, which a person can act on and which holds no secret.
 type QueryError struct{ Msg string }
 
@@ -88,6 +88,17 @@ func (s *Service) Explore(ctx context.Context, ref model.Ref) (apitypes.Database
 		}
 		return out, nil
 	}
+	if db.Engine == engineMySQL {
+		lines, err := s.mysqlScript(ctx, db, mysqlOverview)
+		if err != nil {
+			return apitypes.DatabaseOverview{}, err
+		}
+		out, err := parseMySQLOverview(lines, s.now())
+		if err != nil {
+			return out, classify(ErrServer, err)
+		}
+		return out, nil
+	}
 	lines, err := s.psqlScript(ctx, db, overviewScript, nil)
 	if err != nil {
 		return apitypes.DatabaseOverview{}, err
@@ -112,6 +123,9 @@ func (s *Service) ExploreRows(ctx context.Context, ref model.Ref, q apitypes.Exp
 	if db.Engine == engineSQLite {
 		return s.sqliteRows(ctx, db, q)
 	}
+	if db.Engine == engineMySQL {
+		return s.mysqlRows(ctx, db, q)
+	}
 	if q.Schema == "" {
 		q.Schema = "public"
 	}
@@ -131,11 +145,17 @@ func (s *Service) ExploreRows(ctx context.Context, ref model.Ref, q apitypes.Exp
 	if lines, err = s.psqlScript(ctx, db, script, vars); err != nil {
 		return page, err
 	}
+	return withRows(page, lines, q.Limit)
+}
+
+// withRows adds to a page the rows a server printed for it: one more than the limit when there is a next page.
+func withRows(page apitypes.ExploreRows, lines []string, limit int) (apitypes.ExploreRows, error) {
+	var err error
 	if page.Rows, err = parseRows(lines, len(page.Columns)); err != nil {
 		return page, classify(ErrServer, err)
 	}
-	if len(page.Rows) > q.Limit {
-		page.Rows, page.More = page.Rows[:q.Limit], true
+	if len(page.Rows) > limit {
+		page.Rows, page.More = page.Rows[:limit], true
 	}
 	return page, nil
 }

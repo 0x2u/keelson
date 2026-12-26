@@ -1,4 +1,4 @@
-package postgres
+package platformdb
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 // the caller's; none carries a password. The superuser's password is PGPASSWORD for the seconds the container lives, as
 // in the database code, and the output is scrubbed of it before it can reach an error.
 func (m *Manager) psql(ctx context.Context, image, superPassword string, args ...string) ([]string, error) {
-	return m.psqlOn(ctx, Container, "postgres", image, superPassword, psqlTimeout, args...)
+	return m.psqlOn(ctx, Container, "postgres", image, superPassword, sqlTimeout, args...)
 }
 
 // query asks a server one question, in the database a connection string names, and returns the lines of the answer.
@@ -50,8 +50,8 @@ func (m *Manager) psqlOn(ctx context.Context, host, database, image, superPasswo
 func (m *Manager) run(ctx context.Context, spec docker.ContainerSpec, timeout time.Duration, secrets ...string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	spec.Name = "keelson-pgadmin-" + store.NewID()
-	spec.Labels = map[string]string{jobLabel: "true", adminLabel: "true"}
+	spec.Name = "keelson-dbadmin-" + store.NewID()
+	spec.Labels = map[string]string{jobLabel: "true", m.kind.adminLabel(): "true"}
 	spec.RestartPolicy, spec.StopTimeout = "no", 10
 	var (
 		mu    sync.Mutex
@@ -75,13 +75,13 @@ func (m *Manager) run(ctx context.Context, spec docker.ContainerSpec, timeout ti
 	return lines, nil
 }
 
-// failureLine is what PostgreSQL said was wrong: its first ERROR line (the later lines of a failure echo the
+// failureLine is what the server said was wrong: its first ERROR line (the later lines of a failure echo the
 // statement), else the last line printed.
 func failureLine(lines []string) string {
 	last := ""
 	for _, l := range lines {
 		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "ERROR:") || strings.Contains(t, ": ERROR:  ") || strings.Contains(t, ": error: ") {
+		if isFailure(t) {
 			return t
 		}
 		if t != "" {
@@ -89,7 +89,7 @@ func failureLine(lines []string) string {
 		}
 	}
 	if last == "" {
-		return "psql exited with an error and printed nothing"
+		return "the client exited with an error and printed nothing"
 	}
 	return last
 }
@@ -181,6 +181,11 @@ func (m *Manager) serverInfo(ctx context.Context, image, superPassword string) (
 	if err != nil {
 		return "", 0, err
 	}
+	return readInfo(lines)
+}
+
+// readInfo reads the answer of a server about itself: its version, a bar and the size of its databases.
+func readInfo(lines []string) (version string, size int64, err error) {
 	for i := len(lines) - 1; i >= 0; i-- {
 		v, s, ok := strings.Cut(strings.TrimSpace(lines[i]), "|")
 		if !ok {

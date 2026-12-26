@@ -1,4 +1,4 @@
-package postgres
+package platformdb
 
 import (
 	"context"
@@ -178,7 +178,7 @@ func (f *fakeEngine) PutFile(context.Context, string, string, string, []byte, in
 func (f *fakeEngine) Inspect(context.Context, string) (*docker.Detail, error) {
 	d := &docker.Detail{
 		Image:  "postgres:16-alpine",
-		Labels: map[string]string{instanceLabel: "true", specLabel: specHash((*model.Server)(nil).PostgresSettings())},
+		Labels: map[string]string{PostgreSQL.label(): "true", PostgreSQL.specLabel(): PostgreSQL.specHash((*model.Server)(nil).PostgresSettings())},
 		State:  docker.State{Status: "running", Running: true, Health: "healthy"},
 
 		Networks: slices.Clone(f.networks),

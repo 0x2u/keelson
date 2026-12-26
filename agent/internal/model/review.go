@@ -125,7 +125,7 @@ func (c *Config) Review(p *Project) []ReviewItem {
 	return out
 }
 
-// unrehearsed is the first command a service runs on its managed PostgreSQL before it is activated without having said
+// unrehearsed is the first command a service runs on its managed database before it is activated without having said
 // whether it is rehearsed, "" when there is none.
 func unrehearsed(env *Env, in Instance, ct *Container) string {
 	managed := slices.ContainsFunc(slices.Concat(env.Uses, in.Service.Common().Uses), func(u Use) bool {

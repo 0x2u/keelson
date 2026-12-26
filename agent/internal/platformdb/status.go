@@ -1,4 +1,4 @@
-package postgres
+package platformdb
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/model"
 )
 
-// Status is what GET /server/postgres says about the instance. It holds no secret.
+// Status is what the API says about the instance. It holds no secret.
 type Status struct {
 	// Exists is false until the first managed database is created (or the container is lost).
 	Exists bool `json:"exists"`
@@ -20,7 +20,7 @@ type Status struct {
 	Health    string `json:"health"`
 	Container string `json:"container"`
 	Image     string `json:"image"`
-	// Major is the PostgreSQL major version of the image.
+	// Major is the major version of the image.
 	Major int `json:"major"`
 	// ServerVersion and SizeBytes are what the server itself says (the size is that of all its databases); empty
 	// and zero while the instance does not answer. They are kept for a minute.
@@ -34,7 +34,7 @@ type Status struct {
 	// when the container is not published.
 	Port        int   `json:"port"`
 	MemoryBytes int64 `json:"memory_bytes"`
-	// SettingsCurrent is false when platform.postgres asks for another port or memory than the container was created with,
+	// SettingsCurrent is false when the server file asks for another port or memory than the container was created with,
 	// which only apply to a new container, or for a later version, which takes an upgrade.
 	SettingsCurrent bool `json:"settings_current"`
 	// Newer are the versions the instance can be upgraded to, the latest first.
@@ -61,8 +61,8 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 	rec := m.recorded()
 	set.Version = m.Major()
 	st := Status{
-		State: "missing", Container: Container, Volume: rec.Volume, Network: Network, Host: Container, SettingsCurrent: true,
-		Databases: []StatusDatabase{}, Image: imageOf(set), Major: set.Version, MemoryBytes: set.Memory.Bytes(),
+		State: "missing", Container: m.kind.Container, Volume: rec.Volume, Network: Network, Host: m.kind.Container, SettingsCurrent: true,
+		Databases: []StatusDatabase{}, Image: m.kind.imageOf(set), Major: set.Version, MemoryBytes: set.Memory.Bytes(),
 		Newer: []int{}, Upgrade: rec.Upgrade, Previous: rec.Previous,
 	}
 	for _, ref := range st0.managed {
@@ -76,13 +76,15 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 	if d == nil {
 		return st, nil
 	}
-	in := instanceOf(d)
+	in := m.instanceOf(d)
 	st.Exists, st.State, st.Running, st.Health = true, d.State.Status, d.State.Running, d.State.Health
 	st.Image, st.Port, st.MemoryBytes = d.Image, in.hostPort, d.MemoryLimit
 	st.Major = majorOf(d.Image)
 	set.Version = st.Major
-	st.SettingsCurrent = d.Labels[specLabel] == specHash(set) && !m.wantsNewer(st.Major)
-	st.Newer = newer(st.Major)
+	st.SettingsCurrent = d.Labels[m.kind.specLabel()] == m.kind.specHash(set) && !m.wantsNewer(st.Major)
+	if m.kind.upgrades {
+		st.Newer = newer(st.Major)
+	}
 	if d.State.Running && d.State.Health == "healthy" {
 		st.ServerVersion, st.SizeBytes = m.live(ctx, d.Image)
 	}
@@ -108,11 +110,11 @@ func (m *Manager) live(ctx context.Context, image string) (string, int64) {
 	if err != nil {
 		return "", 0
 	}
-	runCtx, cancel := context.WithTimeout(ctx, psqlTimeout)
+	runCtx, cancel := context.WithTimeout(ctx, sqlTimeout)
 	defer cancel()
-	version, size, err := m.serverInfo(runCtx, image, pw)
+	version, size, err := m.kind.serverInfo(m, runCtx, image, pw)
 	if err != nil {
-		m.log.Warn("the managed PostgreSQL did not answer the status query", "err", m.scrub(err.Error(), pw))
+		m.log.Warn("the "+m.title()+" did not answer the status query", "err", m.scrub(err.Error(), pw))
 		return "", 0
 	}
 	m.mu.Lock()

@@ -214,7 +214,18 @@ func (v *val) platform(p *Platform) {
 			v.fail(CodeBadValue, k("platform", "postgres", "port"), "port must be between 1 and 65535")
 		}
 	}
+	if my := p.MySQL; my != nil {
+		if my.Port != nil && (*my.Port < 1 || *my.Port > 65535) {
+			v.fail(CodeBadValue, k("platform", "mysql", "port"), "port must be between 1 and 65535")
+		}
+		if my.Memory != nil && my.Memory.Bytes() < minMySQLMemory {
+			v.fail(CodeBadValue, k("platform", "mysql", "memory"), "MySQL needs at least 384M of memory")
+		}
+	}
 }
+
+// minMySQLMemory is what MySQL starts and serves with.
+const minMySQLMemory = 384 << 20
 
 // connection checks the non-secret half of a connection against its type.
 func (v *val) connection(ref string, c *ConnectionDef) {

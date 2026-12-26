@@ -288,7 +288,7 @@ func TestAPreviewKeepsItsManagedDatabaseAndMigrations(t *testing.T) {
 	uses := func(env *Env) string {
 		var out []string
 		for _, u := range env.Services["web"].Common().Uses {
-			out = append(out, u.Database+u.Connection+"="+u.Variable())
+			out = append(out, u.Database+u.Connection+"="+u.AddressVariables()["url"])
 		}
 		return strings.Join(out, " ")
 	}

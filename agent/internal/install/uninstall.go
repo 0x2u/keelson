@@ -177,7 +177,7 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 	}
 
 	if fileExists(p.DataDir()) {
-		for _, line := range postgresState(o.Root, p) {
+		for _, line := range databaseState(o.Root, p) {
 			did(line)
 		}
 	}

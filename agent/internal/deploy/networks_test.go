@@ -43,7 +43,7 @@ func (f *fakeDatabases) Rehearse(_ context.Context, ref model.Ref, out func(stri
 	f.copies = append(f.copies, ref.Service)
 	return "copy", func() error { f.dropped++; return nil }, nil
 }
-func (f *fakeDatabases) Attach(_ context.Context, network string) error {
+func (f *fakeDatabases) Attach(_ context.Context, network string, _ []model.Ref) error {
 	f.attached = append(f.attached, network)
 	return f.err
 }

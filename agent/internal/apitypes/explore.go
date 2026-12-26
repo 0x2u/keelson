@@ -5,21 +5,21 @@ import "time"
 // DatabaseOverview is GET /v2/services/{ref}/explore: what a database server says of itself and of its tables, read in
 // a read-only session. It holds names, sizes and counts, never a row.
 type DatabaseOverview struct {
-	// Engine is the database service's: "postgres" or "sqlite".
+	// Engine is the database service's: "postgres", "mysql" or "sqlite".
 	Engine string `json:"engine"`
-	// ServerVersion is the PostgreSQL server's version, or the version of SQLite that read the file.
+	// ServerVersion is the version of the server, or the version of SQLite that read the file.
 	ServerVersion string `json:"server_version"`
 	// Database is the name of the database on its server, or the file's name.
 	Database  string `json:"database"`
 	SizeBytes int64  `json:"size_bytes"`
 	// Connections are the sessions open on the database now, the explorer's own left out; MaxConnections is the server's
-	// limit. PostgreSQL only.
+	// limit. Absent for a file.
 	Connections    *int `json:"connections,omitempty"`
 	MaxConnections *int `json:"max_connections,omitempty"`
-	// StartedAt is when the PostgreSQL server started.
+	// StartedAt is when the server started.
 	StartedAt *time.Time `json:"started_at,omitempty"`
 	// LongQueries are the queries running for more than a minute that the role can see (its own, unless it may read every
-	// session's statistics). PostgreSQL only.
+	// session's statistics). Absent for a file.
 	LongQueries *int `json:"long_queries,omitempty"`
 	// PageSize, PageCount and JournalMode describe a SQLite file.
 	PageSize    int64  `json:"page_size,omitempty"`
@@ -52,7 +52,7 @@ type RowCount string
 const (
 	// RowsExact is a count of every row.
 	RowsExact RowCount = "exact"
-	// RowsEstimated is PostgreSQL's estimate, from its statistics: no row was counted.
+	// RowsEstimated is the server's estimate, from its statistics: no row was counted.
 	RowsEstimated RowCount = "estimated"
 	// RowsAtLeast is a count that stopped at a bound: there are at least that many rows.
 	RowsAtLeast RowCount = "at_least"
@@ -62,7 +62,7 @@ const (
 
 // ExploreTable is one table or view of a database.
 type ExploreTable struct {
-	// Schema is the PostgreSQL schema; "main" for SQLite.
+	// Schema is the PostgreSQL schema; "main" for the engines without any.
 	Schema string    `json:"schema"`
 	Name   string    `json:"name"`
 	Kind   TableKind `json:"kind"`
@@ -99,7 +99,7 @@ type ExploreFilter struct {
 // read-only transaction with a statement timeout. Every request is in the agent's audit log, with the table and the
 // filter.
 type ExploreRowsRequest struct {
-	// Schema is the PostgreSQL schema, "public" when empty; SQLite ignores it.
+	// Schema is the PostgreSQL schema, "public" when empty; the other engines ignore it.
 	Schema string `json:"schema,omitempty"`
 	Table  string `json:"table"`
 	// Limit is the number of rows, 1 to 200; 50 when 0.

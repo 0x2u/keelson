@@ -171,7 +171,7 @@ func defaultTarget(database string, now time.Time) string {
 }
 
 // identWithSuffix is database made a plain identifier (a name that starts with a digit gets a prefix), cut so that with the
-// suffix it fits a PostgreSQL database name.
+// suffix it fits a database name.
 func identWithSuffix(database, suffix string) string {
 	base := strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' {
@@ -215,14 +215,14 @@ func (o *output) String() string {
 	return strings.Join(o.lines, "\n")
 }
 
-// stagedDump is a backup fetched, decrypted and checked, waiting in a private staging directory for pg_restore.
+// stagedDump is a backup fetched, decrypted and checked, waiting in a private staging directory to be loaded.
 type stagedDump struct {
 	dir, image string
 	entries    int
 }
 
 // stageDump brings a backup to the point where it can be restored: the client image is there, the object is fetched from
-// the first destination that has it, decrypted with the identity and read to its end with pg_restore. Nothing on the
+// the first destination that has it, decrypted with the identity and read to its end. Nothing on the
 // server is touched. The caller removes the staging directory with the returned function once it is done with the dump;
 // on an error it is removed here and the function is nil.
 func (s *Service) stageDump(ctx context.Context, db resolved, key string, identity age.Identity, out func(string)) (d stagedDump, cleanup func(), err error) {
@@ -281,6 +281,9 @@ func fetch(ctx context.Context, dests []namedDest, key string, identity age.Iden
 
 // createDatabase creates an empty database on the server.
 func (s *Service) createDatabase(ctx context.Context, db resolved, d stagedDump, name string) error {
+	if db.Engine == engineMySQL {
+		return s.mysql.CreateDatabase(ctx, db.Ref, name)
+	}
 	create := append([]string{"psql"}, conn(db, "postgres")...)
 	create = append(create, "-X", "-v", "ON_ERROR_STOP=1", "-c", `CREATE DATABASE "`+name+`"`)
 	_, err := s.pg(ctx, db, d.image, nil, create)
@@ -289,14 +292,20 @@ func (s *Service) createDatabase(ctx context.Context, db resolved, d stagedDump,
 
 // dropDatabase removes a database if it exists.
 func (s *Service) dropDatabase(ctx context.Context, db resolved, image, name string) error {
+	if db.Engine == engineMySQL {
+		return s.mysql.DropDatabase(ctx, db.Ref, name)
+	}
 	drop := append([]string{"psql"}, conn(db, "postgres")...)
 	drop = append(drop, "-X", "-v", "ON_ERROR_STOP=1", "-c", `DROP DATABASE IF EXISTS "`+name+`"`)
 	_, err := s.pg(ctx, db, image, nil, drop)
 	return err
 }
 
-// pgRestore loads the staged dump into target. Into the live database it replaces what is there, in one transaction.
-func (s *Service) pgRestore(ctx context.Context, db resolved, d stagedDump, target string, live bool) ([]string, error) {
+// load loads the staged dump into target. Into the live database it replaces what is there.
+func (s *Service) load(ctx context.Context, db resolved, d stagedDump, target string, live bool) ([]string, error) {
+	if db.Engine == engineMySQL {
+		return s.loadMySQL(ctx, db, d, target, live)
+	}
 	restore := append([]string{"pg_restore"}, conn(db, target)...)
 	restore = append(restore, "--exit-on-error", "--no-owner", "--no-privileges")
 	if live {
@@ -304,7 +313,11 @@ func (s *Service) pgRestore(ctx context.Context, db resolved, d stagedDump, targ
 		restore = append(restore, "--clean", "--if-exists", "--single-transaction")
 	}
 	restore = append(restore, "/in/dump")
-	return s.pg(ctx, db, d.image, []string{d.dir + ":/in:ro"}, restore)
+	lines, err := s.pg(ctx, db, d.image, []string{d.dir + ":/in:ro"}, restore)
+	if err != nil {
+		err = fmt.Errorf("pg_restore: %w", err)
+	}
+	return lines, err
 }
 
 func (s *Service) restore(ctx context.Context, db resolved, job restoreJob, out func(string)) error {
@@ -336,15 +349,15 @@ func (s *Service) restore(ctx context.Context, db resolved, job restoreJob, out 
 		out("created database " + job.target)
 	}
 
-	lines, err := s.pgRestore(ctx, db, d, job.target, job.live)
+	lines, err := s.load(ctx, db, d, job.target, job.live)
 	for _, l := range lines {
 		out(l)
 	}
 	if err != nil {
 		if created {
-			return fmt.Errorf("pg_restore: %w (database %s was created and is left as it is)", err, job.target)
+			return fmt.Errorf("%w (database %s was created and is left as it is)", err, job.target)
 		}
-		return fmt.Errorf("pg_restore: %w", err)
+		return err
 	}
 	out(fmt.Sprintf("restored %s into %s", job.key, job.target))
 	out(s.rowCounts(ctx, db, d.image, job.target))
@@ -354,6 +367,17 @@ func (s *Service) restore(ctx context.Context, db resolved, job restoreJob, out 
 // rowCounts is the last line of a restore: the rows of each table of the public schema, to compare with the source.
 // It never fails the restore, which has already succeeded.
 func (s *Service) rowCounts(ctx context.Context, db resolved, image, target string) string {
+	if db.Engine == engineMySQL {
+		found, total, err := s.mysqlCounts(ctx, db, target, maxRowCountTables)
+		if err != nil {
+			return "row counts unavailable: " + err.Error()
+		}
+		counts := make([]string, len(found))
+		for i, c := range found {
+			counts[i] = fmt.Sprintf("%s=%d", c.name, c.rows)
+		}
+		return countLine(counts, total, "")
+	}
 	query := `select case when table_schema = 'public' then table_name else table_schema || '.' || table_name end || '|' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text || '|' || count(*) over () ` +
 		`from information_schema.tables where table_schema not in ('pg_catalog', 'information_schema', 'pg_toast') and table_type = 'BASE TABLE' order by table_schema, table_name limit ` + strconv.Itoa(maxRowCountTables)
 	cmd := append([]string{"psql"}, conn(db, target)...)
@@ -374,12 +398,17 @@ func (s *Service) rowCounts(ctx context.Context, db resolved, image, target stri
 		total = n
 		counts = append(counts, name+"="+rows)
 	}
+	return countLine(counts, total, ", public ones by name, the others as schema.table")
+}
+
+// countLine is the line of the row counts of a database that has total tables; how says how they are named.
+func countLine(counts []string, total int, how string) string {
 	if len(counts) == 0 {
 		return "row counts: no table"
 	}
-	head := fmt.Sprintf("row counts (%d tables, public ones by name, the others as schema.table)", total)
+	head := fmt.Sprintf("row counts (%d tables%s)", total, how)
 	if total > len(counts) {
-		head = fmt.Sprintf("row counts (first %d of %d tables, public ones by name, the others as schema.table)", len(counts), total)
+		head = fmt.Sprintf("row counts (first %d of %d tables%s)", len(counts), total, how)
 	}
 	return head + ": " + strings.Join(counts, ", ")
 }

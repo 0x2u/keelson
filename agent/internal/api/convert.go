@@ -10,7 +10,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/notify"
-	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/platformdb"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -135,7 +135,7 @@ func statsOf(st docker.Stats) apitypes.StatsSample {
 		MemPercent: st.MemPercent, NetRxBytes: st.NetRx, NetTxBytes: st.NetTx, Pids: int(st.PIDs)}
 }
 
-func postgresOf(st postgres.Status) apitypes.PostgresStatus {
+func postgresOf(st platformdb.Status) apitypes.PostgresStatus {
 	out := apitypes.PostgresStatus{
 		Exists: st.Exists, State: st.State, Running: st.Running, Health: st.Health, Container: st.Container, Image: st.Image,
 		Major: st.Major, ServerVersion: st.ServerVersion, SizeBytes: st.SizeBytes, Volume: st.Volume, Network: st.Network,

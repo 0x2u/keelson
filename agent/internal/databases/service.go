@@ -4,7 +4,7 @@
 // an s3 connection, and decrypts it again only when an operator hands it the secret key for one restore.
 //
 // A PostgreSQL database is reached in one of two ways. A managed one lives on the platform's PostgreSQL: its host, role and
-// password come from the postgres package (the Managed interface). An external one names its host, database and user in
+// password come from the platformdb package (the Managed interface). An external one names its host, database and user in
 // the service; its password is the secret `password` of the one `postgres/<name>` connection the service lists in `uses`,
 // read at every run through the Connections interface, so a rotated password is used by the next run.
 //
@@ -34,7 +34,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
-	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/platformdb"
 	"github.com/0x2u/keelson/agent/internal/schedule"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -63,6 +63,7 @@ const (
 	backupsDir = "backups"
 
 	enginePostgres = "postgres"
+	engineMySQL    = "mysql"
 	engineSQLite   = "sqlite"
 	engineVolume   = "volume"
 	// TriggerRestore is the Trigger of the job runs a restore records under the database's reference, apart from the
@@ -139,11 +140,18 @@ type Connections interface {
 	Fields(name string) (nonSecret map[string]string, secrets map[string]string, ok bool)
 }
 
-// Managed resolves how a database of the platform's PostgreSQL is reached: the postgres package implements it.
+// Managed resolves how a managed database is reached: the platformdb package implements it.
 type Managed interface {
-	Access(ref model.Ref) (postgres.Access, error)
+	Access(ref model.Ref) (platformdb.Access, error)
 	// Major is the version the server runs: the clients follow it.
 	Major() int
+}
+
+// ManagedMySQL also makes and drops the databases a restore writes into: in MySQL, the user of a database cannot.
+type ManagedMySQL interface {
+	Managed
+	CreateDatabase(ctx context.Context, ref model.Ref, name string) error
+	DropDatabase(ctx context.Context, ref model.Ref, name string) error
 }
 
 // Options builds a Service.
@@ -152,6 +160,7 @@ type Options struct {
 	Engine      Engine
 	Connections Connections
 	Managed     Managed
+	MySQL       ManagedMySQL
 	// Files and Secrets are what a backup of the server itself saves and restores, Version the agent's, which it records.
 	Files   ServerFiles
 	Secrets SecretFiles
@@ -171,6 +180,7 @@ type Service struct {
 	store   *store.Store
 	conns   Connections
 	managed Managed
+	mysql   ManagedMySQL
 	dir     string
 	log     *slog.Logger
 	now     func() time.Time
@@ -256,7 +266,7 @@ func New(o Options) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		serverFiles: o.Files, secretFiles: o.Secrets, version: o.Version, emit: o.Emit,
-		eng: o.Engine, store: o.Store, conns: o.Connections, managed: o.Managed, dir: dir, log: o.Log, now: time.Now, ctx: ctx, cancel: cancel,
+		eng: o.Engine, store: o.Store, conns: o.Connections, managed: o.Managed, mysql: o.MySQL, dir: dir, log: o.Log, now: time.Now, ctx: ctx, cancel: cancel,
 		user: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), agentBin: o.AgentBinary, sweepWait: defaultSweepWait,
 		majors: map[string]cached[int]{}, lives: map[string]cached[Live]{}, liveFlies: map[string]*liveFlight{},
 		restoring: map[model.Ref]bool{}, testing: map[model.Ref]bool{}, backups: map[model.Ref]int{}, reading: map[model.Ref]int{}, rehearsals: map[model.Ref]chan struct{}{},
@@ -376,15 +386,16 @@ func (s *Service) connect(db resolved) (resolved, error) {
 		db.mount, db.file = filesOf(db.Ref, db.spec)
 		return db, nil
 	}
-	if db.Engine != enginePostgres {
+	if db.Engine != enginePostgres && db.Engine != engineMySQL {
 		return db, ErrEngineNotImplemented
 	}
 	spec := db.spec
 	if spec.Managed {
-		if s.managed == nil {
-			return db, classify(ErrSecret, fmt.Errorf("%s is managed, and the agent has no managed PostgreSQL", db.Ref))
+		managed := s.managedOf(db.Engine)
+		if managed == nil {
+			return db, classify(ErrSecret, fmt.Errorf("%s is managed, and the agent has no managed %s", db.Ref, db.Engine))
 		}
-		a, err := s.managed.Access(db.Ref)
+		a, err := managed.Access(db.Ref)
 		if err != nil {
 			return db, classify(ErrSecret, fmt.Errorf("reach the managed database %s: %w", db.Ref, err))
 		}
@@ -404,6 +415,17 @@ func (s *Service) connect(db resolved) (resolved, error) {
 	}
 	db.password = secrets.NewValue(secret["password"], secrets.Scope{}, time.Time{})
 	return db, nil
+}
+
+// managedOf is the platform's server for an engine, nil when there is none.
+func (s *Service) managedOf(engine string) Managed {
+	if engine == engineMySQL {
+		if s.mysql == nil {
+			return nil
+		}
+		return s.mysql
+	}
+	return s.managed
 }
 
 // passwordConnection is the postgres connection the service lists in `uses`, "" when it lists none. The connection
@@ -446,7 +468,7 @@ type View struct {
 	Network  string `json:"network"`
 	// HasPassword is true for a managed database and for an external one that lists a postgres connection.
 	HasPassword bool `json:"has_password"`
-	// Managed is true for a database of the platform's PostgreSQL, whose host, role and password the agent owns.
+	// Managed is true for a database on a server of the platform, whose host, role and password the agent owns.
 	Managed bool        `json:"managed"`
 	Shared  bool        `json:"shared"`
 	Backup  *BackupView `json:"backup"`
@@ -519,12 +541,16 @@ func (s *Service) Databases(ctx context.Context) ([]View, error) {
 		}
 		switch {
 		case d.Managed:
-			v.Host, v.Port, v.Network = postgres.Container, postgres.ContainerPort, postgres.Network
-			if s.managed != nil {
-				v.Version = s.managed.Major()
+			kind := platformdb.PostgreSQL
+			if d.Engine == engineMySQL {
+				kind = platformdb.MySQL
 			}
-			if id, err := postgres.Identifier(in.Ref); err == nil {
-				v.Database, v.User = id, id
+			v.Host, v.Port, v.Network = kind.Container, kind.Port, platformdb.Network
+			if managed := s.managedOf(d.Engine); managed != nil {
+				v.Version = managed.Major()
+			}
+			if id, err := platformdb.Identifier(in.Ref); err == nil {
+				v.Database, v.User = id, kind.User(id)
 			}
 		case d.Engine == enginePostgres:
 			v.Port, v.Network = d.PortNumber(), d.NetworkMode()
@@ -670,13 +696,13 @@ func (s *Service) probe(db resolved, key string) (Live, error) {
 	}
 	image := probeImage
 	if db.Version != 0 {
-		image = versionImage(db.Version)
+		image = clientOf(db.Engine, db.Version)
 	}
 	info, err := s.queryServer(ctx, db, image)
 	if err != nil {
 		return Live{}, classify(ErrServer, err)
 	}
-	live := Live{ServerVersion: info.version, SizeBytes: info.sizeBytes, ClientImage: versionImage(info.major)}
+	live := Live{ServerVersion: info.version, SizeBytes: info.sizeBytes, ClientImage: clientOf(db.Engine, info.major)}
 	if db.Version != 0 {
 		live.ClientImage = image
 	}
@@ -692,6 +718,14 @@ func (s *Service) probe(db resolved, key string) (Live, error) {
 // --- throwaway containers ----------------------------------------------------------------------------------
 
 func versionImage(major int) string { return fmt.Sprintf("postgres:%d-alpine", major) }
+
+// clientOf is the image of the client of a server.
+func clientOf(engine string, major int) string {
+	if engine == engineMySQL {
+		return platformdb.MySQLImage
+	}
+	return versionImage(major)
+}
 
 // connectionKey names a connection without its secret: it keys what is remembered about a server (or a file or a volume).
 func connectionKey(db resolved) string {
@@ -798,6 +832,9 @@ type serverInfo struct {
 
 // queryServer asks the server for its version and the size of the database with a client of the given image.
 func (s *Service) queryServer(ctx context.Context, db resolved, image string) (serverInfo, error) {
+	if db.Engine == engineMySQL {
+		return s.queryMySQL(ctx, db)
+	}
 	if err := s.ensureImage(ctx, image, nil); err != nil {
 		return serverInfo{}, err
 	}
@@ -826,8 +863,8 @@ func (s *Service) queryServer(ctx context.Context, db resolved, image string) (s
 // version, found with one query and remembered for ten minutes. A newer pg_dump reads an older server, never the
 // reverse, which is why the client follows the server.
 func (s *Service) clientImage(ctx context.Context, db resolved) (string, error) {
-	if db.Version != 0 {
-		return versionImage(db.Version), nil
+	if db.Version != 0 || db.Engine == engineMySQL {
+		return clientOf(db.Engine, db.Version), nil
 	}
 	key := connectionKey(db)
 	s.mu.Lock()

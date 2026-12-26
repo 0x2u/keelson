@@ -130,6 +130,19 @@
       },
       "type": "object"
     },
+    "MySQLPlatform": {
+      "additionalProperties": false,
+      "description": "MySQLPlatform tunes the shared MySQL of the server.",
+      "properties": {
+        "memory": {
+          "$ref": "#/$defs/size"
+        },
+        "port": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "ObservedRef": {
       "additionalProperties": false,
       "description": "ObservedRef is a container the agent shows but does not manage.",
@@ -195,6 +208,9 @@
           },
           "description": "Labels are what this server announces about itself (arch, os...).",
           "type": "object"
+        },
+        "mysql": {
+          "$ref": "#/$defs/MySQLPlatform"
         },
         "postgres": {
           "$ref": "#/$defs/PostgresPlatform"

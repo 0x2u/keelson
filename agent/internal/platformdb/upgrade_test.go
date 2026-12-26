@@ -1,4 +1,4 @@
-package postgres
+package platformdb
 
 import (
 	"context"

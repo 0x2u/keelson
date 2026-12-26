@@ -1,4 +1,4 @@
-package postgres
+package platformdb
 
 import (
 	"crypto/hmac"
@@ -80,7 +80,7 @@ func TestScramVerifierIsSaltedAndRefusesWhatTheServerWouldNormalise(t *testing.T
 
 func TestConnectionURLKeepsAnyPasswordInsideItsOwnField(t *testing.T) {
 	for _, pw := range []string{"plain", "p@ss:w/rd#?x=y&z", "50% off", "a b", "über", "[::1]"} {
-		raw := connectionURL("keelson-postgres", 5432, "shop", pw, "shop")
+		raw := connectionURL("postgresql", "keelson-postgres", 5432, "shop", pw, "shop")
 		u, err := url.Parse(raw)
 		if err != nil {
 			t.Fatalf("%q: %v", pw, err)
@@ -168,18 +168,18 @@ func TestServerSettingsScaleWithTheMemoryCapAndNeverLogStatements(t *testing.T) 
 }
 
 func TestSpecHashChangesOnlyWithWhatTheOperatorChooses(t *testing.T) {
-	base := model.PostgresSettings{}
-	if specHash(base) != specHash(model.PostgresSettings{}) {
+	base := model.DatabaseServerSettings{}
+	if PostgreSQL.specHash(base) != PostgreSQL.specHash(model.DatabaseServerSettings{}) {
 		t.Error("not stable")
 	}
 	other := base
 	other.Port = 5499
-	if specHash(base) == specHash(other) {
+	if PostgreSQL.specHash(base) == PostgreSQL.specHash(other) {
 		t.Error("a different port must be a different spec")
 	}
 	other = base
 	other.Memory = model.Size(1 << 30)
-	if specHash(base) == specHash(other) {
+	if PostgreSQL.specHash(base) == PostgreSQL.specHash(other) {
 		t.Error("a different memory cap must be a different spec")
 	}
 }
