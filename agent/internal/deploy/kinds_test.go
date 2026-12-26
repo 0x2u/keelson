@@ -410,8 +410,14 @@ func TestResolveRefusesWhatASiteCannotDeploy(t *testing.T) {
 }
 
 type fakeEnsurer struct {
-	refs []model.Ref
-	err  error
+	refs    []model.Ref
+	dropped []model.Ref
+	err     error
+}
+
+func (f *fakeEnsurer) Drop(_ context.Context, ref model.Ref) error {
+	f.dropped = append(f.dropped, ref)
+	return f.err
 }
 
 func (f *fakeEnsurer) Ensure(_ context.Context, ref model.Ref) error {

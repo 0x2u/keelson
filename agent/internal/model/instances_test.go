@@ -246,6 +246,105 @@ routes: [{host: p.example.com, to: web}]
 	}
 }
 
+// databaseDoc is a project whose service migrates a managed database, with what the template says of the previews.
+func databaseDoc(template string) string {
+	return `schema: 2
+project: p
+secrets: [KEY, DATABASE_URL]
+environments:
+  production: {}
+  previews: {from: production, per: pull_request, routes: [{host: "{pr}-p.example.com", to: web}]` + template + `}
+services:
+  web:
+    kind: container
+    image: x
+    run: {port: 80}
+    secrets: [KEY]
+    env: {MODE: production}
+    uses: [{database: db, env: DATABASE_URL}, {database: legacy, env: LEGACY_URL}, {connection: variables/shared}]
+    before_activate:
+      - {name: backup, backup: db}
+      - {name: migrate, rehearse: true, secrets: [KEY], run: {command: [migrate], env: {TARGET: production}}}
+      - {name: tell, http: {url: "https://p.example.com/hook"}}
+  db: {kind: database, engine: postgres, managed: true}
+  legacy: {kind: database, engine: postgres, host: db.example.com, database: l, user: l}
+`
+}
+
+// projectUses moves the use of the database from the service to the project.
+func projectUses(doc string) string {
+	doc = strings.Replace(doc, "{database: db, env: DATABASE_URL}, ", "", 1)
+	return strings.Replace(doc, "\nenvironments:", "\nuses: [{database: db, env: DB}]\nenvironments:", 1)
+}
+
+func TestAPreviewCannotUseTheDatabaseOfAnotherServer(t *testing.T) {
+	_, is := ParseProjects([]byte(databaseDoc(`, services: {web: {uses: [{database: legacy, env: LEGACY_URL}]}}`)), "p.yaml")
+	if len(is) != 1 || is[0].Code != CodeReference || !strings.Contains(is[0].Message, "managed") {
+		t.Errorf("%v", is)
+	}
+}
+
+func TestAPreviewKeepsItsManagedDatabaseAndMigrations(t *testing.T) {
+	uses := func(env *Env) string {
+		var out []string
+		for _, u := range env.Services["web"].Common().Uses {
+			out = append(out, u.Database+u.Connection+"="+u.Variable())
+		}
+		return strings.Join(out, " ")
+	}
+	for name, tc := range map[string]struct {
+		doc         string
+		uses, steps string
+		databases   int
+	}{
+		"its own database":              {databaseDoc(""), "db=DATABASE_URL", "migrate", 1},
+		"the template opts out":         {databaseDoc(", services: {web: {uses: []}}"), "", "", 0},
+		"the template has another one":  {databaseDoc(`, services: {web: {env: {DATABASE_URL: "postgres://staging/p"}}}`), "", "", 0},
+		"or as a secret":                {databaseDoc(`, secrets: [DATABASE_URL], services: {web: {secrets: [DATABASE_URL]}}`), "", "", 0},
+		"another variable":              {databaseDoc(`, services: {web: {env: {PREVIEW: "1"}}}`), "db=DATABASE_URL", "migrate", 1},
+		"the template asks for it":      {databaseDoc(`, services: {web: {uses: [{database: db, env: DB}]}}`), "db=DB", "", 1},
+		"the project uses it":           {projectUses(databaseDoc("")), "db=DB", "migrate", 1},
+		"the project, not its previews": {projectUses(databaseDoc(", uses: []")), "", "", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := config(t, nodeA, tc.doc)
+			env, err := cfg.Projects[0].Instantiate("previews", 7)
+			if err != nil {
+				t.Fatal(err)
+			}
+			web := env.Services["web"].Spec.(*Container)
+			if got := uses(env); got != tc.uses || len(env.Uses) != 0 {
+				t.Errorf("uses %q and %v, want %q", got, env.Uses, tc.uses)
+			}
+			var steps []string
+			for _, s := range web.BeforeActivate {
+				steps = append(steps, s.Name)
+				if len(s.Secrets) != 0 || s.Rehearse != nil || len(s.Run.Env) != 0 || strings.Join(s.Run.Command, " ") != "migrate" {
+					t.Errorf("the step has something of production: %+v %+v", s, s.Run)
+				}
+			}
+			if got := strings.Join(steps, " "); got != tc.steps {
+				t.Errorf("steps %q, want %q", got, tc.steps)
+			}
+			if _, inherited := web.Env["MODE"]; inherited || len(web.Secrets) > 1 {
+				t.Errorf("production's variables: %v %v", web.Env, web.Secrets)
+			}
+			if env.Services["db"] != nil {
+				t.Error("the database is no service of the preview")
+			}
+			dbs := cfg.PreviewDatabases()
+			if len(dbs) != tc.databases || len(dbs) == 1 && (dbs[0].Ref != Of("p", "db", "previews") || !dbs[0].Env.Generated) {
+				t.Errorf("databases of the previews: %v", refs(dbs))
+			}
+			// Production is as it was.
+			prod, _ := cfg.Projects[0].Effective(EnvProduction)
+			if w := prod.Services["web"].Spec.(*Container); len(w.BeforeActivate) != 3 || len(w.BeforeActivate[1].Secrets) != 1 || w.BeforeActivate[1].Run.Env["TARGET"] != "production" {
+				t.Errorf("production changed: %+v", w.BeforeActivate)
+			}
+		})
+	}
+}
+
 func TestPreviewEnvName(t *testing.T) {
 	if PreviewEnvName(12) != "pr-12" {
 		t.Fatal(PreviewEnvName(12))

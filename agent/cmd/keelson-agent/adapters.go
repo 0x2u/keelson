@@ -156,6 +156,9 @@ func (d databaseSeam) Ensure(ctx context.Context, ref model.Ref) error {
 	return err
 }
 
+// Drop drops the database of a preview, and its role.
+func (d databaseSeam) Drop(ctx context.Context, ref model.Ref) error { return d.pg.Drop(ctx, ref) }
+
 // jobEnv implements jobs.Env: what a step of a job sees is what a deployment of its service would give its container,
 // minus the engine's own variables.
 type jobEnv struct {

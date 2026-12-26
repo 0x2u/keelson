@@ -290,7 +290,7 @@ func TestEnsureWaitsForTheOperationInProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Drop(context.Background(), shopDB); !errors.Is(err, ErrBusy) {
+	if err := m.RotatePassword(context.Background(), shopDB); !errors.Is(err, ErrBusy) {
 		t.Errorf("a request meanwhile: %v", err)
 	}
 	gone, cancel := context.WithCancel(context.Background())
@@ -358,6 +358,60 @@ func TestDropRemovesEveryDatabaseOfTheRoleAndItsPasswordFile(t *testing.T) {
 	}
 	if _, err := os.Stat(m.roleFile("shop-db")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the password file stays: %v", err)
+	}
+}
+
+func TestAPreviewHasADatabaseOfItsOwn(t *testing.T) {
+	template := databaseInstance(model.Of("shop", "db", "previews"), &model.Database{Engine: "postgres", Managed: true})
+	template.Env = &model.Env{Name: "previews", Generated: true}
+	// This production service would be named like the database of preview 7.
+	clash := model.Of("shop", "db-pr-7", "production")
+	eng := &fakeEngine{output: map[string][]string{"pg_database": {fmt.Sprintf("%x", "shop-db-pr-5")}}}
+	m := newReadyManager(t, eng, nil)
+	m.Reload([]model.Instance{
+		databaseInstance(shopDB, &model.Database{Engine: "postgres", Managed: true}),
+		databaseInstance(clash, &model.Database{Engine: "postgres", Managed: true}), template,
+	}, nil)
+	if got := m.current().managed; len(got) != 2 {
+		t.Errorf("a template is no database: %v", got)
+	}
+	own := model.Of("shop", "db", "pr-5")
+	a, err := m.Ensure(context.Background(), own)
+	if err != nil || a.Database != "shop-db-pr-5" || a.User != "shop-db-pr-5" {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if u, err := m.URL(own); err != nil || !strings.HasSuffix(u, "/shop-db-pr-5") {
+		t.Errorf("%q %v", u, err)
+	}
+	for _, ref := range []model.Ref{model.Of("shop", "db", "staging"), model.Of("shop", "db", "previews"), model.Of("shop", "other", "pr-5"), model.Of("blog", "db", "pr-5")} {
+		if _, err := m.Ensure(context.Background(), ref); !errors.Is(err, ErrUnknownDatabase) {
+			t.Errorf("%s: %v", ref, err)
+		}
+	}
+	if err := m.Drop(context.Background(), own); err != nil {
+		t.Fatal(err)
+	}
+	if cmds := strings.Join(eng.commands(), "\n"); !strings.Contains(cmds, `DROP DATABASE IF EXISTS "shop-db-pr-5" WITH (FORCE)`) || strings.Contains(cmds, `DROP DATABASE IF EXISTS "shop-db" `) {
+		t.Errorf("%s", cmds)
+	}
+
+	// It never reaches the database of another service, nor drops it.
+	if err := writeSecret(m.roleFile("shop-db-pr-7"), "pw"); err != nil {
+		t.Fatal(err)
+	}
+	ran := len(eng.commands())
+	var ce *ConflictError
+	if _, err := m.Ensure(context.Background(), model.Of("shop", "db", "pr-7")); !errors.As(err, &ce) {
+		t.Errorf("ensure: %v", err)
+	}
+	if _, err := m.URL(model.Of("shop", "db", "pr-7")); !errors.As(err, &ce) {
+		t.Errorf("url: %v", err)
+	}
+	if err := m.Drop(context.Background(), model.Of("shop", "db", "pr-7")); !errors.As(err, &ce) {
+		t.Errorf("drop: %v", err)
+	}
+	if got := eng.commands(); len(got) != ran {
+		t.Errorf("nothing may run: %v", got[ran:])
 	}
 }
 

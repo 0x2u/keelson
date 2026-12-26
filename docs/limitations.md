@@ -35,7 +35,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 - A canary follows fixed steps. You cannot pause it or finish it early.
 - A page left open during a deployment may ask for files of the old version, which are gone.
 - A service without a health check only has to stay up for about 10 seconds to count as healthy.
-- Every service of a preview uses the same version, and a preview gets no database of its own.
+- Every service of a preview uses the same version. Its database starts empty: production is never copied into it.
 
 ## Builds
 

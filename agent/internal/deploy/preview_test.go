@@ -137,6 +137,70 @@ func TestPutPreviewCreatesTheEnvironmentWithNothingOfProduction(t *testing.T) {
 	}
 }
 
+// databaseProject migrates its managed database before each deployment.
+const databaseProject = `schema: 2
+project: shop
+environments:
+  production: {server: node-a}
+` + previewTemplate + `routes: [{host: shop.example.com, to: web}]
+services:
+  db: {kind: database, engine: postgres, managed: true}
+  web:
+    kind: container
+    image: ghcr.io/x/web
+    uses: [{database: db, env: DATABASE_URL}]
+    before_activate:
+      - {name: backup, backup: db}
+      - {name: migrate, rehearse: true, run: {command: [migrate]}}
+    run: {port: 3000, drain: 0s, health: {none: true, stable_after: 0s, timeout: 5s, interval: 1ms}}
+`
+
+func TestAPreviewMigratesItsOwnDatabaseAndTakesItAway(t *testing.T) {
+	r := newRig(t, databaseProject)
+	dbs, ens := &fakeDatabases{}, &fakeEnsurer{}
+	r.e.o.Databases = dbs
+	r.e.SetDatabaseEnsurer(ens)
+	own := model.Of("shop", "db", "pr-5")
+
+	res := r.putPreview(5, "v1")
+	wantStatus(t, r.get(res.DeploymentIDs[0]), store.StatusSucceeded)
+	if !slices.Equal(ens.refs, []model.Ref{own}) || len(dbs.copies) != 0 {
+		t.Errorf("made %v, copied %v", ens.refs, dbs.copies)
+	}
+	if got := r.ran(); !slices.Equal(got, []string{"migrate shop-db-pr-5"}) {
+		t.Errorf("steps: %q", got)
+	}
+	c := r.dk.container(r.state(prRef("5")).Container)
+	if c == nil || !slices.Contains(c.env, "DATABASE_URL=postgresql://u:p@keelson-postgres:5432/shop-db-pr-5") {
+		t.Fatalf("the container is given %+v", c)
+	}
+
+	// The file no longer has the database: what was made for the preview goes all the same.
+	r.e.Reload(loadConfig(t, previewDoc("")))
+	if err := r.e.RemovePreview(context.Background(), "shop", "previews", 5); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(ens.dropped, []model.Ref{own}) || r.hasEnv("pr-5") {
+		t.Errorf("dropped %v, still there: %v", ens.dropped, r.hasEnv("pr-5"))
+	}
+}
+
+func TestAPreviewWhoseDatabaseCannotBeDroppedIsTriedAgain(t *testing.T) {
+	r := newRig(t, databaseProject)
+	r.e.o.Databases = &fakeDatabases{}
+	ens := &fakeEnsurer{}
+	r.e.SetDatabaseEnsurer(ens)
+	r.putPreview(5, "v1")
+	ens.err = errors.New("docker is away")
+	if err := r.e.RemovePreview(context.Background(), "shop", "previews", 5); err == nil || !strings.Contains(err.Error(), "docker is away") || !r.hasEnv("pr-5") {
+		t.Fatalf("%v, still there: %v", err, r.hasEnv("pr-5"))
+	}
+	ens.err = nil
+	if err := r.e.RemovePreview(context.Background(), "shop", "previews", 5); err != nil || r.hasEnv("pr-5") {
+		t.Errorf("%v, still there: %v", err, r.hasEnv("pr-5"))
+	}
+}
+
 func TestPutPreviewRefusesWhatCannotBeAPreview(t *testing.T) {
 	r := newRig(t, previewDoc(""))
 	ctx := context.Background()

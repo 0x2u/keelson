@@ -205,6 +205,8 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// again. It holds its services first, so that no deployment resumes beside it.
 	s.dbs.SetServices(s.engine)
 	s.dbs.Reload(cfg.Instances(), cfg.Server)
+	// The deployments that resume need the addresses of their databases.
+	s.pg.Reload(append(cfg.Instances(), cfg.PreviewDatabases()...), cfg.Server)
 	if err := s.dbs.RecoverRestores(); err != nil {
 		return s, fmt.Errorf("recover interrupted restores: %w", err)
 	}
@@ -235,7 +237,6 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.background(func() { s.dbs.RunServerBackups(ctx, time.Minute) })
 	// Nothing runs until a project declares a managed database; then the instance is brought up at once and kept up,
 	// whatever happened to its container (or to Docker) meanwhile.
-	s.pg.Reload(instances, cfg.Server)
 	s.background(func() { s.pg.Run(ctx, postgresReconcileEvery) })
 
 	// A short record of what the containers and the host use, for the dashboard's charts; the disk is the one under the
@@ -510,7 +511,7 @@ func (c *stackCommit) Commit() {
 	c.s.engine.Reload(c.next)
 	c.s.sched.Reload(instances)
 	c.s.dbs.Reload(instances, c.next.Server)
-	c.s.pg.Reload(instances, c.next.Server)
+	c.s.pg.Reload(append(instances, c.next.PreviewDatabases()...), c.next.Server)
 	c.notifications()
 }
 

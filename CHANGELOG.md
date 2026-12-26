@@ -5,6 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **Each preview has a database of its own.** A service that uses a managed PostgreSQL gets a new, empty one in every pull request, and its migrations run on it. It is deleted with the preview, and never holds anything of production. To keep previews without one, write `uses: []` in the template ([how](docs/reference/previews.md#its-own-database)).
 - **Backups larger than 5 GiB go to S3.** They are sent in parts, and a part that fails is sent again alone.
 
 ## [1.0.0-rc.4] - 2026-12-26
