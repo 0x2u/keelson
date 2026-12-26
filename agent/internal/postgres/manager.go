@@ -35,7 +35,8 @@ const (
 	Container = "keelson-postgres"
 	// Network is the user-defined network the instance lives on; services with a managed database join it.
 	Network = "keelson"
-	// Volume is the named volume holding the data. It is never removed by the agent.
+	// Volume is the named volume holding the data of a new instance; an upgrade moves them to another one (see record). The
+	// agent removes the data it leaves when it is asked to, and no other.
 	Volume = "keelson-postgres-data"
 	// Superuser is the instance's superuser role. The agent connects with it to create roles and databases.
 	Superuser = "keelson"
@@ -112,6 +113,7 @@ func (e *ServerError) Unwrap() error { return e.Err }
 type Engine interface {
 	docker.Runner
 	Inspect(ctx context.Context, id string) (*docker.Detail, error)
+	Stop(ctx context.Context, id string, timeoutSec int) error
 	Remove(ctx context.Context, id string) error
 	ListImages(ctx context.Context, repo string) ([]docker.Image, error)
 	Pull(ctx context.Context, repo, ref, auth string, progress func(string)) error
@@ -119,6 +121,7 @@ type Engine interface {
 	ConnectNetwork(ctx context.Context, network, container string) error
 	EnsureVolume(ctx context.Context, name string, labels map[string]string) (bool, error)
 	VolumeExists(ctx context.Context, name string) (bool, error)
+	RemoveVolume(ctx context.Context, name string) (removed bool, err error)
 	PutFile(ctx context.Context, container, dir, name string, data []byte, uid, gid int, mode int64) error
 }
 
@@ -134,7 +137,12 @@ type Options struct {
 	Engine      Engine
 	Connections Connections
 	// Busy reports whether a backup or a restore of the database runs now; nil means never.
-	Busy    func(ref model.Ref) bool
+	Busy func(ref model.Ref) bool
+	// Deploying reports whether a deployment runs now: an upgrade waits for it. Nil means never.
+	Deploying func(ctx context.Context) bool
+	// Moved is told the major version the instance runs after it changed, for the server file to say it too: a server made
+	// again from that file must be able to read the backups. Nil tells nobody.
+	Moved   func(version int)
 	DataDir string
 	Log     *slog.Logger
 }
@@ -148,6 +156,9 @@ type Manager struct {
 	dir   string
 	log   *slog.Logger
 	now   func() time.Time
+
+	deploying func(context.Context) bool
+	moved     func(int)
 
 	// state is replaced when the configuration is reloaded: read it through current().
 	state atomic.Pointer[state]
@@ -164,9 +175,16 @@ type Manager struct {
 
 	op chan struct{} // holds one token while an operation runs
 
+	// settled is set once an upgrade the agent stopped in the middle of is recorded as such. The operation that has its
+	// turn owns it.
+	settled bool
+
 	mu     sync.Mutex
 	closed bool
 	probe  *probed
+	// rec says which data the instance runs on; recErr is why it could not be read, and is not changed after New.
+	rec    record
+	recErr error
 	// ensureWarned limits the log to one line per failure: the reconciler retries every half minute.
 	ensureWarned string
 	// attachWarned is the same for the networks of the projects.
@@ -192,7 +210,7 @@ type probed struct {
 	size    int64
 }
 
-// New returns a Manager with no database declared: Reload gives it the services. It touches nothing: Reconcile and the
+// New returns a Manager with no database declared: Reload gives it the services. It changes nothing: Reconcile and the
 // requests do.
 func New(o Options) *Manager {
 	if o.Log == nil {
@@ -208,11 +226,20 @@ func New(o Options) *Manager {
 	if busy == nil {
 		busy = func(model.Ref) bool { return false }
 	}
+	deploying := o.Deploying
+	if deploying == nil {
+		deploying = func(context.Context) bool { return false }
+	}
+	moved := o.Moved
+	if moved == nil {
+		moved = func(int) {}
+	}
 	m := &Manager{
-		eng: o.Engine, conns: o.Connections, busy: busy, dir: dir, log: o.Log, now: time.Now,
+		eng: o.Engine, conns: o.Connections, busy: busy, deploying: deploying, moved: moved, dir: dir, log: o.Log, now: time.Now,
 		pollEvery: time.Second, healthy: healthyTimeout, ctx: ctx, cancel: cancel, op: make(chan struct{}, 1),
 	}
 	m.state.Store(&state{byRef: map[model.Ref]bool{}})
+	m.loadRecord()
 	return m
 }
 

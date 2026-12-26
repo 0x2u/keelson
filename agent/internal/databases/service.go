@@ -142,6 +142,8 @@ type Connections interface {
 // Managed resolves how a database of the platform's PostgreSQL is reached: the postgres package implements it.
 type Managed interface {
 	Access(ref model.Ref) (postgres.Access, error)
+	// Major is the version the server runs: the clients follow it.
+	Major() int
 }
 
 // Options builds a Service.
@@ -387,7 +389,7 @@ func (s *Service) connect(db resolved) (resolved, error) {
 			return db, classify(ErrSecret, fmt.Errorf("reach the managed database %s: %w", db.Ref, err))
 		}
 		db.Host, db.Port, db.Network, db.Database, db.User, db.password = a.Host, a.Port, a.Network, a.Database, a.User, a.Password
-		db.Version = s.current().server.PostgresSettings().Version
+		db.Version = a.Major
 		return db, nil
 	}
 	db.Host, db.Port, db.Network = spec.Host, spec.PortNumber(), spec.NetworkMode()
@@ -518,7 +520,9 @@ func (s *Service) Databases(ctx context.Context) ([]View, error) {
 		switch {
 		case d.Managed:
 			v.Host, v.Port, v.Network = postgres.Container, postgres.ContainerPort, postgres.Network
-			v.Version = st.server.PostgresSettings().Version
+			if s.managed != nil {
+				v.Version = s.managed.Major()
+			}
 			if id, err := postgres.Identifier(in.Ref); err == nil {
 				v.Database, v.User = id, id
 			}

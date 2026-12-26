@@ -140,7 +140,16 @@ func postgresOf(st postgres.Status) apitypes.PostgresStatus {
 		Exists: st.Exists, State: st.State, Running: st.Running, Health: st.Health, Container: st.Container, Image: st.Image,
 		Major: st.Major, ServerVersion: st.ServerVersion, SizeBytes: st.SizeBytes, Volume: st.Volume, Network: st.Network,
 		Host: st.Host, Port: st.Port, MemoryBytes: st.MemoryBytes, SettingsCurrent: st.SettingsCurrent,
-		Databases: make([]apitypes.PostgresDatabase, 0, len(st.Databases)),
+		Databases: make([]apitypes.PostgresDatabase, 0, len(st.Databases)), Newer: st.Newer,
+	}
+	if u := st.Upgrade; u != nil {
+		out.Upgrade = &apitypes.PostgresUpgrade{
+			From: u.From, To: u.To, TryOnly: u.TryOnly, Phase: apitypes.PostgresUpgradePhase(u.Phase), Error: u.Error,
+			StartedAt: u.StartedAt.UTC(), EndedAt: timeOrNil(u.EndedAt), TrialSeconds: u.TrialSeconds, AwaySeconds: u.AwaySeconds,
+		}
+	}
+	if p := st.Previous; p != nil {
+		out.Previous = &apitypes.PostgresPrevious{Version: p.Version, Volume: p.Volume, SizeBytes: p.SizeBytes, LeftAt: p.LeftAt.UTC()}
 	}
 	for _, d := range st.Databases {
 		// A database whose reference has no valid identifier has no name inside the instance: the user is the same.

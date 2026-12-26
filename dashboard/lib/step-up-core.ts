@@ -142,6 +142,16 @@ export function passwordRotation(database: string): StepUp {
   return need(`Rotating the password of ${database} changes a credential its services connect with.`);
 }
 
+/** The managed PostgreSQL moved to another version: every managed database of the server is away meanwhile. */
+export function postgresVersion(version: number): StepUp {
+  return need(`Moving PostgreSQL to version ${version} interrupts every managed database of the server for a while.`);
+}
+
+/** The data from before an upgrade deleted: there is no way back to them. */
+export function postgresPrevious(): StepUp {
+  return need("Deleting the data from before the upgrade of PostgreSQL cannot be undone.");
+}
+
 /** The hidden columns of a database's table shown in clear: passwords, tokens, keys, card numbers. */
 export function dataReveal(database: string): StepUp {
   return need(`Revealing hidden columns of ${database} shows values that look like secrets (passwords, tokens, keys).`);

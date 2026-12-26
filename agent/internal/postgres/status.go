@@ -34,9 +34,14 @@ type Status struct {
 	// when the container is not published.
 	Port        int   `json:"port"`
 	MemoryBytes int64 `json:"memory_bytes"`
-	// SettingsCurrent is false when platform.postgres asks for another image, port or memory than the container was
-	// created with: settings only apply to a new container.
+	// SettingsCurrent is false when platform.postgres asks for another port or memory than the container was created with,
+	// which only apply to a new container, or for a later version, which takes an upgrade.
 	SettingsCurrent bool `json:"settings_current"`
+	// Newer are the versions the instance can be upgraded to, the latest first.
+	Newer []int `json:"newer"`
+	// Upgrade is the upgrade that runs, or the last one; Previous the data kept from before the last change of version.
+	Upgrade  *Upgrade  `json:"upgrade,omitempty"`
+	Previous *Previous `json:"previous,omitempty"`
 	// Databases are the managed databases the projects declare.
 	Databases []StatusDatabase `json:"databases"`
 }
@@ -53,9 +58,12 @@ type StatusDatabase struct {
 func (m *Manager) Status(ctx context.Context) (Status, error) {
 	st0 := m.current()
 	set := m.settings()
+	rec := m.recorded()
+	set.Version = m.Major()
 	st := Status{
-		State: "missing", Container: Container, Volume: Volume, Network: Network, Host: Container, SettingsCurrent: true,
+		State: "missing", Container: Container, Volume: rec.Volume, Network: Network, Host: Container, SettingsCurrent: true,
 		Databases: []StatusDatabase{}, Image: imageOf(set), Major: set.Version, MemoryBytes: set.Memory.Bytes(),
+		Newer: []int{}, Upgrade: rec.Upgrade, Previous: rec.Previous,
 	}
 	for _, ref := range st0.managed {
 		id, _ := Identifier(ref)
@@ -72,7 +80,9 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 	st.Exists, st.State, st.Running, st.Health = true, d.State.Status, d.State.Running, d.State.Health
 	st.Image, st.Port, st.MemoryBytes = d.Image, in.hostPort, d.MemoryLimit
 	st.Major = majorOf(d.Image)
-	st.SettingsCurrent = d.Labels[specLabel] == specHash(set)
+	set.Version = st.Major
+	st.SettingsCurrent = d.Labels[specLabel] == specHash(set) && !m.wantsNewer(st.Major)
+	st.Newer = newer(st.Major)
 	if d.State.Running && d.State.Health == "healthy" {
 		st.ServerVersion, st.SizeBytes = m.live(ctx, d.Image)
 	}

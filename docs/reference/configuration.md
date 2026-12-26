@@ -69,7 +69,7 @@ A complete server file is [`docs/examples/server.yaml`](../examples/server.yaml)
 | `platform.proxy.trusted_proxies` | none | IP addresses or CIDR ranges of proxies in front of Caddy (a CDN). |
 | `platform.proxy.client_ip_header` | none | The header the real client address is read from, for trusted proxies. |
 | `platform.proxy.certificates` | none | Certificates served as they are: `name`, `cert_file`, `key_file` (absolute paths). A route uses one with `tls.certificate`. |
-| `platform.postgres.version` | `16` | Major version of the shared PostgreSQL. |
+| `platform.postgres.version` | `16` | Major version of a new shared PostgreSQL. One that has data is [upgraded](./databases.md#upgrading-it) instead. |
 | `platform.postgres.port` | `5442` | Its port on the server. |
 | `platform.postgres.memory` | `512m` | Its memory. |
 | `platform.build_limits.memory` | no ceiling | What this server accepts to build for other servers: a request above a ceiling is refused, never clamped. |

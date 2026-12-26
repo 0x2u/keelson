@@ -1667,6 +1667,20 @@ export interface PostgresDatabase extends Ref {
   user: string;
 }
 
+/** PostgresPrevious are the data the shared PostgreSQL ran on before its last change of version. */
+export interface PostgresPrevious {
+  version: number;
+  volume: string;
+  size_bytes: number;
+  left_at: string;
+}
+
+/** PostgresRevertRequest is the body of POST /v2/server/postgres/revert: run again on the data kept from before the last change of version. What was written since is not in them; it stays in the data that are left, kept in their turn. */
+export interface PostgresRevertRequest {
+  /** Version is the one to go back to. */
+  version: number;
+}
+
 /** PostgresStatus is GET /v2/server/postgres: the shared PostgreSQL of the platform. It holds no secret. */
 export interface PostgresStatus {
   /** Exists is false until the first managed database is asked for. */
@@ -1689,10 +1703,53 @@ export interface PostgresStatus {
   host: string;
   port: number;
   memory_bytes: number;
-  /** SettingsCurrent is false when platform.postgres asks for another version, port or memory than the container was created with: settings only apply to a new container. */
+  /** SettingsCurrent is false when platform.postgres asks for another port or memory than the container was created with, which only apply to a new container, or for a later version, which takes an upgrade. */
   settings_current: boolean;
+  /** Newer are the major versions it can be upgraded to, the latest first. */
+  newer?: number[];
+  /** Upgrade is the upgrade that runs, or the last one. */
+  upgrade?: PostgresUpgrade;
+  /** Previous are the data kept from before the last change of version. */
+  previous?: PostgresPrevious;
   /** Databases are the managed databases the instance holds, by service. */
   databases: PostgresDatabase[];
+}
+
+/** PostgresUpgrade is how an upgrade of the shared PostgreSQL goes, or went. */
+export interface PostgresUpgrade {
+  from: number;
+  to: number;
+  /** TryOnly: the databases were only copied to see, and nothing changed. */
+  try_only?: boolean;
+  phase: PostgresUpgradePhase;
+  error?: string;
+  started_at: string;
+  /** EndedAt is absent while it runs. */
+  ended_at?: string;
+  /** TrialSeconds is how long the trial took, about how long the databases will be away; AwaySeconds how long they were. */
+  trial_seconds?: number;
+  away_seconds?: number;
+}
+
+/** PostgresUpgradePhase is where an upgrade of the shared PostgreSQL is. */
+export type PostgresUpgradePhase =
+  | 'preparing'
+  /** PostgresTrying: the databases are copied while they serve, to see that the new version takes them. */
+  | 'trying'
+  /** PostgresWaiting: it waits for the backups and deployments that run. */
+  | 'waiting'
+  /** PostgresCopying and PostgresStarting: the databases are away. */
+  | 'copying'
+  | 'starting'
+  | 'done'
+  /** PostgresNotUpgraded: it failed, and runs on its old data as before. */
+  | 'failed';
+
+/** PostgresUpgradeRequest is the body of POST /v2/server/postgres/upgrade. It answers once the upgrade runs; GET /v2/server/postgres says how it goes. */
+export interface PostgresUpgradeRequest {
+  version: number;
+  /** TryOnly stops after the trial, which interrupts nothing. */
+  try_only?: boolean;
 }
 
 /** ProbeFailure is how a test of a channel or a connection failed: a class, never the text of the error, which could quote a URL or a token. */

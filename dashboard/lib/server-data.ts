@@ -48,6 +48,12 @@ export const serverBackups = cache((id: string) => load(serverAgent(id).get("GET
 /** The recovery drill that runs, else the last one. */
 export const recoveryDrill = cache((id: string) => load(serverAgent(id).get("GET /v2/server/recovery-drill", { fresh: true })));
 
+/** The PostgreSQL the server runs for its managed databases, with how an upgrade goes; null when the agent does not say. */
+export const managedPostgres = cache(async (id: string) => {
+  const status = await load(serverAgent(id).get("GET /v2/server/postgres", { fresh: true }));
+  return status.data ?? null;
+});
+
 /** The latest successful proofs of the server (key, restore, alert). */
 export const serverProofs = cache((id: string) => load(serverAgent(id).get("GET /v2/proofs", {})));
 

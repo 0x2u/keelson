@@ -16,7 +16,9 @@ import (
 )
 
 // imageOf is the image of the instance for the settings.
-func imageOf(s model.PostgresSettings) string { return fmt.Sprintf("postgres:%d-alpine", s.Version) }
+func imageOf(s model.PostgresSettings) string { return versionImage(s.Version) }
+
+func versionImage(major int) string { return fmt.Sprintf("postgres:%d-alpine", major) }
 
 // specHash identifies the settings an instance is created with. Only what the operator chooses counts: improving the
 // server's own tuning in a later release must not recreate a container that holds everybody's databases.
@@ -93,9 +95,14 @@ func (m *Manager) inspect(ctx context.Context) (*docker.Detail, error) {
 // ensureInstance makes the instance exist, run and answer, creating whatever is missing: the network, the volume,
 // the container. It never replaces a container that exists (the data is in the volume, but a restart is an outage)
 // and never creates a second one. A container that was created and never started is the leftover of a crash between
-// the two steps and is made again.
+// the two steps and is made again, and so is one of another version than the data: the version was just changed.
 func (m *Manager) ensureInstance(ctx context.Context) (instance, error) {
-	set := m.settings()
+	if m.recErr != nil {
+		return instance{}, m.recErr
+	}
+	if err := m.settleUpgrade(); err != nil {
+		return instance{}, err
+	}
 	d, err := m.inspect(ctx)
 	if err != nil {
 		return instance{}, err
@@ -107,6 +114,25 @@ func (m *Manager) ensureInstance(ctx context.Context) (instance, error) {
 		}
 		d = nil
 	}
+	if d != nil && m.otherVersion(d) {
+		if err := m.eng.Stop(ctx, Container, stopSeconds); err != nil {
+			return instance{}, m.wrapInstance("stop %s: %v", Container, err)
+		}
+		if err := m.eng.RemoveThrowaway(ctx, Container); err != nil {
+			return instance{}, m.wrapInstance("remove %s: %v", Container, err)
+		}
+		d = nil
+	}
+	if d == nil || !d.State.Running {
+		// An upgrade cut short may still read the data.
+		if err := m.discard(ctx); err != nil {
+			return instance{}, err
+		}
+	}
+	set, err := m.settingsOf(ctx, d)
+	if err != nil {
+		return instance{}, err
+	}
 	if d == nil {
 		if d, err = m.createInstance(ctx, set); err != nil {
 			return instance{}, err
@@ -117,8 +143,14 @@ func (m *Manager) ensureInstance(ctx context.Context) (instance, error) {
 			return instance{}, m.wrapInstance("start %s: %v", Container, err)
 		}
 	}
-	if err := m.waitHealthy(ctx); err != nil {
+	if err := m.waitHealthy(ctx, Container); err != nil {
 		return instance{}, err
+	}
+	if m.recorded().Version == 0 {
+		// Only now: a version that never worked must not be the one the data are said to be of.
+		if err := m.saveRecord(func(r *record) { r.Version = set.Version }); err != nil {
+			return instance{}, err
+		}
 	}
 	if d, err = m.inspect(ctx); err != nil || d == nil {
 		if err == nil {
@@ -126,11 +158,52 @@ func (m *Manager) ensureInstance(ctx context.Context) (instance, error) {
 		}
 		return instance{}, err
 	}
-	if want := specHash(set); d.Labels[specLabel] != want {
+	if d.Labels[specLabel] != specHash(set) || m.wantsNewer(set.Version) {
 		m.warnDrift()
 	}
 	m.attachAll(ctx, d.Networks)
 	return instanceOf(d), nil
+}
+
+// otherVersion says whether the container runs another major version than the recorded data are of.
+func (m *Manager) otherVersion(d *docker.Detail) bool {
+	runs, data := majorOf(d.Image), m.recorded().Version
+	return runs != 0 && data != 0 && runs != data
+}
+
+// wantsNewer says whether the server file asks for a later version than the data are of, which takes an upgrade.
+func (m *Manager) wantsNewer(major int) bool { return m.settings().Version > major }
+
+// settingsOf are the settings of the instance: those of the server file, with the version of its data. Data nobody recorded
+// (the agent is newer than they are) say it themselves, through their container or the file PostgreSQL keeps with them.
+func (m *Manager) settingsOf(ctx context.Context, d *docker.Detail) (model.PostgresSettings, error) {
+	set := m.settings()
+	switch r := m.recorded(); {
+	case r.Version != 0:
+		set.Version = r.Version
+	case d != nil:
+		if v := majorOf(d.Image); v != 0 {
+			set.Version = v
+		}
+	default:
+		exists, err := m.eng.VolumeExists(ctx, r.Volume)
+		if err != nil || !exists {
+			return set, err
+		}
+		if err := m.ensureImage(ctx, imageOf(set)); err != nil {
+			return set, err
+		}
+		lines, err := m.run(ctx, docker.ContainerSpec{
+			Image: imageOf(set), Cmd: []string{"sh", "-c", "cat /source/PG_VERSION 2>/dev/null || true"}, Binds: []string{r.Volume + ":/source:ro"}, NetworkMode: "none",
+		}, psqlTimeout)
+		if err != nil {
+			return set, err
+		}
+		if v, err := strconv.Atoi(strings.TrimSpace(strings.Join(lines, ""))); err == nil {
+			set.Version = v
+		}
+	}
+	return set, nil
 }
 
 // Attach puts the instance on a network that exists: a project whose containers have a network of their own reaches the
@@ -174,7 +247,7 @@ func (m *Manager) attachAll(ctx context.Context, on []string) {
 func (m *Manager) warnDrift() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	const msg = "platform.postgres differs from the settings the instance was created with; they apply only to a new container"
+	const msg = "platform.postgres differs from the settings of the managed PostgreSQL: port and memory apply only to a new container, and a later version takes an upgrade, from the page of the server"
 	if m.ensureWarned != msg {
 		m.ensureWarned = msg
 		m.log.Warn(msg)
@@ -182,7 +255,8 @@ func (m *Manager) warnDrift() {
 }
 
 func (m *Manager) createInstance(ctx context.Context, set model.PostgresSettings) (*docker.Detail, error) {
-	volumeExists, err := m.eng.VolumeExists(ctx, Volume)
+	volume := m.recorded().Volume
+	volumeExists, err := m.eng.VolumeExists(ctx, volume)
 	if err != nil {
 		return nil, err
 	}
@@ -198,22 +272,38 @@ func (m *Manager) createInstance(ctx context.Context, set model.PostgresSettings
 	if _, err := m.eng.EnsureNetwork(ctx, Network, labels); err != nil {
 		return nil, m.wrapInstance("create the %s network: %v", Network, err)
 	}
-	if _, err := m.eng.EnsureVolume(ctx, Volume, labels); err != nil {
-		return nil, m.wrapInstance("create the %s volume: %v", Volume, err)
+	if _, err := m.eng.EnsureVolume(ctx, volume, labels); err != nil {
+		return nil, m.wrapInstance("create the %s volume: %v", volume, err)
 	}
 	memory := set.Memory.Bytes()
-	spec := docker.ContainerSpec{
-		Name:  Container,
+	spec := m.serverSpec(Container, image, volume, memory)
+	spec.Labels = map[string]string{instanceLabel: "true", specLabel: specHash(set)}
+	spec.Ports = []docker.PortBinding{{HostIP: "127.0.0.1", HostPort: strconv.Itoa(set.Port), ContainerPort: strconv.Itoa(ContainerPort), Proto: "tcp"}}
+	if err := m.createServer(ctx, spec, password); err != nil {
+		return nil, err
+	}
+	m.log.Info("created the managed PostgreSQL", "container", Container, "image", image, "port", set.Port, "memory", memory)
+	d, err := m.eng.Inspect(ctx, Container)
+	if err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// serverSpec is a container that serves the data of a volume on the network of the instance.
+func (m *Manager) serverSpec(name, image, volume string, memory int64) docker.ContainerSpec {
+	return docker.ContainerSpec{
+		Name:  name,
 		Image: image,
 		Env: []string{
 			"POSTGRES_USER=" + Superuser,
 			"POSTGRES_DB=postgres",
 			"POSTGRES_PASSWORD_FILE=" + superSecretDir + "/" + superSecretName,
+			// From version 18 on the image keeps its data elsewhere by default, and refuses a volume mounted here.
+			"PGDATA=" + dataMount,
 		},
-		Labels:        map[string]string{instanceLabel: "true", specLabel: specHash(set)},
 		Cmd:           serverArgs(memory),
-		Ports:         []docker.PortBinding{{HostIP: "127.0.0.1", HostPort: strconv.Itoa(set.Port), ContainerPort: strconv.Itoa(ContainerPort), Proto: "tcp"}},
-		Binds:         []string{Volume + ":" + dataMount},
+		Binds:         []string{volume + ":" + dataMount},
 		NetworkMode:   Network,
 		RestartPolicy: "unless-stopped",
 		StopTimeout:   60,
@@ -222,34 +312,35 @@ func (m *Manager) createInstance(ctx context.Context, set model.PostgresSettings
 		LogMaxFile:    3,
 		Memory:        memory,
 		Healthcheck: &docker.Healthcheck{
-			Test:     []string{"CMD-SHELL", "pg_isready -q -U " + Superuser + " -d postgres"},
+			// Over TCP: while the image prepares a new volume, its server only answers on the socket.
+			Test:     []string{"CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U " + Superuser + " -d postgres"},
 			Interval: 10 * time.Second, Timeout: 5 * time.Second, StartPeriod: 30 * time.Second, Retries: 5,
 		},
 	}
+}
+
+// createServer creates and starts the container of a server, with the superuser's password in its own layer.
+func (m *Manager) createServer(ctx context.Context, spec docker.ContainerSpec, password string) error {
+	name := spec.Name
 	if _, err := m.eng.Create(ctx, spec); err != nil {
-		return nil, m.wrapInstance("create %s: %v", Container, err)
+		return m.wrapInstance("create %s: %v", name, err)
 	}
 	// From here on a failure removes the container again: one that exists without its password file, or without
 	// having started, is a restart loop in waiting.
 	undo := func() {
 		rmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
-		_ = m.eng.Remove(rmCtx, Container)
+		_ = m.eng.RemoveThrowaway(rmCtx, name)
 	}
-	if err := m.eng.PutFile(ctx, Container, superSecretDir, superSecretName, []byte(password), postgresUID, postgresUID, 0o400); err != nil {
+	if err := m.eng.PutFile(ctx, name, superSecretDir, superSecretName, []byte(password), postgresUID, postgresUID, 0o400); err != nil {
 		undo()
-		return nil, m.wrapInstance("give %s its password file: %v", Container, err)
+		return m.wrapInstance("give %s its password file: %v", name, err)
 	}
-	if err := m.eng.Start(ctx, Container); err != nil {
+	if err := m.eng.Start(ctx, name); err != nil {
 		undo()
-		return nil, m.wrapInstance("start %s: %v", Container, err)
+		return m.wrapInstance("start %s: %v", name, err)
 	}
-	m.log.Info("created the managed PostgreSQL", "container", Container, "image", image, "port", set.Port, "memory", memory)
-	d, err := m.eng.Inspect(ctx, Container)
-	if err != nil {
-		return nil, err
-	}
-	return d, nil
+	return nil
 }
 
 // ensureImage pulls the image unless the engine has it, with the credentials the server's registry connections give its
@@ -297,25 +388,25 @@ func (m *Manager) registryAuth(image string) (string, error) {
 }
 
 // waitHealthy waits for the HEALTHCHECK to pass. A container that stops, or restarts in a loop, fails at once.
-func (m *Manager) waitHealthy(ctx context.Context) error {
+func (m *Manager) waitHealthy(ctx context.Context, name string) error {
 	deadline := m.now().Add(m.healthy)
 	for {
-		d, err := m.eng.Inspect(ctx, Container)
+		d, err := m.eng.Inspect(ctx, name)
 		if err != nil {
 			return err
 		}
 		switch {
 		case d.State.Restarting:
-			return m.wrapInstance("%s is restarting in a loop (exit code %d): see `docker logs %s`", Container, d.State.ExitCode, Container)
+			return m.wrapInstance("%s is restarting in a loop (exit code %d): see `docker logs %s`", name, d.State.ExitCode, name)
 		case !d.State.Running:
-			return m.wrapInstance("%s exited with code %d: see `docker logs %s`", Container, d.State.ExitCode, Container)
+			return m.wrapInstance("%s exited with code %d: see `docker logs %s`", name, d.State.ExitCode, name)
 		case d.State.Health == "unhealthy":
-			return m.wrapInstance("%s reports unhealthy: see `docker logs %s`", Container, Container)
+			return m.wrapInstance("%s reports unhealthy: see `docker logs %s`", name, name)
 		case d.State.Health == "healthy" || d.State.Health == "":
 			return nil
 		}
 		if !m.now().Before(deadline) {
-			return m.wrapInstance("%s is not healthy after %s", Container, m.healthy)
+			return m.wrapInstance("%s is not healthy after %s", name, m.healthy)
 		}
 		select {
 		case <-ctx.Done():

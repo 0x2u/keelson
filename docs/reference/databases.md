@@ -72,11 +72,28 @@ platform:
   postgres: {version: 16, port: 5442, memory: 512m}     # the defaults
 ```
 
+`version` chooses the version of a new PostgreSQL only. One that has data keeps its version until you [upgrade it](#upgrading-it).
+
 A service reaches it at `keelson-postgres:5432`, or `127.0.0.1:5442` on the host network. `DATABASE_URL` is right in both cases.
 
 A migration in `before_activate` and a [job](./jobs.md) that use the database reach it the same way. In a project with [a network of its own](./deployments.md#a-network-of-its-own), PostgreSQL joins that network, and the project stays apart from the others.
 
-Removing the service from the file does not delete its data. There is no automatic move to a new major version: make a backup and restore it.
+Removing the service from the file does not delete its data.
+
+### Upgrading it
+
+On the *Databases* page of the server, **Upgrade** moves every managed database to a newer major version, 14 to 19.
+
+1. The new version is tried on a copy, while your databases answer as usual. If the trial fails, it stops there. *Only try it on a copy* does this step alone.
+2. The agent waits for the backups and deployments that run.
+3. The databases stop answering. They are copied into a new volume, and the rows of every table are counted on both sides.
+4. PostgreSQL starts on the new volume, at the same address and with the same passwords. Your services need no deployment, but they must reconnect by themselves.
+
+The databases are away for two to three times as long as the trial took: 33 seconds for 1 GB on our test machine. If anything fails, or if the server restarts in the middle, PostgreSQL starts again on its old data.
+
+The disk needs room for a second copy of the databases. The old data are kept until you press *Delete them*. Until then, *Go back* runs the old version again, without what was written since the upgrade: those data are kept too. You delete the old data before the next upgrade.
+
+The new version is written in the server file for you. Backups of the older version can still be restored.
 
 ## Backups
 
@@ -277,7 +294,10 @@ Keelson remembers what it has seen work: a key that opened a backup, a restore t
 | `POST /v2/services/{ref}/rotate-password` | signed | `{confirm}`. Answers the services to redeploy. |
 | `GET /v2/server/recovery-drill` | read | The drill that runs, else the last one: `running`, `ready`, `lines`. |
 | `POST /v2/server/recovery-drill` | signed | `{identity}`. Starts a [recovery drill](#trying-it-before-you-need-it). |
-| `GET /v2/server/postgres` | read | The managed PostgreSQL. |
+| `GET /v2/server/postgres` | read | The managed PostgreSQL, the versions it can be upgraded to (`newer`), the upgrade that runs or the last one, and the data kept from before. |
+| `POST /v2/server/postgres/upgrade` | signed | `{version, try_only?}`. Starts an [upgrade](#upgrading-it) (`202`), or only its trial. |
+| `POST /v2/server/postgres/revert` | signed | `{version}`. Goes back to the data kept from before. |
+| `DELETE /v2/server/postgres/previous` | signed | Deletes those data. |
 | `GET /v2/proofs` | read | The latest proofs. |
 
 `confirm` is the database's name for a PostgreSQL restore. Everywhere else, it is its reference: `notes/data-files@production`.

@@ -207,6 +207,9 @@ var Endpoints = []Endpoint{
 	get("/services/{ref}/explore", "What the database server says of itself and of its tables, read in a read-only session.", of[DatabaseOverview]()),
 	post("/services/{ref}/explore/rows", "One page of the rows of a table, read-only, sensitive columns hidden unless revealed; audited.", of[ExploreRowsRequest](), of[ExploreRows]()),
 	get("/server/postgres", "The platform's shared PostgreSQL: its state and its managed databases.", of[PostgresStatus]()),
+	post("/server/postgres/upgrade", "Move the shared PostgreSQL to a newer major version: tried on a copy first, then copied while the databases are away. The old data are kept.", of[PostgresUpgradeRequest](), of[PostgresStatus]()),
+	post("/server/postgres/revert", "Run the shared PostgreSQL on the data kept from before its last change of version.", of[PostgresRevertRequest](), of[PostgresStatus]()),
+	del("/server/postgres/previous", "Delete the data kept from before the last change of version of the shared PostgreSQL.", of[PostgresStatus]()),
 	list[store.Proof, PageQuery]("/proofs", "The latest successful proofs: keys that opened a backup, restore tests, alerts that were delivered."),
 
 	// ---- secrets and connections

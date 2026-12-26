@@ -615,6 +615,27 @@ export const endpoints = {
     stream: false,
     summary: 'The platform\'s shared PostgreSQL: its state and its managed databases.',
   },
+  'POST /v2/server/postgres/upgrade': {
+    method: 'POST',
+    path: '/v2/server/postgres/upgrade',
+    auth: 'signed',
+    stream: false,
+    summary: 'Move the shared PostgreSQL to a newer major version: tried on a copy first, then copied while the databases are away. The old data are kept.',
+  },
+  'POST /v2/server/postgres/revert': {
+    method: 'POST',
+    path: '/v2/server/postgres/revert',
+    auth: 'signed',
+    stream: false,
+    summary: 'Run the shared PostgreSQL on the data kept from before its last change of version.',
+  },
+  'DELETE /v2/server/postgres/previous': {
+    method: 'DELETE',
+    path: '/v2/server/postgres/previous',
+    auth: 'signed',
+    stream: false,
+    summary: 'Delete the data kept from before the last change of version of the shared PostgreSQL.',
+  },
   'GET /v2/proofs': {
     method: 'GET',
     path: '/v2/proofs',
@@ -877,6 +898,9 @@ export interface EndpointTypes {
   'GET /v2/services/{ref}/explore': { query: undefined; request: undefined; response: T.DatabaseOverview };
   'POST /v2/services/{ref}/explore/rows': { query: undefined; request: T.ExploreRowsRequest; response: T.ExploreRows };
   'GET /v2/server/postgres': { query: undefined; request: undefined; response: T.PostgresStatus };
+  'POST /v2/server/postgres/upgrade': { query: undefined; request: T.PostgresUpgradeRequest; response: T.PostgresStatus };
+  'POST /v2/server/postgres/revert': { query: undefined; request: T.PostgresRevertRequest; response: T.PostgresStatus };
+  'DELETE /v2/server/postgres/previous': { query: undefined; request: undefined; response: T.PostgresStatus };
   'GET /v2/proofs': { query: T.PageQuery; request: undefined; response: T.Page<T.Proof> };
   'GET /v2/secrets': { query: T.SecretsQuery; request: undefined; response: T.Page<T.SecretInfo> };
   'PUT /v2/secrets': { query: undefined; request: T.SecretsChange; response: T.SecretsResult };

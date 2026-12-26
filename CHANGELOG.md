@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Upgrade the managed PostgreSQL to a new major version.** One button, on the *Databases* page of the server. The new version is tried on a copy first, while everything runs, then the databases are moved and every table is compared. If anything fails, they start again as they were. The old data stay until you delete them, and you can go back ([how](docs/reference/databases.md#upgrading-it)).
+
+### Fixed
+- **The managed PostgreSQL starts in version 18 and later.** On a new server with `platform.postgres.version: 18`, its container restarted in a loop.
+- **Another `platform.postgres.version` in the server file no longer stops the databases** when their container has to be made again: PostgreSQL keeps the version of its data.
+
 ## [1.0.0-rc.5] - 2026-12-26
 
 ### Added

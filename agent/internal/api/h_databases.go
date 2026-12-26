@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"sort"
 	"time"
@@ -27,6 +29,9 @@ func (s *Server) databaseRoutes(h map[string]http.HandlerFunc) {
 	h["POST /v2/services/{ref}/clone"] = s.cloneDatabase
 	h["POST /v2/services/{ref}/rotate-password"] = s.rotatePassword
 	h["GET /v2/server/postgres"] = s.postgresStatus
+	h["POST /v2/server/postgres/upgrade"] = s.upgradePostgres
+	h["POST /v2/server/postgres/revert"] = s.revertPostgres
+	h["DELETE /v2/server/postgres/previous"] = s.dropPreviousPostgres
 	h["GET /v2/proofs"] = s.listProofs
 }
 
@@ -413,6 +418,62 @@ func (s *Server) postgresStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, postgresOf(st))
+}
+
+// postgresTimeout bounds a change of the instance that is waited for: it stops, and starts on other data.
+const postgresTimeout = 3 * time.Minute
+
+// changePostgres does something to the instance, then answers its status.
+func (s *Server) changePostgres(w http.ResponseWriter, r *http.Request, status int, note string, change func(context.Context) error) {
+	c, cancel := contextWithTimeout(r, postgresTimeout)
+	defer cancel()
+	if err := change(c); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	noteAudit(r, note)
+	st, err := s.d.Postgres.Status(c)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, status, postgresOf(st))
+}
+
+func (s *Server) upgradePostgres(w http.ResponseWriter, r *http.Request) {
+	if s.d.Postgres == nil {
+		unavailable(w, "the managed PostgreSQL")
+		return
+	}
+	var q apitypes.PostgresUpgradeRequest
+	if !decode(w, r, &q, true) {
+		return
+	}
+	note := fmt.Sprintf("to %d", q.Version)
+	if q.TryOnly {
+		note += ", trial only"
+	}
+	s.changePostgres(w, r, http.StatusAccepted, note, func(c context.Context) error { return s.d.Postgres.StartUpgrade(c, q.Version, q.TryOnly) })
+}
+
+func (s *Server) revertPostgres(w http.ResponseWriter, r *http.Request) {
+	if s.d.Postgres == nil {
+		unavailable(w, "the managed PostgreSQL")
+		return
+	}
+	var q apitypes.PostgresRevertRequest
+	if !decode(w, r, &q, true) {
+		return
+	}
+	s.changePostgres(w, r, http.StatusOK, fmt.Sprintf("to %d", q.Version), func(c context.Context) error { return s.d.Postgres.Revert(c, q.Version) })
+}
+
+func (s *Server) dropPreviousPostgres(w http.ResponseWriter, r *http.Request) {
+	if s.d.Postgres == nil {
+		unavailable(w, "the managed PostgreSQL")
+		return
+	}
+	s.changePostgres(w, r, http.StatusOK, "", s.d.Postgres.DropPrevious)
 }
 
 func (s *Server) listProofs(w http.ResponseWriter, r *http.Request) {

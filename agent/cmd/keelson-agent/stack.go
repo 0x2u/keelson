@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/api"
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/build"
 	"github.com/0x2u/keelson/agent/internal/confmgr"
 	"github.com/0x2u/keelson/agent/internal/databases"
@@ -172,7 +174,12 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 
 	// The managed PostgreSQL asks the database service whether a backup or restore runs; the database service reaches
 	// the managed databases through the manager: each is given to the other once both exist.
-	s.pg = postgres.New(postgres.Options{Engine: s.admin, Connections: s.conns, Busy: func(ref model.Ref) bool { return s.dbs.Busy(ref) }, DataDir: c.dataDir, Log: c.log})
+	s.pg = postgres.New(postgres.Options{Engine: s.admin, Connections: s.conns, Busy: func(ref model.Ref) bool { return s.dbs.Busy(ref) },
+		Deploying: func(ctx context.Context) bool {
+			running, err := s.st.Running(ctx)
+			return err != nil || len(running) > 0
+		},
+		Moved: func(version int) { s.postgresMoved(ctx, version) }, DataDir: c.dataDir, Log: c.log})
 	s.dbs = databases.New(databases.Options{Store: s.st, Engine: s.admin, Connections: s.conns, Managed: s.pg,
 		Files: s.mgr, Secrets: s.sec, Version: c.version, Emit: s.notifier, DataDir: c.dataDir, Log: c.log})
 	seam := databaseSeam{pg: s.pg, dbs: s.dbs}
@@ -272,6 +279,22 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 
 	c.log.Info("agent state opened", "config", c.configDir, "data", c.dataDir, "services", len(instances), "proxy", s.hasProxy.Load())
 	return s, nil
+}
+
+// postgresMoved writes the version the managed PostgreSQL runs now in the server file, and tells the dashboards.
+func (s *stack) postgresMoved(ctx context.Context, version int) {
+	op := model.Op{Op: model.OpSet, Path: []any{"platform", "postgres", "version"}, Value: version}
+	out, err := s.mgr.PatchServer(ctx, []model.Op{op}, confmgr.Change{Comment: fmt.Sprintf("PostgreSQL runs version %d now", version), Actor: "keelson"})
+	if err != nil {
+		s.log.Warn("could not write the version of the managed PostgreSQL in the server file", "version", version, "err", err)
+	}
+	data, err := json.Marshal(apitypes.ConfigChange{Hash: out.Hash, Source: apitypes.ConfigAPI})
+	if err == nil {
+		_, err = s.st.AddServerEvent(ctx, store.ServerEvent{Time: time.Now().UTC(), Type: string(apitypes.EventConfigChanged), Data: data})
+	}
+	if err != nil {
+		s.log.Warn("could not tell the dashboards about the version of the managed PostgreSQL", "err", err)
+	}
 }
 
 // openState takes the lock on the data directory and opens the database in it.

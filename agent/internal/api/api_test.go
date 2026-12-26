@@ -937,6 +937,8 @@ func TestEveryWriteAnswersWithItsDeclaredType(t *testing.T) {
 		"POST /v2/projects/{project}/config/validate":  apitypes.ValidateRequest{Content: shopYAML},
 		"POST /v2/server/config/validate":              apitypes.ValidateRequest{Content: serverYAML},
 		"POST /v2/services/{ref}/rotate-password":      apitypes.RotatePasswordRequest{Confirm: "shop/db@production"},
+		"POST /v2/server/postgres/upgrade":             apitypes.PostgresUpgradeRequest{Version: 18},
+		"POST /v2/server/postgres/revert":              apitypes.PostgresRevertRequest{Version: 16},
 	}
 	for _, e := range apitypes.Endpoints {
 		body, ok := bodies[e.Key()]
