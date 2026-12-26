@@ -178,7 +178,9 @@ type Manager struct {
 type state struct {
 	managed []model.Ref
 	byRef   map[model.Ref]bool
-	server  *model.Server
+	// previews are the databases, by project and service, that each preview of a pull request has one of.
+	previews map[model.Ref]bool
+	server   *model.Server
 	// networks are the private networks of the projects that declare them, each with its project.
 	networks map[string]string
 }
@@ -220,17 +222,23 @@ func (m *Manager) current() *state { return m.state.Load() }
 func (m *Manager) settings() model.PostgresSettings { return m.current().server.PostgresSettings() }
 
 // Reload gives the manager the services of the server's projects and the server's settings. Only the databases that are
-// `managed: true` count; an instance that is not postgres, or is external, is ignored.
+// `managed: true` count; an instance that is not postgres, or is external, is ignored. One of a generated environment (see
+// model.Config.PreviewDatabases) stands for those its previews have.
 func (m *Manager) Reload(instances []model.Instance, server *model.Server) {
-	st := &state{byRef: map[model.Ref]bool{}, server: server, networks: map[string]string{}}
+	st := &state{byRef: map[model.Ref]bool{}, previews: map[model.Ref]bool{}, server: server, networks: map[string]string{}}
 	for _, in := range instances {
-		if d, ok := in.Service.Spec.(*model.Database); ok && d.Engine == "postgres" && d.Managed {
-			st.managed = append(st.managed, in.Ref)
-			st.byRef[in.Ref] = true
-			if n := in.Project.PrivateNetwork(); n != "" {
-				st.networks[n] = in.Ref.Project
-			}
+		if !in.Service.ManagedPostgres() {
+			continue
 		}
+		if n := in.Project.PrivateNetwork(); n != "" {
+			st.networks[n] = in.Ref.Project
+		}
+		if in.Env != nil && in.Env.Generated {
+			st.previews[model.Of(in.Ref.Project, in.Ref.Service, "")] = true
+			continue
+		}
+		st.managed = append(st.managed, in.Ref)
+		st.byRef[in.Ref] = true
 	}
 	m.state.Store(st)
 }

@@ -112,11 +112,7 @@ func (e *Engine) used(in Instance) (map[string]secrets.Value, error) {
 			if err != nil {
 				return nil, &BlockedError{Reason: fmt.Sprintf("database %s: %v", u.Database, err)}
 			}
-			name := u.Env.Single
-			if name == "" {
-				name = "DATABASE_URL"
-			}
-			vars = map[string]secrets.Value{name: secrets.NewValue(url, secrets.Scope{}, e.now())}
+			vars = map[string]secrets.Value{u.Variable(): secrets.NewValue(url, secrets.Scope{}, e.now())}
 		}
 		maps.Copy(out, vars)
 	}

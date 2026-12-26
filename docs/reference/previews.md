@@ -49,12 +49,12 @@ Pull request 12 then answers on `pr-12.blog.example.com`. It works for pull requ
 
 **Nothing that could touch production is copied:**
 
-- variables, secrets, connections, databases;
+- variables, secrets, connections, and the content of databases;
 - volumes and fixed ports;
-- steps before and after a deployment;
+- steps before and after a deployment, except the migrations of [its own database](#its-own-database);
 - the soak, the canary and the metric gates.
 
-Jobs and databases do not run in a preview.
+Jobs do not run in a preview.
 
 If it needs something, add it back for previews only:
 
@@ -66,6 +66,28 @@ If it needs something, add it back for previews only:
       web:
         env: {API_URL: "https://staging-api.example.com"}
 ```
+
+## Its own database
+
+A service that uses a [managed PostgreSQL](./databases.md) gets a new, **empty** one in each preview. There is nothing to set up.
+
+- It arrives in the same variable, such as `DATABASE_URL`, with its own password. It cannot open the one of production.
+- The commands (`run`) of `before_activate` run on it before each deployment, so your migrations build the tables. They get no secret and no variable of production. Backups and HTTP calls are left out.
+- It keeps its data from one push to the next, and is deleted with the preview. It is never backed up.
+- A migration that fails, fails the preview. You see it before you merge.
+
+To use another database, give the variable a value in the template. To have none, write `uses: []`:
+
+```yaml
+  previews:
+    from: production
+    per: pull_request
+    services:
+      web:
+        uses: []
+```
+
+A database that is not managed (`host:`), SQLite files and volumes are not given to previews.
 
 ## Good to know
 
