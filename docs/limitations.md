@@ -74,6 +74,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 
 - The agent controls Docker, which amounts to root on the server. [Security model](./reference/security.md).
 - The password in front of a site is basic: one list per route, no sign-out, no second factor.
+- The projects created before 1.0 share one Docker network until you [give each its own](./reference/deployments.md#a-network-of-its-own).
 - The image scan does not read Java archives. It does not stop a version that already runs.
 - Changing a server's credentials does not change the master key or the secrets of your connections.
 - An API token cannot be limited to one service or one environment.

@@ -217,7 +217,9 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// Static and files services with `on: {watch: true}` are published again when their files change in source.dir.
 	s.background(func() { s.engine.RunWatcher(ctx) })
 
-	s.sched = jobs.New(s.st, runner, jobEnv{cfg: s.mgr.Current, sec: s.sec, dbs: seam}, s.dbs, s.notifier, c.log)
+	s.sched = jobs.New(s.st, runner, jobEnv{cfg: s.mgr.Current, sec: s.sec, dbs: seam, join: func(ctx context.Context, in model.Instance) (string, []string, error) {
+		return s.engine.JoinNetworks(ctx, deploy.Instance{Instance: in})
+	}}, s.dbs, s.notifier, c.log)
 	if err := s.sched.Recover(ctx); err != nil {
 		return s, fmt.Errorf("recover interrupted jobs: %w", err)
 	}
@@ -395,6 +397,9 @@ func (s *stack) apiDeps() api.Deps {
 		OnConnectionsChanged: s.reloadConnections,
 		ProbeConnection:      probeConnection(s.conns, s.log),
 		Clone:                s.dbs.Clone,
+		RemoveNetwork: func(ctx context.Context, project string) error {
+			return s.admin.RemoveNetwork(ctx, model.ProjectNetwork(project), postgres.Container)
+		},
 	}
 }
 

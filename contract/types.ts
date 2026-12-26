@@ -2023,7 +2023,8 @@ export type ReviewRule =
   | 'no-backup'
   | 'backup-on-this-server'
   | 'volume-not-backed-up'
-  | 'nobody-told';
+  | 'nobody-told'
+  | 'shared-network';
 
 /** ReviewSeverity is how much a ReviewItem matters. */
 export type ReviewSeverity =

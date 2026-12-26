@@ -129,6 +129,11 @@ func (p *Project) validate() Issues {
 	if p.Doc != "" && p.Doc != DocProject {
 		v.fail(CodeSchema, k("kind"), "kind is %q, this document is a project", p.Doc)
 	}
+	switch p.Network {
+	case "", NetworkPrivate, NetworkShared:
+	default:
+		v.fail(CodeBadValue, k("network"), "network is %q: write private (a network of the project's own) or shared", p.Network)
+	}
 	v.source(p.Source)
 
 	sc := &scope{p: p, services: p.Services, routed: map[string]bool{}, secrets: map[string]bool{}, volumes: map[string]bool{}}

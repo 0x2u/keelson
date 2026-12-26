@@ -80,6 +80,44 @@ func (a *Admin) ConnectNetwork(ctx context.Context, network, container string) e
 	return resp.Body.Close()
 }
 
+// RemoveNetwork disconnects the given containers from a network and removes it. One that is not there is not an error;
+// one that another container still uses is, and stays.
+func (a *Admin) RemoveNetwork(ctx context.Context, network string, disconnect ...string) error {
+	if err := checkResourceName(network); err != nil {
+		return err
+	}
+	path := "/networks/" + url.PathEscape(network)
+	resp, err := a.get(ctx, path, nil)
+	if IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	for _, c := range disconnect {
+		if err := checkID(c); err != nil {
+			return err
+		}
+		b, err := json.Marshal(map[string]any{"Container": c, "Force": true})
+		if err != nil {
+			return err
+		}
+		// A container that is not on the network, or does not exist, is what is wanted: the removal says what is left.
+		if resp, err := request(ctx, a.hc, http.MethodPost, path+"/disconnect", nil, bytes.NewReader(b), map[string]string{"Content-Type": "application/json"}); err == nil {
+			resp.Body.Close()
+		}
+	}
+	resp, err = request(ctx, a.hc, http.MethodDelete, path, nil, nil, nil)
+	if IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
+}
+
 // VolumeExists reports whether a named volume exists.
 func (c *Client) VolumeExists(ctx context.Context, name string) (bool, error) {
 	if err := checkResourceName(name); err != nil {

@@ -621,6 +621,8 @@ func TestCreatingAndDeletingAProject(t *testing.T) {
 	if c.status == 200 {
 		t.Errorf("created with a base hash: %s", c.body)
 	}
+	// Its service was never deployed, so there is nothing to stop.
+	r.eng.stopErr = &docker.Error{Status: 404, Message: "no such container"}
 	d := r.sign("DELETE", "/v2/projects/blog?volumes=keep", nil)
 	if d.status != 200 {
 		t.Fatalf("%d %s", d.status, d.body)

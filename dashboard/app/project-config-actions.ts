@@ -60,6 +60,17 @@ export async function saveServiceStageAction(serverId: string, project: string, 
   return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash, comment: `${ref.service}: ${stage}, from the project page` }), refreshing(project));
 }
 
+/** Gives the project a network of its own (`network: private`): the button of the review. */
+export async function makeNetworkPrivateAction(serverId: string, project: string): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  const ops: Op[] = [{ op: "set", path: ["network"], value: "private" }];
+  const locked = await stepUpError(stepUp.configEdit(ops), `give ${project} its own network`);
+  if (locked) return refusal(locked);
+  const file = await projectDocument(serverId, project);
+  if (!file) return refusal("The project file could not be read.", "unreachable");
+  return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash: file.hash, comment: "its own network, from the review" }), refreshing(project));
+}
+
 /** Adds a name to the project's `secrets:`, so a value can be set for it. */
 export async function declareSecretAction(serverId: string, project: string, baseHash: string, declared: string[], name: string): Promise<ActionOutcome<ConfigOutcome>> {
   await requireSession();

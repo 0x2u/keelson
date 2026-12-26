@@ -59,6 +59,7 @@ describe("names, hosts, images", () => {
     const text = renderProject({ project: "whoami", branch: "main", trigger: { kind: "auto" }, services: [s], hosts: { whoami: "who.example.com" }, connections: {} });
     expect(text).toBe(["schema: 2", "project: whoami", "services:", "  whoami:", "    kind: container", "    image: traefik/whoami:v1.10.3", "    run: {port: 80, health: {path: /healthz}}", "routes:", "  - {host: who.example.com, to: whoami}", ""].join("\n"));
     expect(imageService({ image: "x", port: "80", healthPath: "" }, "x").run?.health).toEqual({ tcp: { port: 80 } });
+    expect(renderProject({ project: "whoami", branch: "main", trigger: { kind: "auto" }, services: [s], hosts: {}, connections: {}, privateNetwork: true })).toContain("project: whoami\nnetwork: private\nservices:");
   });
 });
 

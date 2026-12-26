@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -137,6 +138,8 @@ type fakeEngine struct {
 	specs    []docker.ContainerSpec
 	output   map[string][]string
 	hostPort uint16
+	// networks are those the instance is on, in the order it joined them.
+	networks []string
 }
 
 func (f *fakeEngine) Create(_ context.Context, spec docker.ContainerSpec) (string, error) {
@@ -157,6 +160,10 @@ func (f *fakeEngine) Pull(context.Context, string, string, string, func(string))
 func (f *fakeEngine) EnsureNetwork(context.Context, string, map[string]string) (bool, error) {
 	return false, nil
 }
+func (f *fakeEngine) ConnectNetwork(_ context.Context, network, _ string) error {
+	f.networks = append(f.networks, network)
+	return nil
+}
 func (f *fakeEngine) EnsureVolume(context.Context, string, map[string]string) (bool, error) {
 	return false, nil
 }
@@ -170,6 +177,8 @@ func (f *fakeEngine) Inspect(context.Context, string) (*docker.Detail, error) {
 		Image:  "postgres:16-alpine",
 		Labels: map[string]string{instanceLabel: "true", specLabel: specHash((*model.Server)(nil).PostgresSettings())},
 		State:  docker.State{Status: "running", Running: true, Health: "healthy"},
+
+		Networks: slices.Clone(f.networks),
 	}
 	if f.hostPort != 0 {
 		d.ConfiguredPorts = []docker.Port{{PrivatePort: ContainerPort, PublicPort: f.hostPort}}
@@ -364,5 +373,27 @@ func TestStatusListsTheDeclaredDatabasesWithoutStartingAnything(t *testing.T) {
 	}
 	if !st.Exists || !st.Running || !st.SettingsCurrent || st.Major != 16 || st.Port != 5442 || len(st.Databases) != 1 || st.Databases[0].Name != "shop-db" || st.Databases[0].Ref != shopDB {
 		t.Errorf("%+v", st)
+	}
+}
+
+func TestTheInstanceIsPutBackOnTheNetworksOfPrivateProjects(t *testing.T) {
+	eng := &fakeEngine{}
+	m := newReadyManager(t, eng, nil)
+	in := func(project, network string) model.Instance {
+		i := databaseInstance(model.Of(project, "db", "production"), &model.Database{Engine: "postgres", Managed: true})
+		i.Project = &model.Project{Name: project, Network: network}
+		return i
+	}
+	m.Reload([]model.Instance{in("shop", model.NetworkPrivate), in("old", "")}, nil)
+	for range 2 { // the second finds it there
+		m.Reconcile(context.Background())
+	}
+	if !slices.Equal(eng.networks, []string{"keelson-net-shop"}) {
+		t.Errorf("on %q", eng.networks)
+	}
+	eng.networks = nil // the container was removed by hand and made again
+	m.Reconcile(context.Background())
+	if !slices.Equal(eng.networks, []string{"keelson-net-shop"}) {
+		t.Errorf("after a new container: %q", eng.networks)
 	}
 }

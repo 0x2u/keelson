@@ -1,5 +1,5 @@
 import { blockers, doorOf, type Blocker, type DoorId, type WizardServer } from "@/lib/new-project-wizard-core";
-import { flow, scalar } from "@/lib/project-file-core";
+import { flow, PRIVATE_NETWORK, scalar } from "@/lib/project-file-core";
 import { TEMPLATES, type Template } from "@/lib/templates-data";
 import type { BackupTarget } from "@/lib/service-edit-core";
 import { volumeDatabase, volumeDatabaseName } from "@/lib/volume-backup-core";
@@ -46,10 +46,10 @@ const hostOf = (host: string): string => host.trim().toLowerCase();
  * data is replaced in place and never runs twice at once: two instances on one SQLite file would corrupt it. The variables that
  * carry the domain are written only when there is one. With a backup key known (`backup`), the volume is saved every night.
  */
-export function renderTemplate(t: Template, input: { name: string; host: string; backup?: BackupTarget }): string {
+export function renderTemplate(t: Template, input: { name: string; host: string; backup?: BackupTarget; privateNetwork?: boolean }): string {
   const host = hostOf(input.host);
   const env = { ...t.env, ...(host === "" ? {} : Object.fromEntries(Object.entries(t.hostEnv ?? {}).map(([k, v]) => [k, v.replaceAll("{host}", host)]))) };
-  const lines = [`# Started from the ${t.name} template. Edit freely: the agent checks the text as you type.`, "schema: 2", `project: ${scalar(input.name === "" ? t.id : input.name)}`, "services:", `  ${scalar(t.id)}:`, "    kind: container", `    image: ${scalar(t.image)}`];
+  const lines = [`# Started from the ${t.name} template. Edit freely: the agent checks the text as you type.`, "schema: 2", `project: ${scalar(input.name === "" ? t.id : input.name)}`, ...(input.privateNetwork ? [PRIVATE_NETWORK] : []), "services:", `  ${scalar(t.id)}:`, "    kind: container", `    image: ${scalar(t.image)}`];
   if (Object.keys(env).length > 0) lines.push(`    env: ${flow(env)}`);
   const health = { path: t.health };
   if (t.data === undefined) {

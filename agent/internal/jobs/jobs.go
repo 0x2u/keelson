@@ -68,6 +68,9 @@ type Env interface {
 	// Secret returns the value of one secret of the project as the service ref would receive it, whether or not the
 	// service lists it in `secrets:`: the token of an HTTP action's `bearer.secret`.
 	Secret(ctx context.Context, ref model.Ref, name string) (string, error)
+	// Networks are what a container of the job joins, the one it starts on ("" is the engine's shared bridge) and the
+	// others, once they exist.
+	Networks(ctx context.Context, ref model.Ref) (network string, extra []string, err error)
 }
 
 // Backups runs the backup of a database service: what a database's `backups.schedule` fires.
@@ -536,6 +539,11 @@ func (s *Scheduler) perform(ctx context.Context, e *entry, runID string, out *ta
 		Deployment: runID,
 		Step:       model.Step{Name: e.ref.Service, Action: e.action, Timeout: model.D(e.timeout), Secrets: e.secrets, Retry: e.retry},
 		Env:        env,
+	}
+	if e.action.Run != nil {
+		if req.Network, req.ExtraNetworks, err = s.env.Networks(ctx, e.ref); err != nil {
+			return err
+		}
 	}
 	return s.runner.Run(ctx, req, out)
 }

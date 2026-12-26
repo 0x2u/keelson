@@ -257,7 +257,7 @@ func (e *Engine) runSteps(ctx context.Context, r *Run, list []model.Step, around
 			Env: r.Inputs.stepEnv(st, around), Produced: r.produced,
 		}
 		if around {
-			req.Image, req.Network, req.Volumes = sc.Image, sc.Network, sc.Volumes
+			req.Image, req.Network, req.ExtraNetworks, req.Volumes = sc.Image, sc.Network, sc.ExtraNetworks, sc.Volumes
 		} else {
 			if r.Workspace == "" && st.Run != nil {
 				return fmt.Errorf("step %q needs the source of the deployment, which this deployment has none of", name)

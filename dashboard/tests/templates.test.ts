@@ -45,6 +45,13 @@ describe("the templates", () => {
     }
   });
 
+  it("give the project its own network, on an agent that knows the key", () => {
+    for (const t of TEMPLATES) {
+      expect(parse(renderTemplate(t, { name: "demo", host: "", privateNetwork: true })).network, t.id).toBe("private");
+      expect(parse(renderTemplate(t, { name: "demo", host: "" })), t.id).not.toHaveProperty("network");
+    }
+  });
+
   it("write the domain into the variables that carry it only when there is one, and never a secret", () => {
     const vw = templateOf("vaultwarden")!;
     expect(parse(renderTemplate(vw, { name: "v", host: "" })).services.vaultwarden.env).toBeUndefined();

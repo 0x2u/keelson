@@ -29,9 +29,11 @@ type Request struct {
 	// Step.Secrets, already resolved. An `http` step's bearer token is in it too, under the name Bearer.Secret or
 	// Bearer.Env. Every value in it is removed from the step's output and errors.
 	Env map[string]string
-	// Network and Volumes make a step in the service image run where the service runs (its network, its volumes).
-	Network string
-	Volumes []string
+	// Network, ExtraNetworks and Volumes make a step in the service image run where the service runs (the network it starts
+	// on, those it joins besides, its volumes).
+	Network       string
+	ExtraNetworks []string
+	Volumes       []string
 	// Produced, for a step that has `use`, names the image an earlier step of the same run built.
 	Produced map[string]string
 }

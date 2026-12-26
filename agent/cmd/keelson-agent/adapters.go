@@ -128,6 +128,11 @@ func (d databaseSeam) Network(ref model.Ref) string {
 	return postgres.Network
 }
 
+// Attach puts the managed PostgreSQL on a network of a project.
+func (d databaseSeam) Attach(ctx context.Context, network string) error {
+	return d.pg.Attach(ctx, network)
+}
+
 // Ensure creates the role and the database of a managed database service.
 func (d databaseSeam) Ensure(ctx context.Context, ref model.Ref) error {
 	_, err := d.pg.Ensure(ctx, ref)
@@ -140,6 +145,8 @@ type jobEnv struct {
 	cfg func() *model.Config
 	sec *secrets.Store
 	dbs databaseSeam
+	// join is Engine.JoinNetworks.
+	join func(ctx context.Context, in model.Instance) (string, []string, error)
 }
 
 func (e jobEnv) instance(ref model.Ref) (model.Instance, error) {
@@ -217,6 +224,15 @@ func (e jobEnv) For(_ context.Context, ref model.Ref) (map[string]string, error)
 		}
 	}
 	return out, nil
+}
+
+// Networks are those a service of the project that uses the same databases joins.
+func (e jobEnv) Networks(ctx context.Context, ref model.Ref) (string, []string, error) {
+	in, err := e.instance(ref)
+	if err != nil {
+		return "", nil, err
+	}
+	return e.join(ctx, in)
 }
 
 // Secret returns one secret of the project as the service would receive it, whether or not the service lists it.

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -74,6 +75,10 @@ func (f *fakeEnv) Secret(_ context.Context, _ model.Ref, name string) (string, e
 		return v, nil
 	}
 	return "", errors.New("no such secret")
+}
+
+func (f *fakeEnv) Networks(context.Context, model.Ref) (string, []string, error) {
+	return "keelson-net-shop", []string{"other"}, nil
 }
 
 type events struct {
@@ -234,6 +239,9 @@ func TestARunJobIsHandedItsImageAndCommand(t *testing.T) {
 	req := r.runner.requests()[0]
 	if run.Status != store.JobSucceeded || run.Output != "reindexed 120 items" || req.Step.Run == nil || req.Step.Run.Image.Name != "node:22" {
 		t.Errorf("got %+v, %+v", run, req)
+	}
+	if req.Network != "keelson-net-shop" || !slices.Equal(req.ExtraNetworks, []string{"other"}) {
+		t.Errorf("the job is not on the networks of its project: %q %v", req.Network, req.ExtraNetworks)
 	}
 	r.runner.err = errors.New("exit status 2")
 	if run := r.run("reindex"); run.Status != store.JobFailed || run.Detail != "exit status 2" {

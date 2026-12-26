@@ -218,6 +218,9 @@ type Project struct {
 	Name    string `yaml:"project"`
 	Meta    `yaml:",inline"`
 	Enabled *bool `yaml:"enabled"`
+	// Network says whether the containers of the project have a network of their own (NetworkPrivate) or share the engine's
+	// with everything else on the server (NetworkShared, and what an absent key means).
+	Network string `yaml:"network"`
 
 	Source       *Source                 `yaml:"source"`
 	Environments map[string]*Environment `yaml:"environments"`
@@ -239,6 +242,23 @@ type Project struct {
 
 // IsEnabled is false only for a project the file stops.
 func (p *Project) IsEnabled() bool { return p.Enabled == nil || *p.Enabled }
+
+// The values of Project.Network.
+const (
+	NetworkPrivate = "private"
+	NetworkShared  = "shared"
+)
+
+// ProjectNetwork is the name of the Docker network of a project whose network is private.
+func ProjectNetwork(project string) string { return "keelson-net-" + project }
+
+// PrivateNetwork is the project's own network, "" when its containers are on the engine's shared one.
+func (p *Project) PrivateNetwork() string {
+	if p == nil || p.Network != NetworkPrivate {
+		return ""
+	}
+	return ProjectNetwork(p.Name)
+}
 
 // Source says where the code comes from.
 type Source struct {

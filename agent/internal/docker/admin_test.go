@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -268,5 +269,34 @@ func TestExecRefusesWhatCannotRun(t *testing.T) {
 	}
 	if _, _, err := a.Exec(context.Background(), "web", nil); err == nil {
 		t.Error("an empty command must be refused")
+	}
+}
+
+func TestRemoveNetworkLetsGoOfTheContainersItIsGiven(t *testing.T) {
+	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "gone"), strings.HasSuffix(r.URL.Path, "/disconnect"):
+			w.WriteHeader(404) // no such network; and a container that is not on it, which is fine
+		case strings.Contains(r.URL.Path, "used") && r.Method == "DELETE":
+			w.WriteHeader(403)
+		case r.Method == "DELETE":
+			w.WriteHeader(204)
+		default:
+			io.WriteString(w, `{}`)
+		}
+	}}
+	a, ctx := newAdmin(t, f), context.Background()
+	if err := a.RemoveNetwork(ctx, "gone", "pg"); err != nil {
+		t.Errorf("a network that is not there: %v", err)
+	}
+	if err := a.RemoveNetwork(ctx, "net", "pg"); err != nil {
+		t.Error(err)
+	}
+	if err := a.RemoveNetwork(ctx, "used"); err == nil {
+		t.Error("a network still in use counts as removed")
+	}
+	want := []string{"GET /networks/gone", "GET /networks/net", "POST /networks/net/disconnect", "DELETE /networks/net", "GET /networks/used", "DELETE /networks/used"}
+	if got := f.requests(); !slices.Equal(got, want) {
+		t.Errorf("asked %q", got)
 	}
 }

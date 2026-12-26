@@ -91,7 +91,9 @@ func (s Serving) Healthy() bool {
 type StepContext struct {
 	Image   string
 	Network string
-	Volumes []string
+	// ExtraNetworks are joined besides Network.
+	ExtraNetworks []string
+	Volumes       []string
 }
 
 // Undo is how a version that was made to serve goes back, or becomes final. The activator returns it from Activate.

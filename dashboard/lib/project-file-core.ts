@@ -29,6 +29,8 @@ export interface ProjectSpec {
   connections: Readonly<Record<string, string | null | undefined>>;
   /** The key and destinations of the databases' backups; absent, they are the server's own. */
   backup?: BackupTarget;
+  /** Gives the project a network of its own: every new project, on an agent that knows the key. */
+  privateNetwork?: boolean;
   /** A first line saying where the proposal comes from. */
   origin?: string;
 }
@@ -53,6 +55,9 @@ export function flow(v: Flow): string {
   }
   return scalar(v, true);
 }
+
+/** What gives a project a network of its own. */
+export const PRIVATE_NETWORK = "network: private";
 
 const probe = (p: Probe): Flow => p;
 
@@ -135,6 +140,7 @@ export function renderProject(spec: ProjectSpec): string {
   const lines: string[] = [];
   if (spec.origin !== undefined) lines.push(`# ${spec.origin}`);
   lines.push("schema: 2", `project: ${scalar(spec.project)}`);
+  if (spec.privateNetwork) lines.push(PRIVATE_NETWORK);
   if (spec.source !== undefined) lines.push(`source: ${flow("repo" in spec.source ? { repo: spec.source.repo, branch: spec.source.branch } : { dir: spec.source.dir })}`);
   lines.push("services:");
   for (const s of spec.services) lines.push(...serviceLines(s, spec));

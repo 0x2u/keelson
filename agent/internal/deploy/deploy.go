@@ -118,6 +118,8 @@ type Docker interface {
 	// SaveImage and LoadImage move an image between servers as a tar archive (docker save, docker load).
 	SaveImage(ctx context.Context, ref string) (io.ReadCloser, error)
 	LoadImage(ctx context.Context, archive io.Reader) error
+	// EnsureNetwork creates a bridge network unless it exists.
+	EnsureNetwork(ctx context.Context, name string, labels map[string]string) (created bool, err error)
 }
 
 // Builder is the shared build queue: the deployments of the engine and the steps that build take their turn in it.
@@ -150,6 +152,8 @@ type Databases interface {
 	URL(ref model.Ref) (string, error)
 	// Network is the Docker network a container reaches the database service ref on, "" when it is reached by address.
 	Network(ref model.Ref) string
+	// Attach puts the managed databases on a network, where containers then reach them by the host of their URL.
+	Attach(ctx context.Context, network string) error
 }
 
 // Options are what an Engine is made of. Docker, Store, Secrets and Steps are required; the others switch a feature
