@@ -307,6 +307,9 @@ func putNew(ctx context.Context, dests []namedDest, keyAt func(time.Time) string
 	return key, nil
 }
 
+// errNoObject is a dump that holds nothing: a failure for a backup, an empty database for a rehearsal.
+var errNoObject = errors.New("verify the dump: pg_restore lists no object in it")
+
 // verifyDump reads the dump back with pg_restore: a file pg_restore cannot read, one with nothing in it, and one that is cut
 // short are not backups. First its table of contents is listed, then all of its data is read (to /dev/null): the list alone
 // comes from the head of the file, and a dump truncated at 60% still listed. It returns the number of objects listed.
@@ -322,7 +325,7 @@ func (s *Service) verifyDump(ctx context.Context, db resolved, image, dir string
 		}
 	}
 	if entries == 0 {
-		return 0, errors.New("verify the dump: pg_restore lists no object in it")
+		return 0, errNoObject
 	}
 	if _, err := s.pg(ctx, db, image, []string{dir + ":/out:ro"}, []string{"pg_restore", "-f", "/dev/null", "/out/dump"}); err != nil {
 		return 0, fmt.Errorf("verify the dump: its data cannot be read to the end (%w)", err)

@@ -58,6 +58,7 @@ services:
     before_activate:
       - {name: backup, backup: db, timeout: 20m}
       - name: migrate
+        rehearse: true
         run: {command: [node, migrate.js]}
         timeout: 10m
         secrets: [DATABASE_PASSWORD]
@@ -77,6 +78,22 @@ services:
 - **A rollback skips these steps**, unless they have `on_rollback: true`.
 
 **A rollback does not undo a migration.** It restores the previous image, not the previous database. That is what the `backup` step is for.
+
+### Trying a migration first
+
+With `rehearse: true`, a step of `before_activate` runs twice: once on a copy of the database, then for real. A migration that fails on your data stops the deployment while the database is still as it was, and the version in service keeps running.
+
+1. The agent copies each [managed PostgreSQL](./databases.md#managed-postgresql) the service uses, beside the original.
+2. The steps that have the key run there. Every variable that held the address of the database, even one that comes from a secret, holds that of the copy.
+3. The copy is dropped, whatever happened. Then all the steps run for real, the `backup` step included.
+
+The log of the deployment says how long the rehearsal took, a fair idea of how long the migration will.
+
+- New projects have it: the dashboard writes the key for the migrations it finds. For an older one, the [review](../dashboard.md#the-review-of-a-project) of the project has a button. `rehearse: false` ends the advice.
+- What the command does outside the database (an email, a call to an API) happens twice.
+- With no room on the disk for the copy, which takes about twice the size of the database for a moment, the deployment goes on without a rehearsal and says so.
+- A rollback rehearses nothing. An external database, MySQL and SQLite are not copied.
+- The copy is of a moment: people keep writing to the real database, so a rehearsal cannot foresee a lock that waits for them.
 
 All keys: [Steps](./configuration.md#steps). A `run` step finds the project's files in `/workspace`, and `KEELSON_PROJECT`, `KEELSON_SERVICE`, `KEELSON_ENV`, `KEELSON_DEPLOYMENT`, `KEELSON_VERSION` and `KEELSON_STEP` in its environment.
 

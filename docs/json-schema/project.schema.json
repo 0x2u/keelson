@@ -1918,6 +1918,10 @@
           ],
           "description": "Reserved (planned): run steps in parallel."
         },
+        "rehearse": {
+          "description": "Rehearse tries the step on a copy of the databases the service uses before it runs for real. False says that it must not be, and ends the advice of the review.",
+          "type": "boolean"
+        },
         "retry": {
           "$ref": "#/$defs/Retry"
         },

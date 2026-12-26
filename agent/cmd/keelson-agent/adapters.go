@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/postgres"
@@ -115,7 +116,10 @@ func canonicalRegistry(host string) string {
 
 // databaseSeam is what the engine knows of the databases of a project: the URL a service receives, and the network it
 // reaches them on. It also makes a database exist when its service is deployed (deploy.DatabaseEnsurer).
-type databaseSeam struct{ pg *postgres.Manager }
+type databaseSeam struct {
+	pg  *postgres.Manager
+	dbs *databases.Service
+}
 
 // URL is the connection URL of a managed database service.
 func (d databaseSeam) URL(ref model.Ref) (string, error) { return d.pg.URL(ref) }
@@ -131,6 +135,11 @@ func (d databaseSeam) Network(ref model.Ref) string {
 // Attach puts the managed PostgreSQL on a network of a project.
 func (d databaseSeam) Attach(ctx context.Context, network string) error {
 	return d.pg.Attach(ctx, network)
+}
+
+// Rehearse copies a database for a migration to be tried on.
+func (d databaseSeam) Rehearse(ctx context.Context, ref model.Ref, out func(string)) (string, func() error, error) {
+	return d.dbs.Rehearse(ctx, ref, out)
 }
 
 // Ensure creates the role and the database of a managed database service.

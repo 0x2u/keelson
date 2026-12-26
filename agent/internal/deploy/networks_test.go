@@ -15,12 +15,30 @@ import (
 type fakeDatabases struct {
 	attached []string
 	err      error
+	// copies are the databases copied for a rehearsal, dropped how many of the copies are gone.
+	copies  []string
+	dropped int
+	full    bool
+	copyErr error
 }
 
 func (f *fakeDatabases) URL(ref model.Ref) (string, error) {
 	return "postgresql://u:p@keelson-postgres:5432/" + ref.Base(), nil
 }
 func (f *fakeDatabases) Network(model.Ref) string { return "keelson-postgres" }
+
+// Rehearse makes the copy "copy", unless there is no room.
+func (f *fakeDatabases) Rehearse(_ context.Context, ref model.Ref, out func(string)) (string, func() error, error) {
+	if f.copyErr != nil {
+		return "", nil, f.copyErr
+	}
+	if f.full {
+		out("no room")
+		return "", nil, nil
+	}
+	f.copies = append(f.copies, ref.Service)
+	return "copy", func() error { f.dropped++; return nil }, nil
+}
 func (f *fakeDatabases) Attach(_ context.Context, network string) error {
 	f.attached = append(f.attached, network)
 	return f.err

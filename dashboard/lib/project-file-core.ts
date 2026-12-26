@@ -31,6 +31,8 @@ export interface ProjectSpec {
   backup?: BackupTarget;
   /** Gives the project a network of its own: every new project, on an agent that knows the key. */
   privateNetwork?: boolean;
+  /** Tries the migrations on a copy of the database first, on an agent that can. */
+  rehearsal?: boolean;
   /** A first line saying where the proposal comes from. */
   origin?: string;
 }
@@ -119,7 +121,9 @@ function serviceLines(s: ServiceDraft, spec: ProjectSpec): string[] {
   if (uses.length > 0) out.push("    uses:", ...uses.map((u) => `      - ${flow(u)}`));
   if (s.secrets.length > 0) out.push(`    secrets: ${flow(s.secrets)}`);
   if (s.beforeActivate !== undefined && s.beforeActivate.length > 0) {
-    out.push("    before_activate:", ...s.beforeActivate.map((a) => `      - ${flow({ name: a.name, run: { command: a.command } })}`));
+    // Only the platform's own database can be copied.
+    const rehearsed = spec.rehearsal === true && (s.usesDatabase ?? []).length > 0;
+    out.push("    before_activate:", ...s.beforeActivate.map((a) => `      - ${flow({ name: a.name, ...(rehearsed ? { rehearse: true } : {}), run: { command: a.command } })}`));
   }
   return out;
 }

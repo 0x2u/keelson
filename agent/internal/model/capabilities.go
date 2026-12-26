@@ -159,6 +159,7 @@ var registry = func() map[Family]map[string]Capability {
 	add(capEntries(FamRuntime, Implemented,
 		[2]string{"docker", "a Docker engine on the server"},
 		[2]string{"private_network", "a network of its own for each project that asks for one"},
+		[2]string{"migration_rehearsal", "a migration is tried on a copy of the database first"},
 	))
 	add(capEntries(FamRuntime, Reserved, [2]string{"kubernetes", "a Kubernetes cluster as the target"}, [2]string{"nomad", "a Nomad cluster as the target"}))
 

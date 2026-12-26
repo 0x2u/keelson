@@ -1,4 +1,4 @@
-import { PrivateNetworkButton } from "@/components/projects/PrivateNetworkButton";
+import { ReviewFixButton } from "@/components/projects/ReviewFixButton";
 import { StatusBadge } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
 import type { ReviewItem } from "@/contract/types";
@@ -33,7 +33,7 @@ export function ReviewCard({ items, serverId, project, canEdit }: { items: Revie
             </div>
             <p className="text-muted">{i.detail}</p>
             <p className="text-fg">{i.fix}</p>
-            {i.rule === "shared-network" && <PrivateNetworkButton serverId={serverId} project={project} canDeploy={canEdit} />}
+            <ReviewFixButton serverId={serverId} project={project} rule={i.rule} service={i.service} canDeploy={canEdit} />
           </li>
         ))}
       </ul>

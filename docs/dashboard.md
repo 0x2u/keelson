@@ -63,7 +63,9 @@ The *Configuration* page lists what is risky or missing in the file, and what to
 | A port open to everyone, past the proxy and the firewall | warning |
 | A container with access to the host (Docker socket, privileged, host network or processes) | warning |
 | No alert channel | warning |
+| A project on the network it shares with the others: one button moves it to its own | warning |
 | A volume that nothing backs up | info |
+| A migration that is not tried on a copy first: one button turns it on | info |
 | No health check, or no memory limit | info |
 
 It reads the file, not the running containers. Previews and disabled services are left out. Data without a backup counts in `production` only.
