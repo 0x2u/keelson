@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **More frameworks deploy without a Dockerfile.** A new project now recognises Nuxt, SvelteKit, React Router, Remix, Astro with a server, Angular and TanStack Start, and writes how each is built and started ([list](docs/reference/builds.md#what-is-recognised)).
+- **Monorepos.** The services of a pnpm, npm, yarn or Turborepo monorepo are built from its root, with the lockfile they share. The packages they only import are not proposed as services.
+
+### Fixed
+- **SvelteKit, React Router and Remix were taken for static sites** by a new project, and their first deployment failed. A Vite project whose `start` script runs a server was too.
+
 ## [1.0.0-rc.6] - 2026-12-26
 
 ### Added

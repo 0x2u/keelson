@@ -2,7 +2,7 @@
 // wizard. The answer is a draft of the project's services (never a decision: the operator reads the proposed file and edits
 // it), so every guess here is shown with the reason it was made. Pure; the repository is read in lib/repo-read.ts.
 
-export type StackId = "nextjs" | "nextjs-export" | "vite-spa" | "ssg" | "node-api" | "discord-bot" | "telegram-bot" | "slack-bot" | "extension" | "static-site" | "dockerfile" | "go" | "python" | "compose-image" | "compose-build" | "database" | "image";
+export type StackId = "nextjs" | "nextjs-export" | "nuxt" | "sveltekit" | "astro" | "react-router" | "remix" | "tanstack-start" | "nitro" | "angular" | "vite-spa" | "ssg" | "node-api" | "discord-bot" | "telegram-bot" | "slack-bot" | "extension" | "static-site" | "dockerfile" | "go" | "python" | "compose-image" | "compose-build" | "database" | "image";
 
 /** The kinds of service the model has and the wizard writes. */
 export type ServiceKind = "container" | "static" | "files" | "database";
@@ -27,7 +27,7 @@ export interface ServiceDraft {
   /** The directory of the repository it lives in; "" for the root. */
   dir: string;
   image?: string;
-  build?: { preset?: "nextjs" | "node" | "vite" | "static"; dockerfile?: string; context?: string; node?: string; start?: string };
+  build?: { preset?: "nextjs" | "node" | "vite" | "static"; dockerfile?: string; context?: string; node?: string; install?: string; build_command?: string; start?: string };
   run?: { port?: number; health?: Probe; strategy?: "replace"; order?: "stop_first"; restart?: string; volumes?: string[] };
   /** static and files: the globs of what is served or published. */
   from?: string[];
@@ -83,7 +83,8 @@ export const MAX_READ = 40;
 const COMPOSE_NAMES = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
 const ENV_EXAMPLES = [".env.example", ".env.sample", ".env.template"];
 const NEXT_CONFIGS = ["next.config.js", "next.config.mjs", "next.config.ts", "next.config.cjs"];
-const PER_ROOT = ["package.json", "Dockerfile", "manifest.json", "go.mod", "requirements.txt", "pyproject.toml", "index.html"];
+const ROUTER_CONFIGS = ["react-router.config.ts", "react-router.config.js"];
+const PER_ROOT = ["package.json", "Dockerfile", "manifest.json", "go.mod", "requirements.txt", "pyproject.toml", "angular.json", ...NEXT_CONFIGS, ...ROUTER_CONFIGS];
 
 const dirOf = (path: string): string => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 const join = (dir: string, name: string): string => (dir === "" ? name : `${dir}/${name}`);
@@ -114,8 +115,8 @@ export function wantedFiles(files: readonly string[]): string[] {
   const add = (path: string) => {
     if (present.has(path) && !wanted.includes(path)) wanted.push(path);
   };
-  for (const root of rootsOf(files).roots) for (const name of PER_ROOT) if (name !== "index.html") add(join(root, name));
-  for (const name of [...COMPOSE_NAMES, ...ENV_EXAMPLES, ...NEXT_CONFIGS, "prisma/schema.prisma"]) add(name);
+  for (const root of rootsOf(files).roots) for (const name of PER_ROOT) add(join(root, name));
+  for (const name of [...COMPOSE_NAMES, ...ENV_EXAMPLES, "prisma/schema.prisma"]) add(name);
   return wanted.slice(0, MAX_READ);
 }
 
@@ -124,6 +125,10 @@ export function wantedFiles(files: readonly string[]): string[] {
 interface PackageJson {
   name?: string;
   main?: string;
+  /** It is made to be imported by others: it says what it exports. */
+  library: boolean;
+  /** It lists the packages of a monorepo. */
+  workspaces: boolean;
   scripts: Record<string, string>;
   deps: Set<string>;
 }
@@ -137,7 +142,7 @@ function readPackage(text: string | undefined): PackageJson | null {
     const names = (key: string): string[] => (typeof o[key] === "object" && o[key] !== null ? Object.keys(o[key] as object) : []);
     const scripts: Record<string, string> = {};
     if (typeof o.scripts === "object" && o.scripts !== null) for (const [k, v] of Object.entries(o.scripts)) if (typeof v === "string") scripts[k] = v;
-    return { ...(typeof o.name === "string" ? { name: o.name } : {}), ...(typeof o.main === "string" ? { main: o.main } : {}), scripts, deps: new Set([...names("dependencies"), ...names("devDependencies")]) };
+    return { ...(typeof o.name === "string" ? { name: o.name } : {}), ...(typeof o.main === "string" ? { main: o.main } : {}), library: ["main", "module", "exports", "types"].some((k) => k in o), workspaces: "workspaces" in o, scripts, deps: new Set([...names("dependencies"), ...names("devDependencies")]) };
   } catch {
     return null;
   }
@@ -163,18 +168,75 @@ export function parseDockerfile(text: string): DockerfileFacts {
   return { port: port !== null && port >= 1 && port <= 65535 ? port : null, healthcheck };
 }
 
-type PackageManager = { name: "pnpm" | "yarn" | "npm"; install: string; build: string };
+interface PackageManager {
+  name: "pnpm" | "yarn" | "npm";
+  install: string;
+  /** How a script of package.json is run, and a program of node_modules. */
+  run: string;
+  exec: string;
+}
 
-function packageManagerOf(files: ReadonlySet<string>, dir: string): PackageManager {
-  if (files.has(join(dir, "pnpm-lock.yaml"))) return { name: "pnpm", install: "corepack enable && pnpm install --frozen-lockfile", build: "pnpm build" };
-  if (files.has(join(dir, "yarn.lock"))) return { name: "yarn", install: "corepack enable && yarn install --frozen-lockfile", build: "yarn build" };
-  if (files.has(join(dir, "package-lock.json"))) return { name: "npm", install: "npm ci", build: "npm run build" };
-  return { name: "npm", install: "npm install", build: "npm run build" };
+const PNPM: PackageManager = { name: "pnpm", install: "pnpm install --frozen-lockfile", run: "pnpm", exec: "pnpm exec" };
+const YARN: PackageManager = { name: "yarn", install: "yarn install --frozen-lockfile", run: "yarn", exec: "yarn" };
+const NPM: PackageManager = { name: "npm", install: "npm ci", run: "npm run", exec: "npx" };
+
+/** The package manager of a directory, told by its lockfile; undefined when it has none. */
+function lockedBy(files: ReadonlySet<string>, dir: string): PackageManager | undefined {
+  if (files.has(join(dir, "pnpm-lock.yaml"))) return PNPM;
+  if (files.has(join(dir, "yarn.lock"))) return YARN;
+  return files.has(join(dir, "package-lock.json")) ? NPM : undefined;
+}
+
+/** How the Node.js code of a directory is installed and built. */
+interface NodeProject {
+  pm: PackageManager;
+  /** It is a package of a monorepo: installed from the root of the repository, whose lockfile it shares. */
+  workspace?: { dir: string; name?: string; turbo: boolean; /** It has something to build. */ builds: boolean };
+}
+
+/** The root of a monorepo: package.json lists its packages, or pnpm-workspace.yaml does. */
+const isWorkspaceRoot = (files: ReadonlySet<string>, root: PackageJson | null): boolean => root !== null && (root.workspaces || files.has("pnpm-workspace.yaml"));
+
+function nodeProject(files: ReadonlySet<string>, dir: string, pkg: PackageJson | null, root: PackageJson | null): NodeProject {
+  const own = lockedBy(files, dir);
+  const shared = lockedBy(files, "");
+  if (dir !== "" && own === undefined && shared !== undefined && isWorkspaceRoot(files, root)) {
+    return { pm: shared, workspace: { dir, ...(pkg?.name === undefined ? {} : { name: pkg.name }), turbo: root!.deps.has("turbo"), builds: pkg?.scripts.build !== undefined } };
+  }
+  return { pm: own ?? { ...NPM, install: "npm install" } };
+}
+
+/**
+ * The command that builds the code, once installed, from where it is installed; null when there is nothing to build. Of a
+ * monorepo, what the package needs is built before it, by Turborepo or by pnpm: npm and yarn do not know the order.
+ */
+function buildOf({ pm, workspace }: NodeProject): string | null {
+  if (!workspace) return `${pm.run} build`;
+  const { dir, name, turbo, builds } = workspace;
+  if (turbo) return `${pm.exec} turbo run build --filter=./${dir}`;
+  if (pm.name === "pnpm") return `pnpm --filter "{./${dir}}..." --if-present run build`;
+  if (!builds) return null;
+  if (pm.name === "yarn" && name !== undefined) return `yarn workspace ${name} run build`;
+  return pm.name === "yarn" ? `yarn --cwd ${dir} run build` : `npm run build --workspace=${dir}`;
 }
 
 const NODE_IMAGE = "node:22-bookworm-slim";
 
-const buildStep = (pm: PackageManager, dir: string): Step => ({ name: "build", image: NODE_IMAGE, command: ["sh", "-c", `${dir === "" ? "" : `cd ${dir} && `}${pm.install} && ${pm.build}`] });
+/** The step that installs and builds, on a machine that has nothing but Node.js. */
+function buildStep(project: NodeProject, dir: string): Step {
+  const { pm, workspace } = project;
+  const parts = [...(dir === "" || workspace ? [] : [`cd ${dir}`]), ...(pm.name === "npm" ? [] : ["corepack enable"]), pm.install, buildOf(project)];
+  return { name: "build", image: NODE_IMAGE, command: ["sh", "-c", parts.filter((p) => p !== null).join(" && ")] };
+}
+
+/** A build with a preset: of the directory, or of the whole repository for a package of a monorepo. */
+function presetBuild(preset: "nextjs" | "node", project: NodeProject, dir: string, options: { start?: string; build?: string } = {}): NonNullable<ServiceDraft["build"]> {
+  const { pm, workspace } = project;
+  if (!workspace) return { preset, node: "22", ...(dir === "" ? {} : { context: dir }), ...(options.build === undefined ? {} : { build_command: options.build }), ...(options.start === undefined ? {} : { start: options.start }) };
+  const start = options.start ?? (preset === "nextjs" ? `${pm.exec} next start -p "$PORT"` : `${pm.name} start`);
+  // The packages are not there yet when the preset installs: it fetches what the lockfile names, and the build installs.
+  return { preset, node: "22", install: pm.name === "pnpm" ? "pnpm fetch" : "true", build_command: [pm.install, options.build ?? buildOf(project)].filter((c) => c !== null).join(" && "), start: `cd ${dir} && ${start}` };
+}
 
 // ---- Frameworks ---------------------------------------------------------------------------------------------------------
 
@@ -185,6 +247,20 @@ const BOTS: { stack: "discord-bot" | "telegram-bot" | "slack-bot"; type: string;
 ];
 
 const SERVER_FRAMEWORKS = ["express", "fastify", "koa", "hono", "@nestjs/core", "@hapi/hapi", "restify", "@trpc/server", "polka"];
+
+/**
+ * Frameworks whose build writes a Node.js server: the dependency that tells, and the command that starts it (none: the start
+ * script). Told before Vite and the site generators, which most of them are made with.
+ */
+const SERVERS: { dep: string; stack: StackId; label: string; start?: string }[] = [
+  { dep: "nuxt", stack: "nuxt", label: "Nuxt", start: "node .output/server/index.mjs" },
+  { dep: "@sveltejs/adapter-node", stack: "sveltekit", label: "SvelteKit", start: "node build" },
+  { dep: "@astrojs/node", stack: "astro", label: "the Node.js server of Astro", start: "HOST=0.0.0.0 node dist/server/entry.mjs" },
+  { dep: "@react-router/serve", stack: "react-router", label: "React Router" },
+  { dep: "@remix-run/serve", stack: "remix", label: "Remix" },
+  { dep: "@tanstack/react-start", stack: "tanstack-start", label: "TanStack Start", start: "node .output/server/index.mjs" },
+  { dep: "nitro", stack: "nitro", label: "Nitro", start: "node .output/server/index.mjs" },
+];
 
 /** Static site generators: the dependency that tells, and where it writes the site. */
 const GENERATORS: { dep: string; label: string; out: string }[] = [
@@ -214,6 +290,31 @@ export function secretNamesOf(text: string | undefined): string[] {
 
 /** `main` or the start script, as the command a bot runs when `npm start` is not there. */
 const startOf = (pkg: PackageJson): string | undefined => (pkg.scripts.start !== undefined ? undefined : pkg.main !== undefined ? `node ${pkg.main}` : undefined);
+
+/** Whether a start script serves the application for real, and is not the development server of a site made of files. */
+const startsServer = (script: string | undefined): boolean => script !== undefined && !/\b(?:vite|serve|http-server|astro|ng|react-scripts|gatsby|eleventy|docusaurus|vitepress)\b/.test(script);
+
+/**
+ * What angular.json says of the application: where its build goes, and whether it has a server. That server refuses the hosts
+ * it was not told of; the proxy already passes only those of the routes, so it is told to take them all.
+ */
+function readAngular(text: string | undefined): { out: string; server?: string } | null {
+  if (text === undefined) return null;
+  try {
+    const raw = JSON.parse(text) as { projects?: Record<string, { projectType?: string; architect?: { build?: { builder?: string; options?: { outputPath?: unknown; ssr?: unknown; outputMode?: string } } } }> };
+    const app = Object.entries(raw.projects ?? {}).find(([, p]) => p.projectType !== "library" && p.architect?.build !== undefined);
+    if (!app) return null;
+    const [name, { architect }] = app;
+    const { builder = "", options = {} } = architect!.build!;
+    const base = (typeof options.outputPath === "string" ? options.outputPath : `dist/${name}`).replace(/^\.\//, "").replace(/\/$/, "");
+    // The builder of Angular 17 and later puts the pages apart from the server.
+    if (!builder.endsWith(":application")) return { out: base };
+    const server = Boolean(options.ssr) && options.outputMode !== "static";
+    return { out: `${base}/browser`, ...(server ? { server: `NG_ALLOWED_HOSTS="\${NG_ALLOWED_HOSTS:-*}" node ${base}/server/server.mjs` } : {}) };
+  } catch {
+    return null;
+  }
+}
 
 const portFromScript = (script: string | undefined): number | null => {
   const m = script === undefined ? null : /(?:--port|-p)[ =](\d{2,5})\b/.exec(script);
@@ -410,15 +511,20 @@ interface RootFacts {
 }
 
 function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: string, taken: Set<string>, notes: string[], prismaMigrate: boolean): ServiceDraft[] {
+  const rootPkg = readPackage(snapshot.texts["package.json"]);
   const at = (name: string) => join(dir, name);
   const root: RootFacts = { dir, has: (n) => fileSet.has(at(n)), text: (n) => snapshot.texts[at(n)] };
   const where = dir === "" ? "the repository root" : dir;
   const pkg = readPackage(root.text("package.json"));
   const docker = root.has("Dockerfile") ? parseDockerfile(root.text("Dockerfile") ?? "") : null;
-  const context = dir === "" ? {} : { context: dir };
-  const dockerBuild = { dockerfile: "Dockerfile", ...context };
   const ext = isExtension(root.text("manifest.json"));
-  const pm = packageManagerOf(fileSet, dir);
+  const project = nodeProject(fileSet, dir, pkg, rootPkg);
+  const { pm, workspace } = project;
+  const monorepo = dir === "" && isWorkspaceRoot(fileSet, pkg);
+  // The Dockerfile of a package of a monorepo that names the package is built from the root of the repository.
+  const dockerText = root.text("Dockerfile") ?? "";
+  const fromRoot = workspace !== undefined && (dockerText.includes("turbo prune") || dockerText.includes(dir));
+  const dockerBuild = dir === "" ? { dockerfile: "Dockerfile" } : fromRoot ? { dockerfile: at("Dockerfile") } : { dockerfile: "Dockerfile", context: dir };
   const baseName = dir === "" ? "" : dir.split("/").pop()!;
   const named = (fallback: string) => nameFor(baseName === "" ? fallback : baseName, taken);
 
@@ -426,7 +532,7 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
   if (ext) {
     const hasBuild = pkg?.scripts.build !== undefined;
     const steps: Step[] = [];
-    if (hasBuild) steps.push(buildStep(pm, dir));
+    if (hasBuild) steps.push(buildStep(project, dir));
     if (ext.firefox) steps.push({ name: "sign", image: NODE_IMAGE, command: ["sh", "-c", `${dir === "" ? "" : `cd ${dir} && `}${pm.name === "npm" ? "npx" : pm.name} web-ext sign --channel=unlisted`], secrets: ["WEB_EXT_API_KEY", "WEB_EXT_API_SECRET"], retry: { attempts: 3, backoff: "30s" } });
     const artifacts = ext.firefox ? [join(dir, "web-ext-artifacts/*.xpi"), join(dir, "updates.json")] : [join(dir, "web-ext-artifacts/*.zip")];
     return [
@@ -454,7 +560,7 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
   const found = bot ?? pyBot;
   if (found) {
     const start = pkg ? startOf(pkg) : undefined;
-    const build = docker !== null ? dockerBuild : pkg ? { preset: "node" as const, ...context, ...(start === undefined ? {} : { start }) } : dockerBuild;
+    const build = docker !== null ? dockerBuild : pkg ? presetBuild("node", project, dir, { start }) : dockerBuild;
     if (docker === null && !pkg) notes.push(`${where}: a ${found.type} bot written in Python needs a Dockerfile; add one before the first deploy.`);
     return [
       {
@@ -472,9 +578,10 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
     ];
   }
 
-  if (pkg) {
-    // A static site: a generator or Vite builds files, nginx-free.
-    const nextExport = pkg.deps.has("next") && exportsStatically(snapshot.texts[NEXT_CONFIGS.find((c) => fileSet.has(c)) ?? ""]);
+  // A package that the others of a monorepo import is not a service, whatever it is made with.
+  if (pkg && !(workspace !== undefined && pkg.library && docker === null && pkg.scripts.start === undefined)) {
+    const migrate = prismaMigrate ? { beforeActivate: [{ name: "migrate", command: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"] }] } : {};
+    const nextExport = pkg.deps.has("next") && exportsStatically(NEXT_CONFIGS.map(root.text).find((t) => t !== undefined));
     if (pkg.deps.has("next") && !nextExport) {
       const port = docker?.port ?? portFromScript(pkg.scripts.start) ?? 3000;
       return [
@@ -484,29 +591,61 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
           stack: "nextjs",
           why: `package.json in ${where} depends on next: a server-rendered application.`,
           dir,
-          build: docker !== null ? dockerBuild : { preset: "nextjs", node: "22", ...context },
+          build: docker !== null ? dockerBuild : presetBuild("nextjs", project, dir),
           run: { port, health: { path: "/" } },
           needs: [],
           secrets: [],
           routed: true,
-          ...(prismaMigrate ? { beforeActivate: [{ name: "migrate", command: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"] }] } : {}),
+          ...migrate,
         },
       ];
     }
-    const generator = nextExport ? { label: "Next.js (static export)", out: "out" } : GENERATORS.find((g) => pkg.deps.has(g.dep));
-    const vite = pkg.deps.has("vite") && !SERVER_FRAMEWORKS.some((d) => pkg.deps.has(d));
-    if (generator || vite) {
-      const out = generator?.out ?? "dist";
+
+    // A framework with a server of its own.
+    const angular = pkg.deps.has("@angular/core") ? readAngular(root.text("angular.json")) : null;
+    const kitAuto = pkg.deps.has("@sveltejs/adapter-auto") && !pkg.deps.has("@sveltejs/adapter-node") && !pkg.deps.has("@sveltejs/adapter-static");
+    const generated = pkg.deps.has("nuxt") && /\bgenerate\b/.test(pkg.scripts.build ?? "");
+    const routerSpa = pkg.deps.has("@react-router/dev") && /\bssr\s*:\s*false\b/.test(ROUTER_CONFIGS.map(root.text).find((t) => t !== undefined) ?? "");
+    const server = generated || routerSpa ? undefined : kitAuto ? { stack: "sveltekit" as const, label: "SvelteKit", start: "node build" } : angular?.server !== undefined ? { stack: "angular" as const, label: "Angular, with a server", start: angular.server } : SERVERS.find((f) => pkg.deps.has(f.dep));
+    if (server) {
+      if (server.stack === "tanstack-start" && !pkg.deps.has("nitro") && docker === null) notes.push(`${where}: TanStack Start needs the Nitro plugin to make a server that runs on its own: install nitro and add nitro() to the plugins of vite.config before the first deploy.`);
+      if (kitAuto && docker === null) notes.push(`${where}: SvelteKit's automatic adapter is told to make a Node.js server. To choose its version, install @sveltejs/adapter-node.`);
+      return [
+        {
+          name: named("web"),
+          kind: "container",
+          stack: server.stack,
+          why: `package.json in ${where} depends on ${server.label}: a server-rendered application.`,
+          dir,
+          // adapter-auto makes a Node.js server where it finds Google's build packs, and installs what that takes. Turborepo hides
+          // the variables it was not told of.
+          build: docker !== null ? dockerBuild : presetBuild("node", project, dir, { start: server.start, ...(kitAuto ? { build: `GCP_BUILDPACKS=1 ${buildOf(project)}${workspace?.turbo ? " --env-mode=loose" : ""}` } : {}) }),
+          run: { port: docker?.port ?? 3000, health: docker?.healthcheck === true ? { docker: true } : { path: "/" } },
+          needs: [],
+          secrets: [],
+          routed: true,
+          ...migrate,
+        },
+      ];
+    }
+
+    // A static site: a generator or Vite builds files, nginx-free.
+    const spa = angular ? { stack: "angular" as const, label: "Angular", out: angular.out } : routerSpa ? { stack: "react-router" as const, label: "React Router, without a server", out: "build/client" } : undefined;
+    const generator = generated ? { label: "Nuxt, generated as files", out: ".output/public" } : nextExport ? { label: "Next.js (static export)", out: "out" } : GENERATORS.find((g) => pkg.deps.has(g.dep));
+    // In a monorepo, Vite also builds libraries and runs tests: an application has a page.
+    const vite = pkg.deps.has("vite") && !SERVER_FRAMEWORKS.some((d) => pkg.deps.has(d)) && !startsServer(pkg.scripts.start) && ((workspace === undefined && !monorepo) || root.has("index.html"));
+    if (spa || generator || vite) {
+      const out = (spa ?? generator)?.out ?? "dist";
       return [
         {
           name: named("web"),
           kind: "static",
-          stack: generator ? "ssg" : "vite-spa",
-          why: generator ? `package.json in ${where} depends on ${generator.label}: a site built to files in ${out}/.` : `package.json in ${where} depends on vite: a single-page application built to files in dist/.`,
+          stack: spa?.stack ?? (generator ? "ssg" : "vite-spa"),
+          why: spa ? `package.json in ${where} depends on ${spa.label}: a single-page application built to files in ${out}/.` : generator ? `package.json in ${where} depends on ${generator.label}: a site built to files in ${out}/.` : `package.json in ${where} depends on vite: a single-page application built to files in dist/.`,
           dir,
-          beforeBuild: [buildStep(pm, dir)],
+          beforeBuild: [buildStep(project, dir)],
           from: [join(dir, `${out}/**`)],
-          serve: { tryFiles: generator ? ["{path}", "{path}.html", "{path}/index.html"] : ["{path}", "/index.html"] },
+          serve: { tryFiles: generator && !spa ? ["{path}", "{path}.html", "{path}/index.html"] : ["{path}", "/index.html"] },
           needs: [],
           secrets: [],
           routed: true,
@@ -514,7 +653,7 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
       ];
     }
     const api = SERVER_FRAMEWORKS.find((d) => pkg.deps.has(d));
-    if (api || docker !== null || pkg.scripts.start !== undefined) {
+    if (api || docker !== null || (pkg.scripts.start !== undefined && !monorepo)) {
       const start = startOf(pkg);
       const port = docker?.port ?? portFromScript(pkg.scripts.start) ?? 3000;
       return [
@@ -524,12 +663,12 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
           stack: "node-api",
           why: api ? `package.json in ${where} depends on ${api}: an HTTP server.` : docker !== null ? `${where} has a Dockerfile and a package.json.` : `package.json in ${where} has a start script.`,
           dir,
-          build: docker !== null ? dockerBuild : { preset: "node", node: "22", ...context, ...(start === undefined ? {} : { start }) },
+          build: docker !== null ? dockerBuild : presetBuild("node", project, dir, { start }),
           run: { port, health: docker?.healthcheck === true ? { docker: true } : { path: "/" } },
           needs: [],
           secrets: [],
           routed: true,
-          ...(prismaMigrate ? { beforeActivate: [{ name: "migrate", command: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"] }] } : {}),
+          ...migrate,
         },
       ];
     }

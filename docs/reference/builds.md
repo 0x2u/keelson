@@ -91,6 +91,26 @@ The agent writes the Dockerfile. You choose the preset; a `package.json` is requ
 - The build needs access to Docker Hub and to the npm registry.
 - A file named `.keelson.Dockerfile` in your repository is refused, not replaced.
 
+## What is recognised
+
+When you create a project from a repository, the dashboard proposes its services from what it finds. You can change everything before the file is written.
+
+| Found | Proposed |
+|---|---|
+| A `Dockerfile` | A container built from it |
+| Next.js | The `nextjs` preset, or files with `output: "export"` |
+| Nuxt | A Node.js server, or files when `build` runs `nuxt generate` |
+| SvelteKit | A Node.js server, or files with the static adapter. The automatic adapter is told to make a server. |
+| React Router, Remix | A Node.js server, or files with `ssr: false` |
+| Astro | Files, or a Node.js server with `@astrojs/node` |
+| Angular | Files, or a Node.js server when `angular.json` has one |
+| TanStack Start | A Node.js server. It needs the `nitro` plugin. |
+| Vite, Create React App, Gatsby, Docusaurus, VitePress, Eleventy | Files |
+| Express, Fastify, NestJS, Hono, Koa, or a `start` script | A Node.js server |
+| Go, Python | A container. Add a `Dockerfile`. |
+
+**In a monorepo**, each application is a service, built from the root of the repository with the lockfile it shares. The packages that the others only import are left out. Turborepo is used when it is there.
+
 ## Good to know
 
 - **Docker's classic builder is used**, so `RUN --mount` is not available.

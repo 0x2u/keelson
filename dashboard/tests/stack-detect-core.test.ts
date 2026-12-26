@@ -89,6 +89,85 @@ describe("detectStack", () => {
     expect(d.services.map((s) => [s.name, s.build?.context])).toEqual([["api", "apps/api"], ["web", "apps/web"]]);
   });
 
+  it.each([
+    ["nuxt", ["nuxt", "vue"], { build: "nuxt build" }, "node .output/server/index.mjs"],
+    ["sveltekit", ["@sveltejs/kit", "@sveltejs/adapter-node", "vite"], { build: "vite build" }, "node build"],
+    ["astro", ["astro", "@astrojs/node"], { build: "astro build", start: "astro dev" }, "HOST=0.0.0.0 node dist/server/entry.mjs"],
+    ["react-router", ["@react-router/dev", "@react-router/serve", "vite"], { build: "react-router build", start: "react-router-serve ./build/server/index.js" }, undefined],
+    ["remix", ["@remix-run/serve", "vite"], { build: "remix vite:build", start: "remix-serve ./build/server/index.js" }, undefined],
+  ])("proposes a server for %s, not the files of the Vite it is made with", (stack, deps, scripts, start) => {
+    const [s] = detectStack(snap({ "package.json": pkg(deps, scripts as Record<string, string>) }, ["package-lock.json"])).services;
+    expect(s).toMatchObject({ kind: "container", stack, build: { preset: "node", node: "22" }, run: { port: 3000, health: { path: "/" } } });
+    expect(s.build?.start).toBe(start);
+  });
+
+  it("says that TanStack Start needs Nitro, only when it lacks it", () => {
+    const start = (deps: string[]) => detectStack(snap({ "package.json": pkg(["@tanstack/react-start", "vite", ...deps], { build: "vite build" }) }));
+    expect(start([]).notes.join(" ")).toContain("nitro()");
+    expect(start(["nitro"])).toMatchObject({ notes: [], services: [{ kind: "container", stack: "tanstack-start", build: { start: "node .output/server/index.mjs" } }] });
+  });
+
+  it("has SvelteKit's automatic adapter make a Node.js server, and says so", () => {
+    const d = detectStack(snap({ "package.json": pkg(["@sveltejs/kit", "@sveltejs/adapter-auto", "vite"], { build: "vite build" }) }));
+    expect(d.services[0].build).toMatchObject({ build_command: "GCP_BUILDPACKS=1 npm run build", start: "node build" });
+    expect(d.notes.join(" ")).toContain("@sveltejs/adapter-node");
+    const inTurbo = detectStack(snap({ "package.json": pkg(["turbo"], {}, { workspaces: ["apps/*"] }), "apps/web/package.json": pkg(["@sveltejs/kit", "@sveltejs/adapter-auto"], { build: "vite build" }) }, ["package-lock.json"]));
+    expect(inTurbo.services[0].build?.build_command).toBe("npm ci && GCP_BUILDPACKS=1 npx turbo run build --filter=./apps/web --env-mode=loose");
+  });
+
+  it("proposes files for the same frameworks when they make a site without a server", () => {
+    const files = (texts: Record<string, string>) => detectStack(snap(texts)).services[0];
+    expect(files({ "package.json": pkg(["nuxt"], { build: "nuxt generate" }) })).toMatchObject({ kind: "static", from: [".output/public/**"] });
+    expect(files({ "package.json": pkg(["@sveltejs/kit", "@sveltejs/adapter-static", "vite"]) })).toMatchObject({ kind: "static", from: ["build/**"] });
+    expect(files({ "package.json": pkg(["@react-router/dev", "@react-router/serve", "vite"]), "react-router.config.ts": "export default { ssr: false }" })).toMatchObject({ kind: "static", from: ["build/client/**"], serve: { tryFiles: ["{path}", "/index.html"] } });
+  });
+
+  it("proposes a server for a Vite project whose start script runs one, and files when it runs Vite", () => {
+    expect(detectStack(snap({ "package.json": pkg(["vite"], { start: "node server.js" }) })).services[0]).toMatchObject({ kind: "container" });
+    expect(detectStack(snap({ "package.json": pkg(["vite"], { start: "vite" }) })).services[0]).toMatchObject({ kind: "static" });
+  });
+
+  it("reads where Angular builds, and whether it has a server", () => {
+    const angular = (options: object, builder = "@angular/build:application") => detectStack(snap({ "package.json": pkg(["@angular/core"], { build: "ng build", start: "ng serve" }), "angular.json": JSON.stringify({ projects: { ui: { projectType: "library", architect: { build: {} } }, shop: { projectType: "application", architect: { build: { builder, options } } } } }) })).services[0];
+    expect(angular({})).toMatchObject({ kind: "static", from: ["dist/shop/browser/**"], serve: { tryFiles: ["{path}", "/index.html"] } });
+    expect(angular({ outputPath: "dist/old" }, "@angular-devkit/build-angular:browser")).toMatchObject({ kind: "static", from: ["dist/old/**"] });
+    expect(angular({ ssr: { entry: "src/server.ts" }, outputMode: "server" })).toMatchObject({ kind: "container", build: { preset: "node", start: 'NG_ALLOWED_HOSTS="${NG_ALLOWED_HOSTS:-*}" node dist/shop/server/server.mjs' } });
+  });
+
+  it("builds the packages of a monorepo from its root, with the lockfile they share", () => {
+    const texts = {
+      "package.json": pkg([], { build: "turbo build", start: "turbo start" }),
+      "apps/web/package.json": pkg(["next"], {}, { name: "@acme/web" }),
+      "apps/admin/package.json": pkg(["vite"], {}, { name: "@acme/admin" }),
+      "packages/ui/package.json": pkg(["vite", "next"], {}, { exports: "./index.ts" }),
+    };
+    const d = detectStack(snap(texts, ["pnpm-workspace.yaml", "pnpm-lock.yaml", "apps/admin/index.html"]));
+    expect(d.services.map((s) => s.name)).toEqual(["admin", "web"]);
+    expect(d.services[0]).toMatchObject({ from: ["apps/admin/dist/**"], beforeBuild: [{ command: ["sh", "-c", "corepack enable && pnpm install --frozen-lockfile && pnpm --filter \"{./apps/admin}...\" --if-present run build"] }] });
+    expect(d.services[1].build).toEqual({ preset: "nextjs", node: "22", install: "pnpm fetch", build_command: 'pnpm install --frozen-lockfile && pnpm --filter "{./apps/web}..." --if-present run build', start: 'cd apps/web && pnpm exec next start -p "$PORT"' });
+  });
+
+  it("builds with Turborepo when the monorepo has it, and leaves alone a package with a lockfile of its own", () => {
+    const root = pkg(["turbo"], {}, { workspaces: ["apps/*"] });
+    const shared = detectStack(snap({ "package.json": root, "apps/api/package.json": pkg(["fastify"], { start: "node ." }) }, ["package-lock.json"]));
+    expect(shared.services[0].build).toMatchObject({ install: "true", build_command: "npm ci && npx turbo run build --filter=./apps/api", start: "cd apps/api && npm start" });
+    const own = detectStack(snap({ "package.json": root, "apps/api/package.json": pkg(["fastify"], { start: "node ." }) }, ["package-lock.json", "apps/api/yarn.lock"]));
+    expect(own.services[0].build).toEqual({ preset: "node", node: "22", context: "apps/api" });
+  });
+
+  it("only installs a package of a monorepo that has nothing to build", () => {
+    const api = (lock: string, scripts: Record<string, string>) => detectStack(snap({ "package.json": pkg([], {}, { workspaces: ["apps/*"] }), "apps/api/package.json": pkg(["express"], { start: "node .", ...scripts }, { name: "@w/api" }) }, [lock])).services[0].build?.build_command;
+    expect(api("package-lock.json", {})).toBe("npm ci");
+    expect(api("package-lock.json", { build: "tsc" })).toBe("npm ci && npm run build --workspace=apps/api");
+    expect(api("yarn.lock", { build: "tsc" })).toBe("yarn install --frozen-lockfile && yarn workspace @w/api run build");
+  });
+
+  it("builds a package's Dockerfile from the root of the monorepo when it copies from there", () => {
+    const at = (dockerfile: string) => detectStack(snap({ "package.json": pkg([], {}, { workspaces: ["apps/*"] }), "apps/web/package.json": pkg(["next"]), "apps/web/Dockerfile": dockerfile }, ["package-lock.json"])).services[0].build;
+    expect(at("FROM node\nCOPY apps/web ./\n")).toEqual({ dockerfile: "apps/web/Dockerfile" });
+    expect(at("FROM node\nCOPY . .\n")).toEqual({ dockerfile: "Dockerfile", context: "apps/web" });
+  });
+
   it("says when a Go project has no Dockerfile, and when nothing is recognised", () => {
     const go = detectStack(snap({ "go.mod": "module x\n" }));
     expect(go.services[0]).toMatchObject({ stack: "go" });

@@ -39,7 +39,7 @@ The first page. Pick a service, act on it and watch the result, without changing
 
 ![A project: its services with their state, address and version, then its jobs and databases.](./images/project.webp)
 
-From a repository, Keelson looks at the code and proposes the services. It knows Dockerfiles, Node.js apps, static sites, Go, Python, chat bots and browser extensions. You can change everything it proposes.
+From a repository, Keelson looks at the code and proposes the services. It knows Dockerfiles, Next.js, Nuxt, SvelteKit, React Router, Remix, Astro, Angular and other Node.js apps, static sites, monorepos, Go, Python, chat bots and browser extensions. You can change everything it proposes.
 
 A project has these pages:
 
