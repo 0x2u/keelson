@@ -50,7 +50,6 @@ What Keelson does not do, and what has not been tested. What an update may chang
 ## Databases and backups
 
 - By default, backups stay on the same disk. **Add an S3 destination.**
-- A backup sent to S3 can be 5 GiB at most.
 - A dump holds no roles or grants. Restoring over a live database drops the grants on its tables.
 - A restore test compares numbers of rows, not their content.
 - There is one managed PostgreSQL per server, with no automatic major upgrade.

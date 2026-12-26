@@ -120,7 +120,7 @@ If a step fails, nothing is stored and you get `job.failed`.
 - One backup of a database runs at a time. Another waits, 10 minutes at most.
 - There must be free space for 2.5 times the last backup.
 - A backup before a deployment is reused if one was made in the last two minutes.
-- An upload to S3 is tried three times. 5 GiB is the largest backup it can send.
+- An upload to S3 is tried three times. Above 5 GiB it goes in parts of 512 MiB, each tried three times. What an interrupted upload left on S3 is removed by the next large one, after a day.
 - Users and their rights are not in a PostgreSQL backup.
 
 ### Encryption
