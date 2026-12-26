@@ -89,7 +89,8 @@ func (v *val) common(c *Common, sc *scope, keys []any) {
 	}
 	v.approvals(c.Gate, c.Approvals, c.SelfApproval, keys)
 	v.triggers(c.On, c, append(slices.Clone(keys), "on"))
-	v.uses(c.Uses, sc, nil, append(slices.Clone(keys), "uses"))
+	name, _ := keys[len(keys)-1].(string)
+	v.uses(c.Uses, sc, sc.services[name], append(slices.Clone(keys), "uses"))
 	v.envConflicts(c, sc, keys)
 }
 

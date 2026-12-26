@@ -14,7 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import type { PickerData } from "@/lib/connections-core";
 import { blockers, imageName, imageService, initialServer, initialTrigger, pinnedRefNote, slugName, unroutedServices, type DoorId, type ImageInput, type Option, type PickableRepo, type WizardServer } from "@/lib/new-project-wizard-core";
-import { parseKept, withKept } from "@/lib/kept-files-core";
+import { parseKept, savesFiles, withKept } from "@/lib/kept-files-core";
+import { withoutAddresses } from "@/lib/redis-core";
 import { projectNameOf, renderProject, type SourceSpec } from "@/lib/project-file-core";
 import { AGE_RECIPIENT, type BackupTarget } from "@/lib/service-edit-core";
 import { withRunChoice } from "@/lib/run-mode-core";
@@ -118,22 +119,25 @@ export function NewProjectWizard({
     window.scrollTo({ top: 0 });
   };
 
-  const keepsFiles = servers.find((s) => s.id === shape.server)?.keptFiles === true;
+  const agent = servers.find((s) => s.id === shape.server);
+  const keepsFiles = agent?.keptFiles === true;
+  const givesAddresses = agent?.serviceAddress === true;
   // The services the proposal writes: the ones kept, with a database reference dropped when its database was dropped.
   const services = useMemo<ServiceDraft[]>(() => {
     if (door === "image") return image.image.trim() === "" ? [] : [imageService(image, imageName(image.image))];
     const kept = drafts.filter((s) => !shape.excluded.includes(s.name)).map((s) => withRunChoice(s, shape.runs[s.name]));
     const names = new Set(kept.map((s) => s.name));
-    return kept
+    return (givesAddresses ? kept : withoutAddresses(kept))
+      .map((s) => (s.usesServices ? { ...s, usesServices: s.usesServices.filter((u) => names.has(u.service)) } : s))
       .map((s) => (s.usesDatabase ? { ...s, usesDatabase: s.usesDatabase.filter((n) => names.has(n)) } : s))
       .map((s) => (keepsFiles ? withKept(s, shape.kept[s.name] === undefined ? (s.kept ?? []) : parseKept(shape.kept[s.name])) : s));
-  }, [door, drafts, shape.excluded, shape.runs, shape.kept, image, keepsFiles]);
+  }, [door, drafts, shape.excluded, shape.runs, shape.kept, image, keepsFiles, givesAddresses]);
 
   const known = shape.server === null ? undefined : backups[shape.server];
   // A database is proposed with its backups, which need a key: asked for only when the server has none.
   const needsKey = services.some((s) => s.backups !== undefined);
-  // The files a program keeps get theirs only when there is a key.
-  const askKey = shape.server !== null && !known && (needsKey || services.some((s) => (s.build?.keep ?? []).length > 0));
+  // The files a program keeps, and a Redis, get theirs only when there is a key.
+  const askKey = shape.server !== null && !known && (needsKey || services.some(savesFiles));
   const backup = useMemo<BackupTarget | undefined>(() => known ?? (AGE_RECIPIENT.test(backupKey) ? { recipients: [backupKey], destinations: [] } : undefined), [known, backupKey]);
 
   const target = servers.find((s) => s.id === shape.server);
@@ -268,7 +272,7 @@ export function NewProjectWizard({
                     <ProjectCard name={shape.name} onName={(n) => setShape({ ...shape, name: n })} server={shape.server} onServer={(id) => setShape({ ...shape, server: id })} servers={servers} compact />
                     {askKey && text === null && (
                       <Card>
-                        <CardHeader title="Backups" titleAs="h3" description={needsKey ? "The database is backed up every night. This server has no backup key yet, and a backup without one fails." : "With a key, the files to keep are backed up every night. This server has none yet."} />
+                        <CardHeader title="Backups" titleAs="h3" description={needsKey ? "The database is backed up every night. This server has no backup key yet, and a backup without one fails." : "With a key, what the project keeps is backed up every night. This server has none yet."} />
                         <CardBody>
                           <BackupKeyField id="backup-key" value={backupKey} onChange={setBackupKey} error={backupKey === "" ? undefined : backupKeyError(backupKey)} optional={!needsKey} />
                         </CardBody>

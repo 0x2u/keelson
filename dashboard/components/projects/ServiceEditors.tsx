@@ -2,7 +2,7 @@
 
 import { PencilIcon, PlusIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
-import { addServiceAction, saveServiceStageAction } from "@/app/project-config-actions";
+import { addRedisAction, addServiceAction, saveServiceStageAction } from "@/app/project-config-actions";
 import { toastSaved } from "@/components/config/saved-toast";
 import { DurationField, NAME_HINT, NAME_PATTERN, ReorderButtons, moveItem, SaveProblems, StringListField } from "@/components/config/FormParts";
 import { ScheduleField, timezoneError, TimezoneField } from "@/components/config/ScheduleFields";
@@ -46,6 +46,8 @@ export interface JobContext {
   databases: string[];
   /** Service name → the variables it names (its env and its secrets), for a bearer taken from it. */
   variables: Record<string, string[]>;
+  /** What a new Redis could be given to, and whether it takes the project to a network of its own; absent when the agent cannot. */
+  redis?: { users: string[]; likely: string[]; joinsNetwork: boolean };
 }
 
 const NONE = "none";
@@ -462,12 +464,13 @@ function BackupsDialog({ serverId, project, baseHash, source, connections, onDon
 
 // --- A new service ---------------------------------------------------------------------------------------------------------
 
-const KINDS: { value: NewKind; title: string; description: string }[] = [
+const KINDS: { value: NewKind | "redis"; title: string; description: string }[] = [
   { value: "image", title: "Container from an image", description: "Runs an image of a registry, such as ghcr.io/acme/web." },
   { value: "build", title: "Container built here", description: "Built from the project's repository, with its Dockerfile or a preset." },
   { value: "static", title: "Static site", description: "Files of the project served by the proxy." },
   { value: "job", title: "Job", description: "A script of the project, a command or a request: on a schedule or on demand." },
   { value: "database", title: "Database", description: "PostgreSQL or SQLite, with nightly backups." },
+  { value: "redis", title: "Redis", description: "A cache or a queue that only this project reaches. Nothing to set." },
 ];
 const ENGINES: { value: DatabaseEngine; label: string }[] = [
   { value: "postgres-managed", label: "PostgreSQL on the platform" },
@@ -500,19 +503,31 @@ function NewServiceDialog({ serverId, project, baseHash, existing, environments,
   const save = useOpAction();
   const [name, setName] = useState("");
   const [d, setD] = useState<NewServiceDraft>(() => newServiceDraft(context.hasSource));
+  const [redis, setRedis] = useState(false);
+  const [users, setUsers] = useState<string[]>(context.redis?.likely ?? []);
   const [key, setKey] = useState("");
   const [sent, setSent] = useState(false);
   const nameError = !NAME_PATTERN.test(name) ? NAME_HINT : existing.includes(name) ? `${project} already has a service named ${name}.` : undefined;
-  const errors = newServiceErrors(d);
-  const tz = d.kind === "job" && d.job.timezone.trim() ? timezoneError(d.job.timezone.trim()) : undefined;
+  const errors = redis ? {} : newServiceErrors(d);
+  const tz = !redis && d.kind === "job" && d.job.timezone.trim() ? timezoneError(d.job.timezone.trim()) : undefined;
   // The key is asked for only when the server has none to give.
-  const askKey = d.kind === "database" && d.nightly && !backupTarget;
+  const askKey = !redis && d.kind === "database" && d.nightly && !backupTarget;
   const keyError = askKey ? backupKeyError(key) : undefined;
   const invalid = nameError !== undefined || Object.keys(errors).length > 0 || tz !== undefined || keyError !== undefined;
   const show = (e: string | undefined) => (sent ? e : undefined);
   const submit = () => {
     setSent(true);
     if (invalid) return;
+    if (redis) {
+      save.run(
+        () => addRedisAction(serverId, project, baseHash, name, users, backupTarget),
+        (o) => {
+          toastSaved(o, `${name} added to ${project}`, users.length > 0 ? `It is starting. Deploy ${users.join(", ")} again to receive REDIS_URL.` : "It is starting.");
+          onDone();
+        },
+      );
+      return;
+    }
     save.run(
       () => addServiceAction(serverId, project, baseHash, name, newServiceValue(d, backupTarget ?? { recipients: [key], destinations: [] })),
       (o) => {
@@ -526,8 +541,34 @@ function NewServiceDialog({ serverId, project, baseHash, existing, environments,
       <DialogHeader title="New service" description={`Adds a service to ${project}'s file. Routes, triggers and the roll out are set afterwards, in its pipeline.`} />
       <DialogBody className="space-y-5">
         <TextField id={`${id}-name`} label="Name" hint={NAME_HINT} value={name} onChange={(e) => setName(e.target.value.trim())} error={name === "" ? show(nameError) : nameError} placeholder="web" autoComplete="off" required mono />
-        <ChoiceCards label="Kind" value={d.kind} onChange={(kind) => setD({ ...d, kind })} options={KINDS} columns={3} />
-        {(d.kind === "image" || d.kind === "build") && (
+        <ChoiceCards
+          label="Kind"
+          value={redis ? "redis" : d.kind}
+          onChange={(kind) => {
+            setRedis(kind === "redis");
+            if (kind !== "redis") setD({ ...d, kind });
+            else if (name === "") setName(["redis", "cache", "queue"].find((n) => !existing.includes(n)) ?? "");
+          }}
+          options={KINDS.filter((k) => k.value !== "redis" || context.redis !== undefined)}
+          columns={3}
+        />
+        {redis && context.redis && (
+          <div className="space-y-3">
+            {context.redis.users.length > 0 && (
+              <fieldset className="space-y-2">
+                <legend className="mb-2 text-[13px] font-medium text-fg">Give its address, as REDIS_URL, to</legend>
+                {context.redis.users.map((u) => (
+                  <CheckboxField key={u} id={`${id}-redis-${u}`} label={u} checked={users.includes(u)} onCheckedChange={(on) => setUsers(on === true ? [...users, u] : users.filter((x) => x !== u))} />
+                ))}
+              </fieldset>
+            )}
+            <p className="text-xs text-muted">
+              It starts at once and keeps its data in a volume{backupTarget ? ", backed up every night" : ""}. The services you tick read its address when you deploy them again.
+              {context.redis.joinsNetwork && " The project gets a network of its own (network: private), which each service joins at its next deployment: until then, it does not reach the Redis."}
+            </p>
+          </div>
+        )}
+        {!redis && (d.kind === "image" || d.kind === "build") && (
           <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
             {d.kind === "image" ? (
               <TextField id={`${id}-image`} label="Image" hint="The repository; a deployment picks the tag." placeholder="ghcr.io/acme/web" value={d.image} onChange={(e) => setD({ ...d, image: e.target.value })} error={d.image ? errors.image : show(errors.image)} required mono />
@@ -552,9 +593,9 @@ function NewServiceDialog({ serverId, project, baseHash, existing, environments,
             <TextField id={`${id}-port`} label="Port" hint="Needed behind a route." placeholder="3000" value={d.port} onChange={(e) => setD({ ...d, port: e.target.value })} error={errors.port} inputMode="numeric" optional />
           </div>
         )}
-        {d.kind === "static" && <StringListField id={`${id}-from`} label="Files" help="Globs relative to the build, such as dist/**." values={d.from} onChange={(from) => setD({ ...d, from })} error={errors.from} placeholder="dist/**" addLabel="Add a glob" required />}
-        {d.kind === "job" && <JobFields draft={d.job} onChange={(job) => setD({ ...d, job })} errors={sent ? (errors.job ?? {}) : {}} timezoneProblem={tz} context={context} />}
-        {d.kind === "database" && (
+        {!redis && d.kind === "static" && <StringListField id={`${id}-from`} label="Files" help="Globs relative to the build, such as dist/**." values={d.from} onChange={(from) => setD({ ...d, from })} error={errors.from} placeholder="dist/**" addLabel="Add a glob" required />}
+        {!redis && d.kind === "job" && <JobFields draft={d.job} onChange={(job) => setD({ ...d, job })} errors={sent ? (errors.job ?? {}) : {}} timezoneProblem={tz} context={context} />}
+        {!redis && d.kind === "database" && (
           <div className="space-y-4">
             <SelectField id={`${id}-engine`} label="Engine" value={d.engine} onValueChange={(engine) => setD({ ...d, engine: engine as DatabaseEngine })} options={ENGINES} />
             {d.engine === "postgres-external" && (

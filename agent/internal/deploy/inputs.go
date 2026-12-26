@@ -113,6 +113,19 @@ func (e *Engine) used(in Instance) (map[string]secrets.Value, error) {
 				return nil, &BlockedError{Reason: fmt.Sprintf("database %s: %v", u.Database, err)}
 			}
 			vars = map[string]secrets.Value{u.Variable(): secrets.NewValue(url, secrets.Scope{}, e.now())}
+		case u.Service != "":
+			var ct *model.Container
+			if s := in.Env.Services[u.Service]; s != nil {
+				ct, _ = s.Spec.(*model.Container)
+			}
+			if ct == nil {
+				return nil, &BlockedError{Reason: fmt.Sprintf("service %s has no address in %s", u.Service, in.Ref.Env)}
+			}
+			address := ct.Address(model.Of(in.Ref.Project, u.Service, in.Ref.Env).Base())
+			vars = map[string]secrets.Value{}
+			for field, name := range u.AddressVariables() {
+				vars[name] = secrets.NewValue(address[field], secrets.Scope{}, e.now())
+			}
 		}
 		maps.Copy(out, vars)
 	}

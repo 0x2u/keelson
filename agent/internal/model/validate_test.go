@@ -55,7 +55,7 @@ func TestProjectRefusals(t *testing.T) {
 		{"duplicate secret", head + "secrets: [A, A]\n", CodeDuplicate, "declared twice"},
 		{"env conflict", head + "secrets: [X]\nservices:\n  a: {kind: container, image: x, secrets: [X], env: {X: \"1\"}}\n", CodeConflict, "comes from"},
 		{"connection env conflict", head + "services:\n  a:\n    kind: container\n    image: x\n    uses:\n      - {connection: telegram/a}\n      - {connection: telegram/b}\n", CodeConflict, "TELEGRAM_BOT_TOKEN"},
-		{"use with both", head + "services:\n  a: {kind: container, image: x, uses: [{connection: telegram/a, database: db}]}\n", CodeConflict, "not both"},
+		{"use with both", head + "services:\n  a: {kind: container, image: x, uses: [{connection: telegram/a, database: db}]}\n", CodeConflict, "names one thing"},
 		{"use unknown type", head + "services:\n  a: {kind: container, image: x, uses: [{connection: nope/a}]}\n", CodeUnknown, "unknown connection type"},
 		{"use bad connection name", head + "services:\n  a: {kind: container, image: x, uses: [{connection: telegram}]}\n", CodeBadValue, "<type>/<name>"},
 		{"use dashboard connection", head + "services:\n  a: {kind: container, image: x, uses: [{connection: github/a}]}\n", CodeBadValue, "cannot be used by a service"},

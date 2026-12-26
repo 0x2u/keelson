@@ -89,6 +89,12 @@ To use another database, give the variable a value in the template. To have none
 
 A database that is not managed (`host:`), SQLite files and volumes are not given to previews.
 
+## Its own Redis
+
+A service that [uses another container](./configuration.md#uses) of the project, such as a [Redis](./databases.md#redis), gets the address of the one of its preview, in the same variable. It starts empty, and is deleted with the preview.
+
+A container that is not built from your code runs the image its file names, whatever the pull request.
+
 ## Good to know
 
 - **A first deployment that fails** removes the preview. A later one that fails keeps the previous version.

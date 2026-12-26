@@ -2072,6 +2072,10 @@
         },
         "env": {
           "$ref": "#/$defs/useEnv"
+        },
+        "service": {
+          "description": "Service is a container of the same project: its address in the environment.",
+          "type": "string"
         }
       },
       "type": "object"

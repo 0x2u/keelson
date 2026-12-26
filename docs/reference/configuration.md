@@ -228,10 +228,12 @@ services:
 uses:
   - {database: db, env: DATABASE_URL}                       # the URL of a database service of the project
   - {connection: telegram/shop-bot, env: {token: TELEGRAM_BOT_TOKEN, chat_id: TELEGRAM_CHAT_ID}}
+  - {service: redis, env: REDIS_URL}                        # the address of another container of the project
   - {connection: variables/queue}                           # a group of variables
 ```
 
 - **A database:** `env` is the name of the variable that receives its URL.
+- **A service:** `env` is the name of the variable that receives its address: `redis://shop-redis:6379` for Redis and Valkey, `http://shop-api:3000` for the others, with the port of `run.port`. For a program that wants the parts: `env: {host: REDIS_HOST, port: REDIS_PORT}`, or `address` for both at once. The project needs `network: private`, and the other service `run: {strategy: replace, order: stop_first}`, one replica and the same server: any other changes its address at each deployment.
 - **A connection:** its fields go to their [usual variables](./connections.md#types). `env` gives a field another name.
 
 Two uses cannot give the same variable.

@@ -197,12 +197,14 @@ type NotificationsView struct {
 
 // UseView is one `uses` entry: what a project or service takes from outside its own definition.
 type UseView struct {
-	// Connection is a "<type>/<name>" connection, Database a database service of the project; exactly one is set.
+	// Connection is a "<type>/<name>" connection, Database a database service of the project, Service one of its
+	// containers; exactly one is set.
 	Connection string `json:"connection,omitempty"`
 	Database   string `json:"database,omitempty"`
-	// Env maps a field of the connection to the variable it becomes; empty means the type's default names.
+	Service    string `json:"service,omitempty"`
+	// Env maps a field of the connection, or of the address of the service, to the variable it becomes; empty means the type's default names.
 	Env map[string]string `json:"env,omitempty"`
-	// Variable is the variable that receives the URL of a database.
+	// Variable is the variable that receives the URL of a database or a service.
 	Variable string `json:"variable,omitempty"`
 }
 

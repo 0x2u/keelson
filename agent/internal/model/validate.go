@@ -241,14 +241,24 @@ func (v *val) channel(ref string, keys []any) {
 // ---- uses -----------------------------------------------------------------------------------------------------------
 
 // uses checks the uses of a project, an environment or a service. serviceKeys is nil above a service.
-func (v *val) uses(us []Use, sc *scope, _ *Service, keys []any) {
+// uses checks what self uses, nil for the uses of a project or of an environment.
+func (v *val) uses(us []Use, sc *scope, self *Service, keys []any) {
 	for i, u := range us {
 		at := append(slices.Clone(keys), i)
+		named := 0
+		for _, n := range []string{u.Connection, u.Database, u.Service} {
+			if n != "" {
+				named++
+			}
+		}
 		switch {
-		case u.Connection != "" && u.Database != "":
-			v.fail(CodeConflict, at, "a use names a connection or a database, not both")
-		case u.Connection == "" && u.Database == "":
-			v.fail(CodeRequired, at, "a use needs `connection:` or `database:`")
+		case named > 1:
+			v.fail(CodeConflict, at, "a use names one thing: a connection, a database or a service")
+		case named == 0:
+			v.fail(CodeRequired, at, "a use needs `connection:`, `database:` or `service:`")
+		case u.Service != "":
+			v.serviceUse(u, sc, self, slices.Clone(at))
+			v.addressVariables(u, slices.Clone(at))
 		case u.Database != "":
 			s, ok := sc.p.Services[u.Database]
 			switch {
@@ -331,6 +341,10 @@ func envSources(c *Common, sc *scope, p *Project) map[string][]string {
 			switch {
 			case u.Database != "" && u.Env.Single != "":
 				add(u.Env.Single, "database "+u.Database)
+			case u.Service != "":
+				for _, name := range u.AddressVariables() {
+					add(name, "service "+u.Service)
+				}
 			case u.Connection != "":
 				typ, _, err := SplitConnection(u.Connection)
 				if err != nil {

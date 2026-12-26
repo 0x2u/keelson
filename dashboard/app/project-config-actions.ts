@@ -5,15 +5,17 @@ import { agentFor } from "@/lib/agent";
 import { AgentError } from "@/lib/agent-core";
 import { projectHref } from "@/lib/nav-core";
 import { runOp } from "@/lib/ops/action";
+import { deploy } from "@/lib/ops/deployments";
 import { deleteProject, patchConfig, putConfig, restoreConfig, validateConfig } from "@/lib/ops/config";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
 import { setSecrets } from "@/lib/ops/secrets";
 import { loadSecrets } from "@/lib/project-data";
 import { projectDocument } from "@/lib/project-pipeline-data";
+import { redisOps, redisUsers } from "@/lib/redis-core";
 import { reviewFix } from "@/lib/review-fix-core";
 import { passwordScopes, type PasswordWrite } from "@/lib/routes-edit-core";
 import { getCredentials } from "@/lib/servers";
-import { serviceNames } from "@/lib/service-edit-core";
+import { serviceNames, type BackupTarget } from "@/lib/service-edit-core";
 import { requireSession } from "@/lib/session";
 import { isMap, list } from "@/lib/stage-edit-core";
 import { stepUpError } from "@/lib/step-up";
@@ -172,4 +174,28 @@ export async function addServiceAction(serverId: string, project: string, baseHa
   const locked = await stepUpError(stepUp.configEdit(ops), `add the service ${name} to ${project}`);
   if (locked) return refusal(locked);
   return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash, comment: `add ${value.kind} service ${name}, from the project page` }), refreshing(project));
+}
+
+/** Adds a Redis to the project, gives its address to `users` and starts it. The services that use it read the address when they are deployed next. */
+export async function addRedisAction(serverId: string, project: string, baseHash: string, name: string, users: string[], backup?: BackupTarget): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  const file = await projectDocument(serverId, project);
+  if (!file) return refusal(`The file of ${project} cannot be read.`, "invalid");
+  if (serviceNames(file.doc).includes(name)) return refusal(`${project} already has a service named ${name}.`, "invalid");
+  const free = redisUsers(file.doc);
+  const unknown = users.find((u) => !free.includes(u));
+  if (unknown !== undefined) return refusal(`${unknown} cannot be given a Redis: it is no program, or has a REDIS_URL already.`, "invalid");
+  const ops = redisOps(file.doc, name, users, backup);
+  const locked = await stepUpError(stepUp.configEdit(ops), `add a Redis to ${project}`);
+  if (locked) return refusal(locked);
+  return runOp(
+    serverId,
+    async (ctx) => {
+      const written = await patchConfig(ctx, { project, ops, baseHash, comment: `add the Redis ${name}, from the project page` });
+      // A start that fails is told by the page: the service is in the file.
+      if (written.ok) await deploy(ctx, { ref: { project, service: name, env: "production" }, trigger: "manual" });
+      return written;
+    },
+    refreshing(project),
+  );
 }

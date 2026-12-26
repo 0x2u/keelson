@@ -147,12 +147,12 @@ export function resourcesOf(pl: Placement): ResourcesView {
   };
 }
 
-export type UseStatus = "ok" | "incomplete" | "undefined" | "absent" | "database";
+export type UseStatus = "ok" | "incomplete" | "undefined" | "absent" | "database" | "service";
 
 export interface UsedConnection {
-  /** "telegram/ops" for a connection, the service's name for a database. */
+  /** "telegram/ops" for a connection, the service's name for a database or another service. */
   name: string;
-  kind: "connection" | "database";
+  kind: "connection" | "database" | "service";
   status: UseStatus;
   /** What is wrong, in words; empty when nothing is. */
   detail: string;
@@ -163,16 +163,16 @@ export interface UsedConnection {
 function collectUses(entries: { use: UseView; by: string | null }[], connections: readonly ConnectionView[]): UsedConnection[] {
   const used = new Map<string, UsedConnection>();
   for (const { use, by } of entries) {
-    const name = use.connection ?? use.database;
+    const name = use.connection ?? use.database ?? use.service;
     if (name === undefined) continue;
     const known = used.get(name);
     if (known) {
       if (by !== null && !known.by.includes(by)) known.by.push(by);
       continue;
     }
-    const kind = use.connection === undefined ? "database" : "connection";
+    const kind = use.connection !== undefined ? "connection" : use.database !== undefined ? "database" : "service";
     const held = kind === "connection" ? connections.find((c) => c.name === name) : undefined;
-    let status: UseStatus = "database";
+    let status: UseStatus = kind === "service" ? "service" : "database";
     let detail = "";
     if (kind === "connection") {
       if (!held) [status, detail] = ["absent", "this server does not hold it"];

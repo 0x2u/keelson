@@ -6,8 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 - **What an application writes survives its deployments.** A new project finds the SQLite file and the upload folders in the code, and keeps them in a volume, with a nightly backup when the server has a backup key. Nothing to change in the application. In a project file: `build.keep` ([how](docs/reference/builds.md#files-to-keep)). Update the agents along with the dashboard: an older agent refuses the key.
+- **Redis in one click.** *New service*, then *Redis*: it starts, keeps its data, and your services receive its address as `REDIS_URL`. A new project whose code uses Redis gets one by itself, and each preview has its own ([how](docs/reference/databases.md#redis)). Update the agents along with the dashboard.
+- **A service can receive the address of another one** of its project: `uses: [{service: api, env: API_URL}]`, or its host and its port ([how](docs/reference/configuration.md#uses)).
 
 ### Fixed
+- **Pull requests of a project with a ready-made image have their preview.** When a service was built from the code and another ran an image such as Redis, the preview was refused.
+- **A new project reads `SERVER_PORT`, `APP_PORT` and the like** to know the port of an application, and no longer builds from a `Dockerfile` made only to work in, which starts nothing.
 - **A long warning about a project file stays in its box** while you create a project. It ran out of the page.
 
 ## [1.0.0-rc.7] - 2026-12-26

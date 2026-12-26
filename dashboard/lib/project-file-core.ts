@@ -123,6 +123,7 @@ function serviceLines(s: ServiceDraft, spec: ProjectSpec): string[] {
     if (ref) uses.push({ connection: ref });
   }
   for (const db of s.usesDatabase ?? []) uses.push({ database: db, env: "DATABASE_URL" });
+  for (const { service, env } of s.usesServices ?? []) uses.push({ service, env });
   if (uses.length > 0) out.push("    uses:", ...uses.map((u) => `      - ${flow(u)}`));
   if (s.secrets.length > 0) out.push(`    secrets: ${flow(s.secrets)}`);
   if (s.beforeActivate !== undefined && s.beforeActivate.length > 0) {

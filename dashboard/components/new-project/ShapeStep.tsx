@@ -201,6 +201,11 @@ export function ShapeStep({
               {lost.map((s) => `${s.name} writes ${s.kept!.join(", ")}`).join("; ")}. With this agent, each deployment starts them again from nothing.
             </Callout>
           )}
+          {target !== undefined && !target.serviceAddress && kept.some((s) => s.stack === "redis") && (
+            <Callout tone="warning" title={`Update the agent of ${target.name} to have a Redis`}>
+              The project is written without it: this agent cannot give a service the address of another.
+            </Callout>
+          )}
           {services.length === 0 ? (
             <Card>
               <EmptyState icon={<ICONS.services />} title="Nothing was recognised" description="Add what this is below, or go on and write the file by hand." />
