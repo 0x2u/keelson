@@ -15,6 +15,9 @@ import { cn } from "@/lib/utils";
 /** The choice of a server, among the keys of units. */
 export const serverKey = (id: string): string => `server:${id}`;
 
+/** A project, among the keys of what a menu can be about. */
+export const projectKey = (name: string): string => `project:${name}`;
+
 /** A commit as a version: as short as people write it. */
 const SHA = /^([0-9a-f]{7})[0-9a-f]{5,}$/;
 
@@ -82,7 +85,7 @@ function GroupRow({ group, row, columns, selected, marked, onSelect, onMark }: {
   const n = keys.filter((k) => marked.has(k)).length;
   const on = selected === serverKey(group.key);
   return (
-    <tr aria-selected={row ? on : undefined} className={cn("relative h-9", on ? "bg-accent-soft shadow-[inset_2px_0_0_var(--accent)]" : "bg-raised", row && !on && "hover:bg-raised-strong")}>
+    <tr data-menu={row ? serverKey(group.key) : projectKey(group.key)} aria-selected={row ? on : undefined} className={cn("relative h-9", on ? "bg-accent-soft shadow-[inset_2px_0_0_var(--accent)]" : "bg-raised", row && !on && "hover:bg-raised-strong")}>
       <td className={cn(CELL, "relative z-10 pl-3")}>{keys.length > 0 && <Checkbox checked={n === 0 ? false : n === keys.length ? true : "indeterminate"} onCheckedChange={(next) => onMark(keys, next === true)} aria-label={`Pick every service of ${group.name}`} />}</td>
       <th scope="rowgroup" colSpan={columns - 1} className={cn(CELL, "pr-3 text-left font-normal")}>
         <div className="flex items-center gap-3">
@@ -107,6 +110,7 @@ function UnitRow({ unit: u, by, operation, selected, marked, onSelect, onMark }:
   return (
     <tr
       data-unit={u.key}
+      data-menu={u.key}
       aria-selected={selected}
       className={cn(
         "relative h-8 scroll-mt-16",

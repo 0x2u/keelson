@@ -5,9 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **A right click on the console opens a menu.** On a service: its actions, its address, its variables, routes and project file, and its pages. On a server, a project, an alarm, the services you ticked or the empty part of the list: what goes with it. The **…** of the panel, the `m` key and a long press open it too ([how](docs/dashboard.md#console)).
 - **Upgrade the managed PostgreSQL to a new major version.** One button, on the *Databases* page of the server. The new version is tried on a copy first, while everything runs, then the databases are moved and every table is compared. If anything fails, they start again as they were. The old data stay until you delete them, and you can go back ([how](docs/reference/databases.md#upgrading-it)).
 
 ### Fixed
+- **Escape in a dialog of the console closes the dialog only.** It also unticked the services you had picked.
 - **The managed PostgreSQL starts in version 18 and later.** On a new server with `platform.postgres.version: 18`, its container restarted in a loop.
 - **Another `platform.postgres.version` in the server file no longer stops the databases** when their container has to be made again: PostgreSQL keeps the version of its data.
 

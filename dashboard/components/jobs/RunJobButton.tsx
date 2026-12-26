@@ -13,6 +13,26 @@ import { refKey } from "@/lib/agent-core";
 import { databaseRunToast } from "@/lib/database-view-core";
 import { runToast } from "@/lib/job-view-core";
 
+/** Starts a run of a job or a backup of a database, and says where to follow it. The button and the menu of the console press it. */
+export function useRunNow(serverId: string, service: Ref, kind: "job" | "backup"): { run: () => void; pending: boolean; label: string } {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const backup = kind === "backup";
+  function run() {
+    start(async () => {
+      const result = await (backup ? backupDatabaseAction(serverId, service) : runJobAction(serverId, service));
+      if (!result.ok) {
+        toastActionError(backup ? `Could not back up ${refKey(service)}` : `Could not start ${refKey(service)}`, result.error);
+        return;
+      }
+      showOutcomeToast(backup ? databaseRunToast(serverId, service, result.value.id, "backup") : runToast(serverId, service, result.value.id), (href) => router.push(href));
+      // The run goes on after the answer: the page shows it as running now, and the page that is open keeps following it.
+      router.refresh();
+    });
+  }
+  return { run, pending, label: backup ? "Back up now" : "Run now" };
+}
+
 /**
  * Starts a run of a service now: a job's ("Run now") or a database's backup ("Back up now"). The run is recorded like a
  * scheduled one, with trigger "manual". The toast stays until dismissed and links to the run's output. A server without the
@@ -38,25 +58,9 @@ export function RunJobButton({
   size?: "sm" | "xs" | "md";
   variant?: "primary" | "secondary" | "ghost";
 }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const backup = kind === "backup";
-  const label = backup ? "Back up now" : "Run now";
-  const icon = backup ? <ICONS.backup aria-hidden /> : <PlayIcon aria-hidden />;
+  const { run, pending, label } = useRunNow(serverId, service, kind);
+  const icon = kind === "backup" ? <ICONS.backup aria-hidden /> : <PlayIcon aria-hidden />;
   const name = `${label}: ${refKey(service)}`;
-
-  function run() {
-    start(async () => {
-      const result = await (backup ? backupDatabaseAction(serverId, service) : runJobAction(serverId, service));
-      if (!result.ok) {
-        toastActionError(backup ? `Could not back up ${refKey(service)}` : `Could not start ${refKey(service)}`, result.error);
-        return;
-      }
-      showOutcomeToast(backup ? databaseRunToast(serverId, service, result.value.id, "backup") : runToast(serverId, service, result.value.id), (href) => router.push(href));
-      // The run goes on after the answer: the page shows it as running now, and the page that is open keeps following it.
-      router.refresh();
-    });
-  }
 
   if (canDeploy && blocked) {
     return (

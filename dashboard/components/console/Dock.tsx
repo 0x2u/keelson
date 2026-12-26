@@ -3,6 +3,7 @@
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useState } from "react";
+import { serverKey } from "@/components/console/Board";
 import { PutAside, PutBack } from "@/components/home/AsideControls";
 import { splitMessage } from "@/components/home/NeedsAttention";
 import { MayLink } from "@/components/kit/access";
@@ -64,7 +65,7 @@ function AlarmList({ alarms, aside, selected, onPick }: { alarms: readonly Alarm
         {alarms.map(({ item, unit }) => {
           const { what, why } = splitMessage(item.message);
           return (
-            <li key={item.id} data-severity={item.severity} className={cn(ROW, unit !== undefined && unit === selected && "bg-accent-soft hover:bg-accent-soft")}>
+            <li key={item.id} data-menu={unit ?? serverKey(item.server.id)} data-severity={item.severity} className={cn(ROW, unit !== undefined && unit === selected && "bg-accent-soft hover:bg-accent-soft")}>
               <StatusDot tone={TONE[item.severity]} label={item.severity} />
               {unit !== undefined ? (
                 <button type="button" onClick={() => onPick(unit)} className={cn(PICK, "shrink-0 font-medium max-sm:shrink")}>
@@ -133,7 +134,7 @@ function OperationList({ operations, since, known, selected, onPick }: { operati
                 Before your last visit, <RelativeTime at={since as number} />
               </li>
             )}
-            <li data-live={o.live || undefined} className={cn(ROW, "max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-2", o.unit === selected && "bg-accent-soft hover:bg-accent-soft")}>
+            <li data-menu={o.unit} data-live={o.live || undefined} className={cn(ROW, "max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-2", o.unit === selected && "bg-accent-soft hover:bg-accent-soft")}>
               <StatusText view={o.view} className="w-36 shrink-0 max-sm:order-2 max-sm:ml-auto max-sm:w-auto" />
               {known.has(o.unit) ? (
                 <button type="button" onClick={() => onPick(o.unit)} className={cn(PICK, "shrink-0 truncate max-sm:shrink")}>

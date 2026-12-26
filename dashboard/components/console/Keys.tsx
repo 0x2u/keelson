@@ -8,7 +8,13 @@ import { CHORD_TIMEOUT_MS, isTypingTarget } from "@/lib/shortcuts-core";
 import { cn } from "@/lib/utils";
 
 /** The letter that presses each control. */
-const LETTER: Record<Control["id"], string> = { deploy: "d", latest: "l", rollback: "b", promote: "p", restart: "r", start: "s", stop: "s" };
+export const LETTER: Record<Control["id"], string> = { deploy: "d", latest: "l", rollback: "b", promote: "p", restart: "r", start: "s", stop: "s" };
+
+/** Start and Stop share a place: a service has one of the two to offer. */
+export function placed(controls: readonly Control[]): Control[] {
+  const stopped = controls.some((c) => c.id === "start" && c.enabled);
+  return controls.filter((c) => c.id !== (stopped ? "stop" : "start"));
+}
 
 /** Whether something is open over the page, that takes the keys. */
 export const covered = (): boolean => document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !== null;
@@ -25,7 +31,8 @@ export function useLetters(press: (key: string, e: KeyboardEvent) => void): void
   useEffect(() => {
     let chordAt = 0;
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || covered() || isTypingTarget(e.target instanceof HTMLElement ? e.target : null)) return;
+      // A menu or a dialog that Escape has just closed took the key.
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || covered() || isTypingTarget(e.target instanceof HTMLElement ? e.target : null)) return;
       const chord = Date.now() - chordAt <= CHORD_TIMEOUT_MS;
       chordAt = e.key === "g" && !chord ? Date.now() : 0;
       if (!chord && e.key !== "g") latest.current(e.key, e);
@@ -40,9 +47,7 @@ export function useLetters(press: (key: string, e: KeyboardEvent) => void): void
  * used stays in its place and says why, so that the hand finds the others where they were. `lead` is the one to press first.
  */
 export function Keys({ controls, label, lead = "deploy" }: { controls: readonly Control[]; label: string; lead?: Control["id"] }) {
-  // Start and Stop share a place: a service has one of the two to offer.
-  const stopped = controls.some((c) => c.id === "start" && c.enabled);
-  const shown = controls.filter((c) => c.id !== (stopped ? "stop" : "start"));
+  const shown = placed(controls);
   useLetters((key, e) => {
     if (e.repeat) return;
     const control = shown.find((c) => LETTER[c.id] === key && c.enabled);
