@@ -110,6 +110,8 @@ const (
 	// DefaultPresetPython is the Python version of the generated images. Not the newest: requirements that were pinned a while
 	// ago have nothing ready for it, and do not always compile.
 	DefaultPresetPython = "3.12"
+	// KeptDir is where the image of a preset looks for the files `keep` names: a volume is mounted there.
+	KeptDir = "/data"
 	// DefaultPresetOutputDir is where Vite and most build tools write the site.
 	DefaultPresetOutputDir = "dist"
 )
@@ -119,12 +121,12 @@ var Presets = []string{PresetNextJS, PresetNode, PresetVite, PresetStatic, Prese
 
 // presetOptions say which tuning options each preset reads.
 var presetOptions = map[string][]string{
-	PresetNextJS: {"install", "build_command", "start", "node", "standalone"},
-	PresetNode:   {"install", "build_command", "start", "node"},
+	PresetNextJS: {"install", "build_command", "start", "node", "standalone", "keep"},
+	PresetNode:   {"install", "build_command", "start", "node", "keep"},
 	PresetVite:   {"install", "build_command", "output_dir", "node", "spa"},
 	PresetStatic: {"install", "build_command", "output_dir", "node", "spa"},
-	PresetPython: {"install", "build_command", "start", "python"},
-	PresetGo:     {"install", "build_command", "start"},
+	PresetPython: {"install", "build_command", "start", "python", "keep"},
+	PresetGo:     {"install", "build_command", "start", "keep"},
 }
 
 // ValidPreset reports whether p is a preset name.

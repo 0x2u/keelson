@@ -49,6 +49,8 @@ export interface WizardServer {
   privateNetwork?: boolean;
   /** Its agent tries a migration on a copy of the database first: the migrations of a new project ask for it. */
   rehearsal?: boolean;
+  /** Its agent keeps the files a program writes (`build.keep`). An older one refuses the key. */
+  keptFiles?: boolean;
 }
 
 /** Whether the agent has a feature of the "runtime" family; an older one refuses the keys that go with it. */

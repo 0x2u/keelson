@@ -166,6 +166,13 @@
           "description": "Preset tuning.",
           "type": "string"
         },
+        "keep": {
+          "description": "Keep are the files and folders the program writes and that outlive its container, by their path in Context: the image links them into the volume mounted at KeptDir. A folder ends with a slash.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "max_source": {
           "$ref": "#/$defs/size"
         },

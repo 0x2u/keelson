@@ -214,6 +214,7 @@ resources: {volumes: {data: {}}}
 
 - Owners, rights, dates and links are kept.
 - SQLite files inside are copied properly.
+- An application built without a Dockerfile writes in its own folder: `build.keep` puts those files [in a volume](./builds.md#files-to-keep).
 - A file that changes during the copy may be cut. The log counts them.
 - **Do not use it for the files of PostgreSQL, MySQL or another running database.** The copy would not be usable. Declare a database instead.
 - The first backup needs free space for twice the size of the volume.

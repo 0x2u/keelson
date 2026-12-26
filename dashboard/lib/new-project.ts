@@ -16,7 +16,7 @@ export async function loadWizardServers(): Promise<WizardServer[]> {
       if (s.reach !== "up") return { ...base, unusable: s.error ?? "the agent does not answer" };
       if (!s.server.canDeploy) return { ...base, unusable: "it is read-only here: add its deploy access in the server's settings" };
       const capabilities = await loadCapabilities(s.server.id);
-      return { ...base, privateNetwork: hasRuntime(capabilities, "private_network"), rehearsal: hasRuntime(capabilities, "migration_rehearsal") };
+      return { ...base, privateNetwork: hasRuntime(capabilities, "private_network"), rehearsal: hasRuntime(capabilities, "migration_rehearsal"), keptFiles: hasRuntime(capabilities, "kept_files") };
     }),
   );
 }

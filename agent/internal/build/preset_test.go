@@ -15,7 +15,7 @@ var update = flag.Bool("update", false, "rewrite the golden files of testdata/pr
 // presetBuild parses a build block the way a project file does. The service declares port 3000, which it returns.
 func presetBuild(t testing.TB, build string) (*model.Build, int) {
 	t.Helper()
-	doc := "schema: 2\nproject: shop\nservices:\n  web:\n    kind: container\n    image: ghcr.io/o/web\n    run: {port: 3000}\n    build:\n" + build
+	doc := "schema: 2\nproject: shop\nresources: {volumes: {data: {}}}\nservices:\n  web:\n    kind: container\n    image: ghcr.io/o/web\n    run: {port: 3000, volumes: [\"data:/data\"]}\n    build:\n" + build
 	ps, issues := model.ParseProjects([]byte(doc), "shop.yaml")
 	if len(ps) != 1 || len(issues) > 0 {
 		t.Fatalf("%+v\n%s", issues, doc)
@@ -63,6 +63,7 @@ func TestPresetDockerfilesMatchTheGoldenFiles(t *testing.T) {
 		{name: "python-pipenv", build: "      preset: python\n", root: []string{"Pipfile", "Pipfile.lock", "app.py"}},
 		{name: "python-bot", build: "      preset: python\n", root: []string{"requirements.txt", "bot.py"}, health: model.Probe{Kind: model.ProbeNone}},
 		{name: "python-project", build: "      preset: python\n      build_command: python manage.py collectstatic --noinput\n      start: gunicorn shop.wsgi --bind 0.0.0.0:$PORT\n", root: []string{"pyproject.toml", "manage.py"}},
+		{name: "node-keep", build: "      preset: node\n      keep: [uploads/, data/app.db]\n", root: []string{"package.json", "package-lock.json"}},
 		{name: "go", build: "      preset: go\n", root: []string{"go.mod", "go.sum", "main.go"}, args: map[string]string{"A": "b"}, health: page("/")},
 		{name: "go-custom", build: "      preset: go\n      build_command: go build -o /out/app ./cmd/api\n      start: app serve\n", root: []string{"go.mod", "vendor", "cmd"}, health: model.Probe{Kind: model.ProbeTCP, Port: 9000}},
 	}

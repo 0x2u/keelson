@@ -25,7 +25,7 @@ export function ProjectIssues({ issues, onSelectLine, className }: { issues: Iss
                 </span>
                 {issue.path && <code className="font-mono text-xs break-all text-muted">{issue.path}</code>}
               </p>
-              <p className="break-words text-fg">{issue.message}</p>
+              <p className="[overflow-wrap:anywhere] text-fg">{issue.message}</p>
             </div>
             {line >= 1 &&
               (onSelectLine ? (

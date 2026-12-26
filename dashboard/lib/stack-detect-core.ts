@@ -3,6 +3,7 @@
 // it), so every guess here is shown with the reason it was made. Pure; the repository is read in lib/repo-read.ts, and what
 // the source says of how a program starts in lib/stack-source-core.ts.
 
+import { keptPaths, prismaFile } from "@/lib/kept-files-core";
 import { SCRIPT_TIMEOUT } from "@/lib/service-edit-core";
 import { PYTHON_MANIFESTS, goProgram, keepsGoing, nodeSource, nodeStart, portOf, probeOf, pythonApp, pythonDepends, pythonScripts, pythonVersion, sourceFiles, type SourceDir } from "@/lib/stack-source-core";
 
@@ -31,7 +32,11 @@ export interface ServiceDraft {
   /** The directory of the repository it lives in; "" for the root. */
   dir: string;
   image?: string;
-  build?: { preset?: "nextjs" | "node" | "vite" | "static" | "python" | "go"; dockerfile?: string; context?: string; node?: string; python?: string; install?: string; build_command?: string; start?: string };
+  build?: { preset?: "nextjs" | "node" | "vite" | "static" | "python" | "go"; dockerfile?: string; context?: string; node?: string; python?: string; install?: string; build_command?: string; start?: string; keep?: string[] };
+  /** What the program writes and a deployment must not erase, by its path in the build context; written as `build.keep` (lib/kept-files-core.ts). */
+  kept?: string[];
+  /** Variables with a value that is no secret. */
+  env?: Record<string, string>;
   run?: { port?: number; health?: Probe; strategy?: "replace"; order?: "stop_first"; restart?: string; volumes?: string[] };
   /** job: when it runs; absent, it runs when someone starts it. */
   schedule?: string;
@@ -733,7 +738,7 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
     const name = named(!web ? (ends ? "script" : "app") : go ? "api" : "web");
     const what = python?.framework ?? "Python";
     if (python && python.start === undefined) notes.push(noStart(where));
-    if (python?.sqlite === true) notes.push(`${where}: this Django project keeps its data in a SQLite file, which each deployment starts again from nothing. Use PostgreSQL for what must stay.`);
+    if (python?.sqlite === true && !keptPaths(source).some((p) => !p.endsWith("/"))) notes.push(`${where}: this Django project keeps its data in a SQLite file that was not found in its settings. Name it in the files to keep, or each deployment starts it again from nothing.`);
     if (program !== undefined && program.others.length > 0) notes.push(`${where}: this Go module has other programs than the one proposed (${program.others.join(", ")}). Add a service for each one that has to run.`);
     if (!web) {
       return [{ name, stack: go ? "go" : "python", why: `${go ? "Go" : "Python"} in ${where}, with no web server that was recognised: ${ends ? "a script that does its work and ends" : "it keeps running, with no HTTP port"}.`, dir, build: python ? pythonBuild(python) : goBuild(program!), needs: [], secrets, ...alone(ends) }];
@@ -809,6 +814,20 @@ function wantsPostgres(snapshot: RepoSnapshot, pkgs: PackageJson[]): boolean {
   return /provider\s*=\s*"postgresql"/.test(snapshot.texts["prisma/schema.prisma"] ?? "");
 }
 
+/** Adds to a service the files it writes and that a deployment must not erase. With a PostgreSQL, a SQLite file is only for development. */
+function findKept(s: ServiceDraft, snapshot: RepoSnapshot, postgres: boolean, notes: string[]): void {
+  const source: SourceDir = { files: filesIn(snapshot.files, s.dir), text: (name) => snapshot.texts[join(s.dir, name)] };
+  // A package of a monorepo is built from the root of the repository.
+  const at = (path: string) => (s.build?.context === undefined ? join(s.dir, path) : path);
+  const prisma = s.dir === "" ? prismaFile(snapshot.texts["prisma/schema.prisma"], ENV_EXAMPLES.map((n) => snapshot.texts[n]).find((t) => t !== undefined)) : null;
+  if (prisma?.fromEnv) s.env = { ...s.env, DATABASE_URL: `file:/app/${prisma.path}` };
+  const kept = [...new Set([...keptPaths(source), ...(prisma ? [prisma.path] : [])])].filter((p) => !postgres || p.endsWith("/"));
+  if (kept.length === 0) return;
+  s.kept = kept.map(at);
+  const committed = kept.filter((p) => !p.endsWith("/") && source.files.includes(p));
+  if (committed.length > 0) notes.push(`${committed.map((p) => join(s.dir, p)).join(", ")} is in the repository: the first deployment starts from that copy, and what you change in the repository later is not used. Take it out of the files to keep if the program only reads it.`);
+}
+
 /** What the repository is: the services of a proposed project, and what could not be told. */
 export function detectStack(snapshot: RepoSnapshot): Detection {
   const fileSet = new Set(snapshot.files);
@@ -847,6 +866,7 @@ export function detectStack(snapshot: RepoSnapshot): Detection {
       s.secrets = [...new Set([...s.secrets, ...secrets])].sort();
     }
     if (database && runs(s) && s.build !== undefined && s.usesDatabase === undefined && s.stack !== "compose-image") s.usesDatabase = [database.name];
+    if (runs(s) && s.build?.preset !== undefined) findKept(s, snapshot, database !== undefined, notes);
   }
   if (services.length === 0) notes.push("Nothing here says what to run: no Dockerfile, package.json, manifest.json, index.html, compose file or program was found. Choose what it is below, or write the file by hand.");
   return { services, notes };

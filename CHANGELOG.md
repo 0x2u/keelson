@@ -4,6 +4,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **What an application writes survives its deployments.** A new project finds the SQLite file and the upload folders in the code, and keeps them in a volume, with a nightly backup when the server has a backup key. Nothing to change in the application. In a project file: `build.keep` ([how](docs/reference/builds.md#files-to-keep)). Update the agents along with the dashboard: an older agent refuses the key.
+
+### Fixed
+- **A long warning about a project file stays in its box** while you create a project. It ran out of the page.
+
 ## [1.0.0-rc.7] - 2026-12-26
 
 ### Added
