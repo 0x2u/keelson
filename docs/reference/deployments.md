@@ -140,7 +140,15 @@ run:
     - {path: /legacy, status: 301}   # a redirect must be named
 ```
 
-It asks the service directly, so it does not see a problem with DNS or a CDN, nor one that needs a signed-in visitor.
+It asks the service directly, so it does not see a problem with DNS or a CDN.
+
+**Your visitors count too.** With the proxy's [access log](./proxy.md#platformproxy), the agent also reads what they are answered, in the soak and at each step of a canary. The traffic goes back when all of this is true, with nothing to set:
+
+- at least 5 requests got a server error (`5xx`) since they go to the new version;
+- they are 10 % of the requests or more;
+- it is at least twice the share of the hour before, so a site that always had some errors can still be deployed.
+
+A quiet site needs a longer `soak` to see enough requests. A rollback you ask for is never undone this way.
 
 `drain`, `soak` and `canary` need the `switch` strategy.
 
@@ -155,7 +163,7 @@ run:
     hold: 2m            # how long each step is watched (1m by default)
 ```
 
-- Each step is watched like the soak. If one fails, everyone goes back to the previous version.
+- Each step is watched like the soak. If one fails, everyone goes back to the previous version. The errors are counted over all the visitors, so a small first step only sees a version that fails often.
 - A visitor keeps the same version during a step, with a cookie (`keelson_canary`).
 - The first deployment of a service has no canary.
 - Two copies run for the whole time: the server needs the memory for both.

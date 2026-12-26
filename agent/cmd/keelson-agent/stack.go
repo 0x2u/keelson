@@ -244,6 +244,7 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.background(func() { recorder.Run(ctx) })
 	// What the proxy serves, from its access log when the server file names one; each host is put on its route's service.
 	s.traffic = traffic.New(traffic.Options{Path: func() string { return s.mgr.Current().Server.ProxyAccessLog() }, Hosts: s.engine.ServedHosts, Sink: s.st, Log: c.log})
+	s.engine.SetVisitors(s.traffic)
 	s.background(func() { s.traffic.Run(ctx) })
 	s.background(func() { s.images.Run(ctx) })
 	// The updates those images have in their registries, when the server file asks for it.

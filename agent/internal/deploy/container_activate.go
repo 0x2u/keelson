@@ -298,6 +298,7 @@ func (c *containerActivator) activateSwitch(ctx context.Context, r *Run) (undo U
 		}
 	}
 	r.beginRollout(model.OrderStartFirst, old, hadOld, name, port)
+	r.visitors = e.newVisitorGate(ctx, r)
 	sctx, cancel := context.WithTimeout(ctx, healthBudget(run))
 	live, err := c.startNew(sctx, r, specs, port)
 	cancel()
