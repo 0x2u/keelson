@@ -74,7 +74,8 @@ type fakeEngine struct {
 	restored []byte
 
 	dumpCode  int
-	dumpEmpty bool
+	dumpEmpty bool // pg_dump writes nothing
+	liveEmpty bool // the live database holds nothing: its dump lists no object
 	toc       []string
 	tocCode   int
 	probe     []string
@@ -393,6 +394,9 @@ func (f *fakeEngine) Start(_ context.Context, id string) error {
 		if f.dumpEmpty {
 			content = ""
 		}
+		if f.liveEmpty {
+			content = emptyDump
+		}
 		if err := os.WriteFile(filepath.Join(bindDir(spec), "dump"), []byte(content), 0o600); err != nil {
 			return err
 		}
@@ -405,11 +409,15 @@ func (f *fakeEngine) Start(_ context.Context, id string) error {
 			res = result{f.readCode, []string{"pg_restore: error: unexpected end of file"}}
 		}
 	case "pg_restore --list":
-		if _, err := os.Stat(filepath.Join(bindDir(spec), "dump")); err != nil {
+		dump, err := os.ReadFile(filepath.Join(bindDir(spec), "dump"))
+		if err != nil {
 			res = result{1, []string{"pg_restore: error: could not open input file"}}
 			break
 		}
 		res = result{f.tocCode, f.toc}
+		if string(dump) == emptyDump {
+			res.lines = []string{"; Archive created at", ";     dbname: shop"}
+		}
 	case "pg_restore":
 		data, err := os.ReadFile(filepath.Join(bindDir(spec), "dump"))
 		if err != nil {
@@ -828,7 +836,10 @@ func TestBackupThatCannotBeVerifiedUploadsNothingAndLeavesNoStaging(t *testing.T
 		{"dump fails", func(h *harness) { h.eng.dumpCode = 1 }, "authentication failed", true},
 		{"dump is empty", func(h *harness) { h.eng.dumpEmpty = true }, "empty file", true},
 		{"pg_restore cannot read it", func(h *harness) { h.eng.tocCode = 1 }, "verify the dump", true},
-		{"nothing in it", func(h *harness) { h.eng.toc = []string{"; Archive created at", ";     dbname: shop"} }, "lists no object", true},
+		{"nothing in it any more", func(h *harness) {
+			h.seed(testNow.AddDate(0, 0, -1), h.id)
+			h.eng.liveEmpty = true
+		}, "empty although it has backups", true},
 		{"password is gone", func(h *harness) { h.conns.remove("postgres/main") }, "read the password", false},
 		{"server version cannot be found", func(h *harness) {
 			h.eng.probeCode = 2
@@ -842,7 +853,7 @@ func TestBackupThatCannotBeVerifiedUploadsNothingAndLeavesNoStaging(t *testing.T
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: want an error with %q, got %v", c.name, c.want, err)
 		}
-		if h.rec.has("put") || len(h.dest.objects) != 0 {
+		if h.rec.has("put") {
 			t.Errorf("%s: nothing may be uploaded: %v", c.name, h.rec.list())
 		}
 		if c.ranDmp != h.rec.has("run pg_dump") {
@@ -854,6 +865,24 @@ func TestBackupThatCannotBeVerifiedUploadsNothingAndLeavesNoStaging(t *testing.T
 		if len(h.eng.removed) != len(h.eng.specs) {
 			t.Errorf("%s: %d containers created, %d removed", c.name, len(h.eng.specs), len(h.eng.removed))
 		}
+	}
+}
+
+// emptyDump is the dump of a database with nothing in it.
+const emptyDump = "a dump of nothing"
+
+// A new database has nothing to save: the backup before its first migration must not stop the deployment.
+func TestAnEmptyDatabaseThatWasNeverBackedUpHasNothingToSave(t *testing.T) {
+	h := newHarness(t, "", "")
+	h.eng.liveEmpty = true
+	if err := h.svc.BackupBeforeDeploy(t.Context(), shopRef, func(string) {}); err != nil {
+		t.Errorf("before the first deployment: %v", err)
+	}
+	if output, err := h.backup(); err != nil || !strings.Contains(output, "nothing to save") {
+		t.Errorf("scheduled: %v\n%s", err, output)
+	}
+	if h.rec.has("put") || len(h.stagingLeft()) != 0 {
+		t.Errorf("an empty dump was stored, or left: %v", h.rec.list())
 	}
 }
 

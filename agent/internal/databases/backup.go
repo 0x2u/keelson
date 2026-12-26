@@ -136,6 +136,15 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 	// The dump is dir/dump, read back and checked before anything is stored; content says what it holds.
 	var content string
 	content, err = s.dump(ctx, db, image, dir, out)
+	if errors.Is(err, errNoObject) {
+		// A new database, before its first migration or before what was saved elsewhere is restored into it. One that has
+		// backups and is empty lost its data: that is told, not saved over.
+		if kind == KindPreRestore || len(known) == 0 {
+			out("the database is empty: there is nothing to save")
+			return nil
+		}
+		return fmt.Errorf("the database is empty although it has backups: restore one of them (%w)", err)
+	}
 	if err != nil {
 		return err
 	}
@@ -307,7 +316,7 @@ func putNew(ctx context.Context, dests []namedDest, keyAt func(time.Time) string
 	return key, nil
 }
 
-// errNoObject is a dump that holds nothing: a failure for a backup, an empty database for a rehearsal.
+// errNoObject is a dump that holds nothing: the database is empty.
 var errNoObject = errors.New("verify the dump: pg_restore lists no object in it")
 
 // verifyDump reads the dump back with pg_restore: a file pg_restore cannot read, one with nothing in it, and one that is cut
