@@ -18,6 +18,8 @@ const (
 	ReviewBackupHere    ReviewRule = "backup-on-this-server"
 	ReviewVolumeUnsaved ReviewRule = "volume-not-backed-up"
 	ReviewNobodyTold    ReviewRule = "nobody-told"
+	ReviewSharedNetwork ReviewRule = "shared-network"
+	ReviewUnrehearsed   ReviewRule = "migration-not-rehearsed"
 )
 
 // ReviewSeverity is how much a ReviewItem matters.
@@ -59,7 +61,7 @@ func (c *Config) Review(p *Project) []ReviewItem {
 		}
 	}
 	names := p.EnvNames()
-	runs := false
+	runs, shares := false, false
 	for _, name := range names {
 		env, _ := p.Effective(name)
 		if env == nil || env.Generated || !p.IsEnabled() {
@@ -80,7 +82,12 @@ func (c *Config) Review(p *Project) []ReviewItem {
 			}
 			switch sp := in.Service.Spec.(type) {
 			case *Container:
+				shares = shares || sp.Run == nil || sp.Run.Network == ""
 				reviewContainer(sp, report)
+				if st := unrehearsed(env, in, sp); st != "" {
+					report(ReviewUnrehearsed, ReviewInfo, "The migration is not tried first", fmt.Sprintf("The step %s runs on the database at once: one that fails half way leaves it between two versions.", st),
+						"Add rehearse: true to the step. Each deployment then runs it on a copy of the database first, and stops there if it fails.")
+				}
 				if !keeps || sp.Run == nil {
 					continue
 				}
@@ -97,6 +104,11 @@ func (c *Config) Review(p *Project) []ReviewItem {
 			}
 		}
 	}
+	// Said when the file is silent: network: shared is an answer. A project alone on its server has no neighbour here.
+	if shares && p.Network == "" && len(c.Projects) > 1 {
+		add(ReviewSharedNetwork, ReviewWarning, "", "", "The project shares its network with the others", "Its containers and those of the server's other projects reach each other: whoever takes one over can talk to all of them, on every port they listen on.",
+			"Add network: private, then deploy the services again. Keep network: shared if containers of another project must reach this one without a route.")
+	}
 	if runs && c.nobodyTold(p) {
 		add(ReviewNobodyTold, ReviewWarning, "", "", "Nobody is told when it breaks", "Neither the project nor the server has a notification channel: a failed deployment or a service that is down shows only to who looks.",
 			"Add a channel in the server's notifications, or notifications.channels in this file.")
@@ -111,6 +123,28 @@ func (c *Config) Review(p *Project) []ReviewItem {
 		return rank(a) - rank(b)
 	})
 	return out
+}
+
+// unrehearsed is the first command a service runs on its managed PostgreSQL before it is activated without having said
+// whether it is rehearsed, "" when there is none.
+func unrehearsed(env *Env, in Instance, ct *Container) string {
+	managed := slices.ContainsFunc(slices.Concat(env.Uses, in.Service.Common().Uses), func(u Use) bool {
+		s := env.Services[u.Database]
+		if u.Database == "" || s == nil {
+			return false
+		}
+		db, _ := s.Spec.(*Database)
+		return db != nil && db.Managed
+	})
+	if !managed {
+		return ""
+	}
+	for _, st := range ct.BeforeActivate {
+		if st.Run != nil && st.Run.Image.Build == "" && st.Rehearse == nil {
+			return st.Name
+		}
+	}
+	return ""
 }
 
 func (c *Config) nobodyTold(p *Project) bool {

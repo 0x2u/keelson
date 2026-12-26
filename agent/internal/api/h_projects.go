@@ -14,6 +14,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/confmgr"
 	"github.com/0x2u/keelson/agent/internal/deploy"
+	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
@@ -519,6 +520,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		case err == nil:
 			out.Stopped = append(out.Stopped, in.Ref)
 		case errors.Is(err, deploy.ErrNotControllable):
+		case errors.Is(err, store.ErrNotFound), docker.IsNotFound(err): // never deployed, or its container is gone: nothing runs
 		default:
 			s.fail(w, r, err)
 			return
@@ -535,11 +537,25 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// The project is gone whatever happens from here: what cannot be removed is said, and the rest is.
+	if err := s.d.Engine.RemoveProject(c, name); err != nil {
+		s.d.Logger.Warn("could not remove every container of a deleted project", "project", name, "err", err)
+	}
+	if s.d.RemoveNetwork != nil {
+		if err := s.d.RemoveNetwork(c, name); err != nil { // an empty network costs nothing: the project is deleted all the same
+			s.d.Logger.Warn("could not remove the network of a deleted project", "project", name, "err", err)
+		}
+	}
 	if policy == apitypes.VolumesDelete {
-		for _, v := range out.Volumes {
-			if err := s.d.RemoveVolume(c, v); err != nil {
-				s.fail(w, r, err)
-				return
+		declared := out.Volumes
+		out.Volumes = []string{}
+		for _, v := range declared {
+			switch removed, err := s.d.RemoveVolume(c, v); {
+			case err != nil:
+				s.d.Logger.Warn("could not delete a volume of a deleted project", "project", name, "volume", v, "err", err)
+				out.VolumesLeft = append(out.VolumesLeft, v)
+			case removed:
+				out.Volumes = append(out.Volumes, v)
 			}
 		}
 	}

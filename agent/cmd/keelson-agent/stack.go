@@ -29,6 +29,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/postgres"
 	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
+	"github.com/0x2u/keelson/agent/internal/sitecheck"
 	"github.com/0x2u/keelson/agent/internal/steps"
 	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
@@ -174,7 +175,7 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.pg = postgres.New(postgres.Options{Engine: s.admin, Connections: s.conns, Busy: func(ref model.Ref) bool { return s.dbs.Busy(ref) }, DataDir: c.dataDir, Log: c.log})
 	s.dbs = databases.New(databases.Options{Store: s.st, Engine: s.admin, Connections: s.conns, Managed: s.pg,
 		Files: s.mgr, Secrets: s.sec, Version: c.version, Emit: s.notifier, DataDir: c.dataDir, Log: c.log})
-	seam := databaseSeam{pg: s.pg}
+	seam := databaseSeam{pg: s.pg, dbs: s.dbs}
 
 	runner := steps.New(steps.Deps{Engine: s.admin, Builder: s.builder, Registries: regs, Backups: s.dbs, Log: c.log})
 	workspaces := steps.NewWorkspaces(c.dataDir)
@@ -204,6 +205,8 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// again. It holds its services first, so that no deployment resumes beside it.
 	s.dbs.SetServices(s.engine)
 	s.dbs.Reload(cfg.Instances(), cfg.Server)
+	// The deployments that resume need the addresses of their databases.
+	s.pg.Reload(append(cfg.Instances(), cfg.PreviewDatabases()...), cfg.Server)
 	if err := s.dbs.RecoverRestores(); err != nil {
 		return s, fmt.Errorf("recover interrupted restores: %w", err)
 	}
@@ -216,7 +219,9 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// Static and files services with `on: {watch: true}` are published again when their files change in source.dir.
 	s.background(func() { s.engine.RunWatcher(ctx) })
 
-	s.sched = jobs.New(s.st, runner, jobEnv{cfg: s.mgr.Current, sec: s.sec, dbs: seam}, s.dbs, s.notifier, c.log)
+	s.sched = jobs.New(s.st, runner, jobEnv{cfg: s.mgr.Current, sec: s.sec, dbs: seam, join: func(ctx context.Context, in model.Instance) (string, []string, error) {
+		return s.engine.JoinNetworks(ctx, deploy.Instance{Instance: in})
+	}}, s.dbs, s.notifier, c.log)
 	if err := s.sched.Recover(ctx); err != nil {
 		return s, fmt.Errorf("recover interrupted jobs: %w", err)
 	}
@@ -232,7 +237,6 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.background(func() { s.dbs.RunServerBackups(ctx, time.Minute) })
 	// Nothing runs until a project declares a managed database; then the instance is brought up at once and kept up,
 	// whatever happened to its container (or to Docker) meanwhile.
-	s.pg.Reload(instances, cfg.Server)
 	s.background(func() { s.pg.Run(ctx, postgresReconcileEvery) })
 
 	// A short record of what the containers and the host use, for the dashboard's charts; the disk is the one under the
@@ -243,10 +247,12 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.background(func() { recorder.Run(ctx) })
 	// What the proxy serves, from its access log when the server file names one; each host is put on its route's service.
 	s.traffic = traffic.New(traffic.Options{Path: func() string { return s.mgr.Current().Server.ProxyAccessLog() }, Hosts: s.engine.ServedHosts, Sink: s.st, Log: c.log})
+	s.engine.SetVisitors(s.traffic)
 	s.background(func() { s.traffic.Run(ctx) })
 	s.background(func() { s.images.Run(ctx) })
 	// The updates those images have in their registries, when the server file asks for it.
 	s.updates = imagewatch.New(s.admin, regs, filepath.Join(c.dataDir, "image-updates.json"), func() (time.Duration, bool) { return s.mgr.Current().Server.ImageUpdatesEvery() }, s.notifier.Emit, c.log)
+	s.dbs.SetImageCheck(s.updates.Has)
 	// The images of the services that take their updates are looked at whatever the server file says, and deployed here.
 	s.updates.Follow(s.engine.FollowedImages)
 	s.engine.SetImageOffers(s.updates)
@@ -389,10 +395,14 @@ func (s *stack) apiDeps() api.Deps {
 	return api.Deps{
 		Version: s.cfg.version, Logger: s.log, DataDir: s.cfg.dataDir, DeploySecret: s.cfg.secret,
 		Store: s.st, Config: s.mgr, Secrets: s.sec,
-		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, Counters: s.recorder, HostCheck: s.hostCheck, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates,
+		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, Counters: s.recorder, HostCheck: s.hostCheck, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates, Sites: sitecheck.New(),
 		OnConnectionsChanged: s.reloadConnections,
 		ProbeConnection:      probeConnection(s.conns, s.log),
 		Clone:                s.dbs.Clone,
+		RemoveVolume:         s.admin.RemoveVolume,
+		RemoveNetwork: func(ctx context.Context, project string) error {
+			return s.admin.RemoveNetwork(ctx, model.ProjectNetwork(project), postgres.Container)
+		},
 	}
 }
 
@@ -501,7 +511,7 @@ func (c *stackCommit) Commit() {
 	c.s.engine.Reload(c.next)
 	c.s.sched.Reload(instances)
 	c.s.dbs.Reload(instances, c.next.Server)
-	c.s.pg.Reload(instances, c.next.Server)
+	c.s.pg.Reload(append(instances, c.next.PreviewDatabases()...), c.next.Server)
 	c.notifications()
 }
 

@@ -44,6 +44,8 @@ func (s *Server) serverRoutes(h map[string]http.HandlerFunc) {
 	h["PUT /v2/server/dashboard-backup"] = s.storeDashboardBackup
 	h["POST /v2/server/backups"] = s.backupServer
 	h["POST /v2/server/backups/restore"] = s.restoreServer
+	h["GET /v2/server/recovery-drill"] = s.recoveryDrill
+	h["POST /v2/server/recovery-drill"] = s.startRecoveryDrill
 	h["GET /v2/capabilities"] = s.capabilities
 	h["GET /v2/metrics"] = s.metrics
 	h["GET /v2/events"] = s.events

@@ -1707,9 +1707,11 @@ export type ProbeFailure =
 export interface ProjectDeleted {
   /** Stopped are the instances the agent stopped and removed. */
   stopped: Ref[];
-  /** Volumes are the volumes of the project, with what was done to them in VolumePolicy. */
+  /** Volumes are the volumes of the project, with what was done to them in VolumePolicy: with delete, those deleted. */
   volumes: string[];
   volume_policy: VolumePolicy;
+  /** VolumesLeft are those that were to be deleted and are still there: something else on the server uses them. */
+  volumes_left?: string[];
 }
 
 /** ProjectReview is GET /v2/projects/{project}/review. */
@@ -1877,6 +1879,57 @@ export interface PublishPlan {
   from: string[];
 }
 
+/** RecoveryDrill is GET and POST /v2/server/recovery-drill: what would come back if this machine was lost now, tried for real from the copies that are not on it. Nothing in place is touched. */
+export interface RecoveryDrill {
+  running: boolean;
+  /** StartedAt is null when none was ever run; EndedAt while one runs. */
+  started_at?: string;
+  ended_at?: string;
+  /** Ready is true once it ended with nothing that would be lost. */
+  ready: boolean;
+  /** Error says why it stopped before its end. */
+  error?: string;
+  /** Lines are what was tried so far, in the order a recovery needs them. */
+  lines: RecoveryLine[];
+}
+
+/** RecoveryDrillRequest is the body of POST /v2/server/recovery-drill. */
+export interface RecoveryDrillRequest {
+  /** Identity is the age secret key that opens the backups. The agent holds it in memory while the drill runs and never stores, logs, audits or echoes it. */
+  identity: string;
+}
+
+/** RecoveryKind is what a line of a drill is about. */
+export type RecoveryKind =
+  /** RecoveryServer: the configuration of the server, its projects and their secrets. */
+  | 'server'
+  /** RecoveryData: a database or a volume. */
+  | 'data'
+  /** RecoveryImage: the image of the version a service runs. */
+  | 'image';
+
+/** RecoveryLine is one thing a drill tried to bring back. */
+export interface RecoveryLine {
+  kind: RecoveryKind;
+  /** Service is null for the server itself. */
+  service?: Ref;
+  state: RecoveryState;
+  detail: string;
+  /** BackupAt is when the copy was made: what was written since would be lost. */
+  backup_at?: string;
+  /** Seconds is how long bringing it back took, 0 when nothing was. */
+  seconds?: number;
+}
+
+/** RecoveryState is how a line of a drill went. */
+export type RecoveryState =
+  /** RecoveryReady: it came back. */
+  | 'ready'
+  /** RecoveryDoubt: it may not come back, or not as it is: nothing says that it matters. */
+  | 'doubt'
+  /** RecoveryLost: it would be lost. */
+  | 'lost';
+
 /** RedirectView is a redirect answer. */
 export interface RedirectView {
   to: string;
@@ -2023,7 +2076,9 @@ export type ReviewRule =
   | 'no-backup'
   | 'backup-on-this-server'
   | 'volume-not-backed-up'
-  | 'nobody-told';
+  | 'nobody-told'
+  | 'shared-network'
+  | 'migration-not-rehearsed';
 
 /** ReviewSeverity is how much a ReviewItem matters. */
 export type ReviewSeverity =
@@ -2056,7 +2111,7 @@ export interface Rollout {
 
 /** RolloutCheck is one thing a roll out looks at, again and again: the container, a probe, a page. */
 export interface RolloutCheck {
-  /** Name is what is looked at: "container", the probe ("http://127.0.0.1:3001/health", "tcp 127.0.0.1:3001", a command), or a page of the soak ("/health"). */
+  /** Name is what is looked at: "container", the probe ("http://127.0.0.1:3001/health", "tcp 127.0.0.1:3001", a command), a page of the soak ("/health"), or "visitors": what the proxy answered them since they get the new version. */
   name: string;
   status: RolloutStatus;
   /** Attempts counts the looks. */
@@ -2220,7 +2275,7 @@ export interface RolloutWatch extends RolloutPeriod {
   percent: number;
   /** Rounds counts the rounds that passed. */
   rounds: number;
-  /** Checks are the container then the pages, with what the last round found. */
+  /** Checks are the container, the pages, then the visitors when the access log is read, with what the last round found. */
   checks: RolloutCheck[];
   /** Error is why the watch failed. */
   error?: string;
@@ -2599,6 +2654,64 @@ export interface SeverityCounts {
   medium: number;
   low: number;
   unknown: number;
+}
+
+/** SiteOutcome is how a visit of a site from the internet ended. */
+export type SiteOutcome =
+  /** SiteUp: the site answered, with anything but a 5xx (a redirect, a password asked and a missing page are answers). */
+  | 'up'
+  /** SiteError: it answered with a 5xx. */
+  | 'error'
+  /** SiteNoName: the name leads to no address. */
+  | 'no_name'
+  /** SiteUnresolved: no resolver could say where the name leads. It may be the resolver of the server that visits. */
+  | 'unresolved'
+  /** SiteBadCertificate: a browser would refuse the certificate, or there is none for the name. */
+  | 'bad_certificate'
+  /** SiteUnreachable: nothing answered in time at the address. */
+  | 'unreachable'
+  /** SitePrivate: the name leads to a private address, which is not visited. */
+  | 'private';
+
+/** SiteReport is the body of POST /v2/notifications/site: a site cannot be visited from the internet, or can again. The agent sends it on its channels (those of the project, when it is the server of the site) as site.unreachable or site.recovered. */
+export interface SiteReport {
+  host: string;
+  /** Service is what the site's route sends visitors to; absent when it is no service of this server. */
+  service?: Ref;
+  /** Server is the name of the server of the site. */
+  server: string;
+  state: SiteReportState;
+  /** Since is when it was first found so. */
+  since: string;
+  /** Outcome is how the last visit ended, and Status its HTTP status when there is one. */
+  outcome: SiteOutcome;
+  status?: number;
+}
+
+/** SiteReportState is what visitors get of a site. */
+export type SiteReportState =
+  | 'unreachable'
+  | 'recovered';
+
+/** SiteVisit is how one visit went. */
+export interface SiteVisit {
+  host: string;
+  outcome: SiteOutcome;
+  /** Status is the HTTP status; absent when nothing answered. */
+  status?: number;
+  /** DurationMs is how long the answer took, in milliseconds. */
+  duration_ms: number;
+}
+
+/** SiteVisitRequest is the body of POST /v2/sites/visit: the sites, by host name, to visit over HTTPS from this server. */
+export interface SiteVisitRequest {
+  /** Hosts are full host names, 20 at most: no address, no port, no wildcard. */
+  hosts: string[];
+}
+
+/** SiteVisits is the answer of POST /v2/sites/visit, in the order of the request. */
+export interface SiteVisits {
+  sites: SiteVisit[];
 }
 
 /**

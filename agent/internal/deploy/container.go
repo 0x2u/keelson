@@ -166,7 +166,7 @@ func (c *containerActivator) buildRequest(ctx context.Context, in Instance, req 
 			args[buildDatabaseArg] = "1"
 		}
 		if network == "" {
-			network = c.databaseNetwork(in, true)
+			network = c.buildDatabaseNetwork(in)
 		}
 	}
 	breq := build.Request{Image: repo, SHA: req.SHA, Config: ct.Build, Source: req.Source, Args: args, Port: containerPort(ct), HealthPath: httpHealthPath(ct), Network: network}
@@ -182,37 +182,30 @@ func (c *containerActivator) buildRequest(ctx context.Context, in Instance, req 
 	return breq, nil
 }
 
-// databaseNetwork is the network a container, or a build, of the service reaches its databases on: the platform's, when
-// the service uses a database and can join networks (not the host's network: it reaches the database on loopback).
-func (c *containerActivator) databaseNetwork(in Instance, forBuild bool) string {
-	ct := in.Container()
+// buildDatabaseNetwork is the network a build of the service reaches its databases on, "" when it uses none that has one.
+// A build is on one network only: the one of the service's containers that the databases are on.
+func (c *containerActivator) buildDatabaseNetwork(in Instance) string {
 	if c.e.o.Databases == nil {
 		return ""
 	}
-	if ct.Run != nil && ct.Run.Network == "host" {
-		if forBuild {
-			return model.BuildNetworkHost
-		}
-		return ""
-	}
-	for _, u := range uses(in) {
-		if u.Database == "" {
-			continue
-		}
-		if n := c.e.o.Databases.Network(model.Of(in.Ref.Project, u.Database, in.Ref.Env)); n != "" {
-			return n
-		}
+	mode, extra := c.e.networks(in)
+	switch {
+	case mode == "host":
+		return model.BuildNetworkHost
+	case len(extra) > 0:
+		return extra[0]
+	case c.e.databaseNetwork(in) != "":
+		return mode
 	}
 	return ""
 }
 
-// StepContext: the steps that run in the service's own image run in its version, on its network, with its volumes.
+// StepContext: the steps that run in the service's own image run in its version, on its networks, with its volumes.
 func (c *containerActivator) StepContext(r *Run) StepContext {
-	ct := r.Container()
 	sc := StepContext{Image: r.Version}
-	if ct.Run != nil {
-		sc.Network = ct.Run.Network
-		sc.Volumes = bindsOf(r.Ref, ct.Run.Volumes)
+	sc.Network, sc.ExtraNetworks = c.e.networks(r.Instance)
+	if run := r.Container().Run; run != nil {
+		sc.Volumes = bindsOf(r.Ref, run.Volumes)
 	}
 	return sc
 }

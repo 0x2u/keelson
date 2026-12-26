@@ -88,7 +88,7 @@ describe("setChannels on the server", () => {
   });
 
   it("refuses a section it cannot read rather than guessing", async () => {
-    fake.state.configs.server = { content: "notifications: &n\n  channels: []\n", version: 1 };
+    fake.state.configs.server = { content: "notifications:\n  channels: []\n  thresholds: 85\n", version: 1 };
     expect(await setChannels(ctx(), { scope: "server", channels: ["telegram/ops"], baseHash: await hashOf("server") })).toMatchObject({ ok: false, error: { code: "invalid", message: expect.stringContaining("Edit the file") } });
     expect(fake.writes).toHaveLength(0);
   });

@@ -9,7 +9,9 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/postgres"
@@ -115,10 +117,20 @@ func canonicalRegistry(host string) string {
 
 // databaseSeam is what the engine knows of the databases of a project: the URL a service receives, and the network it
 // reaches them on. It also makes a database exist when its service is deployed (deploy.DatabaseEnsurer).
-type databaseSeam struct{ pg *postgres.Manager }
+type databaseSeam struct {
+	pg  *postgres.Manager
+	dbs *databases.Service
+}
 
-// URL is the connection URL of a managed database service.
-func (d databaseSeam) URL(ref model.Ref) (string, error) { return d.pg.URL(ref) }
+// URL is the connection URL of a managed database service, on the port of the host when the service runs on its network.
+func (d databaseSeam) URL(ref model.Ref, onHost bool) (string, error) {
+	if !onHost {
+		return d.pg.URL(ref)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return d.pg.HostURL(ctx, ref)
+}
 
 // Network is the Docker network the managed PostgreSQL is on: a database that has a URL is reached on it.
 func (d databaseSeam) Network(ref model.Ref) string {
@@ -128,11 +140,24 @@ func (d databaseSeam) Network(ref model.Ref) string {
 	return postgres.Network
 }
 
+// Attach puts the managed PostgreSQL on a network of a project.
+func (d databaseSeam) Attach(ctx context.Context, network string) error {
+	return d.pg.Attach(ctx, network)
+}
+
+// Rehearse copies a database for a migration to be tried on.
+func (d databaseSeam) Rehearse(ctx context.Context, ref model.Ref, out func(string)) (string, func() error, error) {
+	return d.dbs.Rehearse(ctx, ref, out)
+}
+
 // Ensure creates the role and the database of a managed database service.
 func (d databaseSeam) Ensure(ctx context.Context, ref model.Ref) error {
 	_, err := d.pg.Ensure(ctx, ref)
 	return err
 }
+
+// Drop drops the database of a preview, and its role.
+func (d databaseSeam) Drop(ctx context.Context, ref model.Ref) error { return d.pg.Drop(ctx, ref) }
 
 // jobEnv implements jobs.Env: what a step of a job sees is what a deployment of its service would give its container,
 // minus the engine's own variables.
@@ -140,6 +165,8 @@ type jobEnv struct {
 	cfg func() *model.Config
 	sec *secrets.Store
 	dbs databaseSeam
+	// join is Engine.JoinNetworks.
+	join func(ctx context.Context, in model.Instance) (string, []string, error)
 }
 
 func (e jobEnv) instance(ref model.Ref) (model.Instance, error) {
@@ -205,7 +232,7 @@ func (e jobEnv) For(_ context.Context, ref model.Ref) (map[string]string, error)
 				out[name] = v.Reveal()
 			}
 		case u.Database != "":
-			url, err := e.dbs.URL(model.Of(ref.Project, u.Database, ref.Env))
+			url, err := e.dbs.URL(model.Of(ref.Project, u.Database, ref.Env), in.Service.OnHostNetwork())
 			if err != nil {
 				return nil, fmt.Errorf("database %s: %w", u.Database, err)
 			}
@@ -217,6 +244,15 @@ func (e jobEnv) For(_ context.Context, ref model.Ref) (map[string]string, error)
 		}
 	}
 	return out, nil
+}
+
+// Networks are those a service of the project that uses the same databases joins.
+func (e jobEnv) Networks(ctx context.Context, ref model.Ref) (string, []string, error) {
+	in, err := e.instance(ref)
+	if err != nil {
+		return "", nil, err
+	}
+	return e.join(ctx, in)
 }
 
 // Secret returns one secret of the project as the service would receive it, whether or not the service lists it.

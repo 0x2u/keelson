@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -108,6 +109,8 @@ type fakeEngine struct {
 	calls []string
 	// err is returned by every operation when set.
 	err error
+	// stopErr is what StopService answers.
+	stopErr error
 	// stale marks the services reported stale.
 	stale map[model.Ref]bool
 	// lastDeploy is the request of the last Deploy.
@@ -195,7 +198,7 @@ func (f *fakeEngine) StartService(_ context.Context, ref model.Ref) error {
 	return f.call("start " + ref.String())
 }
 func (f *fakeEngine) StopService(_ context.Context, ref model.Ref) error {
-	return f.call("stop " + ref.String())
+	return cmp.Or(f.call("stop "+ref.String()), f.stopErr)
 }
 func (f *fakeEngine) RestartService(_ context.Context, ref model.Ref) error {
 	return f.call("restart " + ref.String())
@@ -233,6 +236,9 @@ func (f *fakeEngine) RemovePreview(ctx context.Context, project, template string
 		return err
 	}
 	return f.st.DeleteEnvironment(ctx, project, model.PreviewEnvName(pr))
+}
+func (f *fakeEngine) RemoveProject(_ context.Context, project string) error {
+	return f.call("remove " + project)
 }
 func (f *fakeEngine) ImagePlans(context.Context) ([]deploy.ImagePlan, error) {
 	return []deploy.ImagePlan{{
@@ -406,6 +412,17 @@ func (f *fakeDatabases) StoreDashboardBackup(_ context.Context, p apitypes.Dashb
 	}
 	return apitypes.DashboardBackup{Key: fmt.Sprintf("_dashboard/%s:%d:%s", p.Name, p.Keep, b), SizeBytes: int64(len(b)), Destinations: []string{"s3/backups"}, OffServer: true}, nil
 }
+func (f *fakeDatabases) RecoveryDrill() apitypes.RecoveryDrill {
+	at := time.Now().UTC()
+	return apitypes.RecoveryDrill{StartedAt: &at, EndedAt: &at, Lines: []apitypes.RecoveryLine{{Kind: apitypes.RecoveryServer, State: apitypes.RecoveryLost, Detail: "never backed up"}}}
+}
+func (f *fakeDatabases) StartRecoveryDrill(identity string) (apitypes.RecoveryDrill, error) {
+	if identity != identityKey {
+		return apitypes.RecoveryDrill{}, &databases.RequestError{Msg: "not a key"}
+	}
+	at := time.Now().UTC()
+	return apitypes.RecoveryDrill{Running: true, StartedAt: &at, Lines: []apitypes.RecoveryLine{}}, nil
+}
 func (f *fakeDatabases) BackupServer(context.Context) (apitypes.ServerBackupRun, error) {
 	return *f.ServerBackupState().LastRun, nil
 }
@@ -560,7 +577,7 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	r.deps = Deps{
 		Token: testToken, DeploySecret: testSecret, Version: "test", Logger: slog.New(slog.NewTextHandler(r.logs, nil)),
 		Store: st, Config: mgr, Secrets: sec, Engine: r.eng, Docker: r.docker, Jobs: &fakeJobs{st: st}, Databases: &fakeDatabases{st: st},
-		Postgres: fakePostgres{}, Notifier: r.notes, DataDir: t.TempDir(), PastLogs: pastlogs.New(filepath.Join(t.TempDir(), "logs")), Images: &fakeImages{}, ImageUpdates: fakeImageUpdates{},
+		Postgres: fakePostgres{}, Notifier: r.notes, DataDir: t.TempDir(), PastLogs: pastlogs.New(filepath.Join(t.TempDir(), "logs")), Images: &fakeImages{}, ImageUpdates: fakeImageUpdates{}, Sites: fakeSites{},
 		OnConnectionsChanged: func() { r.changed++ },
 		Host:                 func(...string) sysinfo.Host { return sysinfo.Host{CPUs: 4} },
 		// An empty folder as the machine: nothing is run and nothing of the test machine is read.

@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -127,7 +129,45 @@ func (m *Manager) ensureInstance(ctx context.Context) (instance, error) {
 	if want := specHash(set); d.Labels[specLabel] != want {
 		m.warnDrift()
 	}
+	m.attachAll(ctx, d.Networks)
 	return instanceOf(d), nil
+}
+
+// Attach puts the instance on a network that exists: a project whose containers have a network of their own reaches the
+// instance there, and not on Network, which every other project that uses it is on.
+func (m *Manager) Attach(ctx context.Context, network string) error {
+	if err := m.eng.ConnectNetwork(ctx, network, Container); err != nil {
+		return m.wrapInstance("connect %s to %s: %v", Container, network, err)
+	}
+	return nil
+}
+
+// attachAll puts the instance back on the networks of the projects that use it, for a container that was made again:
+// deployments attach it, and what runs must find it without another one. A failure is that project's and says so once: the
+// instance serves the others.
+func (m *Manager) attachAll(ctx context.Context, on []string) {
+	networks := m.current().networks
+	var failed []string
+	for _, n := range slices.Sorted(maps.Keys(networks)) {
+		if slices.Contains(on, n) {
+			continue
+		}
+		_, err := m.eng.EnsureNetwork(ctx, n, map[string]string{model.LabelProject: networks[n]})
+		if err == nil {
+			err = m.Attach(ctx, n)
+		}
+		if err != nil {
+			failed = append(failed, fmt.Sprintf("%s: %v", n, err))
+		}
+	}
+	msg := strings.Join(failed, "; ")
+	m.mu.Lock()
+	again := m.attachWarned == msg
+	m.attachWarned = msg
+	m.mu.Unlock()
+	if msg != "" && !again {
+		m.log.Warn("the managed PostgreSQL is not on the network of every project that uses it; trying again every few seconds", "err", msg)
+	}
 }
 
 // warnDrift says once that the server file asks for settings the running instance was not created with.

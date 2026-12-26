@@ -41,14 +41,16 @@ func soakChecks(run *model.Run) []soakCheck {
 // watch looks at the new version for wait, after the traffic switched to it, and fails when it is not fit to keep. Every
 // round it looks at the container (still running, not restarting, not unhealthy) and requests the health path and each
 // verify path on 127.0.0.1:<port>; a request that fails is asked once more at once before it counts, because one dropped
-// packet must not undo a good deployment. It always makes a round at the start and one at the end. When the service has
+// packet must not undo a good deployment. It then looks at what the visitors were answered since they were sent to the new
+// version (visitors.go). It always makes a round at the start and one at the end. When the service has
 // an analysis, each of its metrics is asked of Prometheus every interval (see gateRound) and a metric that is out of
 // bounds failure_limit times in a row ends the watch as a failure. A nil return means the new version held. label says
 // which watch it is ("canary 10%: " for a step of a canary) and is put before its events; w is its part of the roll out
 // (startWatch began it), which shows each round and how the watch ended. Gates are made afresh, so a step is judged by its
 // own evaluations.
 //
-// What the pages show is what 127.0.0.1 sees: the service, not Cloudflare, the proxy or DNS.
+// What the pages show is what 127.0.0.1 sees: the service, not Cloudflare, the proxy or DNS. The visitors are seen by the
+// proxy.
 func (e *Engine) watch(ctx context.Context, r *Run, live []target, wait time.Duration, label string, w *apitypes.RolloutWatch) (err error) {
 	defer func() {
 		r.endPeriod(&w.RolloutPeriod, err)
@@ -65,6 +67,11 @@ func (e *Engine) watch(ctx context.Context, r *Run, live []target, wait time.Dur
 	round := func() error {
 		if err := e.soakRound(ctx, r, live, checks, w); err != nil {
 			return err
+		}
+		if r.visitors != nil {
+			if err := r.visitors.round(r, &w.Checks[len(w.Checks)-1]); err != nil {
+				return err
+			}
 		}
 		w.Rounds++
 		r.rolloutProgress()
@@ -101,6 +108,9 @@ func (e *Engine) watch(ctx context.Context, r *Run, live []target, wait time.Dur
 	}
 	if len(gates) > 0 {
 		r.Log.Info("metrics: %s", summarizeGates(gates))
+	}
+	if r.visitors != nil {
+		r.Log.Info("visitors: %s", w.Checks[len(w.Checks)-1].Last)
 	}
 	r.Log.Info("%sthe new version held for the full %s (%d checks of %s)", label, wait, w.Rounds, describeChecks(checks, gates))
 	return nil

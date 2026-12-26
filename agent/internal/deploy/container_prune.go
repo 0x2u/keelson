@@ -21,7 +21,8 @@ func isNotFound(err error) bool { return errors.Is(err, store.ErrNotFound) }
 // repository serves stay. It never fails a deployment, which has already succeeded: what it cannot do is reported.
 //
 // What counts as deployed is the history of successful deployments, so an image pulled for a failed attempt is old from
-// the start. The engine refuses to remove an image a container uses, and the agent never forces it.
+// the start. An image no deployment asked for is somebody else's and is left alone, whatever its repository. The engine
+// refuses to remove an image a container uses, and the agent never forces it.
 func (c *containerActivator) pruneImages(ctx context.Context, r *Run) {
 	protected, err := c.keptVersions(ctx, r)
 	if err != nil {
@@ -90,9 +91,30 @@ func (c *containerActivator) keptVersionsN(ctx context.Context, r *Run, keep int
 	return protected, nil
 }
 
-// pruneRepo removes the local images of one repository none of whose references is protected, and returns how many
-// images went. An image a container still uses is left.
+// ownReferences are the references of a repository the agent put on the engine: those of its deployments, whatever became
+// of them, and of its builds.
+func (c *containerActivator) ownReferences(ctx context.Context, repo string) (map[string]bool, error) {
+	versions, err := c.e.st.VersionsOf(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	own := map[string]bool{}
+	for _, v := range versions {
+		own[v.Version] = true
+		if d := deploymentDigest(v); d != "" {
+			own[repo+"@"+d] = true
+		}
+	}
+	return own, nil
+}
+
+// pruneRepo removes the local images of one repository the agent put there and none of whose references is protected,
+// and returns how many images went. An image a container still uses is left.
 func (c *containerActivator) pruneRepo(ctx context.Context, repo string, protected map[string]bool) (int, error) {
+	own, err := c.ownReferences(ctx, repo)
+	if err != nil {
+		return 0, err
+	}
 	images, err := c.e.eng.ListImages(ctx, repo)
 	if err != nil {
 		return 0, err
@@ -106,6 +128,9 @@ func (c *containerActivator) pruneRepo(ctx context.Context, repo string, protect
 		}
 		gone := false
 		for _, ref := range refs {
+			if !own[ref] {
+				continue
+			}
 			switch err := c.e.eng.RemoveImage(ctx, ref); {
 			case err == nil:
 				gone = true

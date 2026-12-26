@@ -547,6 +547,39 @@ export const migrations: string[] = [
     before_at  INTEGER
   );
   `,
+  `
+  -- The last visit of each site from outside its server (lib/site-watch.ts), times in milliseconds. checked_from: the name of
+  -- the server that visited, NULL = this dashboard. up_at: the last time it worked, NULL = never. told_by: the server whose
+  -- channels were told of the outage, '' = the site's own, whose settings leave it out.
+  CREATE TABLE site_checks (
+    server_id     TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    host          TEXT NOT NULL,
+    project       TEXT,
+    service       TEXT,
+    env           TEXT,
+    outcome       TEXT NOT NULL,
+    status        INTEGER,
+    duration_ms   INTEGER,
+    checked_at    INTEGER NOT NULL,
+    checked_from  TEXT,
+    up_at         INTEGER,
+    failing_since INTEGER,
+    down          INTEGER NOT NULL DEFAULT 0,
+    told_by       TEXT,
+    PRIMARY KEY (server_id, host)
+  );
+  -- When visitors did not get a site, for the status pages.
+  CREATE TABLE site_outages (
+    server_id  TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    host       TEXT NOT NULL,
+    project    TEXT,
+    service    TEXT,
+    env        TEXT,
+    started_at INTEGER NOT NULL,
+    ended_at   INTEGER,
+    PRIMARY KEY (server_id, host, started_at)
+  );
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */

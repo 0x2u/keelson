@@ -25,6 +25,7 @@ var knownEvents = []string{
 	"certificate.expiring", "certificate.renewed", "proxy.drifted", "engine.down", "engine.recovered",
 	"disk.high", "disk.recovered", "disk.filling", "memory.low", "agent.started", "dashboard.unreachable", "dashboard.recovered",
 	"traffic.errors", "traffic.recovered", "image.outdated", "image.vulnerable", "server.unreachable", "server.recovered",
+	"site.unreachable", "site.recovered",
 }
 
 // KnownEvents lists the events a channel can be told about.
@@ -118,6 +119,8 @@ type scope struct {
 	routed   map[string]bool
 	secrets  map[string]bool
 	volumes  map[string]bool
+	// previews is set for the services of an environment that generates previews.
+	previews bool
 }
 
 func (p *Project) validate() Issues {
@@ -127,6 +130,11 @@ func (p *Project) validate() Issues {
 	}
 	if p.Doc != "" && p.Doc != DocProject {
 		v.fail(CodeSchema, k("kind"), "kind is %q, this document is a project", p.Doc)
+	}
+	switch p.Network {
+	case "", NetworkPrivate, NetworkShared:
+	default:
+		v.fail(CodeBadValue, k("network"), "network is %q: write private (a network of the project's own) or shared", p.Network)
 	}
 	v.source(p.Source)
 
@@ -242,12 +250,14 @@ func (v *val) uses(us []Use, sc *scope, _ *Service, keys []any) {
 		case u.Connection == "" && u.Database == "":
 			v.fail(CodeRequired, at, "a use needs `connection:` or `database:`")
 		case u.Database != "":
-			s, ok := sc.services[u.Database]
+			s, ok := sc.p.Services[u.Database]
 			switch {
 			case !ok:
 				v.fail(CodeReference, append(slices.Clone(at), "database"), "database %q is not a service of this project", u.Database)
 			case s.Kind != "database":
 				v.fail(CodeReference, append(slices.Clone(at), "database"), "%q is a %s service, not a database", u.Database, s.Kind)
+			case sc.previews && !s.ManagedPostgres():
+				v.fail(CodeReference, append(slices.Clone(at), "database"), "a preview has a database of its own, which only a `managed` PostgreSQL can give it: %q is not one", u.Database)
 			}
 			if u.Env.Single == "" {
 				v.fail(CodeRequired, append(slices.Clone(at), "env"), "a database use needs `env:` naming the variable that receives its URL, such as DATABASE_URL")

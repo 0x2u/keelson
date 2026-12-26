@@ -10,6 +10,7 @@ import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
 import { setSecrets } from "@/lib/ops/secrets";
 import { loadSecrets } from "@/lib/project-data";
 import { projectDocument } from "@/lib/project-pipeline-data";
+import { reviewFix } from "@/lib/review-fix-core";
 import { passwordScopes, type PasswordWrite } from "@/lib/routes-edit-core";
 import { getCredentials } from "@/lib/servers";
 import { serviceNames } from "@/lib/service-edit-core";
@@ -58,6 +59,20 @@ export async function saveServiceStageAction(serverId: string, project: string, 
   const locked = await stepUpError(stepUp.configEdit(ops), `change the ${stage} of ${ref.service} in ${project}`);
   if (locked) return refusal(locked);
   return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash, comment: `${ref.service}: ${stage}, from the project page` }), refreshing(project));
+}
+
+/** Applies one advice of the review to the project's file: the button beside it. */
+export async function applyReviewFixAction(serverId: string, project: string, rule: string, service?: string): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  const fix = reviewFix(rule);
+  if (!fix) return refusal("The review has no button for this.", "invalid");
+  const file = await projectDocument(serverId, project);
+  if (!isMap(file?.doc)) return refusal("The project file could not be read.", "unreachable");
+  const ops = fix.ops(file.doc, service);
+  if (ops.length === 0) return refusal("There is nothing left to change here: edit the file for what an environment sets itself.", "invalid");
+  const locked = await stepUpError(stepUp.configEdit(ops), `apply the advice of the review in ${project}`);
+  if (locked) return refusal(locked);
+  return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash: file.hash, comment: `${rule}, from the review` }), refreshing(project));
 }
 
 /** Adds a name to the project's `secrets:`, so a value can be set for it. */

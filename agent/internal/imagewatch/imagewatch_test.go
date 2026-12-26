@@ -364,3 +364,19 @@ func TestTurningTheWatchOffForgetsEverything(t *testing.T) {
 		t.Errorf("the file is still there: %v", err)
 	}
 }
+
+func TestHasAsksForAnImageByTagOrDigest(t *testing.T) {
+	digestA := "sha256:" + strings.Repeat("a", 64)
+	reg := newRegistry(t)
+	reg.digests["acme/web:1"], reg.digests["acme/web:"+digestA] = digestA, digestA
+	w := New(nil, fakeCredentials{}, "", nil, nil, nil)
+	w.hc = reg.Client()
+	for name, want := range map[string]bool{"acme/web:1": true, "acme/web@" + digestA: true, "acme/web:1@" + digestA: true, "acme/web:2": false} {
+		if err := w.Has(t.Context(), reg.host+"/"+name); (err == nil) != want {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := w.Has(t.Context(), "sha256:abc"); err == nil {
+		t.Error("an image without a name is in no registry")
+	}
+}

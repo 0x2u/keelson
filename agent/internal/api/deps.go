@@ -92,6 +92,10 @@ type Deps struct {
 	ProxySetup ProxySetup
 	// Notifier gives the history of notifications and sends the test (*notify.Service); nil for none.
 	Notifier Notifier
+	// Sites visits the sites of other servers from this one (*sitecheck.Checker); nil answers CodeUnavailable.
+	Sites interface {
+		Check(ctx context.Context, hosts []string) []apitypes.SiteVisit
+	}
 	// Builds reports the build queue and holds builds back while the build cache is pruned (*build.Builder); nil when the
 	// agent cannot build.
 	Builds interface {
@@ -125,9 +129,11 @@ type Deps struct {
 	// ProbeConnection tests a connection, for the types that are probed by sending the test message through it. Nil, or a
 	// type it does not know, answers ProbeUnsupported.
 	ProbeConnection func(ctx context.Context, connection string) apitypes.ConnectionTestResult
-	// RemoveVolume deletes a Docker volume by name: what DELETE /v2/projects/{project}?volumes=delete asks. Nil answers
-	// CodeUnavailable to that policy ("keep" never needs it).
-	RemoveVolume func(ctx context.Context, name string) error
+	// RemoveVolume deletes a Docker volume by name, and reports whether there was one: what
+	// DELETE /v2/projects/{project}?volumes=delete asks. Nil answers CodeUnavailable to that policy ("keep" never needs it).
+	RemoveVolume func(ctx context.Context, name string) (removed bool, err error)
+	// RemoveNetwork deletes the private network of a deleted project, if it has one; nil leaves it.
+	RemoveNetwork func(ctx context.Context, project string) error
 	// Clone replaces the data of the database service target with a copy of another's (POST .../clone): it takes the
 	// safety backup, then restores; it returns the id of the run that records it. Nil answers CodeUnavailable.
 	Clone func(ctx context.Context, target model.Ref, req apitypes.CloneRequest) (runID string, err error)
@@ -151,6 +157,7 @@ type Engine interface {
 	ImagePlans(ctx context.Context) ([]deploy.ImagePlan, error)
 	PutPreview(ctx context.Context, project, template string, pr int, req deploy.Request) (deploy.PreviewResult, error)
 	RemovePreview(ctx context.Context, project, template string, pr int) error
+	RemoveProject(ctx context.Context, project string) error
 	Observed(ctx context.Context) ([]deploy.ObservedContainer, error)
 	Adopt(ctx context.Context, container, project, service string) (deploy.AdoptSuggestion, error)
 	UnusedImages(ctx context.Context, images []docker.StoredImage) ([]docker.StoredImage, error)
@@ -217,6 +224,8 @@ type Databases interface {
 	ServerBackupState() apitypes.ServerBackups
 	ServerBackups(ctx context.Context) (apitypes.ServerBackups, error)
 	BackupServer(ctx context.Context) (apitypes.ServerBackupRun, error)
+	StartRecoveryDrill(identity string) (apitypes.RecoveryDrill, error)
+	RecoveryDrill() apitypes.RecoveryDrill
 	StoreDashboardBackup(ctx context.Context, p apitypes.DashboardBackupParams, body io.Reader) (apitypes.DashboardBackup, error)
 	RestoreServer(ctx context.Context, req apitypes.ServerRestoreRequest, actor string) (out apitypes.ServerRestore, changed []string, err error)
 }

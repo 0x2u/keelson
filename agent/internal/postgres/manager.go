@@ -116,6 +116,7 @@ type Engine interface {
 	ListImages(ctx context.Context, repo string) ([]docker.Image, error)
 	Pull(ctx context.Context, repo, ref, auth string, progress func(string)) error
 	EnsureNetwork(ctx context.Context, name string, labels map[string]string) (bool, error)
+	ConnectNetwork(ctx context.Context, network, container string) error
 	EnsureVolume(ctx context.Context, name string, labels map[string]string) (bool, error)
 	VolumeExists(ctx context.Context, name string) (bool, error)
 	PutFile(ctx context.Context, container, dir, name string, data []byte, uid, gid int, mode int64) error
@@ -138,8 +139,8 @@ type Options struct {
 	Log     *slog.Logger
 }
 
-// Manager owns the instance and its databases. It is safe for concurrent use: one operation runs at a time, and a
-// request that arrives meanwhile is refused with ErrBusy.
+// Manager owns the instance and its databases. It is safe for concurrent use: one operation runs at a time. A request
+// that arrives meanwhile is refused with ErrBusy, except Ensure, which waits for its turn.
 type Manager struct {
 	eng   Engine
 	conns Connections
@@ -161,13 +162,15 @@ type Manager struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	op sync.Mutex // held by the operation that runs; taken with TryLock
+	op chan struct{} // holds one token while an operation runs
 
 	mu     sync.Mutex
 	closed bool
 	probe  *probed
 	// ensureWarned limits the log to one line per failure: the reconciler retries every half minute.
 	ensureWarned string
+	// attachWarned is the same for the networks of the projects.
+	attachWarned string
 }
 
 // state is what the last Reload gave: the managed databases the server's projects declare, in the order they were given,
@@ -175,7 +178,11 @@ type Manager struct {
 type state struct {
 	managed []model.Ref
 	byRef   map[model.Ref]bool
-	server  *model.Server
+	// previews are the databases, by project and service, that each preview of a pull request has one of.
+	previews map[model.Ref]bool
+	server   *model.Server
+	// networks are the private networks of the projects that declare them, each with its project.
+	networks map[string]string
 }
 
 // probed is what the server said about itself, remembered for a minute.
@@ -203,7 +210,7 @@ func New(o Options) *Manager {
 	}
 	m := &Manager{
 		eng: o.Engine, conns: o.Connections, busy: busy, dir: dir, log: o.Log, now: time.Now,
-		pollEvery: time.Second, healthy: healthyTimeout, ctx: ctx, cancel: cancel,
+		pollEvery: time.Second, healthy: healthyTimeout, ctx: ctx, cancel: cancel, op: make(chan struct{}, 1),
 	}
 	m.state.Store(&state{byRef: map[model.Ref]bool{}})
 	return m
@@ -215,14 +222,23 @@ func (m *Manager) current() *state { return m.state.Load() }
 func (m *Manager) settings() model.PostgresSettings { return m.current().server.PostgresSettings() }
 
 // Reload gives the manager the services of the server's projects and the server's settings. Only the databases that are
-// `managed: true` count; an instance that is not postgres, or is external, is ignored.
+// `managed: true` count; an instance that is not postgres, or is external, is ignored. One of a generated environment (see
+// model.Config.PreviewDatabases) stands for those its previews have.
 func (m *Manager) Reload(instances []model.Instance, server *model.Server) {
-	st := &state{byRef: map[model.Ref]bool{}, server: server}
+	st := &state{byRef: map[model.Ref]bool{}, previews: map[model.Ref]bool{}, server: server, networks: map[string]string{}}
 	for _, in := range instances {
-		if d, ok := in.Service.Spec.(*model.Database); ok && d.Engine == "postgres" && d.Managed {
-			st.managed = append(st.managed, in.Ref)
-			st.byRef[in.Ref] = true
+		if !in.Service.ManagedPostgres() {
+			continue
 		}
+		if n := in.Project.PrivateNetwork(); n != "" {
+			st.networks[n] = in.Ref.Project
+		}
+		if in.Env != nil && in.Env.Generated {
+			st.previews[model.Of(in.Ref.Project, in.Ref.Service, "")] = true
+			continue
+		}
+		st.managed = append(st.managed, in.Ref)
+		st.byRef[in.Ref] = true
 	}
 	m.state.Store(st)
 }
@@ -247,17 +263,41 @@ func (m *Manager) Shutdown(timeout time.Duration) bool {
 // begin takes the right to run an operation, or says why not. The returned function ends it.
 func (m *Manager) begin() (func(), error) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.closed {
-		m.mu.Unlock()
 		return nil, ErrShuttingDown
 	}
-	if !m.op.TryLock() {
-		m.mu.Unlock()
+	select {
+	case m.op <- struct{}{}:
+	default:
 		return nil, ErrBusy
 	}
+	return m.started(), nil
+}
+
+// beginWhenFree is begin for a caller that waits for the operation in progress: a deployment that needs a database while
+// the instance is being brought up for the first time.
+func (m *Manager) beginWhenFree(ctx context.Context) (func(), error) {
+	select {
+	case m.op <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-m.ctx.Done():
+		return nil, ErrShuttingDown
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		<-m.op
+		return nil, ErrShuttingDown
+	}
+	return m.started(), nil
+}
+
+// started counts an operation that has its turn, and returns what ends it. The caller holds the lock.
+func (m *Manager) started() func() {
 	m.wg.Add(1)
-	m.mu.Unlock()
-	return func() { m.op.Unlock(); m.wg.Done() }, nil
+	return func() { <-m.op; m.wg.Done() }
 }
 
 // opContext is what an operation runs under: the agent's context, not the request's. A client that goes away must not

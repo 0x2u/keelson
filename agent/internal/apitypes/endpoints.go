@@ -125,6 +125,8 @@ var Endpoints = []Endpoint{
 	get("/server/backups", "The backups of the server itself (its file, its projects, its secrets): the schedule, how the last one went, what the destinations hold.", of[ServerBackups]()),
 	post("/server/backups", "Back the server up now: its file, its projects and its secrets, encrypted to the keys of platform.backups.", nil, of[ServerBackupRun]()),
 	post("/server/backups/restore", "Read a backup of a server and say what restoring it here changes; with apply, write its configuration and its secrets. Nothing is deployed and no data is touched.", of[ServerRestoreRequest](), of[ServerRestore]()),
+	get("/server/recovery-drill", "The recovery drill that runs, else how the last one went: what would come back if this machine was lost.", of[RecoveryDrill]()),
+	post("/server/recovery-drill", "Try to bring back, in throwaway places and from the copies that are not on this machine, what it would take with it: its configuration, its databases and volumes, the images it runs. Nothing in place is touched.", of[RecoveryDrillRequest](), of[RecoveryDrill]()),
 	get("/server/credentials", "Whether a rotation waits for its confirmation and what one can replace. Never a secret.", of[ServerCredentials]()),
 	post("/server/credentials/rotation", "Take new credentials, valid next to the current ones until confirmed; unconfirmed, they expire after 30 minutes.", of[RotationRequest](), of[ServerCredentials]()),
 	post("/server/credentials/rotation/{id}/confirm", "Make the new credentials the only ones. Signed with the new deploy secret, over the new client certificate and relay credential when there are any.", nil, of[ServerCredentials]()),
@@ -230,6 +232,8 @@ var Endpoints = []Endpoint{
 	// ---- notifications, activity
 	list[NotificationRecord, PageQuery]("/notifications/history", "The notifications raised, with how their delivery ended, newest first."),
 	post("/notifications/server", "Tell this server's channels that another server stopped answering, or answers again.", of[ServerReport](), of[ServerReportResult]()),
+	post("/notifications/site", "Tell this server's channels that a site cannot be visited from the internet, or can again.", of[SiteReport](), of[ServerReportResult]()),
+	post("/sites/visit", "Visit sites over HTTPS from this server, as a visitor from the internet would. Public addresses only.", of[SiteVisitRequest](), of[SiteVisits]()),
 	post("/notifications/test", "Send a test notification on every channel.", nil, of[TestResult]()),
 	list[store.AuditEntry, AuditQuery]("/audit", "The audit log: every write the agent acted on, newest first."),
 	get("/delivery", "Delivery performance: frequency, failure ratio, restore and lead times.", of[store.Delivery]()).query(of[DeliveryQuery]()),

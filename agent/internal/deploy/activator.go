@@ -91,7 +91,9 @@ func (s Serving) Healthy() bool {
 type StepContext struct {
 	Image   string
 	Network string
-	Volumes []string
+	// ExtraNetworks are joined besides Network.
+	ExtraNetworks []string
+	Volumes       []string
 }
 
 // Undo is how a version that was made to serve goes back, or becomes final. The activator returns it from Activate.
@@ -227,6 +229,8 @@ type Run struct {
 	// live is where the new containers of a container service listen (one, or one per replica), once they are up: what the
 	// soak watches.
 	live []target
+	// visitors judges the new version by what its visitors get; nil when they do not judge it.
+	visitors *visitorGate
 	// rolloutSaved is when the roll out (Detail.Rollout) was last written: its progress is written at most every
 	// rolloutEvery.
 	rolloutSaved time.Time

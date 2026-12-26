@@ -4,6 +4,7 @@ import { RoutesTab } from "@/components/projects/RoutesTab";
 import { loadCapabilities } from "@/lib/project-data";
 import { projectDocument } from "@/lib/project-pipeline-data";
 import { requireSession } from "@/lib/session";
+import { siteChecks } from "@/lib/site-watch";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export default async function ProjectRoutesPage({ params, searchParams }: { para
     const passwords = file ? (await loadCapabilities(placement.server.id)).some((c) => c.family === "route_feature" && c.name === "access.basic_auth" && c.state === "I") : false;
     const service = typeof query.service === "string" ? query.service : undefined;
     const env = typeof query.env === "string" ? query.env : undefined;
-    return <RoutesTab placement={placement} file={file} passwords={passwords} {...(service && env ? { focus: { service, env } } : {})} />;
+    const sites = siteChecks().filter((c) => c.serverId === placement.server.id);
+    return <RoutesTab placement={placement} file={file} passwords={passwords} sites={sites} {...(service && env ? { focus: { service, env } } : {})} />;
   });
 }

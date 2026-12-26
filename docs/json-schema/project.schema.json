@@ -1918,6 +1918,10 @@
           ],
           "description": "Reserved (planned): run steps in parallel."
         },
+        "rehearse": {
+          "description": "Rehearse tries the step on a copy of the databases the service uses before it runs for real. False says that it must not be, and ends the advice of the review.",
+          "type": "boolean"
+        },
         "retry": {
           "$ref": "#/$defs/Retry"
         },
@@ -2274,6 +2278,10 @@
         "type": "string"
       },
       "type": "object"
+    },
+    "network": {
+      "description": "Network says whether the containers of the project have a network of their own (NetworkPrivate) or share the engine's with everything else on the server (NetworkShared, and what an absent key means).",
+      "type": "string"
     },
     "notifications": {
       "$ref": "#/$defs/ProjectNotifications"

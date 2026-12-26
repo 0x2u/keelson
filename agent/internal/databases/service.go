@@ -30,6 +30,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
@@ -202,7 +203,12 @@ type Service struct {
 	backups map[model.Ref]int
 	// reading counts the clones that are copying a database: it is not restored over meanwhile.
 	reading map[model.Ref]int
-	closed  bool
+	// rehearsals has the turn of each database that was copied for a rehearsal (Rehearse).
+	rehearsals map[model.Ref]chan struct{}
+	closed     bool
+	// drill is the recovery drill that runs, nil when none does, and lastDrill the last one since the start; imageCheck asks a registry for an image (SetImageCheck).
+	drill, lastDrill *apitypes.RecoveryDrill
+	imageCheck       func(ctx context.Context, image string) error
 	// serverBusy says a backup or a restore of the server itself runs.
 	serverBusy bool
 	// dashboardAlerted is when the failure to store the copies of a dashboard was last told, by its name.
@@ -251,7 +257,7 @@ func New(o Options) *Service {
 		eng: o.Engine, store: o.Store, conns: o.Connections, managed: o.Managed, dir: dir, log: o.Log, now: time.Now, ctx: ctx, cancel: cancel,
 		user: fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), agentBin: o.AgentBinary, sweepWait: defaultSweepWait,
 		majors: map[string]cached[int]{}, lives: map[string]cached[Live]{}, liveFlies: map[string]*liveFlight{},
-		restoring: map[model.Ref]bool{}, testing: map[model.Ref]bool{}, backups: map[model.Ref]int{}, reading: map[model.Ref]int{},
+		restoring: map[model.Ref]bool{}, testing: map[model.Ref]bool{}, backups: map[model.Ref]int{}, reading: map[model.Ref]int{}, rehearsals: map[model.Ref]chan struct{}{},
 		explorers: make(chan struct{}, maxExplorers),
 	}
 	s.newDest = func(d model.Destination) (Destination, error) { return s.newDestination(d, hc) }

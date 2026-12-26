@@ -166,6 +166,20 @@ export const endpoints = {
     stream: false,
     summary: 'Read a backup of a server and say what restoring it here changes; with apply, write its configuration and its secrets. Nothing is deployed and no data is touched.',
   },
+  'GET /v2/server/recovery-drill': {
+    method: 'GET',
+    path: '/v2/server/recovery-drill',
+    auth: 'read',
+    stream: false,
+    summary: 'The recovery drill that runs, else how the last one went: what would come back if this machine was lost.',
+  },
+  'POST /v2/server/recovery-drill': {
+    method: 'POST',
+    path: '/v2/server/recovery-drill',
+    auth: 'signed',
+    stream: false,
+    summary: 'Try to bring back, in throwaway places and from the copies that are not on this machine, what it would take with it: its configuration, its databases and volumes, the images it runs. Nothing in place is touched.',
+  },
   'GET /v2/server/credentials': {
     method: 'GET',
     path: '/v2/server/credentials',
@@ -727,6 +741,20 @@ export const endpoints = {
     stream: false,
     summary: 'Tell this server\'s channels that another server stopped answering, or answers again.',
   },
+  'POST /v2/notifications/site': {
+    method: 'POST',
+    path: '/v2/notifications/site',
+    auth: 'signed',
+    stream: false,
+    summary: 'Tell this server\'s channels that a site cannot be visited from the internet, or can again.',
+  },
+  'POST /v2/sites/visit': {
+    method: 'POST',
+    path: '/v2/sites/visit',
+    auth: 'signed',
+    stream: false,
+    summary: 'Visit sites over HTTPS from this server, as a visitor from the internet would. Public addresses only.',
+  },
   'POST /v2/notifications/test': {
     method: 'POST',
     path: '/v2/notifications/test',
@@ -785,6 +813,8 @@ export interface EndpointTypes {
   'GET /v2/server/backups': { query: undefined; request: undefined; response: T.ServerBackups };
   'POST /v2/server/backups': { query: undefined; request: undefined; response: T.ServerBackupRun };
   'POST /v2/server/backups/restore': { query: undefined; request: T.ServerRestoreRequest; response: T.ServerRestore };
+  'GET /v2/server/recovery-drill': { query: undefined; request: undefined; response: T.RecoveryDrill };
+  'POST /v2/server/recovery-drill': { query: undefined; request: T.RecoveryDrillRequest; response: T.RecoveryDrill };
   'GET /v2/server/credentials': { query: undefined; request: undefined; response: T.ServerCredentials };
   'POST /v2/server/credentials/rotation': { query: undefined; request: T.RotationRequest; response: T.ServerCredentials };
   'POST /v2/server/credentials/rotation/{id}/confirm': { query: undefined; request: undefined; response: T.ServerCredentials };
@@ -865,6 +895,8 @@ export interface EndpointTypes {
   'POST /v2/server/observed/{container}/adopt': { query: undefined; request: T.AdoptRequest; response: T.AdoptResult };
   'GET /v2/notifications/history': { query: T.PageQuery; request: undefined; response: T.Page<T.NotificationRecord> };
   'POST /v2/notifications/server': { query: undefined; request: T.ServerReport; response: T.ServerReportResult };
+  'POST /v2/notifications/site': { query: undefined; request: T.SiteReport; response: T.ServerReportResult };
+  'POST /v2/sites/visit': { query: undefined; request: T.SiteVisitRequest; response: T.SiteVisits };
   'POST /v2/notifications/test': { query: undefined; request: undefined; response: T.TestResult };
   'GET /v2/audit': { query: T.AuditQuery; request: undefined; response: T.Page<T.AuditEntry> };
   'GET /v2/delivery': { query: T.DeliveryQuery; request: undefined; response: T.Delivery };

@@ -1,13 +1,14 @@
 "use server";
 
-import type { ConfigOutcome, ServerBackupRun, ServerRestore } from "@/contract/types";
+import type { ConfigOutcome, RecoveryDrill, ServerBackupRun, ServerRestore } from "@/contract/types";
 import { scheduleError } from "@/lib/cron-describe";
 import { serverHref, serverTabHref } from "@/lib/nav-core";
 import { runOp } from "@/lib/ops/action";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
-import { backUpServer, restoreServer } from "@/lib/ops/server-backup";
+import { backUpServer, restoreServer, startRecoveryDrill } from "@/lib/ops/server-backup";
 import { patchServerConfig } from "@/lib/ops/server-config";
 import { OFF, serverBackupOps } from "@/lib/server-backup-core";
+import { recoveryDrill } from "@/lib/server-data";
 import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
@@ -43,4 +44,17 @@ export async function restoreServerAction(serverId: string, backup: string, iden
   const locked = await stepUpError(stepUp.serverRestore(), "restore the server");
   if (locked) return refusal(locked);
   return runOp(serverId, (ctx) => restoreServer(ctx, { backup, identity, apply: true }), { paths: [serverHref(serverId), "/projects"] });
+}
+
+/** Starts a recovery drill. Nothing in place is touched: no unlock. */
+export async function startRecoveryDrillAction(serverId: string, identity: string): Promise<ActionOutcome<RecoveryDrill>> {
+  await requireSession();
+  return runOp(serverId, (ctx) => startRecoveryDrill(ctx, { identity }), { refresh: [] });
+}
+
+/** How the drill goes. */
+export async function recoveryDrillAction(serverId: string): Promise<ActionOutcome<RecoveryDrill>> {
+  await requireSession();
+  const drill = await recoveryDrill(serverId);
+  return drill.data ? { ok: true, value: drill.data } : refusal(drill.error ?? "The server does not answer.", "unreachable");
 }

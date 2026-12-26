@@ -45,7 +45,14 @@ export interface WizardServer {
   projects: string[];
   /** Why the project cannot go here; absent when it can. */
   unusable?: string;
+  /** Its agent gives a project a network of its own: a new project gets one. An older agent refuses the key. */
+  privateNetwork?: boolean;
+  /** Its agent tries a migration on a copy of the database first: the migrations of a new project ask for it. */
+  rehearsal?: boolean;
 }
+
+/** Whether the agent has a feature of the "runtime" family; an older one refuses the keys that go with it. */
+export const hasRuntime = (capabilities: readonly Capability[], name: string): boolean => capabilities.some((c) => c.family === "runtime" && c.name === name && c.state === "I");
 
 /** The server to start on: the one the address asked for when it can take the project, else the only one that can. */
 export function initialServer(servers: readonly WizardServer[], asked: string | undefined): string | null {

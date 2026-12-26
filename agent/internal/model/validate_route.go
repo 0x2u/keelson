@@ -359,7 +359,7 @@ const (
 // checkEnv validates an environment once its patches are applied: the routes against the services it really has, and
 // every patched service.
 func (v *val) checkEnv(p *Project, env *Env, sc *scope, at func(...any) []any) {
-	esc := &scope{p: p, services: env.Services, routed: map[string]bool{}, secrets: sc.secrets, volumes: sc.volumes}
+	esc := &scope{p: p, services: env.Services, routed: map[string]bool{}, secrets: sc.secrets, volumes: sc.volumes, previews: env.Generated}
 	for _, r := range env.Routes {
 		for _, t := range routeTargets(r) {
 			esc.routed[t] = true
@@ -473,9 +473,13 @@ func (p *Project) resolve(name string, visiting map[string]bool) (*Env, Issues) 
 		env = &cp
 		env.Name = name
 		if e.Per != "" {
+			shared := env.Uses
+			if e.Uses != nil { // the template says itself what its services use
+				shared = nil
+			}
 			env.Routes, env.Uses, env.Secrets = nil, nil, nil
-			for n, s := range env.Services {
-				bare, err := bareService(s)
+			for n, s := range base.Services {
+				bare, err := previewService(s, shared, e.patches[n], base.Services)
 				if err != nil {
 					issues = append(issues, issuesFromYAML(err, joinPath(p.Name, "environments."+name+".services."+n))...)
 					continue

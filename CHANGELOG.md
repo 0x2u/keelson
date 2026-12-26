@@ -4,6 +4,45 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.5] - 2026-12-26
+
+### Added
+- **Each preview has a database of its own.** A service that uses a managed PostgreSQL gets a new, empty one in every pull request, and its migrations run on it. It is deleted with the preview, and never holds anything of production. To keep previews without one, write `uses: []` in the template ([how](docs/reference/previews.md#its-own-database)).
+- **Backups larger than 5 GiB go to S3.** They are sent in parts, and a part that fails is sent again alone.
+
+## [1.0.0-rc.4] - 2026-12-26
+
+### Added
+- **Your sites are checked from outside.** Each minute, another of your servers, or the dashboard, visits every domain the way a visitor does. A broken DNS record, a closed port, a refused certificate or an error is told after three minutes, once, and again when the site is back. There is nothing to set up. *Routes* shows the last visit of each domain, *Needs attention* and the status pages count the outages. Update the agents along with the dashboard ([how](docs/reference/notifications.md#a-site-visitors-cannot-reach)).
+- **A new version that gives errors to your visitors is rolled back.** After the switch, and at each step of a canary, the agent reads what the proxy answers them. Five server errors or more, 10 % of the requests or more and twice the share of the hour before send the traffic back. It needs the proxy's access log, not Prometheus, and there is nothing to set ([how](docs/reference/deployments.md#the-soak)).
+- **Alerts you miss are one click away.** A server whose events were chosen by hand never got the ones added since. *Settings, Notifications* now names them, and *Turn them on* adds them.
+- **Each new project has a network of its own.** The containers of one project can no longer reach those of another: `network: private` in the project file, which the dashboard writes for you. Older projects keep running as they are, and the *Review* of their *Configuration* tab has a button that moves them at the next deployment of each service ([how](docs/reference/deployments.md#a-network-of-its-own)).
+- **A migration is tried on a copy of your database first.** If it fails on your data, the deployment stops there and the database is untouched. The dashboard sets it up for the migrations of a new project, and the *Review* has a button for the others: `rehearse: true` on the step ([how](docs/reference/deployments.md#trying-a-migration-first)).
+- **Know what you would lose with a server.** *If this server was lost*, on its *Settings* page, restores every backup kept elsewhere into a throwaway place and tells you what comes back, how old it is and how long it took. One button and your key ([how](docs/reference/databases.md#trying-it-before-you-need-it)).
+
+### Fixed
+- **A migration reaches the managed PostgreSQL.** A step that runs around the activation, and a job, received the address of the database without being on its network, so the name `keelson-postgres` was not found.
+- **A project that was never deployed can be deleted.** The agent answered *not found* because it had no container to stop.
+- **Images you pulled or tagged yourself stay.** After a deployment, the agent also removed the unused images of the same repository that it never deployed.
+- **Deleting a project removes what it says.** *Delete them* for the volumes answered *unavailable*, and the stopped containers stayed on the server.
+- **The first deployment of a managed database waits for PostgreSQL to be installed**, instead of failing with *another operation is running*.
+- **A service on the host network receives an address of the managed PostgreSQL that it can reach** (`127.0.0.1:5442`), and so do its migrations and jobs.
+- **A backup can be restored into a new, empty database**, the case of a server that was lost. The safety backup taken first failed because there was nothing to save, and so did the backup before a first migration. A database that is empty although it has backups still fails, and says so.
+
+## [1.0.0-rc.3] - 2026-12-26
+
+### Fixed
+- **The GitHub Action works again.** It declared an input named `app` but read `service`, so every deployment stopped with *service is required*. The input is now `service`: `project/service`, or `project/service@environment` ([how](docs/github-action.md)).
+
+### Documentation
+- The README and every page are rewritten: shorter, with the step or the answer first and the details in the reference. *Everyday tasks* is new, and the screenshots are in dark mode.
+- The documentation site looks like the dashboard, and its home page starts from what you want to do.
+
+## [1.0.0-rc.2] - 2026-12-26
+
+### Fixed
+- **The notification settings of a server are shown however its file is written.** With `thresholds: {disk_percent: 85}`, or another short form the agent accepts, *Settings, Notifications* said that the settings could not be shown, and the channels and rules could only be changed in the configuration editor.
+
 ## [1.0.0-rc.1] - 2026-12-25
 
 What is meant to become 1.0: project and server files, the HTTP API and the command line now have a compatibility promise ([Stability](docs/stability.md)). Update the agents along with the dashboard: most of what follows needs both.
@@ -290,7 +329,11 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.1...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.5...HEAD
+[1.0.0-rc.5]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.4...v1.0.0-rc.5
+[1.0.0-rc.4]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.3...v1.0.0-rc.4
+[1.0.0-rc.3]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.2...v1.0.0-rc.3
+[1.0.0-rc.2]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/0x2u/keelson/compare/v0.9.0...v1.0.0-rc.1
 [0.9.0]: https://github.com/0x2u/keelson/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/0x2u/keelson/compare/v0.7.1...v0.8.0

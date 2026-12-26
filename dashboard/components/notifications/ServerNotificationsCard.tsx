@@ -8,6 +8,7 @@ import { GatedButton } from "@/components/kit/actions";
 import { ServerStatusBadge } from "@/components/kit/status";
 import { AlertLinks } from "@/components/notifications/AlertLinks";
 import { ChannelChips } from "@/components/notifications/ChannelChips";
+import { MissingAlerts } from "@/components/notifications/MissingAlerts";
 import { NotificationHistory } from "@/components/notifications/NotificationHistory";
 import { RulesDialog } from "@/components/notifications/RulesDialog";
 import { SlotEditor } from "@/components/notifications/SlotEditor";
@@ -139,6 +140,7 @@ export function ServerNotificationsCard({ card }: { card: ServerCard }) {
         {result !== null && <TestResults result={result} onDismiss={() => setResult(null)} />}
         {config && (
           <>
+            {card.channels.length > 0 && <MissingAlerts serverId={card.serverId} hash={config.hash} events={config.block.events ?? []} missing={card.missing} writable={card.writable} />}
             <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-10">
               <div className="min-w-0">
                 <Heading>Channels</Heading>

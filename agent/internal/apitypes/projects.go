@@ -226,7 +226,9 @@ type DeleteProjectQuery struct {
 type ProjectDeleted struct {
 	// Stopped are the instances the agent stopped and removed.
 	Stopped []model.Ref `json:"stopped"`
-	// Volumes are the volumes of the project, with what was done to them in VolumePolicy.
+	// Volumes are the volumes of the project, with what was done to them in VolumePolicy: with delete, those deleted.
 	Volumes      []string     `json:"volumes"`
 	VolumePolicy VolumePolicy `json:"volume_policy"`
+	// VolumesLeft are those that were to be deleted and are still there: something else on the server uses them.
+	VolumesLeft []string `json:"volumes_left,omitempty"`
 }

@@ -8,9 +8,11 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
@@ -137,6 +139,8 @@ type fakeEngine struct {
 	specs    []docker.ContainerSpec
 	output   map[string][]string
 	hostPort uint16
+	// networks are those the instance is on, in the order it joined them.
+	networks []string
 }
 
 func (f *fakeEngine) Create(_ context.Context, spec docker.ContainerSpec) (string, error) {
@@ -157,6 +161,10 @@ func (f *fakeEngine) Pull(context.Context, string, string, string, func(string))
 func (f *fakeEngine) EnsureNetwork(context.Context, string, map[string]string) (bool, error) {
 	return false, nil
 }
+func (f *fakeEngine) ConnectNetwork(_ context.Context, network, _ string) error {
+	f.networks = append(f.networks, network)
+	return nil
+}
 func (f *fakeEngine) EnsureVolume(context.Context, string, map[string]string) (bool, error) {
 	return false, nil
 }
@@ -170,6 +178,8 @@ func (f *fakeEngine) Inspect(context.Context, string) (*docker.Detail, error) {
 		Image:  "postgres:16-alpine",
 		Labels: map[string]string{instanceLabel: "true", specLabel: specHash((*model.Server)(nil).PostgresSettings())},
 		State:  docker.State{Status: "running", Running: true, Health: "healthy"},
+
+		Networks: slices.Clone(f.networks),
 	}
 	if f.hostPort != 0 {
 		d.ConfiguredPorts = []docker.Port{{PrivatePort: ContainerPort, PublicPort: f.hostPort}}
@@ -273,6 +283,44 @@ func TestEnsureCreatesTheRoleAndDatabaseOnceAndKeepsItsPassword(t *testing.T) {
 	}
 }
 
+// The first deployment of a database starts while the agent brings the instance up: it waits, where a request is refused.
+func TestEnsureWaitsForTheOperationInProgress(t *testing.T) {
+	m := newReadyManager(t, &fakeEngine{}, nil)
+	end, err := m.begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RotatePassword(context.Background(), shopDB); !errors.Is(err, ErrBusy) {
+		t.Errorf("a request meanwhile: %v", err)
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := m.Ensure(gone, shopDB); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled deployment keeps waiting: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := m.Ensure(context.Background(), shopDB); done <- err }()
+	select {
+	case err := <-done:
+		t.Fatalf("Ensure did not wait: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	end()
+	if err := <-done; err != nil {
+		t.Errorf("once free: %v", err)
+	}
+
+	if end, err = m.begin(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, err := m.Ensure(context.Background(), shopDB); done <- err }()
+	go m.Shutdown(time.Second)
+	if err := <-done; !errors.Is(err, ErrShuttingDown) {
+		t.Errorf("during the shutdown: %v", err)
+	}
+	end()
+}
+
 func TestHostURLUsesThePortTheInstanceIsPublishedOn(t *testing.T) {
 	eng := &fakeEngine{hostPort: 5442}
 	m := newReadyManager(t, eng, nil)
@@ -310,6 +358,60 @@ func TestDropRemovesEveryDatabaseOfTheRoleAndItsPasswordFile(t *testing.T) {
 	}
 	if _, err := os.Stat(m.roleFile("shop-db")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the password file stays: %v", err)
+	}
+}
+
+func TestAPreviewHasADatabaseOfItsOwn(t *testing.T) {
+	template := databaseInstance(model.Of("shop", "db", "previews"), &model.Database{Engine: "postgres", Managed: true})
+	template.Env = &model.Env{Name: "previews", Generated: true}
+	// This production service would be named like the database of preview 7.
+	clash := model.Of("shop", "db-pr-7", "production")
+	eng := &fakeEngine{output: map[string][]string{"pg_database": {fmt.Sprintf("%x", "shop-db-pr-5")}}}
+	m := newReadyManager(t, eng, nil)
+	m.Reload([]model.Instance{
+		databaseInstance(shopDB, &model.Database{Engine: "postgres", Managed: true}),
+		databaseInstance(clash, &model.Database{Engine: "postgres", Managed: true}), template,
+	}, nil)
+	if got := m.current().managed; len(got) != 2 {
+		t.Errorf("a template is no database: %v", got)
+	}
+	own := model.Of("shop", "db", "pr-5")
+	a, err := m.Ensure(context.Background(), own)
+	if err != nil || a.Database != "shop-db-pr-5" || a.User != "shop-db-pr-5" {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if u, err := m.URL(own); err != nil || !strings.HasSuffix(u, "/shop-db-pr-5") {
+		t.Errorf("%q %v", u, err)
+	}
+	for _, ref := range []model.Ref{model.Of("shop", "db", "staging"), model.Of("shop", "db", "previews"), model.Of("shop", "other", "pr-5"), model.Of("blog", "db", "pr-5")} {
+		if _, err := m.Ensure(context.Background(), ref); !errors.Is(err, ErrUnknownDatabase) {
+			t.Errorf("%s: %v", ref, err)
+		}
+	}
+	if err := m.Drop(context.Background(), own); err != nil {
+		t.Fatal(err)
+	}
+	if cmds := strings.Join(eng.commands(), "\n"); !strings.Contains(cmds, `DROP DATABASE IF EXISTS "shop-db-pr-5" WITH (FORCE)`) || strings.Contains(cmds, `DROP DATABASE IF EXISTS "shop-db" `) {
+		t.Errorf("%s", cmds)
+	}
+
+	// It never reaches the database of another service, nor drops it.
+	if err := writeSecret(m.roleFile("shop-db-pr-7"), "pw"); err != nil {
+		t.Fatal(err)
+	}
+	ran := len(eng.commands())
+	var ce *ConflictError
+	if _, err := m.Ensure(context.Background(), model.Of("shop", "db", "pr-7")); !errors.As(err, &ce) {
+		t.Errorf("ensure: %v", err)
+	}
+	if _, err := m.URL(model.Of("shop", "db", "pr-7")); !errors.As(err, &ce) {
+		t.Errorf("url: %v", err)
+	}
+	if err := m.Drop(context.Background(), model.Of("shop", "db", "pr-7")); !errors.As(err, &ce) {
+		t.Errorf("drop: %v", err)
+	}
+	if got := eng.commands(); len(got) != ran {
+		t.Errorf("nothing may run: %v", got[ran:])
 	}
 }
 
@@ -364,5 +466,27 @@ func TestStatusListsTheDeclaredDatabasesWithoutStartingAnything(t *testing.T) {
 	}
 	if !st.Exists || !st.Running || !st.SettingsCurrent || st.Major != 16 || st.Port != 5442 || len(st.Databases) != 1 || st.Databases[0].Name != "shop-db" || st.Databases[0].Ref != shopDB {
 		t.Errorf("%+v", st)
+	}
+}
+
+func TestTheInstanceIsPutBackOnTheNetworksOfPrivateProjects(t *testing.T) {
+	eng := &fakeEngine{}
+	m := newReadyManager(t, eng, nil)
+	in := func(project, network string) model.Instance {
+		i := databaseInstance(model.Of(project, "db", "production"), &model.Database{Engine: "postgres", Managed: true})
+		i.Project = &model.Project{Name: project, Network: network}
+		return i
+	}
+	m.Reload([]model.Instance{in("shop", model.NetworkPrivate), in("old", "")}, nil)
+	for range 2 { // the second finds it there
+		m.Reconcile(context.Background())
+	}
+	if !slices.Equal(eng.networks, []string{"keelson-net-shop"}) {
+		t.Errorf("on %q", eng.networks)
+	}
+	eng.networks = nil // the container was removed by hand and made again
+	m.Reconcile(context.Background())
+	if !slices.Equal(eng.networks, []string{"keelson-net-shop"}) {
+		t.Errorf("after a new container: %q", eng.networks)
 	}
 }

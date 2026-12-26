@@ -450,3 +450,9 @@ func (s *Service) Common() *Common {
 }
 
 func (s *Service) String() string { return fmt.Sprintf("%s service %q", s.Kind, s.Name) }
+
+// OnHostNetwork reports whether the containers of the service run on the network of the host.
+func (s *Service) OnHostNetwork() bool {
+	c, ok := s.Spec.(*Container)
+	return ok && c.Run != nil && c.Run.Network == "host"
+}

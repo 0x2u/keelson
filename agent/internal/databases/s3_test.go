@@ -3,6 +3,7 @@ package databases
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,6 +71,98 @@ type fakeS3 struct {
 	// failFirst answers the first N uploads with a 503; puts counts the uploads received.
 	failFirst int
 	puts      int
+	// uploads are the multipart uploads under way, by id; completes counts the requests that ended one, and onComplete,
+	// when set, may answer the nth of them itself (it says whether it did).
+	uploads    map[string]*fakeUpload
+	started    int
+	completes  int
+	onComplete func(n int, w http.ResponseWriter, finish func()) bool
+}
+
+type fakeUpload struct {
+	path  string
+	at    time.Time
+	parts map[int][]byte
+}
+
+// multipart answers the requests of an upload in parts, and reports whether r is one.
+func (f *fakeS3) multipart(w http.ResponseWriter, r *http.Request, path string) bool {
+	q := r.URL.Query()
+	id := q.Get("uploadId")
+	switch {
+	case r.Method == "GET" && q.Has("uploads"):
+		io.WriteString(w, "<ListMultipartUploadsResult>")
+		for id, u := range f.uploads {
+			key := strings.TrimPrefix(u.path, "my-backups/")
+			if strings.HasPrefix(key, q.Get("prefix")) {
+				fmt.Fprintf(w, "<Upload><Key>%s</Key><UploadId>%s</UploadId><Initiated>%s</Initiated></Upload>", key, id, u.at.Format(time.RFC3339))
+			}
+		}
+		io.WriteString(w, "</ListMultipartUploadsResult>")
+	case r.Method == "POST" && q.Has("uploads"):
+		f.started++
+		id = fmt.Sprintf("up/%d+", f.started)
+		if f.uploads == nil {
+			f.uploads = map[string]*fakeUpload{}
+		}
+		f.uploads[id] = &fakeUpload{path: path, parts: map[int][]byte{}}
+		fmt.Fprintf(w, "<InitiateMultipartUploadResult><UploadId>%s</UploadId></InitiateMultipartUploadResult>", id)
+	case id == "":
+		return false
+	case f.uploads[id] == nil:
+		w.WriteHeader(404)
+		io.WriteString(w, `<Error><Code>NoSuchUpload</Code><Message>gone</Message></Error>`)
+	case r.Method == "DELETE":
+		delete(f.uploads, id)
+		w.WriteHeader(204)
+	case r.Method == "PUT":
+		f.puts++
+		if f.puts <= f.failFirst {
+			w.WriteHeader(503)
+			return true
+		}
+		if f.failPut {
+			w.WriteHeader(403)
+			return true
+		}
+		body, _ := io.ReadAll(r.Body)
+		sum := sha256.Sum256(body)
+		if hex.EncodeToString(sum[:]) != r.Header.Get("X-Amz-Content-Sha256") {
+			w.WriteHeader(400)
+			return true
+		}
+		n, _ := strconv.Atoi(q.Get("partNumber"))
+		f.uploads[id].parts[n] = body
+		w.Header().Set("ETag", fmt.Sprintf("%q", hex.EncodeToString(sum[:4])))
+	case r.Method == "POST":
+		f.completes++
+		var asked struct {
+			Parts []uploadedPart `xml:"Part"`
+		}
+		body, _ := io.ReadAll(r.Body)
+		xml.Unmarshal(body, &asked)
+		finish := func() {
+			var whole []byte
+			for _, p := range asked.Parts {
+				part := f.uploads[id].parts[p.PartNumber]
+				if sum := sha256.Sum256(part); p.ETag == fmt.Sprintf("%q", hex.EncodeToString(sum[:4])) {
+					whole = append(whole, part...)
+				}
+			}
+			f.objects[path] = whole
+			delete(f.uploads, id)
+		}
+		if f.onComplete != nil && f.onComplete(f.completes, w, finish) {
+			return true
+		}
+		if _, taken := f.objects[path]; taken && r.Header.Get("If-None-Match") == "*" {
+			w.WriteHeader(412)
+			return true
+		}
+		finish()
+		io.WriteString(w, `<?xml version="1.0"?><CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>`)
+	}
+	return true
 }
 
 func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +173,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.hashes = append(f.hashes, r.Header.Get("X-Amz-Content-Sha256"))
 	path := strings.TrimPrefix(r.URL.Path, "/")
 	switch {
+	case f.multipart(w, r, path):
 	case r.Method == "PUT":
 		f.puts++
 		if f.puts <= f.failFirst {
@@ -336,6 +431,123 @@ func TestS3PutNeverReplacesAnObject(t *testing.T) {
 	f.failPut = true
 	if err := c.Put(t.Context(), "shop/other", writeTemp(t, "x")); err == nil || errors.Is(err, ErrExists) {
 		t.Errorf("a 403 is not a conflict: %v", err)
+	}
+}
+
+// partsS3 is a store whose uploads above 8 bytes go in parts of 5.
+func partsS3(t *testing.T) (*s3Client, *fakeS3) {
+	was := putBackoff
+	t.Cleanup(func() { putBackoff = was })
+	putBackoff = time.Millisecond
+	c, f := newTestS3(t, "keelson")
+	c.maxPut, c.partSize = 8, 5
+	return c, f
+}
+
+const partsKey, partsPath, partsBody = "shop/a", "my-backups/keelson/shop/a", "0123456789ab"
+
+func TestS3LargeUploadGoesInPartsEachTriedAgain(t *testing.T) {
+	c, f := partsS3(t)
+	f.failFirst = 2 // the first part is sent three times
+	if err := c.Put(t.Context(), partsKey, writeTemp(t, partsBody)); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(f.objects[partsPath]); got != partsBody || f.puts != 5 || len(f.uploads) != 0 {
+		t.Errorf("stored %q with %d requests, %d uploads left", got, f.puts, len(f.uploads))
+	}
+	// What one PUT carries still goes in one.
+	if err := c.Put(t.Context(), "shop/small", writeTemp(t, "01234567")); err != nil || f.started != 1 {
+		t.Errorf("%v, %d uploads in parts", err, f.started)
+	}
+	// Never over an object, and nothing is sent to find out.
+	puts := f.puts
+	if err := c.Put(t.Context(), partsKey, writeTemp(t, "another content")); !errors.Is(err, ErrExists) || f.puts != puts {
+		t.Errorf("a taken key: %v, %d parts sent", err, f.puts-puts)
+	}
+	if string(f.objects[partsPath]) != partsBody {
+		t.Error("the object was replaced")
+	}
+}
+
+func TestS3LargeUploadThatFailsLeavesNoPart(t *testing.T) {
+	c, f := partsS3(t)
+	f.failPut = true
+	if err := c.Put(t.Context(), partsKey, writeTemp(t, partsBody)); err == nil || !strings.Contains(err.Error(), "part 1") || !strings.Contains(err.Error(), "403") {
+		t.Errorf("%v", err)
+	}
+	if f.puts != 1 || len(f.uploads) != 0 || len(f.objects) != 0 {
+		t.Errorf("%d parts sent, %d uploads and %d objects left", f.puts, len(f.uploads), len(f.objects))
+	}
+
+	// The upload another agent makes of the same key at the same moment wins.
+	c, f = partsS3(t)
+	f.onComplete = func(_ int, w http.ResponseWriter, _ func()) bool {
+		f.objects[partsPath] = []byte("theirs")
+		return false
+	}
+	if err := c.Put(t.Context(), partsKey, writeTemp(t, partsBody)); !errors.Is(err, ErrExists) {
+		t.Errorf("%v", err)
+	}
+	if string(f.objects[partsPath]) != "theirs" || len(f.uploads) != 0 {
+		t.Errorf("%q, %d uploads left", f.objects[partsPath], len(f.uploads))
+	}
+}
+
+// The store answers 200 before it makes the object of the parts, and an answer can be lost once it did.
+func TestS3TheEndOfALargeUploadIsChecked(t *testing.T) {
+	inBody := `<Error><Code>InternalError</Code><Message>We encountered an internal error.</Message></Error>`
+	for name, tc := range map[string]struct {
+		on    func(n int, w http.ResponseWriter, finish func()) bool
+		fails bool
+	}{
+		"an error in a 200, once": {on: func(n int, w http.ResponseWriter, _ func()) bool {
+			if n == 1 {
+				io.WriteString(w, inBody)
+			}
+			return n == 1
+		}},
+		"an error in a 200, always": {on: func(_ int, w http.ResponseWriter, _ func()) bool {
+			io.WriteString(w, inBody)
+			return true
+		}, fails: true},
+		"a lost answer": {on: func(n int, w http.ResponseWriter, finish func()) bool {
+			if n == 1 {
+				finish()
+				w.WriteHeader(500)
+			}
+			return n == 1
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, f := partsS3(t)
+			f.onComplete = tc.on
+			err := c.Put(t.Context(), partsKey, writeTemp(t, partsBody))
+			if tc.fails {
+				if err == nil || !strings.Contains(err.Error(), "InternalError") || len(f.uploads) != 0 || len(f.objects) != 0 {
+					t.Errorf("%v, %d uploads and %d objects left", err, len(f.uploads), len(f.objects))
+				}
+				return
+			}
+			if err != nil || string(f.objects[partsPath]) != partsBody {
+				t.Errorf("%v, stored %q", err, f.objects[partsPath])
+			}
+		})
+	}
+}
+
+func TestS3LargeUploadRemovesWhatAnInterruptedOneLeft(t *testing.T) {
+	c, f := partsS3(t)
+	now := c.now()
+	f.uploads = map[string]*fakeUpload{
+		"old":     {path: "my-backups/keelson/shop/old", at: now.Add(-48 * time.Hour)},
+		"running": {path: "my-backups/keelson/shop/new", at: now.Add(-time.Hour)},
+		"other":   {path: "my-backups/keelson/blog/old", at: now.Add(-48 * time.Hour)},
+	}
+	if err := c.Put(t.Context(), partsKey, writeTemp(t, partsBody)); err != nil {
+		t.Fatal(err)
+	}
+	if f.uploads["old"] != nil || f.uploads["running"] == nil || f.uploads["other"] == nil || len(f.uploads) != 2 {
+		t.Errorf("left: %v", f.uploads)
 	}
 }
 

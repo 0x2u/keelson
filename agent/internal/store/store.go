@@ -432,6 +432,15 @@ INSERT INTO approval_votes SELECT deployment_id, decided_by, decided_at FROM app
 `, `
 -- The other containers of a service that runs several replicas, as JSON: [{"container", "host_port"}].
 ALTER TABLE service_state ADD COLUMN others TEXT NOT NULL DEFAULT '';
+`, `
+-- The managed databases a generated environment has of its own. They outlive what the project's file says: each is dropped
+-- with its environment.
+CREATE TABLE environment_databases (
+  project  TEXT NOT NULL,
+  env      TEXT NOT NULL,
+  database TEXT NOT NULL,
+  PRIMARY KEY (project, env, database)
+);
 `}
 
 // Open opens (creating if needed) the database at path.

@@ -222,15 +222,17 @@ const previewPlaceholder = "{pr}"
 // previewDrops are the keys of a service a generated environment does not inherit from the environment it copies. They
 // hold what could reach production: variables, secrets and uses (a connection or a database of production), volumes and
 // host ports (its data and its ports), the release steps and publications, and what only visitors need (soak, verify,
-// canary, analysis, replicas). The template patches them back in when a preview really needs one.
+// canary, analysis, replicas). The template patches them back in when a preview really needs one. A managed database is
+// used all the same, since a preview has its own (see previewService).
 var previewDrops = [][]string{
 	{"env"}, {"env_file"}, {"secrets"}, {"uses"}, {"self"}, {"replicas"},
 	{"before_activate"}, {"after_activate"}, {"publish"},
 	{"run", "volumes"}, {"run", "publish"}, {"run", "soak"}, {"run", "verify"}, {"run", "canary"}, {"run", "analysis"}, {"run", "balance"},
 }
 
-// bareService is the service without what a generated environment does not inherit (previewDrops).
-func bareService(s *Service) (*Service, error) {
+// previewService is the service without what a generated environment does not inherit (previewDrops). One that uses managed
+// databases keeps those, and the steps that migrate them: each preview has its own, created empty and dropped with it.
+func previewService(s *Service, shared []Use, patch *yaml.Node, siblings map[string]*Service) (*Service, error) {
 	if s.node == nil {
 		return s, nil
 	}
@@ -238,12 +240,123 @@ func bareService(s *Service) (*Service, error) {
 	for _, path := range previewDrops {
 		n = without(n, path)
 	}
+	if own := ownDatabases(s, shared, patch, siblings); len(own) > 0 {
+		n = with(n, "uses", own)
+		if steps := previewSteps(value(s.node, "before_activate")); len(steps) > 0 {
+			n = with(n, "before_activate", steps)
+		}
+	}
 	var out Service
 	if err := n.Decode(&out); err != nil {
 		return nil, err
 	}
 	out.Name = s.Name
 	return &out, nil
+}
+
+// defaultDatabaseVariable is what receives the URL of a database whose use names no variable.
+const defaultDatabaseVariable = "DATABASE_URL"
+
+// Variable is the variable that receives the URL of a database.
+func (u Use) Variable() string {
+	if u.Env.Single != "" {
+		return u.Env.Single
+	}
+	return defaultDatabaseVariable
+}
+
+// ManagedPostgres says the service is a database the agent creates itself on the server's PostgreSQL.
+func (s *Service) ManagedPostgres() bool {
+	if s == nil {
+		return false
+	}
+	db, _ := s.Spec.(*Database)
+	return db != nil && db.Managed && db.Engine == "postgres"
+}
+
+// ownDatabases are the uses, as nodes, of the managed databases a container service reaches in the environment that is
+// copied, by itself or through its project (shared). A template that says itself what the service uses, or gives the
+// variable another value, has its own database for the previews: it gets no other.
+func ownDatabases(s *Service, shared []Use, patch *yaml.Node, siblings map[string]*Service) []*yaml.Node {
+	if s.Kind != "container" || s.Common() == nil || value(patch, "uses") != nil || value(patch, "env_file") != nil {
+		return nil
+	}
+	given := map[string]bool{}
+	if env := deref(value(patch, "env")); env != nil {
+		for i := 0; i+1 < len(env.Content); i += 2 {
+			given[env.Content[i].Value] = true
+		}
+	}
+	for _, secret := range items(value(patch, "secrets")) {
+		given[deref(secret).Value] = true
+	}
+	var out []*yaml.Node
+	for _, u := range slices.Concat(shared, s.Common().Uses) {
+		db := siblings[u.Database]
+		if !db.ManagedPostgres() || !db.Common().IsEnabled() || db.Common().Server != s.Common().Server || given[u.Variable()] {
+			continue
+		}
+		out = append(out, &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: u.Line, Content: []*yaml.Node{
+			scalar("database", u.Line), scalar(u.Database, u.Line), scalar("env", u.Line), scalar(u.Variable(), u.Line),
+		}})
+	}
+	return out
+}
+
+func scalar(v string, line int) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v, Line: line}
+}
+
+// previewSteps are the steps before the activation that a preview runs on its own database: the commands, without the
+// variables and secrets written for production. A backup has nothing to save, a call or a command on the server reaches
+// what is not the preview's, and a rehearsal is for a database that holds something.
+func previewSteps(list *yaml.Node) []*yaml.Node {
+	var out []*yaml.Node
+	for _, step := range items(list) {
+		if value(step, "run") == nil {
+			continue
+		}
+		for _, path := range [][]string{{"secrets"}, {"rehearse"}, {"run", "env"}} {
+			step = without(step, path)
+		}
+		out = append(out, step)
+	}
+	return out
+}
+
+// with returns a copy of a mapping with one more key, which it does not have, that holds a list.
+func with(n *yaml.Node, key string, list []*yaml.Node) *yaml.Node {
+	cp := *deref(n)
+	line := cp.Line
+	if len(list) > 0 && list[0].Line > 0 {
+		line = list[0].Line
+	}
+	cp.Content = append(slices.Clone(cp.Content), scalar(key, line), &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Line: line, Content: list})
+	return &cp
+}
+
+// PreviewDatabases lists the managed databases the previews of each template have of their own on this server. They are
+// given under the environment of the template, which is Generated: those of a pull request exist with its preview.
+func (c *Config) PreviewDatabases() []Instance {
+	var out []Instance
+	for _, p := range c.Projects {
+		for _, name := range p.EnvNames() {
+			env, _ := p.Effective(name)
+			if env == nil || !env.Generated {
+				continue
+			}
+			seen := map[string]bool{}
+			for _, in := range c.EnvInstances(p, env) {
+				for _, u := range slices.Concat(env.Uses, in.Service.Common().Uses) {
+					if db := p.Services[u.Database]; db.ManagedPostgres() && !seen[u.Database] {
+						seen[u.Database] = true
+						out = append(out, Instance{Ref: Of(p.Name, u.Database, name), Project: p, Env: env, Service: db})
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 // without returns a mapping without the key at path. The mappings on the way are copied, n is never changed.
@@ -265,8 +378,9 @@ func without(n *yaml.Node, path []string) *yaml.Node {
 
 // Instantiate builds the environment of pull request pr from a generated environment (per: pull_request): named pr-<n>,
 // with the services of the template that can run for a pull request (container, static, files), its own routes with {pr}
-// replaced by the number, and nothing of the environment it copies that could reach production (see previewDrops). It is
-// concrete: Generated is false, Template and PullRequest say where it comes from.
+// replaced by the number, and nothing of the environment it copies that could reach production (see previewDrops). The
+// managed databases its services use are its own, under its name. It is concrete: Generated is false, Template and
+// PullRequest say where it comes from.
 func (p *Project) Instantiate(template string, pr int) (*Env, error) {
 	if !ValidPreviewNumber(pr) {
 		return nil, fmt.Errorf("%d is not a pull request number: it is between 1 and %d", pr, MaxPreviewNumber)

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Capabilities } from "@/contract/types";
 import { anonymousTriggerNote, blockers, connectionNeeds, doorOf, hostIssue, imageIssue, imageName, imageService, initialServer, initialTrigger, nameIssue, optionsOf, pickerOfType, pinnedRefNote, portIssue, slugName, unroutedServices, wizardHref, type WizardServer } from "@/lib/new-project-wizard-core";
 import { projectNameOf, renderProject } from "@/lib/project-file-core";
-import { detectStack, manualDraft } from "@/lib/stack-detect-core";
+import { detectStack, manualDraft, type ServiceDraft } from "@/lib/stack-detect-core";
 
 const servers: WizardServer[] = [
   { id: "a", name: "alpha", projects: ["shop"] },
@@ -59,6 +59,15 @@ describe("names, hosts, images", () => {
     const text = renderProject({ project: "whoami", branch: "main", trigger: { kind: "auto" }, services: [s], hosts: { whoami: "who.example.com" }, connections: {} });
     expect(text).toBe(["schema: 2", "project: whoami", "services:", "  whoami:", "    kind: container", "    image: traefik/whoami:v1.10.3", "    run: {port: 80, health: {path: /healthz}}", "routes:", "  - {host: who.example.com, to: whoami}", ""].join("\n"));
     expect(imageService({ image: "x", port: "80", healthPath: "" }, "x").run?.health).toEqual({ tcp: { port: 80 } });
+    expect(renderProject({ project: "whoami", branch: "main", trigger: { kind: "auto" }, services: [s], hosts: {}, connections: {}, privateNetwork: true })).toContain("project: whoami\nnetwork: private\nservices:");
+  });
+
+  it("rehearses the migrations of the platform's database, on an agent that can", () => {
+    const web = { name: "web", kind: "container" as const, secrets: [], needs: [], usesDatabase: ["db"], beforeActivate: [{ name: "migrate", command: ["migrate"] }] } as unknown as ServiceDraft;
+    const of = (rehearsal: boolean, s: ServiceDraft) => renderProject({ project: "shop", branch: "main", trigger: { kind: "auto" }, services: [s], hosts: {}, connections: {}, rehearsal });
+    expect(of(true, web)).toContain("- {name: migrate, rehearse: true, run: {command: [migrate]}}");
+    expect(of(false, web)).toContain("- {name: migrate, run: {command: [migrate]}}");
+    expect(of(true, { ...web, usesDatabase: [] })).not.toContain("rehearse");
   });
 });
 

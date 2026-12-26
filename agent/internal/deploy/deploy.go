@@ -118,6 +118,8 @@ type Docker interface {
 	// SaveImage and LoadImage move an image between servers as a tar archive (docker save, docker load).
 	SaveImage(ctx context.Context, ref string) (io.ReadCloser, error)
 	LoadImage(ctx context.Context, archive io.Reader) error
+	// EnsureNetwork creates a bridge network unless it exists.
+	EnsureNetwork(ctx context.Context, name string, labels map[string]string) (created bool, err error)
 }
 
 // Builder is the shared build queue: the deployments of the engine and the steps that build take their turn in it.
@@ -145,11 +147,17 @@ type Registries interface {
 
 // Databases builds the connection URL of a database service of the project, for `uses: [{database: ...}]`.
 type Databases interface {
-	// URL is the URL a service receives for the database service ref; an error says why none can be given (the
-	// database is not provisioned yet), and blocks the deployment.
-	URL(ref model.Ref) (string, error)
+	// URL is the URL a service receives for the database service ref, by the address that answers on the network of the
+	// host when onHost is set; an error says why none can be given (the database is not provisioned yet), and blocks the
+	// deployment.
+	URL(ref model.Ref, onHost bool) (string, error)
 	// Network is the Docker network a container reaches the database service ref on, "" when it is reached by address.
 	Network(ref model.Ref) string
+	// Attach puts the managed databases on a network, where containers then reach them by the host of their URL.
+	Attach(ctx context.Context, network string) error
+	// Rehearse copies a database beside it, on the same server and for the same role, and returns the name of the copy with
+	// what drops it. An empty name means there is no room for one, which out was told.
+	Rehearse(ctx context.Context, ref model.Ref, out func(string)) (name string, drop func() error, err error)
 }
 
 // Options are what an Engine is made of. Docker, Store, Secrets and Steps are required; the others switch a feature
@@ -224,6 +232,8 @@ type Engine struct {
 	activators map[string]Activator
 	// images is what the image update policies go by (image_update.go).
 	images imageUpdates
+	// visitors is what the access log says of the services (visitors.go); nil without it.
+	visitors atomic.Pointer[Visitors]
 
 	// PollEvery is how often a container's health is looked at.
 	PollEvery time.Duration

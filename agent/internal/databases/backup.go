@@ -136,6 +136,15 @@ func (s *Service) doBackup(ctx context.Context, db resolved, kind string, out fu
 	// The dump is dir/dump, read back and checked before anything is stored; content says what it holds.
 	var content string
 	content, err = s.dump(ctx, db, image, dir, out)
+	if errors.Is(err, errNoObject) {
+		// A new database, before its first migration or before what was saved elsewhere is restored into it. One that has
+		// backups and is empty lost its data: that is told, not saved over.
+		if kind == KindPreRestore || len(known) == 0 {
+			out("the database is empty: there is nothing to save")
+			return nil
+		}
+		return fmt.Errorf("the database is empty although it has backups: restore one of them (%w)", err)
+	}
 	if err != nil {
 		return err
 	}
@@ -307,6 +316,9 @@ func putNew(ctx context.Context, dests []namedDest, keyAt func(time.Time) string
 	return key, nil
 }
 
+// errNoObject is a dump that holds nothing: the database is empty.
+var errNoObject = errors.New("verify the dump: pg_restore lists no object in it")
+
 // verifyDump reads the dump back with pg_restore: a file pg_restore cannot read, one with nothing in it, and one that is cut
 // short are not backups. First its table of contents is listed, then all of its data is read (to /dev/null): the list alone
 // comes from the head of the file, and a dump truncated at 60% still listed. It returns the number of objects listed.
@@ -322,7 +334,7 @@ func (s *Service) verifyDump(ctx context.Context, db resolved, image, dir string
 		}
 	}
 	if entries == 0 {
-		return 0, errors.New("verify the dump: pg_restore lists no object in it")
+		return 0, errNoObject
 	}
 	if _, err := s.pg(ctx, db, image, []string{dir + ":/out:ro"}, []string{"pg_restore", "-f", "/dev/null", "/out/dump"}); err != nil {
 		return 0, fmt.Errorf("verify the dump: its data cannot be read to the end (%w)", err)

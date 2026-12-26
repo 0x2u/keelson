@@ -129,6 +129,9 @@ export function NewProjectWizard({
   const askKey = shape.server !== null && !known && services.some((s) => s.backups !== undefined);
   const backup = useMemo<BackupTarget | undefined>(() => known ?? (AGE_RECIPIENT.test(backupKey) ? { recipients: [backupKey], destinations: [] } : undefined), [known, backupKey]);
 
+  const target = servers.find((s) => s.id === shape.server);
+  const privateNetwork = target?.privateNetwork;
+  const rehearsal = target?.rehearsal;
   const proposal = useMemo(() => {
     if (door === "import") return "";
     const source: SourceSpec | undefined =
@@ -146,9 +149,11 @@ export function NewProjectWizard({
       hosts,
       connections: shape.connections,
       ...(backup ? { backup } : {}),
+      privateNetwork,
+      rehearsal,
       origin: origin?.kind === "repo" ? `Proposed by Keelson from ${origin.found.repo}@${origin.found.ref.name}. Edit freely: the agent checks the text as you type.` : "Proposed by Keelson. Edit freely: the agent checks the text as you type.",
     });
-  }, [door, projectName, shape.branch, shape.trigger, hosts, shape.connections, services, origin, backup]);
+  }, [door, projectName, shape.branch, shape.trigger, hosts, shape.connections, services, origin, backup, privateNetwork, rehearsal]);
   const content = text ?? proposal;
   const name = door === "import" ? (projectNameOf(content) ?? "") : projectName;
   const chosen = servers.find((s) => s.id === shape.server) ?? null;

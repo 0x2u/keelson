@@ -63,6 +63,7 @@ func (r *DockerRunner) runContainer(ctx context.Context, req Request, o *output)
 		Cmd:           run.Command,
 		Binds:         append([]string(nil), req.Volumes...),
 		NetworkMode:   req.Network,
+		ExtraNetworks: req.ExtraNetworks,
 		RestartPolicy: "no",
 		Memory:        memoryOf(req.Step),
 		NanoCPUs:      int64(cpusOf(req.Step) * 1e9),

@@ -40,6 +40,8 @@ type fakeContainer struct {
 	health   string
 	created  int64
 	logs     []string
+	// networks are the one it started on ("" is the shared bridge), then the ones it joined.
+	networks []string
 	// crashAfter, when set, makes the container exit at the first inspection after that many: a version that passes the
 	// health gate and dies while it is watched.
 	crashAfter, inspects int
@@ -60,6 +62,9 @@ type fakeDocker struct {
 	failOp map[string]error
 	// pullErr makes the pull of a reference fail.
 	pullErr map[string]error
+	// networks are those the engine asked for, with their labels; networkErr makes that fail.
+	networks   map[string]map[string]string
+	networkErr error
 	// imageEnv is the environment each image sets, by image id.
 	imageEnv map[string][]string
 	// imageIDs overrides the id of a reference: a tag that moved to another image.
@@ -316,7 +321,7 @@ func (f *fakeDocker) Create(_ context.Context, spec docker.ContainerSpec) (strin
 		return "", &docker.Error{Status: 409, Message: "name in use"}
 	}
 	f.seq++
-	c := &fakeContainer{id: fmt.Sprintf("id%d", f.seq), name: spec.Name, image: spec.Image, labels: spec.Labels, env: spec.Env, created: int64(f.seq), digest: f.pulled[spec.Image]}
+	c := &fakeContainer{id: fmt.Sprintf("id%d", f.seq), name: spec.Name, image: spec.Image, labels: spec.Labels, env: spec.Env, created: int64(f.seq), digest: f.pulled[spec.Image], networks: append([]string{spec.NetworkMode}, spec.ExtraNetworks...)}
 	if _, d, ok := strings.Cut(spec.Image, "@"); ok {
 		c.digest = d
 	}
@@ -411,6 +416,23 @@ func (f *fakeDocker) Remove(_ context.Context, id string) error {
 	}
 	delete(f.cs, c.name)
 	return nil
+}
+
+// EnsureNetwork records the networks the engine asked for.
+func (f *fakeDocker) EnsureNetwork(_ context.Context, name string, labels map[string]string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.networkErr != nil {
+		return false, f.networkErr
+	}
+	if _, ok := f.networks[name]; ok {
+		return false, nil
+	}
+	if f.networks == nil {
+		f.networks = map[string]map[string]string{}
+	}
+	f.networks[name] = labels
+	return true, nil
 }
 
 func (f *fakeDocker) RemoveThrowaway(ctx context.Context, id string) error { return f.Remove(ctx, id) }
@@ -722,7 +744,7 @@ func (r *rig) deploy(ref model.Ref, req Request) store.Deployment {
 	return r.await(id)
 }
 
-// await waits for a deployment to end.
+// await waits for a deployment to end, and for its turn to: the end is announced just before the service is free again.
 func (r *rig) await(id string) store.Deployment {
 	r.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -731,7 +753,21 @@ func (r *rig) await(id string) store.Deployment {
 	if err != nil {
 		r.t.Fatalf("await %s: %v", id, err)
 	}
+	for r.holds(d.Ref, id) {
+		if ctx.Err() != nil {
+			r.t.Fatalf("%s ended and still holds the turn of %s", id, d.Ref)
+		}
+		time.Sleep(100 * time.Microsecond)
+	}
 	return d
+}
+
+// holds says the deployment has the turn of its service.
+func (r *rig) holds(ref model.Ref, id string) bool {
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	s := r.e.slots[ref]
+	return s != nil && s.running == id
 }
 
 // get reads a deployment.

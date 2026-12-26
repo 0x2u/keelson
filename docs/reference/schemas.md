@@ -1,10 +1,10 @@
 # JSON Schemas and examples
 
-These files are part of the documentation. They are generated or checked with the agent, so they match the version this site describes.
+Files to start from, and schemas for your editor. They are checked with the agent at each release.
 
 ## JSON Schemas
 
-Point your editor's YAML support at them to get completion and errors while you write a configuration file. See [Configuration](./configuration.md) for what each key means.
+Give them to your editor's YAML support, to get completion and errors as you type. Each key is explained in [Configuration](./configuration.md).
 
 | File | Validates |
 |---|---|
@@ -13,7 +13,7 @@ Point your editor's YAML support at them to get completion and errors while you 
 
 ## Examples
 
-Complete files, each starting with a comment saying what it shows. All of them pass `keelson-agent config validate --strict`.
+Complete, valid files. Copy the closest one.
 
 | File | Shows |
 |---|---|

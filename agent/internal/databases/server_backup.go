@@ -392,12 +392,16 @@ func (s *Service) openServerBackup(ctx context.Context, key, identity string) (s
 	if _, _, ok := parseServerKey(key); !ok {
 		return serverArchive{}, &RequestError{"backup is not the key of a backup of a server"}
 	}
-	id, err := parseIdentity(identity)
+	_, plan := s.serverPlan()
+	dests, err := s.serverDests(plan)
 	if err != nil {
 		return serverArchive{}, err
 	}
-	_, plan := s.serverPlan()
-	dests, err := s.serverDests(plan)
+	return s.openServerBackupFrom(ctx, dests, key, identity)
+}
+
+func (s *Service) openServerBackupFrom(ctx context.Context, dests []namedDest, key, identity string) (serverArchive, error) {
+	id, err := parseIdentity(identity)
 	if err != nil {
 		return serverArchive{}, err
 	}

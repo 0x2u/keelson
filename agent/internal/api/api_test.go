@@ -621,12 +621,43 @@ func TestCreatingAndDeletingAProject(t *testing.T) {
 	if c.status == 200 {
 		t.Errorf("created with a base hash: %s", c.body)
 	}
+	// Its service was never deployed, so there is nothing to stop.
+	r.eng.stopErr = &docker.Error{Status: 404, Message: "no such container"}
 	d := r.sign("DELETE", "/v2/projects/blog?volumes=keep", nil)
 	if d.status != 200 {
 		t.Fatalf("%d %s", d.status, d.body)
 	}
 	if b := r.get("/v2/projects/blog"); b.status != 404 {
 		t.Errorf("after the delete: %d", b.status)
+	}
+}
+
+// The project is gone by the time its volumes are: one that cannot be deleted is named, and the others go.
+func TestDeletingAProjectWithItsVolumes(t *testing.T) {
+	var containersGone bool
+	r := newRig(t, func(r *rig) {
+		r.deps.RemoveVolume = func(_ context.Context, name string) (bool, error) {
+			containersGone = slices.Contains(r.eng.calls, "remove blog")
+			if strings.HasSuffix(name, "-shared") {
+				return false, &docker.Error{Status: 409, Message: "volume is in use"}
+			}
+			return !strings.HasSuffix(name, "-unborn"), nil
+		}
+	})
+	doc := "schema: 2\nproject: blog\nresources: {volumes: {data: {}, shared: {}, unborn: {}}}\nservices:\n  web:\n    kind: container\n    image: nginx:1\n    run: {volumes: ['data:/a', 'shared:/b', 'unborn:/c']}\n"
+	if a := r.sign("PUT", "/v2/projects/blog/config", apitypes.ConfigPutRequest{Content: doc}); a.status != 200 {
+		t.Fatalf("%d %s", a.status, a.body)
+	}
+	d := r.sign("DELETE", "/v2/projects/blog?volumes=delete", nil)
+	var out apitypes.ProjectDeleted
+	if err := json.Unmarshal(d.body, &out); err != nil || d.status != 200 {
+		t.Fatalf("%d %s", d.status, d.body)
+	}
+	if !slices.Equal(out.Volumes, []string{"keelson-blog-production-data"}) || !slices.Equal(out.VolumesLeft, []string{"keelson-blog-production-shared"}) {
+		t.Errorf("deleted %v, left %v", out.Volumes, out.VolumesLeft)
+	}
+	if !containersGone {
+		t.Error("the containers must go first: they hold the volumes")
 	}
 }
 
@@ -892,11 +923,14 @@ func TestEveryWriteAnswersWithItsDeclaredType(t *testing.T) {
 		"POST /v2/services/{ref}/backups":              apitypes.BackupRequest{},
 		"POST /v2/services/{ref}/restore":              apitypes.RestoreRequest{Backup: "db/b2", Identity: identityKey},
 		"POST /v2/server/backups/restore":              apitypes.ServerRestoreRequest{Backup: serverBackupKey, Identity: identityKey},
+		"POST /v2/server/recovery-drill":               apitypes.RecoveryDrillRequest{Identity: identityKey},
 		"POST /v2/services/{ref}/restore-test":         apitypes.RestoreTestRequest{Identity: identityKey},
 		"POST /v2/services/{ref}/verify-key":           apitypes.VerifyKeyRequest{Identity: identityKey},
 		"POST /v2/server/observed/{container}/adopt":   apitypes.AdoptRequest{Ref: model.Of("shop", "legacy", "production")},
 		"POST /v2/notifications/test":                  nil,
 		"POST /v2/notifications/server":                apitypes.ServerReport{Server: "helios", State: apitypes.ServerUnreachable, Since: time.Now().Add(-time.Hour)},
+		"POST /v2/notifications/site":                  apitypes.SiteReport{Host: "shop.example.com", Server: "helios", State: apitypes.SiteStateDown, Since: time.Now().Add(-time.Hour), Outcome: apitypes.SiteUnreachable},
+		"POST /v2/sites/visit":                         apitypes.SiteVisitRequest{Hosts: []string{"shop.example.com"}},
 		"POST /v2/connections/{type}/{name}/test":      nil,
 		"PUT /v2/connections/{type}/{name}":            apitypes.ConnectionPut{Secrets: map[string]string{"token": "T"}},
 		"PUT /v2/secrets":                              apitypes.SecretsChange{Scope: "project:shop", Set: map[string]string{"API_KEY": "v"}},
