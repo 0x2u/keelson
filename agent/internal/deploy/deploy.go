@@ -224,6 +224,8 @@ type Engine struct {
 	activators map[string]Activator
 	// images is what the image update policies go by (image_update.go).
 	images imageUpdates
+	// visitors is what the access log says of the services (visitors.go); nil without it.
+	visitors atomic.Pointer[Visitors]
 
 	// PollEvery is how often a container's health is looked at.
 	PollEvery time.Duration

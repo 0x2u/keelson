@@ -73,6 +73,8 @@ type Recorder struct {
 	mu     sync.Mutex
 	status Status
 	totals map[totalKey]*HostTotals
+	// recent is what each service answered lately, by the second its requests began (recent.go).
+	recent map[model.Ref]map[int64]answered
 }
 
 // HostTotals is what one host served for one service since the agent started: numbers that only grow, which is what a
@@ -102,7 +104,7 @@ func New(o Options) *Recorder {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	return &Recorder{o: o, pending: map[rowKey]*store.TrafficRow{}, totals: map[totalKey]*HostTotals{}}
+	return &Recorder{o: o, pending: map[rowKey]*store.TrafficRow{}, totals: map[totalKey]*HostTotals{}, recent: map[model.Ref]map[int64]answered{}}
 }
 
 // Status says whether the access log is being read, and why not.
@@ -196,6 +198,8 @@ func (r *Recorder) Cycle(ctx context.Context) {
 	}
 	r.mu.Unlock()
 
+	r.forgetRecent(time.Now())
+
 	cur := r.tail.Cursor()
 	if len(r.pending) == 0 && len(r.errs) == 0 && cur == r.saved {
 		return
@@ -251,6 +255,9 @@ func (r *Recorder) count(host string, ref model.Ref, e Entry) {
 	}
 	t.Add(e.Status, e.DurationMs, e.Size)
 	t.DurationMs += max(e.DurationMs, 0)
+	if ref != (model.Ref{}) {
+		r.countRecent(ref, e)
+	}
 }
 
 // match finds the host of the proxy a request was for: the name itself, else the wildcard that covers it. A name no route

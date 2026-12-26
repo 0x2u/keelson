@@ -147,7 +147,7 @@ type RolloutHealth struct {
 // RolloutCheck is one thing a roll out looks at, again and again: the container, a probe, a page.
 type RolloutCheck struct {
 	// Name is what is looked at: "container", the probe ("http://127.0.0.1:3001/health", "tcp 127.0.0.1:3001", a command),
-	// or a page of the soak ("/health").
+	// a page of the soak ("/health"), or "visitors": what the proxy answered them since they get the new version.
 	Name   string        `json:"name"`
 	Status RolloutStatus `json:"status"`
 	// Attempts counts the looks.
@@ -165,7 +165,7 @@ type RolloutWatch struct {
 	Percent int `json:"percent"`
 	// Rounds counts the rounds that passed.
 	Rounds int `json:"rounds"`
-	// Checks are the container then the pages, with what the last round found.
+	// Checks are the container, the pages, then the visitors when the access log is read, with what the last round found.
 	Checks []RolloutCheck `json:"checks"`
 	// Error is why the watch failed.
 	Error string `json:"error,omitempty"`
