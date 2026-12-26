@@ -6,11 +6,12 @@
 import { keptPaths, prismaFile } from "@/lib/kept-files-core";
 import type { AddressEnv } from "@/lib/given-address-core";
 import { DATABASE_VARIABLE, databaseDraft, databaseEnv, databaseScheme, ENGINE_NAMES, variablesOf, wantsEngine, type Dependencies, type ManagedEngine } from "@/lib/managed-database-core";
+import { isPhp, LARAVEL_DATABASE, LARAVEL_REDIS, laravelUnused, phpApp, type PhpApp } from "@/lib/php-app-core";
 import { REDIS_VARIABLE, redisDraft, redisEnv, wantsRedis } from "@/lib/redis-core";
 import { SCRIPT_TIMEOUT } from "@/lib/service-edit-core";
 import { PYTHON_MANIFESTS, goProgram, keepsGoing, nodeSource, nodeStart, portOf, probeOf, pythonApp, pythonDepends, pythonScripts, pythonVersion, sourceFiles, type SourceDir } from "@/lib/stack-source-core";
 
-export type StackId = "nextjs" | "nextjs-export" | "nuxt" | "sveltekit" | "astro" | "react-router" | "remix" | "tanstack-start" | "nitro" | "angular" | "vite-spa" | "ssg" | "node-api" | "discord-bot" | "telegram-bot" | "slack-bot" | "extension" | "static-site" | "dockerfile" | "go" | "python" | "compose-image" | "compose-build" | "database" | "redis" | "image";
+export type StackId = "nextjs" | "nextjs-export" | "nuxt" | "sveltekit" | "astro" | "react-router" | "remix" | "tanstack-start" | "nitro" | "angular" | "vite-spa" | "ssg" | "node-api" | "discord-bot" | "telegram-bot" | "slack-bot" | "extension" | "static-site" | "dockerfile" | "go" | "python" | "laravel" | "symfony" | "php" | "compose-image" | "compose-build" | "database" | "redis" | "image";
 
 /** The kinds of service the model has and the wizard writes. */
 export type ServiceKind = "container" | "static" | "files" | "job" | "database";
@@ -35,7 +36,7 @@ export interface ServiceDraft {
   /** The directory of the repository it lives in; "" for the root. */
   dir: string;
   image?: string;
-  build?: { preset?: "nextjs" | "node" | "vite" | "static" | "python" | "go"; dockerfile?: string; context?: string; node?: string; python?: string; install?: string; build_command?: string; start?: string; keep?: string[] };
+  build?: { preset?: "nextjs" | "node" | "vite" | "static" | "python" | "go" | "php"; dockerfile?: string; context?: string; node?: string; python?: string; php?: string; install?: string; build_command?: string; start?: string; keep?: string[] };
   /** What the program writes and a deployment must not erase, by its path in the build context; written as `build.keep` (lib/kept-files-core.ts). */
   kept?: string[];
   /** Variables with a value that is no secret. */
@@ -107,7 +108,7 @@ const COMPOSE_NAMES = ["docker-compose.yml", "docker-compose.yaml", "compose.yml
 const ENV_EXAMPLES = [".env.example", ".env.sample", ".env.template"];
 const NEXT_CONFIGS = ["next.config.js", "next.config.mjs", "next.config.ts", "next.config.cjs"];
 const ROUTER_CONFIGS = ["react-router.config.ts", "react-router.config.js"];
-const PER_ROOT = ["package.json", "Dockerfile", "manifest.json", "go.mod", ...PYTHON_MANIFESTS, "angular.json", ...NEXT_CONFIGS, ...ROUTER_CONFIGS];
+const PER_ROOT = ["package.json", "Dockerfile", "manifest.json", "go.mod", "composer.json", ...PYTHON_MANIFESTS, "angular.json", ...NEXT_CONFIGS, ...ROUTER_CONFIGS];
 
 const dirOf = (path: string): string => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 const join = (dir: string, name: string): string => (dir === "" ? name : `${dir}/${name}`);
@@ -118,7 +119,7 @@ const depthOf = (dir: string): number => (dir === "" ? 0 : dir.split("/").length
  * their own (a monorepo's `apps/web`, `services/api`), the shallowest first and at most MAX_ROOTS in all.
  */
 export function rootsOf(files: readonly string[]): { roots: string[]; omitted: number } {
-  const manifests = new Set(["package.json", "Dockerfile", "go.mod", "manifest.json", ...PYTHON_MANIFESTS]);
+  const manifests = new Set(["package.json", "Dockerfile", "go.mod", "composer.json", "manifest.json", ...PYTHON_MANIFESTS]);
   const found = new Set<string>();
   for (const f of files) {
     const dir = dirOf(f);
@@ -314,7 +315,7 @@ const SECRET_NAME = /(SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|_KEY$|^KE
 /** Variables that are the platform's or a connection's to give: never declared as a secret to type. */
 const PROVIDED = /^(PORT|NODE_ENV|HOSTNAME|DATABASE_URL|DISCORD_.*|TELEGRAM_.*|SLACK_.*)$/;
 
-const isSecretName = (name: string): boolean => SECRET_NAME.test(name) && !PROVIDED.test(name) && !name.startsWith("NEXT_PUBLIC_");
+const isSecretName = (name: string): boolean => SECRET_NAME.test(name) && !PROVIDED.test(name) && !/^(?:NEXT_PUBLIC|VITE)_/.test(name);
 
 /** The variables an example file lists that look like secrets, sorted, without duplicates. */
 export function secretNamesOf(text: string | undefined): string[] {
@@ -469,11 +470,12 @@ const DATA_STORES: { match: RegExp; port: number; redis?: boolean }[] = [
 const imageName = (image: string): string => image.replace(/^.*\//, "").replace(/[:@].*$/, "").toLowerCase();
 const isPostgres = (image: string): boolean => /^(?:postgres|postgis|timescaledb|pgvector)$/.test(imageName(image)) || /^(?:bitnami\/)?postgresql?[:@]?/.test(image) || imageName(image) === "postgresql";
 const isMysql = (image: string): boolean => /^(?:mysql|mysql-server|mariadb|percona|percona-server)$/.test(imageName(image));
+/** What a compose file adds for the developer: a mailbox, a page to look at the database. */
+const isDevTool = (image: string): boolean => /^(?:mailpit|mailhog|mailcatcher|maildev|mailer|adminer|pgadmin4?|phpmyadmin|redis-commander|redisinsight|mongo-express|selenium|standalone-chrom\w*|dozzle)$/.test(imageName(image));
 const engineOf = (image: string | undefined): ManagedEngine | undefined => (image === undefined ? undefined : isPostgres(image) ? "postgres" : isMysql(image) ? "mysql" : undefined);
 
 /** The services of a compose file; `variables` receives those it gives each, one a line, as an example file has them. */
-function composeDrafts(text: string, taken: Set<string>, variables: Map<string, string>): ServiceDraft[] {
-  const services = readCompose(text);
+function composeDrafts(services: readonly ComposeService[], taken: Set<string>, variables: Map<string, string>): ServiceDraft[] {
   const drafts: ServiceDraft[] = [];
   const databases = new Map<string, string>();
   for (const s of services) if (engineOf(s.image) !== undefined) databases.set(s.name, nameFor(databases.size === 0 ? "db" : s.name, taken));
@@ -491,7 +493,7 @@ function composeDrafts(text: string, taken: Set<string>, variables: Map<string, 
       drafts.push(databaseDraft(databases.get(s.name)!, engine, `docker-compose runs ${s.image} as ${s.name}: ${what} is managed by the platform, with backups, instead of a container.`));
       continue;
     }
-    const store = s.image === undefined ? undefined : DATA_STORES.find((d) => d.match.test(imageName(s.image!)));
+    const store = storeOf(s.image);
     const port = store?.port ?? s.ports[0];
     const built = s.build !== undefined;
     const context = built ? normalizeDir(s.build?.context ?? "") : "";
@@ -519,6 +521,13 @@ function composeDrafts(text: string, taken: Set<string>, variables: Map<string, 
   }
   return drafts;
 }
+
+const storeOf = (image: string | undefined) => (image === undefined ? undefined : DATA_STORES.find((d) => d.match.test(imageName(image))));
+
+/** Whether a service of a compose file is only there for the code that a developer runs next to it. */
+const servesCode = (s: ComposeService): boolean => (s.build === undefined ? s.image !== undefined && (engineOf(s.image) !== undefined || storeOf(s.image) !== undefined || isDevTool(s.image)) : isSail(s));
+/** The machine Laravel Sail makes to work in, from a Dockerfile that is not in the repository. */
+const isSail = (s: ComposeService): boolean => s.build?.context?.includes("vendor/laravel/sail") === true;
 
 // ---- Detection ----------------------------------------------------------------------------------------------------------------
 
@@ -568,14 +577,14 @@ interface RootFacts {
   text: (name: string) => string | undefined;
 }
 
-function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: string, taken: Set<string>, notes: string[], prismaMigrate: boolean, bareScript = false): ServiceDraft[] {
+function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: string, taken: Set<string>, notes: string[], prismaMigrate: boolean, { bareScript = false, declared }: { bareScript?: boolean; declared?: ManagedEngine } = {}): ServiceDraft[] {
   const rootPkg = readPackage(snapshot.texts["package.json"]);
   const at = (name: string) => join(dir, name);
   const root: RootFacts = { dir, has: (n) => fileSet.has(at(n)), text: (n) => snapshot.texts[at(n)] };
   const source: SourceDir = { files: filesIn(snapshot.files, dir), text: root.text };
   const where = dir === "" ? "the repository root" : dir;
   const pkg = readPackage(root.text("package.json"));
-  const toWorkIn = isWorkImage(root.text("Dockerfile")) && ["package.json", "go.mod", ...PYTHON_MANIFESTS].some((m) => root.has(m));
+  const toWorkIn = isWorkImage(root.text("Dockerfile")) && ["package.json", "go.mod", "composer.json", ...PYTHON_MANIFESTS].some((m) => root.has(m));
   const docker = root.has("Dockerfile") && !toWorkIn ? parseDockerfile(root.text("Dockerfile") ?? "") : null;
   const ext = isExtension(root.text("manifest.json"));
   const project = nodeProject(fileSet, dir, pkg, rootPkg);
@@ -652,6 +661,8 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
   const python = isPython && docker === null && !go ? pythonApp(source, pyDeps) : undefined;
   const program = go && docker === null ? goProgram(source) : undefined;
   const nodeServer = pkg !== null && (pkg.deps.has("next") || startsServer(pkg.scripts.start) || SERVER_FRAMEWORKS.some((d) => pkg.deps.has(d)));
+  const php = nodeServer && !root.has("artisan") ? null : phpApp(source, exampleOf(snapshot), declared);
+  if (php !== null) return phpDrafts(php, { where, dir, docker, dockerBuild, named, worker: (name) => nameFor(name, taken) }, notes);
   const leads = !nodeServer && (python?.framework !== undefined || (program !== undefined && program.source !== ""));
   if (leads && pkg?.scripts.build !== undefined) notes.push(`${where}: the build script of package.json is not run for a ${go ? "Go" : "Python"} server. Commit what it makes, or add a Dockerfile.`);
 
@@ -829,12 +840,47 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
   return [];
 }
 
+/** The services of a PHP project: its pages, and what runs next to them. */
+function phpDrafts(php: PhpApp, at: { where: string; dir: string; docker: DockerfileFacts | null; dockerBuild: NonNullable<ServiceDraft["build"]>; named: (fallback: string) => string; worker: (name: string) => string }, notes: string[]): ServiceDraft[] {
+  const { where, dir, docker } = at;
+  const label = { laravel: "a Laravel application", symfony: "a Symfony application", php: "a website in PHP" }[php.stack];
+  const build = (start: string | undefined): NonNullable<ServiceDraft["build"]> => (docker !== null ? at.dockerBuild : { preset: "php", ...(php.version === undefined ? {} : { php: php.version }), ...(dir === "" ? {} : { context: dir }), ...(start === undefined ? {} : { start }) });
+  const port = docker?.port ?? 8080;
+  const shared = { dir, needs: [], ...(Object.keys(php.env).length === 0 ? {} : { env: php.env }) };
+  notes.push(...php.notes.map((n) => `${where}: ${n}`));
+  return [
+    {
+      ...shared,
+      name: at.named("web"),
+      kind: "container",
+      stack: php.stack,
+      why: `${php.stack === "laravel" ? "artisan" : php.stack === "symfony" ? "symfony.lock" : "index.php"} in ${where}: ${label}.`,
+      build: build(php.start),
+      run: { port, health: docker?.healthcheck === true ? { docker: true } : php.health === null ? { tcp: { port } } : { path: php.health } },
+      ...(docker === null && php.kept.length > 0 ? { kept: php.kept } : {}),
+      secrets: [...php.secrets],
+      routed: true,
+      ...(php.migrate === undefined ? {} : { beforeActivate: [{ name: "migrate", command: php.migrate }] }),
+    },
+    // An image of the repository's own Dockerfile has a command of its own.
+    ...(docker !== null ? [] : php.workers).map((w): ServiceDraft => ({ ...shared, name: at.worker(w.name), kind: "container", stack: php.stack, why: w.why, build: build(w.start), run: WORKER_RUN, secrets: [...php.secrets], routed: false })),
+  ];
+}
+
+/** The PHP application of a directory, when it is one. */
+function phpOf(snapshot: RepoSnapshot, dir: string): PhpApp | null {
+  const read = (name: string) => snapshot.texts[join(dir, name)];
+  if (["composer.json", "bootstrap/app.php", "index.php", "public/index.php"].every((f) => read(f) === undefined)) return null;
+  const files = filesIn(snapshot.files, dir);
+  return isPhp(new Set(files)) ? phpApp({ files, text: read }, exampleOf(snapshot)) : null;
+}
+
 /** Whether a file list names a path (a directory counts when a file is under it). */
 const hasPath = (files: readonly string[], path: string): boolean => files.some((f) => f === path || f.startsWith(`${path}/`));
 
 const dependenciesOf = (snapshot: RepoSnapshot, dir: string): Dependencies => {
   const read = (name: string) => snapshot.texts[join(dir, name)];
-  return { node: readPackage(read("package.json"))?.deps, python: PYTHON_MANIFESTS.map((m) => read(m) ?? "").join("\n"), go: read("go.mod") };
+  return { node: readPackage(read("package.json"))?.deps, python: PYTHON_MANIFESTS.map((m) => read(m) ?? "").join("\n"), go: read("go.mod"), php: phpOf(snapshot, dir)?.engine };
 };
 
 const exampleOf = (snapshot: RepoSnapshot): string | undefined => ENV_EXAMPLES.map((n) => snapshot.texts[n]).find((t) => t !== undefined);
@@ -842,7 +888,7 @@ const exampleOf = (snapshot: RepoSnapshot): string | undefined => ENV_EXAMPLES.m
 /** The source files that were read under a directory. */
 const sourcesOf = (snapshot: RepoSnapshot, dir: string): string[] =>
   Object.entries(snapshot.texts)
-    .filter(([path]) => (dir === "" || path.startsWith(`${dir}/`)) && /\.(?:[mc]?[jt]s|py|go)$/.test(path))
+    .filter(([path]) => (dir === "" || path.startsWith(`${dir}/`)) && /\.(?:[mc]?[jt]s|py|go|php)$/.test(path))
     .map(([, text]) => text);
 
 /** The engine of the database the code asks for: with the clients of two, that of the Prisma schema, else the one the example file names. */
@@ -869,12 +915,13 @@ function giveDatabase(services: ServiceDraft[], snapshot: RepoSnapshot, variable
     const deps = dependenciesOf(snapshot, s.dir);
     // Go opens a MySQL with a form of its own, unless the example shows that the program reads a URL.
     const dsn = built && engine === "mysql" && deps.go !== undefined && !/=\s*["']?mysql:\/\//m.test(example);
-    const env = databaseEnv(engine, sources, example, dsn);
+    const laravel = s.stack === "laravel";
+    const env = laravel ? [LARAVEL_DATABASE] : databaseEnv(engine, sources, example, dsn);
     if (env.length > 0 && !(env.length === 1 && env[0] === DATABASE_VARIABLE)) s.databaseEnv = env;
     else if (env.length === 0 && dsn) s.databaseEnv = [{ dsn: DATABASE_VARIABLE }];
     const scheme = built ? databaseScheme(engine, deps.python, example) : undefined;
     if (scheme !== undefined) s.databaseScheme = scheme;
-    if (env.length === 0 && engine === "mysql" && built && wantsEngine(engine, deps, undefined)) notes.push(`${s.name}: it depends on a MySQL client, but no variable for its address was found in the files read. It receives ${DATABASE_VARIABLE}: the code has to read it, not localhost.`);
+    if (env.length === 0 && (engine === "mysql" || deps.php === engine) && s.stack !== "symfony" && built && wantsEngine(engine, deps, undefined)) notes.push(`${s.name}: it depends on a ${ENGINE_NAMES[engine]} client, but no variable for its address was found in the files read. It receives ${DATABASE_VARIABLE}: the code has to read it, not localhost.`);
     const given = new Set(s.databaseEnv === undefined ? [DATABASE_VARIABLE] : variablesOf(s.databaseEnv));
     s.secrets = s.secrets.filter((n) => !given.has(n) && !(engine === "mysql" && /(?:MYSQL|MARIADB|DB)_ROOT_PASSWORD$/.test(n)));
   }
@@ -885,7 +932,7 @@ function giveRedis(services: ServiceDraft[], snapshot: RepoSnapshot, taken: Set<
   const users = services.filter((s) => {
     if (s.build === undefined || (s.kind !== "container" && s.kind !== "job")) return false;
     const { node, python, go } = dependenciesOf(snapshot, s.dir);
-    return wantsRedis(node, python, go);
+    return wantsRedis(node, python, go) || phpOf(snapshot, s.dir)?.redis === true;
   });
   if (users.length === 0) return;
   let redis = services.find((s) => s.image !== undefined && /^(?:redis|valkey)$/.test(imageName(s.image)));
@@ -895,7 +942,7 @@ function giveRedis(services: ServiceDraft[], snapshot: RepoSnapshot, taken: Set<
   }
   const { name } = redis;
   for (const s of users) {
-    const env = redisEnv(sourcesOf(snapshot, s.dir), exampleOf(snapshot));
+    const env = s.stack === "laravel" ? [LARAVEL_REDIS] : redisEnv(sourcesOf(snapshot, s.dir), exampleOf(snapshot));
     if (env.length === 0) notes.push(`${s.name}: it depends on a Redis client, but no variable for its address was found in the files read. It receives ${REDIS_VARIABLE}: the code has to read it, not localhost.`);
     s.usesServices = (env.length > 0 ? env : [REDIS_VARIABLE]).map((e) => ({ service: name, env: e }));
   }
@@ -908,7 +955,8 @@ function findKept(s: ServiceDraft, snapshot: RepoSnapshot, database: boolean, no
   const at = (path: string) => (s.build?.context === undefined ? join(s.dir, path) : path);
   const prisma = s.dir === "" ? prismaFile(snapshot.texts["prisma/schema.prisma"], exampleOf(snapshot)) : null;
   if (prisma?.fromEnv) s.env = { ...s.env, DATABASE_URL: `file:/app/${prisma.path}` };
-  const kept = [...new Set([...keptPaths(source), ...(prisma ? [prisma.path] : [])])].filter((p) => !database || p.endsWith("/"));
+  const kept = [...new Set([...(s.kept ?? []), ...keptPaths(source), ...(prisma ? [prisma.path] : [])])].filter((p) => !database || p.endsWith("/"));
+  s.kept = undefined;
   if (kept.length === 0) return;
   s.kept = kept.map(at);
   const committed = kept.filter((p) => !p.endsWith("/") && source.files.includes(p));
@@ -925,15 +973,22 @@ export function detectStack(snapshot: RepoSnapshot): Detection {
 
   const variables = new Map<string, string>();
   let services: ServiceDraft[];
-  if (composeText !== undefined && readCompose(composeText).length > 0) {
-    services = composeDrafts(composeText, taken, variables);
+  const composed = composeText === undefined ? [] : readCompose(composeText);
+  const { roots, omitted } = rootsOf(snapshot.files);
+  const codeOf = (declared?: ManagedEngine) => roots.flatMap((dir) => detectRoot(snapshot, fileSet, dir, taken, notes, hasPath(snapshot.files, "prisma/migrations") && dir === "", { declared }));
+  // A compose file with nothing but what the code needs next to it: the code is not one of its services.
+  const beside = composed.length > 0 && composed.every(servesCode) ? composed.filter((s) => !isSail(s) && !isDevTool(s.image!) && !composed.some(isSail)) : null;
+  const code = beside === null ? [] : codeOf(beside.map((s) => engineOf(s.image)).find((e) => e !== undefined));
+  if (beside !== null && code.length > 0) {
+    services = [...code, ...composeDrafts(beside, taken, variables)];
+    notes.push(`${compose} only runs what the code needs on the machine of a developer: the code was read from the repository.`);
+  } else if (composed.length > 0) {
+    services = composeDrafts(composed, taken, variables);
     notes.push(`${compose} lists ${services.length} ${services.length === 1 ? "service" : "services"}: each became one, with its volumes. Variables written in the compose file are not copied: set them as secrets or edit the file.`);
   } else {
-    const { roots, omitted } = rootsOf(snapshot.files);
-    const prismaMigrate = hasPath(snapshot.files, "prisma/migrations");
-    services = roots.flatMap((dir) => detectRoot(snapshot, fileSet, dir, taken, notes, prismaMigrate && dir === ""));
+    services = codeOf();
     // Only a script, with nothing that lists what it needs.
-    if (services.length === 0 && pythonScripts(snapshot.files).length > 0) services = detectRoot(snapshot, fileSet, "", taken, notes, false, true);
+    if (services.length === 0 && pythonScripts(snapshot.files).length > 0) services = detectRoot(snapshot, fileSet, "", taken, notes, false, { bareScript: true });
     if (omitted > 0) notes.push(`${omitted} more ${omitted === 1 ? "directory has" : "directories have"} a manifest and was not read: add its service in the file.`);
   }
 
@@ -945,12 +1000,13 @@ export function detectStack(snapshot: RepoSnapshot): Detection {
   }
   const database = services.find((s) => s.kind === "database");
   const secrets = ENV_EXAMPLES.flatMap((n) => secretNamesOf(snapshot.texts[n]));
+  const unused = laravelUnused(exampleOf(snapshot));
   giveRedis(services, snapshot, taken, notes);
   const runs = (s: ServiceDraft) => s.kind === "container" || s.kind === "job";
   for (const s of services) {
     if (runs(s) && s.stack !== "compose-image" && s.build !== undefined && s.needs.length === 0 && s.stack !== "discord-bot") {
       // The Redis of the project has no password.
-      s.secrets = [...new Set([...s.secrets, ...secrets.filter((n) => s.usesServices === undefined || !n.startsWith("REDIS_"))])].sort();
+      s.secrets = [...new Set([...s.secrets, ...secrets.filter((n) => (s.usesServices === undefined || !n.startsWith("REDIS_")) && !(s.stack === "laravel" && unused(n)))])].sort();
     }
     if (database && runs(s) && s.build !== undefined && s.usesDatabase === undefined && s.stack !== "compose-image") s.usesDatabase = [database.name];
     if (runs(s) && s.build?.preset !== undefined) findKept(s, snapshot, database !== undefined, notes);

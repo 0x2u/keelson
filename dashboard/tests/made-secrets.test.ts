@@ -1,7 +1,7 @@
 import { Agent } from "undici";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentClient } from "@/lib/agent";
-import { madeSecret, secretsToMake } from "@/lib/made-secrets-core";
+import { buildsPhp, madeSecret, secretsToMake } from "@/lib/made-secrets-core";
 import type { OpsContext } from "@/lib/ops/context";
 import { FakeAgent } from "./fake-agent";
 import { project } from "./fixtures";
@@ -34,6 +34,9 @@ describe("the secrets that are made for a new project", () => {
     const own = ["SECRET_KEY", "JWT_SECRET", "NEXTAUTH_SECRET", "BETTER_AUTH_SECRET", "SESSION_SECRET", "APP_KEY", "DJANGO_SECRET_KEY"];
     const theirs = ["STRIPE_SECRET_KEY", "GITHUB_CLIENT_SECRET", "OPENAI_API_KEY", "APP_SECRET", "SUPABASE_JWT_SECRET", "AWS_SECRET_ACCESS_KEY", "STRIPE_WEBHOOK_SECRET", "SMTP_PASSWORD", "ACCESS_TOKEN"];
     expect(secretsToMake([...own, ...theirs], new Set())).toEqual(own);
+    // Of a project in PHP, it is that of Symfony.
+    expect(buildsPhp("services:\n  web:\n    build: {preset: php}\n")).toBe(true);
+    expect(secretsToMake(["APP_SECRET"], new Set(), true)).toEqual(["APP_SECRET"]);
     expect(secretsToMake(own, new Set(["JWT_SECRET"]))).not.toContain("JWT_SECRET");
   });
 
@@ -45,7 +48,7 @@ describe("the secrets that are made for a new project", () => {
 
   it("get a value of their own in the project, which no audit line has", async () => {
     declares(["JWT_SECRET", "SESSION_SECRET", "STRIPE_SECRET_KEY"]);
-    expect(await makeSecrets(ctx(), "blog")).toEqual(["JWT_SECRET", "SESSION_SECRET"]);
+    expect(await makeSecrets(ctx(), "blog", "")).toEqual(["JWT_SECRET", "SESSION_SECRET"]);
     const [{ scope, set }] = sent();
     expect(scope).toBe("project:blog");
     expect(Object.keys(set)).toEqual(["JWT_SECRET", "SESSION_SECRET"]);
@@ -59,13 +62,13 @@ describe("the secrets that are made for a new project", () => {
     const at = new Date().toISOString();
     const info = (name: string, scope: string) => ({ name, scope, updated_at: at });
     fake.state.secrets = { "project:blog": [info("JWT_SECRET", "project:blog")], server: [info("SECRET_KEY", "server")], "project:other": [info("SESSION_SECRET", "project:other")] } as unknown as typeof fake.state.secrets;
-    expect(await makeSecrets(ctx(), "blog")).toEqual(["SESSION_SECRET"]);
+    expect(await makeSecrets(ctx(), "blog", "")).toEqual(["SESSION_SECRET"]);
   });
 
   it("write nothing when there is none to make, or no such project", async () => {
     declares(["STRIPE_SECRET_KEY"]);
-    expect(await makeSecrets(ctx(), "blog")).toEqual([]);
-    expect(await makeSecrets(ctx(), "nope")).toEqual([]);
+    expect(await makeSecrets(ctx(), "blog", "")).toEqual([]);
+    expect(await makeSecrets(ctx(), "nope", "")).toEqual([]);
     expect(sent()).toEqual([]);
   });
 });

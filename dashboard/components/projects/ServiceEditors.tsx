@@ -248,9 +248,10 @@ const CODE_BUILDERS: { value: CodeBuilder; label: string }[] = [
   { value: "python", label: "Python" },
   { value: "node", label: "Node.js" },
   { value: "go", label: "Go" },
+  { value: "php", label: "PHP" },
   { value: "dockerfile", label: "Its Dockerfile" },
 ];
-const COMMANDS: Record<CodeBuilder, string> = { python: "python main.py", node: "node index.js", go: "", dockerfile: "" };
+const COMMANDS: Record<CodeBuilder, string> = { python: "python main.py", node: "node index.js", go: "", php: "php main.php", dockerfile: "" };
 
 /** The fields of a job: when it runs, what it does, its limits and its retries. Shared by the job's pencil and a new job. */
 function JobFields({ draft: d, onChange, errors, timezoneProblem, context }: { draft: JobDraft; onChange: (d: JobDraft) => void; errors: JobErrors; timezoneProblem: string | undefined; context: JobContext }) {

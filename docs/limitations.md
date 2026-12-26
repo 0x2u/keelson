@@ -7,7 +7,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 - **Docker only.** No Kubernetes, Nomad or Swarm. Docker Compose files are not accepted.
 - **One service, one server.** [Replicas](./reference/deployments.md#replicas) run on the same server. Nothing moves to another one by itself.
 - **PostgreSQL, MySQL and SQLite only.** No MongoDB or MariaDB, and a MySQL has to be the one Keelson runs. [Redis](./reference/databases.md#redis) is saved through its volume. You can back up the files of any volume, but copying the files of a running database is not a backup.
-- **Node.js, Bun, Python, Go and static sites build without a Dockerfile.** [Which ones](./reference/builds.md#what-is-recognised). Anything else needs one.
+- **Node.js, Bun, Python, Go, PHP and static sites build without a Dockerfile.** [Which ones](./reference/builds.md#what-is-recognised). Anything else needs one.
 - **No server updates from the dashboard.** It tells you when updates or a restart are waiting, with the command to run.
 - **Three roles.** No custom roles, no groups, no rights per environment. Single sign-on is OpenID Connect only.
 - **One maintainer.** Fixes go in the latest version only.
@@ -45,7 +45,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 - A build with `network: host` can reach everything the server reaches. Use it only for code you trust.
 - `build.on` applies to commits only, and not to previews. [Building on another server](./build-on.md).
 - The build cache is only cleaned when `platform.retention.build_cache` is set.
-- A script is recognised in Python, in Node.js with a `package.json`, and in Go. For another language, write a Dockerfile and use it in a [job](./reference/jobs.md#a-script-of-your-repository).
+- A script is recognised in Python, in Node.js with a `package.json`, and in Go. A script in PHP is not. For another language, write a Dockerfile and use it in a [job](./reference/jobs.md#a-script-of-your-repository).
 - A job is built on the server that runs it: it has no `build.on`.
 - A job keeps none of the files it writes, from one run to the next. Send them somewhere, or write in a database.
 - The files a program writes are found in the usual places only. Check *Files to keep* when you create a project: a file that is not named there is lost at the next deployment.

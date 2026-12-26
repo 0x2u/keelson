@@ -28,6 +28,7 @@ var (
 	vulnerabilityPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9._:]+)+$`)
 	keptRe               = regexp.MustCompile(`^[A-Za-z0-9_.@+-]+(/[A-Za-z0-9_.@+-]+)*/?$`)
 	pythonRe             = regexp.MustCompile(`^3\.\d{1,2}$`)
+	phpRe                = regexp.MustCompile(`^8\.[2-9]$`)
 	platformRe           = regexp.MustCompile(`^linux/(amd64|arm64|arm/v7|386)$`)
 	workflowRe           = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
 	restartPolicy        = []string{"", "no", "always", "unless-stopped", "on-failure"}
@@ -533,7 +534,7 @@ func (v *val) build(b *Build, keys []any) {
 		}
 	} else {
 		for key, set := range map[string]bool{"install": b.Install != "", "build_command": b.BuildCommand != "", "start": b.Start != "", "output_dir": b.OutputDir != "",
-			"node": b.Node != "", "python": b.Python != "", "spa": b.SPA != nil, "standalone": b.Standalone, "keep": len(b.Keep) > 0} {
+			"node": b.Node != "", "python": b.Python != "", "php": b.PHP != "", "spa": b.SPA != nil, "standalone": b.Standalone, "keep": len(b.Keep) > 0} {
 			if set {
 				v.fail(CodeConflict, at(key), "%s tunes a preset: set `preset` or remove it", key)
 			}
@@ -542,6 +543,9 @@ func (v *val) build(b *Build, keys []any) {
 	v.kept(b, at)
 	if b.Python != "" && !pythonRe.MatchString(b.Python) {
 		v.fail(CodeBadValue, at("python"), "python is a version such as \"3.13\"")
+	}
+	if b.PHP != "" && !phpRe.MatchString(b.PHP) {
+		v.fail(CodeBadValue, at("php"), "php is a version such as \"8.4\", 8.2 or later")
 	}
 	for _, p := range []struct{ name, val string }{{"context", b.Context}, {"dockerfile", b.Dockerfile}} {
 		if p.val != "" && (strings.HasPrefix(p.val, "/") || slices.Contains(strings.Split(path.Clean(p.val), "/"), "..")) {
@@ -861,7 +865,7 @@ func (v *val) builtJob(j *Job, at func(...any) []any) {
 	v.build(j.Build, at("build"))
 	switch j.Build.Preset {
 	case "nextjs", "vite", "static":
-		v.fail(CodeConflict, at("build", "preset"), "the preset %s makes a website: a job runs a program (node, python, go) or a Dockerfile", j.Build.Preset)
+		v.fail(CodeConflict, at("build", "preset"), "the preset %s makes a website: a job runs a program (node, python, go, php) or a Dockerfile", j.Build.Preset)
 	}
 	if len(j.Build.Keep) > 0 {
 		v.fail(CodeConflict, at("build", "keep"), "a job has no volume to keep files in: send them somewhere at the end of the run, or use a database")

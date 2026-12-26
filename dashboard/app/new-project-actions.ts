@@ -58,7 +58,7 @@ export async function createProjectAction(serverId: string, project: string, con
     async (ctx) => {
       const written = await putConfig(ctx, { project, content, comment: "created from the new-project wizard" });
       if (!written.ok) return written;
-      const made = await makeSecrets(ctx, project);
+      const made = await makeSecrets(ctx, project, content);
       // Its services are on their way when the page opens: the first thing to do with a new project is to see it run.
       await deployNewServices(ctx, project);
       return ok({ ...written.value, made });

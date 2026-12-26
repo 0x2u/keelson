@@ -98,6 +98,7 @@ const (
 	PresetStatic = "static"
 	PresetPython = "python"
 	PresetGo     = "go"
+	PresetPHP    = "php"
 
 	// PresetDockerfile is where the generated Dockerfile lives in the build context. A repository that already has a file
 	// of this name is refused: a repository file is never overwritten.
@@ -110,6 +111,8 @@ const (
 	// DefaultPresetPython is the Python version of the generated images. Not the newest: requirements that were pinned a while
 	// ago have nothing ready for it, and do not always compile.
 	DefaultPresetPython = "3.12"
+	// DefaultPresetPHP is the PHP version of the generated images.
+	DefaultPresetPHP = "8.4"
 	// KeptDir is where the image of a preset looks for the files `keep` names: a volume is mounted there.
 	KeptDir = "/data"
 	// DefaultPresetOutputDir is where Vite and most build tools write the site.
@@ -117,7 +120,7 @@ const (
 )
 
 // Presets are the values of build.preset, in the order the dashboard shows them.
-var Presets = []string{PresetNextJS, PresetNode, PresetVite, PresetStatic, PresetPython, PresetGo}
+var Presets = []string{PresetNextJS, PresetNode, PresetVite, PresetStatic, PresetPython, PresetGo, PresetPHP}
 
 // presetOptions say which tuning options each preset reads.
 var presetOptions = map[string][]string{
@@ -127,6 +130,7 @@ var presetOptions = map[string][]string{
 	PresetStatic: {"install", "build_command", "output_dir", "node", "spa"},
 	PresetPython: {"install", "build_command", "start", "python", "keep"},
 	PresetGo:     {"install", "build_command", "start", "keep"},
+	PresetPHP:    {"install", "build_command", "start", "php", "node", "output_dir", "keep"},
 }
 
 // ValidPreset reports whether p is a preset name.
@@ -159,6 +163,14 @@ func (b *Build) PythonVersion() string {
 		return DefaultPresetPython
 	}
 	return b.Python
+}
+
+// PHPVersion is the PHP version of the generated image.
+func (b *Build) PHPVersion() string {
+	if b.PHP == "" {
+		return DefaultPresetPHP
+	}
+	return b.PHP
 }
 
 // OutputDirectory is where a Vite or static build writes the site.

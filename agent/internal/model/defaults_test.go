@@ -294,7 +294,7 @@ func TestBuildDefaults(t *testing.T) {
 }
 
 func TestPresets(t *testing.T) {
-	if !reflect.DeepEqual(Presets, []string{"nextjs", "node", "vite", "static", "python", "go"}) {
+	if !reflect.DeepEqual(Presets, []string{"nextjs", "node", "vite", "static", "python", "go", "php"}) {
 		t.Fatalf("presets: %v", Presets)
 	}
 	for _, p := range Presets {
@@ -311,6 +311,7 @@ func TestPresets(t *testing.T) {
 		"vite":   {"install", "build_command", "output_dir", "node", "spa"},
 		"static": {"install", "build_command", "output_dir", "node", "spa"},
 		"python": {"install", "build_command", "start", "python", "keep"},
+		"php":    {"install", "build_command", "start", "php", "node", "output_dir", "keep"},
 		"go":     {"install", "build_command", "start", "keep"},
 	}
 	for p, want := range opts {

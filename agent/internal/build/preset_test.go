@@ -66,6 +66,10 @@ func TestPresetDockerfilesMatchTheGoldenFiles(t *testing.T) {
 		{name: "python-bot", build: "      preset: python\n", root: []string{"requirements.txt", "bot.py"}, health: model.Probe{Kind: model.ProbeNone}},
 		{name: "python-project", build: "      preset: python\n      build_command: python manage.py collectstatic --noinput\n      start: gunicorn shop.wsgi --bind 0.0.0.0:$PORT\n", root: []string{"pyproject.toml", "manage.py"}},
 		{name: "node-keep", build: "      preset: node\n      keep: [uploads/, data/app.db]\n", root: []string{"package.json", "package-lock.json"}},
+		{name: "php-laravel", build: "      preset: php\n      keep: [storage/app/]\n", root: []string{"artisan", "composer.json", "composer.lock", "package.json", "package-lock.json", "public", "storage"}, args: map[string]string{"A": "b"}, health: page("/up")},
+		{name: "php-symfony", build: "      preset: php\n      php: \"8.3\"\n", root: []string{"composer.json", "composer.lock", "symfony.lock", "public"}, health: model.Probe{Kind: model.ProbeTCP, Port: 3000}},
+		{name: "php-plain", build: "      preset: php\n", root: []string{"index.php", "public"}},
+		{name: "php-worker", build: "      preset: php\n      output_dir: site/pages\n      start: php artisan queue:work\n", root: []string{"artisan", "composer.json"}, health: model.Probe{Kind: model.ProbeNone}},
 		{name: "go", build: "      preset: go\n", root: []string{"go.mod", "go.sum", "main.go"}, args: map[string]string{"A": "b"}, health: page("/")},
 		{name: "go-custom", build: "      preset: go\n      build_command: go build -o /out/app ./cmd/api\n      start: app serve\n", root: []string{"go.mod", "vendor", "cmd"}, health: model.Probe{Kind: model.ProbeTCP, Port: 9000}},
 	}
@@ -232,16 +236,21 @@ func TestPresetPortAndHealthPath(t *testing.T) {
 // The image checks itself the way the file says the service is checked. A bot answers no page: with the check of a page, it
 // was called unhealthy for ever.
 func TestPresetHealthcheckFollowsTheProbe(t *testing.T) {
-	for _, preset := range []string{"node", "python", "go"} {
+	for _, preset := range []string{"node", "python", "go", "php"} {
 		b, _ := presetBuild(t, "      preset: "+preset+"\n")
 		of := func(p model.Probe) string {
 			files, err := presetFiles(presetInput{Build: b, Port: 3000, Health: p, Root: root("package.json", "main.py", "go.mod")})
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, after, _ := strings.Cut(string(files[0].Data), "\nHEALTHCHECK ")
-			line, _, _ := strings.Cut(after, "\n")
-			return line
+			// The last one counts, and that of the base image does when there is none.
+			text := string(files[0].Data)
+			at := strings.LastIndex(text, "\nHEALTHCHECK ")
+			if at < 0 {
+				return ""
+			}
+			line, _, _ := strings.Cut(text[at+len("\nHEALTHCHECK "):], "\n")
+			return strings.TrimPrefix(line, "NONE")
 		}
 		for name, p := range map[string]model.Probe{"none": {Kind: model.ProbeNone}, "exec": {Kind: model.ProbeExec, Command: []string{"true"}}} {
 			if got := of(p); got != "" {

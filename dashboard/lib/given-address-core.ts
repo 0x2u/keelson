@@ -9,7 +9,7 @@ import { isMap, text } from "@/lib/stage-edit-core";
 export type AddressEnv = string | Record<string, string>;
 
 const EXAMPLE_LINES = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*["']?([^\s"'#]*)/gm;
-const READ_NAMES = /(?:process\.env\.|process\.env\[["'`]|\benviron(?:\.get)?[([]\s*["']|\bgetenv\(\s*["']|\bGetenv\(\s*"|\b(?:env|config|env\.str|configService\.get(?:<\w+>)?)\(\s*["'])([A-Z][A-Z0-9_]*)/g;
+const READ_NAMES = /(?:process\.env\.|process\.env\[["'`]|\benviron(?:\.get)?[([]\s*["']|\$_ENV\[\s*["']|\bgetenv\(\s*["']|\bGetenv\(\s*"|\b(?:env|config|env\.str|configService\.get(?:<\w+>)?)\(\s*["'])([A-Z][A-Z0-9_]*)/g;
 const DESTRUCTURED = /\{([^{}]*)\}\s*=\s*process\.env\b/g;
 
 /** The variables a program reads, by its source and its example file, with the value the example gives each. */

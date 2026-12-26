@@ -46,7 +46,7 @@ services:
 You do not have to write it: create the project from the repository, and choose **Runs**: *All the time*, *At set times* or *When I start it*.
 
 - **A deployment builds, a run runs.** Each run starts the version in force. A build that fails changes nothing, and you can roll back.
-- `build` takes the presets `python`, `node` and `go`, or a `dockerfile` ([keys](./builds.md)). It is built on the server that runs it.
+- `build` takes the presets `python`, `node`, `go` and `php`, or a `dockerfile` ([keys](./builds.md)). It is built on the server that runs it.
 - The command is `build.start`, or `run: {command: [...]}`, or the one of the image.
 - **A container that ends is a failure; a job that ends is a success.** For a bot or a loop that never stops, use a container.
 - Nothing a run writes to its disk is kept. Send it somewhere, or use a [database](./databases.md).
