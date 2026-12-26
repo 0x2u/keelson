@@ -93,6 +93,32 @@ func TestAKeyThatDoesNotOpenTheBackupIsNotProved(t *testing.T) {
 	}
 }
 
+func TestAPostQuantumKeyOpensItsBackup(t *testing.T) {
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	src, enc, dec := filepath.Join(dir, "a"), filepath.Join(dir, "a.age"), filepath.Join(dir, "b")
+	os.WriteFile(src, []byte("rows"), 0o600)
+	if _, err := encryptFile(src, enc, []string{id.Recipient().String()}); err != nil {
+		t.Fatal(err)
+	}
+	key, err := parseIdentity(" " + id.String() + "\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := decryptFile(enc, dec, key); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dec); string(b) != "rows" {
+		t.Errorf("read %q", b)
+	}
+	if _, err := parseIdentity("AGE-SECRET-KEY-PQ-1QQQQ"); err == nil || strings.Contains(err.Error(), "QQQQ") {
+		t.Errorf("a cut key: %v", err)
+	}
+}
+
 func TestAnObjectThatIsNotAnAgeFileIsToldApart(t *testing.T) {
 	for name, content := range map[string][]byte{
 		"plain text":        []byte("hello, I am not encrypted"),

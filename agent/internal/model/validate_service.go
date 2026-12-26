@@ -1008,20 +1008,48 @@ func (v *val) backups(b *Backups, keys []any) {
 	if b.KeepPreDeploy != nil && *b.KeepPreDeploy < 0 {
 		v.fail(CodeBadValue, at("keep_pre_deploy"), "keep_pre_deploy must not be negative")
 	}
-	for i, r := range b.Recipients {
-		if err := recipientError(r); err != nil {
-			v.warn(CodeBadValue, at("recipients", i), "%v: every backup would fail", err)
-		}
-	}
+	v.recipients(b.Recipients, at("recipients"), v.warn, ": every backup would fail")
 	v.destinations(b.Destinations, at("destinations"))
 }
 
-// recipientError says why r is not an age public key.
-func recipientError(r string) error {
-	if _, err := age.ParseX25519Recipient(r); err != nil {
-		return fmt.Errorf("%q is not an age public key (age1…, as printed by `age-keygen`)", r)
+// recipients reports the keys no backup could be encrypted to.
+func (v *val) recipients(list []string, keys []any, report func(code string, keys []any, format string, args ...any), so string) {
+	quantum := 0
+	for i, r := range list {
+		if _, err := AgeRecipient(r); err != nil {
+			report(CodeBadValue, append(slices.Clone(keys), i), "%v%s", err, so)
+		} else if strings.HasPrefix(r, postQuantum) {
+			quantum++
+		}
 	}
-	return nil
+	if quantum > 0 && quantum < len(list) {
+		report(CodeConflict, keys, "a backup cannot be encrypted both to a post-quantum key (age1pq1…) and to another one%s", so)
+	}
+}
+
+const postQuantum = "age1pq1"
+
+// AgeRecipient reads an age public key: a post-quantum one, which age-keygen makes since age 1.4, or one of before.
+func AgeRecipient(r string) (age.Recipient, error) {
+	var out age.Recipient
+	var err error
+	if strings.HasPrefix(r, postQuantum) {
+		out, err = age.ParseHybridRecipient(r)
+	} else {
+		out, err = age.ParseX25519Recipient(r)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%q is not an age public key (age1…, as printed by `age-keygen`)", short(r))
+	}
+	return out, nil
+}
+
+// short cuts a key that is too long to be said: a post-quantum one has 2000 characters.
+func short(r string) string {
+	if len(r) > 80 {
+		return r[:77] + "..."
+	}
+	return r
 }
 
 func (v *val) destinations(list []Destination, keys []any) {

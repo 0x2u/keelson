@@ -249,8 +249,8 @@ export interface BackupsDraft {
   destinations: DestinationDraft[];
 }
 
-/** An age X25519 public key, the only kind the agent encrypts a backup to. */
-export const AGE_RECIPIENT = /^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$/;
+/** An age public key; a post-quantum one, which age-keygen makes since age 1.4, is much longer. */
+export const AGE_RECIPIENT = /^age1(?:pq1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{1952}|[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58})$/;
 
 export const DEFAULT_BACKUP_SCHEDULE = "0 3 * * *";
 

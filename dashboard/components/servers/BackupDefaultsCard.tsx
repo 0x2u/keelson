@@ -1,19 +1,23 @@
 "use client";
 
 import { useState } from "react";
+import { toast } from "sonner";
 import { setBackupDefaultsAction } from "@/app/backup-defaults-actions";
 import { SaveProblems, StringListField } from "@/components/config/FormParts";
 import { toastSaved } from "@/components/config/saved-toast";
 import { useOpAction } from "@/components/kit/actions";
+import { MakeKeyButton } from "@/components/projects/MakeKeyButton";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { SelectField } from "@/components/ui/form";
+import { KEY_FILE } from "@/lib/age-key-core";
 import { AGE_RECIPIENT } from "@/lib/service-edit-core";
 
 /** The key and destination of the databases of a server whose backups name none (`platform.backups`). */
 export function BackupDefaultsCard({ serverId, baseHash, recipients, destination, connections, canDeploy }: { serverId: string; baseHash: string; recipients: string[]; destination: string; connections: string[]; canDeploy: boolean }) {
   const save = useOpAction();
   const [keys, setKeys] = useState(recipients);
+  const [made, setMade] = useState("");
   const [to, setTo] = useState(destination);
   const typed = keys.map((k) => k.trim()).filter(Boolean);
   const bad = typed.filter((k) => !AGE_RECIPIENT.test(k));
@@ -30,13 +34,21 @@ export function BackupDefaultsCard({ serverId, baseHash, recipients, destination
         <StringListField
           id="backup-keys"
           label="Encrypt to"
-          help="age public keys (age1…). Make a pair with age-keygen on your own computer and keep the secret key there: this server never has it, and nothing can be restored without it."
+          help="age public keys (age1…). Make one here, or paste the one of age-keygen. This server never has the secret key, and nothing can be restored without it."
           values={keys}
           onChange={setKeys}
           error={bad.length > 0 ? `Not an age public key (age1…): ${bad.join(", ")}` : undefined}
           placeholder="age1…"
-          addLabel="Add a key"
+          addLabel="Paste a key"
         />
+        {canDeploy && recipients.length === 0 && (
+          <MakeKeyButton
+            onMade={(key) => {
+              setKeys([key]);
+              setMade(key);
+            }}
+          />
+        )}
         <SelectField
           id="backup-destination"
           label="Where they go"
@@ -54,7 +66,16 @@ export function BackupDefaultsCard({ serverId, baseHash, recipients, destination
           variant="primary"
           disabled={!canDeploy || !changed || bad.length > 0}
           loading={save.pending}
-          onClick={() => save.run(() => setBackupDefaultsAction(serverId, baseHash, typed, to), (o) => toastSaved(o, typed.length > 0 ? "Backup key saved" : "Backup key removed", null))}
+          onClick={() =>
+            save.run(
+              () => setBackupDefaultsAction(serverId, baseHash, typed, to),
+              (o) => {
+                toastSaved(o, typed.length > 0 ? "Backup key saved" : "Backup key removed", null);
+                // The card starts over once saved, and what it said of the file goes with it.
+                if (typed.includes(made)) toast.warning(`Keep ${KEY_FILE} safe`, { description: "Without it, no backup can be read.", duration: Infinity });
+              },
+            )
+          }
         >
           Save
         </Button>

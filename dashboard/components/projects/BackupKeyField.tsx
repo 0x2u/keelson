@@ -1,3 +1,4 @@
+import { MakeKeyButton } from "@/components/projects/MakeKeyButton";
 import { TextField } from "@/components/ui/form";
 import { AGE_RECIPIENT } from "@/lib/service-edit-core";
 
@@ -10,18 +11,21 @@ export const backupKeyError = (key: string): string | undefined => (AGE_RECIPIEN
  */
 export function BackupKeyField({ id, value, onChange, error, optional = false }: { id: string; value: string; onChange: (key: string) => void; error?: string; optional?: boolean }) {
   return (
-    <TextField
-      id={id}
-      label="Encrypt to"
-      hint="An age public key: only its secret key can read the backups. Make a pair with age-keygen on your own computer. They stay on this server until you add a destination."
-      placeholder="age1…"
-      value={value}
-      onChange={(e) => onChange(e.target.value.trim())}
-      error={error}
-      autoComplete="off"
-      required={!optional}
-      optional={optional}
-      mono
-    />
+    <div className="grid gap-3">
+      <TextField
+        id={id}
+        label="Encrypt to"
+        hint="An age public key: only its secret key can read the backups. Make one here, or paste the one of age-keygen. The backups stay on this server until you add a destination."
+        placeholder="age1…"
+        value={value}
+        onChange={(e) => onChange(e.target.value.trim())}
+        error={error}
+        autoComplete="off"
+        required={!optional}
+        optional={optional}
+        mono
+      />
+      <MakeKeyButton onMade={onChange} />
+    </div>
   );
 }

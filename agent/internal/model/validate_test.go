@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"filippo.io/age"
 )
 
 func has(is Issues, code, fragment string) bool {
@@ -309,6 +311,7 @@ func TestServerRefusals(t *testing.T) {
 		{"threshold", "schema: 2\nnotifications: {thresholds: {disk_percent: 150}}\n", CodeBadValue, "between 1 and 100"},
 		{"duplicate certificate", "schema: 2\nplatform:\n  proxy:\n    certificates:\n      - {name: a, cert_file: /a, key_file: /b}\n      - {name: a, cert_file: /a, key_file: /b}\n", CodeDuplicate, "twice"},
 		{"backup key of the server", "schema: 2\nplatform: {backups: {recipients: [ssh-ed25519]}}\n", CodeBadValue, "not an age public key"},
+		{"a cut post-quantum key", "schema: 2\nplatform: {backups: {recipients: [age1pq1qqqq]}}\n", CodeBadValue, "not an age public key"},
 		{"backup destination of the server", "schema: 2\nplatform: {backups: {destinations: [{connection: telegram/x}]}}\n", CodeBadValue, "cannot receive backups"},
 		{"backups of the server without a key", "schema: 2\nplatform: {backups: {server: {schedule: \"@daily\"}}}\n", CodeRequired, "only kept encrypted"},
 		{"backups of the server without a schedule", "schema: 2\nplatform: {backups: {server: {keep: 3}}}\n", CodeRequired, "need a `schedule`"},
@@ -471,5 +474,22 @@ func TestASqliteDatabaseIsAFileInAVolumeOrAnAbsolutePathOnTheServer(t *testing.T
 		if ps, is := ParseProjects([]byte(doc), "t.yaml"); ps == nil || len(errorsOf(is)) > 0 {
 			t.Errorf("refused: %v\n%s", is, doc)
 		}
+	}
+}
+
+func TestABackupTakesPostQuantumKeysButNotWithOthers(t *testing.T) {
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := func(keys string) []byte {
+		return []byte("schema: 2\nplatform: {backups: {recipients: [" + keys + "]}}\n")
+	}
+	quantum, before := id.Recipient().String(), "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+	if s, is := ParseServer(doc(quantum), "server.yaml"); s == nil {
+		t.Errorf("refused: %v", is)
+	}
+	if s, is := ParseServer(doc(quantum+", "+before), "server.yaml"); s != nil || !has(is, CodeConflict, "post-quantum") {
+		t.Errorf("both kinds: %v", is)
 	}
 }

@@ -7,10 +7,10 @@ import { formatBytes } from "@/lib/format";
 /** What the agent accepts as the name of a database to create (it is quoted as an identifier in SQL). */
 export const TARGET_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 
-/** An age secret key: the fixed prefix and 58 characters of bech32. */
-const AGE_IDENTITY = /AGE-SECRET-KEY-1[0-9A-Z]{58}/;
+/** An age secret key: the fixed prefix, that of a post-quantum key or not, and 58 characters of bech32. */
+const AGE_IDENTITY = /AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{58}/;
 
-export const KEY_PROBLEM = "Paste the age secret key: it starts with AGE-SECRET-KEY-1.";
+export const KEY_PROBLEM = "Paste the age secret key: it starts with AGE-SECRET-KEY-.";
 
 /**
  * The secret key in what was pasted: the key alone, or a whole key file as `age-keygen` writes it. A single-line field

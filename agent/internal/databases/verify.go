@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"filippo.io/age"
@@ -74,9 +73,9 @@ func (s *Service) VerifyKey(ctx context.Context, ref model.Ref, identity, backup
 	if err != nil {
 		return KeyCheck{}, err
 	}
-	id, err := age.ParseX25519Identity(strings.TrimSpace(identity))
+	id, err := parseIdentity(identity)
 	if err != nil {
-		return KeyCheck{}, &RequestError{"identity must be an age secret key (AGE-SECRET-KEY-1...)"}
+		return KeyCheck{}, err
 	}
 	if db.Backups == nil {
 		return KeyCheck{Reason: ReasonNoBackup}, nil

@@ -7,6 +7,8 @@ import (
 	"os"
 
 	"filippo.io/age"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // ErrWrongKey is returned when none of the keys given can decrypt a backup.
@@ -17,9 +19,9 @@ var ErrWrongKey = errors.New("this key cannot decrypt the backup")
 func encryptFile(src, dst string, recipients []string) (int64, error) {
 	rs := make([]age.Recipient, 0, len(recipients))
 	for _, r := range recipients {
-		x, err := age.ParseX25519Recipient(r)
+		x, err := model.AgeRecipient(r)
 		if err != nil {
-			return 0, fmt.Errorf("recipient %q: %w", r, err)
+			return 0, err
 		}
 		rs = append(rs, x)
 	}
