@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { BULK_ACTIONS, type BulkAsk } from "@/components/console/BulkPanel";
 import { LETTER, placed } from "@/components/console/Keys";
-import { projectLinks, serverLinks, unitLinks, type MenuLinks } from "@/components/console/menu-links";
+import { projectLinks, serverLinks, unitLinks, type MenuLink, type MenuLinks } from "@/components/console/menu-links";
 import { useUnitControls } from "@/components/console/Panel";
 import { putAside } from "@/components/home/AsideControls";
 import { useRunNow } from "@/components/jobs/RunJobButton";
@@ -25,18 +25,20 @@ import {
   ContextMenuSubTrigger,
   MenuShortcut,
 } from "@/components/ui/overlay";
-import { reachable } from "@/lib/access-core";
+import { reachable, type Reach } from "@/lib/access-core";
 import { ASIDE_FOR, ASIDE_LABELS } from "@/lib/attention-aside-core";
-import { bulkTargets, type Alarm, type GroupBy, type Show, type Unit, type UnitGroup } from "@/lib/console-core";
+import { bulkTargets, type Alarm, type GroupBy, type Show, type Unit } from "@/lib/console-core";
 import { newProjectHref } from "@/lib/nav-core";
 import type { ServerRow } from "@/lib/servers-view-core";
 
-// The menu of a right click on the console: of a service, a server, a project, what is picked, or the board itself. It has
-// what the panel and the pages have, one press away, and nothing they lack: an action opens the same dialog as its button.
+// The menu of a right click: of a service, a server, a project, and on the console of what is picked or the board itself. It
+// has what the panel and the pages have, one press away, and nothing they lack: an action opens the same dialog as its button.
+// Off the console (components/shell/RightClick.tsx) nothing is picked, so there is no `onMark`, and what the pointer was on
+// (a link, the buttons of a line) comes first, as `lead`.
 
 type Mark = (keys: readonly string[], on: boolean) => void;
 
-function Entry({ icon: Icon, children, hint, note, onSelect, tone, disabled, action }: { icon: LucideIcon; children: ReactNode; hint?: string; /** Why it is off. */ note?: string; onSelect: () => void; tone?: "danger"; disabled?: boolean; action?: string }) {
+export function Entry({ icon: Icon, children, hint, note, onSelect, tone, disabled, action }: { icon: LucideIcon; children: ReactNode; hint?: string; /** Why it is off. */ note?: string; onSelect: () => void; tone?: "danger"; disabled?: boolean; action?: string }) {
   return (
     <ContextMenuItem disabled={disabled} onSelect={onSelect} tone={disabled ? undefined : tone} data-action={action}>
       <Icon aria-hidden />
@@ -49,7 +51,7 @@ function Entry({ icon: Icon, children, hint, note, onSelect, tone, disabled, act
   );
 }
 
-function Links({ links }: { links: MenuLinks["pages"] }) {
+export function Links({ links }: { links: MenuLinks["pages"] }) {
   return links.map((l) => (
     <ContextMenuItem key={l.href} asChild>
       <Link href={l.href}>
@@ -118,7 +120,7 @@ function Aside({ alarms }: { alarms: readonly Alarm[] }) {
   );
 }
 
-function PickAll({ units, marked, onMark }: { units: readonly Unit[]; marked: ReadonlySet<string>; onMark: Mark }) {
+function PickAll({ units, marked, onMark }: Picking) {
   if (units.length === 0) return null;
   const all = units.every((u) => marked.has(u.key));
   return (
@@ -129,7 +131,7 @@ function PickAll({ units, marked, onMark }: { units: readonly Unit[]; marked: Re
 }
 
 /** The menu of a service. It stays mounted when the menu is closed: the dialog an action opened is in it. */
-export function UnitMenu({ unit, alarms, marked, onMark }: { unit: Unit; alarms: readonly Alarm[]; marked: boolean; onMark: Mark }) {
+export function UnitMenu({ unit, alarms, lead, marked = false, onMark }: { unit: Unit; alarms: readonly Alarm[]; lead?: ReactNode; marked?: boolean; onMark?: Mark }) {
   const access = useAccess();
   const may = useCan("deploy");
   const { controls, dialogs } = useUnitControls(unit);
@@ -145,6 +147,7 @@ export function UnitMenu({ unit, alarms, marked, onMark }: { unit: Unit; alarms:
           {unit.ref.project} / <span className="text-fg">{unit.ref.service}</span>
           {unit.ref.env !== "production" && ` (${unit.ref.env})`}
         </ContextMenuLabel>
+        {lead}
         {acts &&
           (run ? (
             <Entry icon={run.kind === "backup" ? ICONS.backup : PlayIcon} disabled={now.pending || blocked !== null} note={blocked ?? undefined} onSelect={now.run} action="run">
@@ -152,7 +155,7 @@ export function UnitMenu({ unit, alarms, marked, onMark }: { unit: Unit; alarms:
             </Entry>
           ) : (
             placed(controls).map((c) => (
-              <Entry key={c.id} icon={c.icon} hint={LETTER[c.id]} disabled={!c.enabled} note={c.note ?? "Not available"} tone={c.tone} onSelect={c.press} action={c.id}>
+              <Entry key={c.id} icon={c.icon} hint={onMark && LETTER[c.id]} disabled={!c.enabled} note={c.note ?? "Not available"} tone={c.tone} onSelect={c.press} action={c.id}>
                 {c.label}
               </Entry>
             ))
@@ -167,10 +170,12 @@ export function UnitMenu({ unit, alarms, marked, onMark }: { unit: Unit; alarms:
           </ContextMenuItem>
         ))}
         <Ways links={links} first={!acts && unit.hosts.length === 0} />
-        <ContextMenuSeparator />
-        <Entry icon={CheckSquareIcon} hint="x" onSelect={() => onMark([unit.key], !marked)}>
-          {marked ? "Leave it out" : "Pick, to act on several"}
-        </Entry>
+        {(onMark || alarms.length > 0) && <ContextMenuSeparator />}
+        {onMark && (
+          <Entry icon={CheckSquareIcon} hint="x" onSelect={() => onMark([unit.key], !marked)}>
+            {marked ? "Leave it out" : "Pick, to act on several"}
+          </Entry>
+        )}
         <Aside alarms={alarms} />
       </ContextMenuContent>
       {dialogs}
@@ -178,25 +183,34 @@ export function UnitMenu({ unit, alarms, marked, onMark }: { unit: Unit; alarms:
   );
 }
 
-export function ServerMenu({ row, units, alarms, marked, onMark }: { row: ServerRow; units: readonly Unit[]; alarms: readonly Alarm[]; marked: ReadonlySet<string>; onMark: Mark }) {
+/** What the console adds to the menu of a server or a project: its services, to pick them all. */
+export interface Picking {
+  units: readonly Unit[];
+  marked: ReadonlySet<string>;
+  onMark: Mark;
+}
+
+export function ServerMenu({ row, alarms, lead, picking }: { row: ServerRow; alarms: readonly Alarm[]; lead?: ReactNode; picking?: Picking }) {
   return (
     <ContextMenuContent aria-label={`Menu of ${row.name}`}>
       <ContextMenuLabel className="truncate text-fg">{row.name}</ContextMenuLabel>
+      {lead}
       <Ways links={serverLinks(row, useAccess())} first />
-      {(units.length > 0 || alarms.length > 0) && <ContextMenuSeparator />}
-      <PickAll units={units} marked={marked} onMark={onMark} />
+      {((picking && picking.units.length > 0) || alarms.length > 0) && <ContextMenuSeparator />}
+      {picking && <PickAll {...picking} />}
       <Aside alarms={alarms} />
     </ContextMenuContent>
   );
 }
 
-export function ProjectMenu({ group, marked, onMark }: { group: UnitGroup; marked: ReadonlySet<string>; onMark: Mark }) {
+export function ProjectMenu({ name, lead, picking }: { name: string; lead?: ReactNode; picking?: Picking }) {
   return (
-    <ContextMenuContent aria-label={`Menu of ${group.name}`}>
-      <ContextMenuLabel className="truncate text-fg">{group.name}</ContextMenuLabel>
-      <Ways links={projectLinks(group.name, useAccess())} first />
-      <ContextMenuSeparator />
-      <PickAll units={group.units} marked={marked} onMark={onMark} />
+    <ContextMenuContent aria-label={`Menu of ${name}`}>
+      <ContextMenuLabel className="truncate text-fg">{name}</ContextMenuLabel>
+      {lead}
+      <Ways links={projectLinks(name, useAccess())} first />
+      {picking && picking.units.length > 0 && <ContextMenuSeparator />}
+      {picking && <PickAll {...picking} />}
     </ContextMenuContent>
   );
 }
@@ -225,13 +239,17 @@ export function PickedMenu({ units, asking, onAsk, onClear }: { units: readonly 
   );
 }
 
-/** The menu of the board, where there is no line: how it is cut, and what can be added. */
-export function BoardMenu({ shows, show, by, onShow, onBy }: { shows: readonly { id: Show; label: string }[]; show: Show; by: GroupBy; onShow: (show: Show) => void; onBy: (by: GroupBy) => void }) {
-  const access = useAccess();
-  const add = [
+/** What can be added, from where there is nothing. */
+export const addLinks = (access: Reach): MenuLink[] =>
+  [
     { label: "New project", href: newProjectHref(), icon: FolderPlusIcon },
     { label: "Add server", href: "/servers/new", icon: PlusIcon },
   ].filter((l) => reachable(access, l.href));
+
+/** The menu of the board, where there is no line: how it is cut, and what can be added. */
+export function BoardMenu({ shows, show, by, onShow, onBy }: { shows: readonly { id: Show; label: string }[]; show: Show; by: GroupBy; onShow: (show: Show) => void; onBy: (by: GroupBy) => void }) {
+  const access = useAccess();
+  const add = addLinks(access);
   return (
     <ContextMenuContent aria-label="Menu of the board">
       <Links links={add} />

@@ -8,6 +8,7 @@ What each page is for. For the steps of a task, see [Everyday tasks](./everyday.
 - **A coloured mark** beside a name means it needs a look.
 - **The line at the bottom** says whether the page is live, how many servers answer, the alarms and what is under way.
 - **`⌘K` or `Ctrl+K`** goes to any page, or opens an action such as *Deploy* with the service already chosen.
+- **Right-click anything, on any page.** A service, a job, a database, a deployment, a server or a project opens its menu: its actions, its settings, its pages, and its name or address to copy. Any other line gives its buttons, and the rest of the page gives the menu of what the page is about. On a phone, hold a finger on the line. A field, a selected text and a link to another site keep the menu of the browser; with Shift, you get it anywhere.
 - **`?`** lists the keyboard shortcuts.
 
 Pages update by themselves. A server that does not answer is shown as *Not answering*, never as an empty list.
@@ -27,7 +28,7 @@ The first page. Pick a service, act on it and watch the result, without changing
 | **Alarms** | What is not fine, most urgent first. |
 | **Operations** | What is under way, and the last deployments, jobs and backups. |
 
-- **Right-click anything:** a service, a server, a project, an alarm or the empty part of the list opens its menu: its actions, its settings, its pages, and its name or address to copy. Press **…** in the panel, or hold a finger on the line, for the same menu. With Shift, you get the menu of the browser.
+- **Right-click** a line, an alarm or the empty part of the list for its menu. Here it also ticks services. **…** in the panel opens the same one.
 - **Several at once:** tick services, or a whole server, then restart, stop or start them together, from the panel or from a right click on one of them.
 - **Hide an alarm:** press its bell. It comes back when it changes, or after the time you choose. This does not stop the [alerts sent by your servers](./reference/notifications.md).
 - **Share what you see:** the address of the page includes the service you picked.

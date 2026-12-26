@@ -8,12 +8,12 @@ import {
   intParam,
   matchPattern,
   mergeDeployments,
-  parseRef,
   queryOf,
   splitPath,
   statusOf,
   type RouteBase,
 } from "@/lib/api-v1-core";
+import { parseRef } from "@/lib/agent-core";
 import { STREAM_ROUTES } from "@/lib/api-v1-streams";
 import { failure } from "@/lib/ops/result";
 import { deployment, ref } from "./fixtures";

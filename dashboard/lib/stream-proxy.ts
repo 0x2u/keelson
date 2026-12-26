@@ -1,8 +1,7 @@
 import "server-only";
 import { ANY_PROJECT, maySee } from "@/lib/accounts-core";
 import { agentFor, type StreamKey, type StreamOptions } from "@/lib/agent";
-import { AgentError } from "@/lib/agent-core";
-import { parseRef } from "@/lib/api-v1-core";
+import { AgentError, parseRef } from "@/lib/agent-core";
 import { sessionAccount, sessionSignal } from "@/lib/session";
 import { getCredentials, type ServerCredentials } from "@/lib/servers";
 

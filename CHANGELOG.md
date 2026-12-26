@@ -5,6 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **The right click works on every page**, not only on the console. On a service, a job, a database, a deployment, a server or a project, wherever it is shown: its actions, its settings, its pages, what to copy, and *Open in a new tab*. On any other line, such as a route: its buttons. Shift gives the menu of the browser ([how](docs/dashboard.md#find-your-way)).
 - **Run a script of your repository**, in Python, Node.js or Go, with no Dockerfile. A new project recognises it and asks when it runs: all the time, at set times or when you start it. Each push can build the next version, each run keeps its output, and you can roll back ([how](docs/reference/jobs.md#a-script-of-your-repository)). Update the agents along with the dashboard: an older agent refuses a job with a `build`.
 - **A new project from a repository deploys at once.** You no longer have to press *Deploy latest* after creating it. What only a release tag deploys still waits for its tag.
 - **Python and Go deploy without a Dockerfile.** Two new presets, `python` and `go`. A new project recognises FastAPI, Flask, Django, Streamlit, Gradio, a plain script or bot, and Go programs, and writes how each is installed and started: uv, Poetry, Pipenv or pip, uvicorn or gunicorn, the migrations of Django ([how](docs/reference/builds.md#build-presets)). Update the agents along with the dashboard.
