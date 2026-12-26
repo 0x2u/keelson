@@ -1,6 +1,6 @@
 # Scheduled jobs
 
-Run something at fixed times: call a URL, run a command, back up a database. You need no crontab, and you get a message when it fails.
+Run something at fixed times, or when you ask: a script of your repository, a command, a call to a URL, a backup. You need no crontab, and you get a message when it fails.
 
 ```yaml
 schema: 2
@@ -24,9 +24,37 @@ services:
 secrets: [CRON_SECRET]
 ```
 
+## A script of your repository
+
+No Dockerfile, no registry: Keelson builds the script and runs it.
+
+```yaml
+schema: 2
+project: report
+source: {repo: me/report}
+services:
+  script:
+    kind: job
+    schedule: "0 7 * * *"          # leave it out to run only when you press Run now
+    timezone: Europe/Paris
+    timeout: 15m
+    build: {preset: python, start: python report.py}
+    secrets: [SMTP_PASSWORD]
+    on: {push: {branches: [main]}} # each push builds the next version
+```
+
+You do not have to write it: create the project from the repository, and choose **Runs**: *All the time*, *At set times* or *When I start it*.
+
+- **A deployment builds, a run runs.** Each run starts the version in force. A build that fails changes nothing, and you can roll back.
+- `build` takes the presets `python`, `node` and `go`, or a `dockerfile` ([keys](./builds.md)). It is built on the server that runs it.
+- The command is `build.start`, or `run: {command: [...]}`, or the one of the image.
+- **A container that ends is a failure; a job that ends is a success.** For a bot or a loop that never stops, use a container.
+- Nothing a run writes to its disk is kept. Send it somewhere, or use a [database](./databases.md).
+- Previews leave jobs out.
+
 ## What it does
 
-A job has exactly one of these:
+A job has a `build`, or exactly one of these:
 
 | Action | What it does |
 |---|---|

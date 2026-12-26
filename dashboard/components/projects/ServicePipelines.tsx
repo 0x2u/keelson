@@ -40,6 +40,8 @@ export function ServicePipelines({ pipelines, hrefOf, editHref, edit, container 
         const host = live?.hosts[0];
         const source = edit?.sourceOf(p);
         const pencil = (key: Stage["key"]): ReactNode => {
+          // When a job runs is in the job's own form.
+          if (key === "live" && p.kind === "job") return undefined;
           if (edit && key === "live") {
             return (
               <Button asChild variant="ghost" size="icon-xs">

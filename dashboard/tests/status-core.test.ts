@@ -89,6 +89,7 @@ describe("a deployment's status", () => {
 
   it("tells a roll back that worked from the agent's automatic rollback", () => {
     expect(deploymentStatus("succeeded", { trigger: "rollback", version: "v1" })).toEqual({ tone: "success", label: "Rolled back to v1" });
+    expect(deploymentStatus("succeeded", { trigger: "rollback", version: `keelson-local/shop-web:${"a".repeat(40)}` }).label).toBe(`Rolled back to ${"a".repeat(12)}`);
     expect(deploymentStatus("succeeded", { trigger: "rollback" }).label).toBe("Rolled back");
     expect(deploymentStatus("rolled_back", { trigger: "manual" }).label).toBe("Deploy rolled back");
     expect(deploymentStatus("succeeded", { trigger: "manual" }).label).toBe("Succeeded");

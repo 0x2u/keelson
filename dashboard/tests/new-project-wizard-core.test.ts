@@ -127,7 +127,7 @@ describe("a repository read with no GitHub connection", () => {
 
   it("says in one place how it gets deployed, and only for a repository read without GitHub", () => {
     expect(anonymousTriggerNote(true, { kind: "manual" }, "main")).toBe(
-      "Read as a public repository, with no GitHub connection: nothing tells Keelson about a push, so this project is deployed from its service page (Deploy latest of main). Connect GitHub in Settings > Integrations to make every push deploy it.",
+      "Read as a public repository, with no GitHub connection: nothing tells Keelson about a push. Creating the project deploys it once; after that, deploy from its service page (Deploy latest of main). Connect GitHub in Settings > Integrations to make every push deploy it.",
     );
     expect(anonymousTriggerNote(true, { kind: "push" }, "main")).toContain("only works once GitHub is connected");
     expect(anonymousTriggerNote(false, { kind: "manual" }, "main")).toBeNull();

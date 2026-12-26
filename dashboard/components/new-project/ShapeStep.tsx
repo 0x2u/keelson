@@ -1,6 +1,7 @@
 "use client";
 
 import { PlusIcon, SparklesIcon } from "lucide-react";
+import { ScheduleField } from "@/components/config/ScheduleFields";
 import { ConnectionPicker } from "@/components/connections/ConnectionPicker";
 import { OptionList } from "@/components/new-project/OptionList";
 import { ProjectCard } from "@/components/new-project/ProjectCard";
@@ -8,12 +9,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Callout, EmptyState } from "@/components/ui/feedback";
-import { Checkbox, Segmented, TextField } from "@/components/ui/form";
+import { Checkbox, Segmented, SelectField, TextField } from "@/components/ui/form";
 import { ICONS } from "@/components/ui/icons";
 import { Section } from "@/components/ui/page";
 import type { PickerData } from "@/lib/connections-core";
+import { scheduleError } from "@/lib/cron-describe";
 import { anonymousTriggerNote, connectionNeeds, hostIssue, pickerOfType, type Option, type WizardServer } from "@/lib/new-project-wizard-core";
 import type { TriggerChoice } from "@/lib/project-file-core";
+import { asksRunMode, asksStart, runChoiceOf, withRunChoice, type RunChoice, type RunMode } from "@/lib/run-mode-core";
 import { MANUAL_STACKS, type ServiceDraft } from "@/lib/stack-detect-core";
 import { cn } from "@/lib/utils";
 
@@ -22,13 +25,45 @@ export interface ShapeState {
   server: string | null;
   excluded: string[];
   hosts: Record<string, string>;
+  /** How each service runs, for those the operator said otherwise than what was found. */
+  runs: Record<string, RunChoice>;
   connections: Record<string, string | null>;
   trigger: TriggerChoice;
   branch: string;
 }
 
-/** One proposed service: kept or dropped, why it was proposed, and its host when it answers HTTP. */
-function ServiceCard({ service: s, included, host, onInclude, onHost }: { service: ServiceDraft; included: boolean; host: string; onInclude: (on: boolean) => void; onHost: (host: string) => void }) {
+const RUN_MODES: { value: RunMode; label: string }[] = [
+  { value: "web", label: "All the time: it answers visitors" },
+  { value: "always", label: "All the time, with no address" },
+  { value: "schedule", label: "At set times" },
+  { value: "manual", label: "When I start it" },
+];
+
+/** How a program of the repository runs: what was guessed, for the operator to correct. */
+function RunFields({ found, choice, onChoice }: { found: ServiceDraft; choice: RunChoice; onChoice: (next: RunChoice) => void }) {
+  const id = found.name;
+  return (
+    <>
+      <SelectField
+        id={`run-${id}`}
+        label="Runs"
+        value={choice.mode}
+        options={RUN_MODES}
+        // The schedule is read in the operator's own time.
+        onValueChange={(mode) => onChoice({ ...choice, mode: mode as RunMode, ...(mode === "schedule" ? { timezone: choice.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) })}
+        hint={choice.mode === "schedule" || choice.mode === "manual" ? "Each run starts it, waits for it to end and keeps its output. Run now starts one at any moment." : undefined}
+      />
+      {choice.mode === "schedule" && <ScheduleField id={`schedule-${id}`} value={choice.schedule} onChange={(schedule) => onChoice({ ...choice, schedule })} onBlur={() => undefined} error={scheduleError(choice.schedule) ?? undefined} />}
+      {asksStart(found) && choice.mode !== "web" && (
+        <TextField id={`start-${id}`} label="Command" optional value={choice.start ?? ""} onChange={(e) => onChoice({ ...choice, start: e.target.value })} placeholder={found.build?.preset === "node" ? "npm start" : "python main.py"} autoComplete="off" mono />
+      )}
+    </>
+  );
+}
+
+/** One proposed service: kept or dropped, why it was proposed, how it runs, and its host when it answers HTTP. `found` is what was proposed, `service` what the answers made of it. */
+function ServiceCard({ found, service: s, choice, included, host, onInclude, onHost, onChoice }: { found: ServiceDraft; service: ServiceDraft; choice: RunChoice; included: boolean; host: string; onInclude: (on: boolean) => void; onHost: (host: string) => void; onChoice: (next: RunChoice) => void }) {
+  const asks = asksRunMode(found);
   return (
     <li data-service={s.name}>
       <Card className={cn("h-full transition-opacity", !included && "opacity-60")}>
@@ -46,20 +81,23 @@ function ServiceCard({ service: s, included, host, onInclude, onHost }: { servic
             </p>
           </div>
         </div>
-        {included && s.routed && (
-          <CardBody>
-            <TextField
-              id={`host-${s.name}`}
-              label="Host"
-              optional
-              value={host}
-              onChange={(e) => onHost(e.target.value)}
-              placeholder="app.example.com"
-              autoComplete="off"
-              mono
-              error={hostIssue(host) ?? undefined}
-              hint="Where visitors reach it. Empty: no route yet."
-            />
+        {included && (asks || s.routed) && (
+          <CardBody className="grid gap-4">
+            {asks && <RunFields found={found} choice={choice} onChoice={onChoice} />}
+            {s.routed && (
+              <TextField
+                id={`host-${s.name}`}
+                label="Host"
+                optional
+                value={host}
+                onChange={(e) => onHost(e.target.value)}
+                placeholder="app.example.com"
+                autoComplete="off"
+                mono
+                error={hostIssue(host) ?? undefined}
+                hint="Where visitors reach it. Empty: no route yet."
+              />
+            )}
           </CardBody>
         )}
       </Card>
@@ -125,7 +163,10 @@ export function ShapeStep({
               {services.map((s) => (
                 <ServiceCard
                   key={s.name}
-                  service={s}
+                  found={s}
+                  service={withRunChoice(s, state.runs[s.name])}
+                  choice={state.runs[s.name] ?? runChoiceOf(s)}
+                  onChoice={(choice) => set({ runs: { ...state.runs, [s.name]: choice } })}
                   included={!state.excluded.includes(s.name)}
                   host={state.hosts[s.name] ?? ""}
                   onInclude={(on) => set({ excluded: on ? state.excluded.filter((n) => n !== s.name) : [...state.excluded, s.name] })}

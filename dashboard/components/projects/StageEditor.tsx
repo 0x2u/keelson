@@ -19,7 +19,7 @@ import {
   describeOps,
   newStep,
   patchedKeys,
-  PRESETS,
+  presetsOf,
   rolloutErrors,
   rolloutForm,
   rolloutOps,
@@ -217,7 +217,7 @@ function BuildFields({ source, onChange }: FieldsProps) {
         <>
           {form.on && <Callout tone="muted" title={`Built on ${form.on}`}>The image is built there and handed over. Which server builds is set in the file, on both servers.</Callout>}
           <div className="grid gap-4 sm:grid-cols-2">
-            <SelectField id={`${id}-preset`} label="Preset" hint="Writes the Dockerfile for a common stack." value={d.preset || DEFAULT} onValueChange={(v) => set({ ...d, preset: v === DEFAULT ? "" : v })} options={PRESETS.map((p) => ({ value: p || DEFAULT, label: p || "None: a Dockerfile" }))} />
+            <SelectField id={`${id}-preset`} label="Preset" hint="Writes the Dockerfile for a common stack." value={d.preset || DEFAULT} onValueChange={(v) => set({ ...d, preset: v === DEFAULT ? "" : v })} options={presetsOf(source.kind).map((p) => ({ value: p || DEFAULT, label: p || "None: a Dockerfile" }))} />
             {!d.preset && <TextField id={`${id}-dockerfile`} label="Dockerfile" placeholder="Dockerfile" value={d.dockerfile} onChange={(e) => set({ ...d, dockerfile: e.target.value })} mono />}
             <TextField id={`${id}-memory`} label="Memory" placeholder="The server's limit" hint="Such as 2g or 3GiB." value={d.memory} onChange={(e) => set({ ...d, memory: e.target.value })} mono />
             <TextField id={`${id}-cpus`} label="CPUs" placeholder="The server's limit" value={d.cpus} onChange={(e) => set({ ...d, cpus: e.target.value })} error={errors.cpus} mono />

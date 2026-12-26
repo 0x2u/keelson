@@ -7,6 +7,7 @@ import {
   jobDraft,
   jobErrors,
   jobOps,
+  newCode,
   newServiceDraft,
   newServiceErrors,
   newServiceValue,
@@ -38,6 +39,11 @@ services:
     kind: job
     run: {image: alpine:3, command: [sh, -c, "rm -rf /tmp/x"], dir: scripts}
     retry: {attempts: 3, backoff: 30s}
+  script:
+    kind: job
+    schedule: "@daily"
+    build: {preset: python, python: "3.11", start: python main.py}
+    run: {env: {MODE: full}}
   db:
     kind: database
     engine: postgres
@@ -96,6 +102,42 @@ describe("the job form", () => {
     expect(jobErrors({ ...d, attempts: "", backoff: "10s" }).attempts).toBeDefined();
   });
 
+  it("edits the code a job runs, keeping what it does not show, and writes nothing for what is untouched", () => {
+    const d = jobDraft(raw("script"));
+    const code = d.code!;
+    expect(code).toEqual({ builder: "python", dockerfile: "", command: "python main.py" });
+    expect(jobErrors(d)).toEqual({});
+    expect(jobOps(path("script"), raw("script"), d, d)).toEqual([]);
+    expect(jobOps(path("script"), raw("script"), d, { ...d, code: { ...code, command: "python other.py" } })).toEqual([{ op: "set", path: ["services", "script", "build", "start"], value: "python other.py" }]);
+    // The command of an image that has its own is given to the run, whose variables stay.
+    const go = jobOps(path("script"), raw("script"), d, { ...d, code: { ...code, builder: "go", command: "app --once" } });
+    expect(go).toContainEqual({ op: "set", path: ["services", "script", "run", "command"], value: ["app", "--once"] });
+    expect(go).toContainEqual({ op: "delete", path: ["services", "script", "build", "start"] });
+    expect(go).not.toContainEqual(expect.objectContaining({ path: ["services", "script", "run"] }));
+  });
+
+  it("keeps the command where the file gives it: in the run, over the build's own", () => {
+    const given: Raw = { kind: "job", build: { preset: "python" }, run: { command: ["python", "a.py"], env: { A: "1" } } };
+    const d = jobDraft(given);
+    expect(jobOps(["services", "j"], given, d, d)).toEqual([]);
+    expect(jobOps(["services", "j"], given, d, { ...d, code: { ...d.code!, command: "" } })).toEqual([{ op: "delete", path: ["services", "j", "run", "command"] }]);
+  });
+
+  it("moves a job from an action to the project's code and back", () => {
+    const clean = jobDraft(raw("clean"));
+    const ops = jobOps(path("clean"), raw("clean"), clean, { ...clean, code: newCode() });
+    expect(ops).toEqual([
+      { op: "set", path: ["services", "clean", "build"], value: { preset: "python", start: "python main.py" } },
+      { op: "delete", path: ["services", "clean", "run"] },
+    ]);
+    const script = jobDraft(raw("script"));
+    const back = jobOps(path("script"), raw("script"), script, { ...script, code: null, action: { ...script.action, kind: "backup", database: "db" } });
+    expect(back).toContainEqual({ op: "delete", path: ["services", "script", "build"] });
+    expect(back).toContainEqual({ op: "set", path: ["services", "script", "backup"], value: "db" });
+    expect(newServiceValue({ ...newServiceDraft(), kind: "job", job: { ...jobDraft({}), code: { builder: "dockerfile", dockerfile: "jobs/Dockerfile", command: "" } } })).toEqual({ kind: "job", build: { dockerfile: "jobs/Dockerfile" } });
+    expect(jobErrors({ ...script, code: { builder: "dockerfile", dockerfile: " ", command: "" } }).dockerfile).toBeDefined();
+  });
+
   it("offers a service's variables and secrets for a bearer", () => {
     expect(serviceVariables(doc, "web")).toEqual(["CRON_SECRET", "NODE_ENV"]);
   });
@@ -132,6 +174,11 @@ describe("the backups form", () => {
 });
 
 describe("a new service", () => {
+  it("proposes a new job as a script of the project when the project has code", () => {
+    expect(newServiceValue({ ...newServiceDraft(true), kind: "job" })).toMatchObject({ kind: "job", build: { preset: "python" }, timeout: "15m" });
+    expect(newServiceDraft(false).job.code).toBeNull();
+  });
+
   it("writes the minimal service of each kind", () => {
     const d = newServiceDraft();
     expect(newServiceValue({ ...d, image: "ghcr.io/acme/api:1", port: "8080" })).toEqual({ kind: "container", image: "ghcr.io/acme/api:1", run: { port: 8080 } });

@@ -1,5 +1,5 @@
 import "server-only";
-import { fleetSnapshot } from "@/lib/fleet-cache";
+import { fleetSnapshot, refreshServer } from "@/lib/fleet-cache";
 import { installationToken } from "@/lib/github-app";
 import { githubConnection } from "@/lib/integrations";
 import { githubArchive, githubPublicArchive, githubRepoOf } from "@/lib/source-archive-core";
@@ -14,7 +14,13 @@ import type { OpsContext } from "@/lib/ops/context";
  */
 export function sourceFor(serverId: string): NonNullable<OpsContext["sourceFor"]> {
   return async (ref, sha) => {
-    const project = (await fleetSnapshot(serverId))?.projects.find((p) => p.name === ref.project);
+    const known = async () => (await fleetSnapshot(serverId))?.projects.find((p) => p.name === ref.project);
+    let project = await known();
+    if (!project) {
+      // Written a moment ago (the first deployment of a new project): the snapshot does not have it yet.
+      await refreshServer(serverId, [{ kind: "project", project: ref.project }]);
+      project = await known();
+    }
     const repo = githubRepoOf(project?.source);
     if (!repo) return undefined;
     let token: string | undefined;

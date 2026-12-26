@@ -451,6 +451,78 @@ func TestJobAndDatabaseAreDeployable(t *testing.T) {
 	}
 }
 
+const builtJobProject = `schema: 2
+project: shop
+source: {repo: x/site}
+environments:
+  production: {server: node-a}
+  staging: {server: node-a}
+services:
+  report:
+    kind: job
+    schedule: "@daily"
+    build: {preset: python, start: python report.py}
+    on: {push: {branches: [main]}}
+`
+
+// A job built from the source is deployed like a container that never starts: its image is built, becomes the version in
+// force, can be promoted and rolled back to, and the old ones go.
+func TestABuiltJobIsBuiltKeptAndPromoted(t *testing.T) {
+	r := newRig(t, builtJobProject)
+	r.e.o.Workspaces = &fakeWorkspaces{root: t.TempDir()}
+	prod, stg := model.Of("shop", "report", model.EnvProduction), model.Of("shop", "report", "staging")
+	image := func(c string) string { return "keelson-local/shop-report:" + sha(c) }
+	has := func(c string) bool {
+		r.dk.mu.Lock()
+		defer r.dk.mu.Unlock()
+		return r.dk.images[image(c)]
+	}
+
+	r.bd.err = errors.New("pip install failed")
+	wantStatus(t, r.deploy(prod, siteReq("0")), store.StatusFailed)
+	if v := r.state(prod).Version; v != "" {
+		t.Fatalf("a failed build put %s in force", v)
+	}
+	r.bd.err = nil
+
+	if d := r.deploy(stg, siteReq("a")); d.Status != store.StatusSucceeded || d.Version != image("a") {
+		t.Fatalf("deployment %+v", d)
+	}
+	if req := r.bd.reqs[len(r.bd.reqs)-1]; req.Config.Start != "python report.py" || req.Health.Kind != model.ProbeNone {
+		t.Fatalf("build request %+v", req)
+	}
+	id, _, err := r.e.Promote(context.Background(), stg, model.EnvProduction, "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.await(id), store.StatusSucceeded)
+	if r.state(prod).Version != image("a") || r.state(prod).Kind != "job" {
+		t.Fatalf("state after the promotion: %+v", r.state(prod))
+	}
+
+	for _, c := range []string{"b", "c", "d", "e", "f"} {
+		wantStatus(t, r.deploy(prod, siteReq(c)), store.StatusSucceeded)
+	}
+	if !has("a") {
+		t.Fatal("the image staging runs was removed")
+	}
+	if has("b") || !has("e") || !has("f") {
+		t.Fatalf("images kept: b %v, e %v, f %v", has("b"), has("e"), has("f"))
+	}
+	if id, _, err = r.e.Rollback(context.Background(), prod, "me"); err != nil {
+		t.Fatal(err)
+	}
+	if d := r.await(id); d.Status != store.StatusSucceeded || d.Version != image("e") || r.state(prod).Version != image("e") {
+		t.Fatalf("rolled back to %+v", d)
+	}
+	if n := len(r.dk.names()); n != 0 {
+		t.Fatalf("a deployment started %d containers", n)
+	}
+	if st, err := r.e.StatusOf(context.Background(), prod); err != nil || st.State != StateLive {
+		t.Fatalf("status %+v, %v", st, err)
+	}
+}
+
 func TestDatabaseDeploymentFailsWhenTheDatabaseCannotBeCreated(t *testing.T) {
 	r := newSiteRig(t)
 	r.e.SetDatabaseEnsurer(&fakeEnsurer{err: errors.New("no postgres")})

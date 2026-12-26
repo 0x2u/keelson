@@ -115,11 +115,14 @@ When you create a project from a repository, the dashboard proposes its services
 | FastAPI, Starlette, Litestar, Quart | A server run by uvicorn |
 | Flask, Django | A server run by gunicorn. Django migrates its database and gathers its static files. |
 | Streamlit, Gradio | A server |
-| Another Python program | A container with no port |
+| A Python, Node.js or Go script that does its work and ends | A [job](./jobs.md#a-script-of-your-repository), run when you start it or at set times |
+| A bot, a worker, a loop | A container with no port |
 | Go | The program at the root, or the one of `cmd/` named like a server |
 | A `Procfile` next to Python or Go | Its `web` command, and its `release` command before each new version |
 
 **For an API, there is nothing to add.** The port is read in the code. The health check asks `/health`, `/healthz`, `/ping` or the home page when the code has one. If it has none, it only checks that the port is open.
+
+**For a script**, you choose when it runs: all the time, at set times or when you start it. Keelson proposes one from the code; check it when it could not tell.
 
 **The Python version** is the one of `.python-version`, `runtime.txt` or `pyproject.toml`.
 

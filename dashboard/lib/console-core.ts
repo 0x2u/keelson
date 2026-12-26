@@ -5,7 +5,7 @@ import { servicesOf, type ServerSnapshot } from "@/lib/fleet-cache-core";
 import { commitKey, type CommitInfo, type CommitRef } from "@/lib/github-core";
 import { isInFlight, type HandoffRow } from "@/lib/handoff-core";
 import { commitOf, versionOf } from "@/lib/image-ref-core";
-import { jobHref, jobState, runNowBlocked, JOB_STATES } from "@/lib/job-view-core";
+import { isBuiltJob, jobHref, jobState, runNowBlocked, JOB_STATES } from "@/lib/job-view-core";
 import { deployVerb, startedBy } from "@/lib/labels-core";
 import { canRunServices } from "@/lib/machine-core";
 import { deploymentHref, serviceHref } from "@/lib/nav-core";
@@ -225,7 +225,7 @@ export function consoleUnits(snapshots: readonly ServerSnapshot[], items: readon
         hosts: s.hosts,
         href: serviceHref(s),
         canDeploy: canDeploy && reachable,
-        actions: s.kind === "job" || s.kind === "database" ? [] : serviceActions(s, { canDeploy, otherEnvironments: targets.map((t) => t.env) }),
+        actions: (s.kind === "job" && !isBuiltJob(s)) || s.kind === "database" ? [] : serviceActions(s, { canDeploy, otherEnvironments: targets.map((t) => t.env) }),
         targets,
         recent: recentVersions(snap.deployments.filter((d) => d.project === s.project && d.service === s.service && d.env === s.env)),
         builds: s.plan?.build !== undefined,

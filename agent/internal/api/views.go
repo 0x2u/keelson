@@ -208,7 +208,7 @@ func healthOf(c *model.Container) apitypes.HealthKind {
 }
 
 func jobInfo(j *model.Job, st jobs.Status) *apitypes.JobInfo {
-	info := &apitypes.JobInfo{Schedule: j.Schedule, Timezone: j.Timezone, Paused: j.Paused, Action: jobAction(j.Action)}
+	info := &apitypes.JobInfo{Schedule: j.Schedule, Timezone: j.Timezone, Paused: j.Paused, Action: jobAction(j.Does())}
 	if st.Kind != "" {
 		info.Paused = st.Paused
 		info.NextRun = utc(st.NextRun)

@@ -1,5 +1,7 @@
 import { gateWords } from "@/lib/approval-core";
 import type { RolloutPlan, RouteView, ServicePlan, ServiceView, SourceView, StepPlan, TriggerSummary } from "@/contract/types";
+import { describeSchedule } from "@/lib/cron-describe";
+import { isBuiltJob, JOB_STATES, jobState } from "@/lib/job-view-core";
 import type { JobKey, Pipeline } from "@/lib/pipeline-core";
 import { serviceStatus, type StatusView } from "@/lib/status-core";
 
@@ -141,12 +143,14 @@ export function routeReaches(r: RouteView, s: ServiceView): boolean {
 
 /**
  * The pipeline of one service of one environment: its stages as configured, each with its last run when `last` (the
- * latest pipeline of the service, lib/pipeline-core) went through it. `undefined` for a job or a database. An agent older
+ * latest pipeline of the service, lib/pipeline-core) went through it. `undefined` for a database, and for a job that runs
+ * none of the project's code; the one that does ends with its runs, instead of a roll out and routes. An agent older
  * than the plan (before 0.4) gives none: the stages are shown with what the service view says (where it builds, its
  * triggers, its hosts) and without the rest of the configuration.
  */
 export function servicePipeline(s: ServiceView, ctx: { server: string; source?: SourceView; last?: Pipeline; lastHref?: string; changedAt?: string; routes?: readonly RouteView[] }): ServicePipeline | undefined {
-  if (s.kind === "job" || s.kind === "database") return undefined;
+  const job = isBuiltJob(s);
+  if ((s.kind === "job" && !job) || s.kind === "database") return undefined;
   const plan: ServicePlan = s.plan ?? { line: 0, steps: [], before_build: [], before_activate: [], after_activate: [], publish: [], ...(s.build_on ? { build: { on: s.build_on, database: false } } : {}) };
   const { last, lastHref } = ctx;
   const ran = (key: JobKey): StageRun | undefined => {
@@ -165,6 +169,12 @@ export function servicePipeline(s: ServiceView, ctx: { server: string; source?: 
   stages.push({ ...build, ...(ran("build") ? { last: ran("build") } : {}) });
   if (plan.build?.on) {
     stages.push(stage("transfer", "Transfer", { where: `${plan.build.on} → ${ctx.server}`, facts: ["Through the dashboard", "SHA-256 checked on arrival"], ...(ran("transfer") ? { last: ran("transfer") } : {}) }));
+  }
+  if (job) {
+    const state = JOB_STATES[jobState(s)];
+    const at = s.job?.last_run?.started_at;
+    stages.push(stage("live", "Runs", { where: ctx.server, facts: [s.job?.schedule ? describeSchedule(s.job.schedule) : "When you start it", "Each run starts the latest build"], last: { view: state, ...(at ? { at } : {}) } }));
+    return { service: s.service, env: s.env, kind: s.kind, state, ...(s.version ? { version: s.version } : {}), ...(plan.line ? { line: plan.line } : {}), routed: false, stages };
   }
   stages.push(
     stage("rollout", "Roll out", {

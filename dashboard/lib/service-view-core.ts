@@ -197,7 +197,7 @@ export interface LatestDeploy {
  */
 export function latestDeploy(s: ServiceView, source: SourceView | undefined, canDeploy: boolean): LatestDeploy | null {
   if (!canDeploy || !s.enabled || githubRepoOf(source) === undefined || s.triggers.push) return null;
-  const built = s.kind === "static" || s.kind === "files" || (s.kind === "container" && s.plan?.build !== undefined);
+  const built = s.kind === "static" || s.kind === "files" || s.plan?.build !== undefined;
   if (!built) return null;
   const branch = source?.branch || undefined;
   return { label: branch ? `Deploy latest of ${branch}` : "Deploy latest", ...(branch ? { branch } : {}) };

@@ -20,8 +20,6 @@ type recordActivator struct {
 	prepare func(ctx context.Context, in Instance) error
 }
 
-func newJobActivator(e *Engine) *recordActivator { return &recordActivator{e: e, kind: "job"} }
-
 func (a *recordActivator) Kind() string { return a.kind }
 
 // Resolve names the version: the one asked for (a rollback, a retry) or a new id, from the commit when there is one.

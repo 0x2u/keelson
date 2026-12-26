@@ -785,7 +785,11 @@ func (v *val) files(f *Files, sc *scope, keys []any) {
 
 func (v *val) job(j *Job, sc *scope, keys []any) {
 	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
-	v.action(&j.Action, sc, keys, false)
+	if j.Build != nil {
+		v.builtJob(j, at)
+	}
+	does := j.Does()
+	v.action(&does, sc, keys, j.Build != nil)
 	if j.Schedule != "" {
 		if j.Timezone != "" {
 			if _, err := time.LoadLocation(j.Timezone); err != nil {
@@ -808,8 +812,28 @@ func (v *val) job(j *Job, sc *scope, keys []any) {
 		v.fail(CodeBadValue, at("realert_after"), "realert_after must not be negative")
 	}
 	v.retry(j.Retry, at("retry"))
-	if j.On != nil {
-		v.fail(CodeBadValue, at("on"), "a job runs on its schedule or on demand: it has no triggers")
+	if j.On != nil && j.Build == nil {
+		v.fail(CodeBadValue, at("on"), "a job runs on its schedule or on demand: only one with a `build` has triggers, which build its next version")
+	}
+}
+
+// builtJob checks what a job built from the source says of its image.
+func (v *val) builtJob(j *Job, at func(...any) []any) {
+	v.build(j.Build, at("build"))
+	switch j.Build.Preset {
+	case "nextjs", "vite", "static":
+		v.fail(CodeConflict, at("build", "preset"), "the preset %s makes a website: a job runs a program (node, python, go) or a Dockerfile", j.Build.Preset)
+	}
+	if j.Build.On != "" {
+		v.fail(CodeConflict, at("build", "on"), "a job is built on the server that runs it")
+	}
+	if r := j.Run; r != nil {
+		if !r.Image.IsZero() || r.Use != "" {
+			v.fail(CodeConflict, at("run"), "a job with a `build` runs in the image it builds: remove the image from `run`")
+		}
+		if r.Dir != "" {
+			v.fail(CodeConflict, at("run", "dir"), "a job with a `build` runs where its image says: start the command with a cd instead")
+		}
 	}
 }
 

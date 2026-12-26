@@ -223,3 +223,25 @@ func TestObserveLeavesOutWhatIsNotAContainer(t *testing.T) {
 		}
 	}
 }
+
+func TestAServiceIsNotDownWhileItsFirstDeploymentRuns(t *testing.T) {
+	r := newRig(t, webProject)
+	ctx := context.Background()
+	id := store.NewID()
+	if err := r.st.CreateDeployment(ctx, store.Deployment{ID: id, Ref: webRef, Kind: "container", Version: webV1, Trigger: "api", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if st := r.wantState(webRef, StateUnknown); !strings.Contains(st.Reason, "under way") {
+		t.Errorf("waiting: reason %q", st.Reason)
+	}
+	if err := r.st.StartDeployment(ctx, id, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r.wantState(webRef, StateUnknown)
+	if err := r.st.Finish(ctx, id, store.StatusFailed, "the build failed", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if st := r.wantState(webRef, StateDown); !strings.Contains(st.Reason, "no deployment succeeded") {
+		t.Errorf("failed: reason %q", st.Reason)
+	}
+}

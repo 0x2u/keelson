@@ -1,3 +1,4 @@
+import { versionOf } from "@/lib/image-ref-core";
 import type { DeploymentStatus, RolloutSlotState, RolloutStatus, ServiceState, StepStatus } from "@/contract/types";
 
 // The one status vocabulary: every state the dashboard shows as a badge or a dot has exactly one tone and one label here,
@@ -238,7 +239,7 @@ export const serviceStatus = (state: ServiceState): StatusView => SERVICE_STATES
  */
 export function deploymentStatus(status: string, opts: { waitingFor?: string; trigger?: string; version?: string } = {}): StatusView {
   if (status === "pending" && (opts.waitingFor === "approval" || opts.waitingFor === "slot")) return WAITING[opts.waitingFor];
-  if (status === "succeeded" && opts.trigger === "rollback") return opts.version ? { tone: ROLLED_BACK.tone, label: `${ROLLED_BACK.label} to ${opts.version}` } : ROLLED_BACK;
+  if (status === "succeeded" && opts.trigger === "rollback") return opts.version ? { tone: ROLLED_BACK.tone, label: `${ROLLED_BACK.label} to ${/[/:@]/.test(opts.version) ? versionOf(opts.version) : opts.version}` } : ROLLED_BACK;
   return (DEPLOYMENTS as Record<string, StatusView>)[status] ?? unknown(capitalised(status));
 }
 

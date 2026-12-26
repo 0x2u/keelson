@@ -111,6 +111,7 @@ export default async function ServicePage({ params, searchParams }: { params: Pa
                 service={view}
                 probe={healthProbe(view.health, capabilities)}
                 serverId={serverId}
+                canDeploy={canDeploy}
                 usage={
                   view.state !== "stopped" &&
                   view.version !== undefined && (
@@ -123,7 +124,7 @@ export default async function ServicePage({ params, searchParams }: { params: Pa
               {view.replicas && <ReplicasCard replicas={view.replicas} logs={serviceTabHref(ref, "logs", server)} />}
             </Section>
           ) : (
-            <ServingCard service={view} probe={healthProbe(view.health, capabilities)} serverId={serverId} />
+            <ServingCard service={view} probe={healthProbe(view.health, capabilities)} serverId={serverId} canDeploy={canDeploy} />
           )}
           {view.hosts.length > 0 && (
             <Suspense fallback={<Skeleton className="h-28 rounded-xl" />}>

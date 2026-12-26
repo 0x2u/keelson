@@ -59,6 +59,15 @@ describe("the pipeline of a service on its project's page", () => {
     expect(p?.line).toBe(14);
   });
 
+  it("ends with its runs for a job that runs the project's code, and is none for another job", () => {
+    const script = service({ service: "report", kind: "job", version: "keelson-local/shop-report:abc", job: { schedule: "@daily", timezone: "UTC", action: "run", paused: false }, plan: plan({ build: { preset: "python", database: false } }) });
+    const p = servicePipeline(script, { server: "vps-1", last: lastRun, lastHref: "/deployments/s1" });
+    expect(p?.stages.map((s) => s.label)).toEqual(["Trigger", "Build", "Runs"]);
+    expect(p?.stages[1]).toMatchObject({ facts: ["Preset python"], last: { took: "6 min 25 s" } });
+    expect(p?.state.label).toBe("Not run yet");
+    expect(servicePipeline({ ...script, plan: undefined }, { server: "vps-1" })).toBeUndefined();
+  });
+
   it("pulls an image from a registry instead of building, has no transfer, and replaces a service no route targets", () => {
     const worker = service({ service: "worker", plan: plan({ image: "ghcr.io/acme/worker", rollout: { strategy: "replace", order: "stop_first", canary: [], verify: [] } }) });
     const p = servicePipeline(worker, { server: "vps-1" });

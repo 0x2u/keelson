@@ -89,7 +89,9 @@ func (r *DockerRunner) runContainer(ctx context.Context, req Request, o *output)
 	}
 	spec.Env = environ(base, run.Env, req.Env, identity(req))
 
-	o.note("running %s", strings.Join(run.Command, " "))
+	if len(run.Command) > 0 {
+		o.note("running %s", strings.Join(run.Command, " "))
+	}
 	code, err := docker.RunThrowaway(ctx, r.eng, r.log, spec, o.line)
 	switch {
 	case err != nil:

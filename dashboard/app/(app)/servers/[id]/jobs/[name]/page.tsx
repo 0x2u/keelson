@@ -7,6 +7,7 @@ import { historyLabel, RunHistory } from "@/components/jobs/RecentRuns";
 import { RunJobButton } from "@/components/jobs/RunJobButton";
 import { lastRunText, nextRunText } from "@/components/jobs/run-text";
 import { LiveRefresh } from "@/components/kit/live";
+import { VersionTag } from "@/components/kit/version";
 import { CantTell } from "@/components/kit/unanswered";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -76,7 +77,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
         status={<StatusBadge view={JOB_STATES[job.state]} />}
         meta={
           <>
-            <MetaItem>{jobActionLabel(job.action)}</MetaItem>
+            <MetaItem>{jobActionLabel(job.action, job.built)}</MetaItem>
             <MetaItem>{words}</MetaItem>
             <MetaItem>{server.name}</MetaItem>
           </>
@@ -88,7 +89,14 @@ export default async function JobPage({ params, searchParams }: { params: Promis
                 <ICONS.service /> Open the service
               </Link>
             </Button>
-            <RunJobButton serverId={id} service={ref} blocked={blocked} canDeploy={canDeploy} variant="primary" size="md" />
+            {job.built && canDeploy && (
+              <Button variant={job.state === "unbuilt" ? "primary" : "secondary"} asChild>
+                <Link href={`${serviceHref(ref)}&deploy=1`}>
+                  <ICONS.deploy /> Deploy
+                </Link>
+              </Button>
+            )}
+            <RunJobButton serverId={id} service={ref} blocked={blocked} canDeploy={canDeploy} variant={job.state === "unbuilt" ? "secondary" : "primary"} size="md" />
           </>
         }
       />
@@ -97,6 +105,12 @@ export default async function JobPage({ params, searchParams }: { params: Promis
         {job.state === "disabled" && (
           <Callout tone="muted" title="This job does not run">
             {blocked} Its project&apos;s file decides: edit it, or switch the job on, to run it again.
+          </Callout>
+        )}
+
+        {job.state === "unbuilt" && (
+          <Callout tone="info" title="Its code is not built yet">
+            Deploy it once: every run then starts the latest build{job.schedule ? ", and its schedule begins" : ""}.
           </Callout>
         )}
 
@@ -136,8 +150,13 @@ export default async function JobPage({ params, searchParams }: { params: Promis
                   {job.schedule ? <Code>{job.schedule}</Code> : "None: it runs only when you start it"}
                 </Fact>
                 <Fact label="Time zone">{job.timezone ?? "–"}</Fact>
-                <Fact label="Action">{jobActionLabel(job.action)}</Fact>
+                <Fact label="Action">{jobActionLabel(job.action, job.built)}</Fact>
                 <Fact label="Next run">{job.paused ? "Paused" : job.nextRun ? nextRunText({ next_run: job.nextRun }) : "Nothing scheduled"}</Fact>
+                {job.service.version !== undefined && job.built && (
+                  <Fact label="Version">
+                    <VersionTag image={job.service.version} />
+                  </Fact>
+                )}
               </Facts>
             </CardBody>
           </Card>

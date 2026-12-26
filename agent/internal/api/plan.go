@@ -12,7 +12,7 @@ import (
 
 // planOf is the pipeline of a service as its file writes it, with the defaults the engine applies (the strategy, the
 // soak, the drain), for the pages that show it next to how it last ran. buildOn is the server that builds when it is not
-// this one; routed says a route targets the service. Jobs and databases have none.
+// this one; routed says a route targets the service. Databases have none, nor have the jobs that are not built.
 func planOf(svc *model.Service, buildOn string, routed bool) *apitypes.ServicePlan {
 	p := &apitypes.ServicePlan{Line: svc.Line, Steps: []apitypes.StepPlan{}, Publish: []apitypes.PublishPlan{}}
 	var recipe *model.Recipe
@@ -29,6 +29,12 @@ func planOf(svc *model.Service, buildOn string, routed bool) *apitypes.ServicePl
 	case *model.Files:
 		recipe = &spec.Recipe
 		p.Steps = stepPlans(spec.Steps)
+	case *model.Job:
+		if spec.Build == nil {
+			return nil
+		}
+		recipe = &model.Recipe{}
+		p.Build = buildPlanOf(spec.Build, "")
 	default:
 		return nil
 	}

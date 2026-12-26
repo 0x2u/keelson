@@ -231,6 +231,42 @@ func TestAJobGoesThroughTheRunnerWithItsActionItsEnvironmentAndItsTimeout(t *tes
 	}
 }
 
+// A job built from the source runs in the version its last deployment put in force, and not at all before the first.
+func TestABuiltJobRunsInItsLastVersion(t *testing.T) {
+	r := newRig(t, instance("report", model.Job{Build: &model.Build{Preset: "python"}}))
+	deployed := func(version string) {
+		t.Helper()
+		if err := r.st.SetServiceState(context.Background(), store.ServiceState{Ref: ref("report"), Kind: "job", Version: version}, r.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(when string) {
+		t.Helper()
+		if _, _, err := r.s.Run(context.Background(), ref("report"), TriggerManual); !errors.Is(err, ErrNotBuilt) {
+			t.Fatalf("%s: %v, want ErrNotBuilt", when, err)
+		}
+		r.now = r.now.Add(2 * time.Minute)
+		r.s.fireDue(r.now)
+		if len(r.runs("report")) != 0 || r.ev.types() != "" {
+			t.Fatalf("%s: its schedule made runs %+v and events %q", when, r.runs("report"), r.ev.types())
+		}
+	}
+	refused("never deployed")
+	deployed("20260102T030405Z-aaaaaaa")
+	refused("deployed before it had a build")
+
+	for _, version := range []string{ref("report").JobImages() + ":" + strings.Repeat("a", 40), ref("report").JobImages() + ":" + strings.Repeat("b", 40)} {
+		deployed(version)
+		if run := r.run("report"); run.Status != store.JobSucceeded {
+			t.Fatalf("run %+v", run)
+		}
+		reqs := r.runner.requests()
+		if req := reqs[len(reqs)-1]; req.Image != version || req.Version != version || req.Step.Run == nil || req.Network != "keelson-net-shop" {
+			t.Fatalf("request %+v, want one in %s", req, version)
+		}
+	}
+}
+
 func TestARunJobIsHandedItsImageAndCommand(t *testing.T) {
 	j := model.Job{Action: model.Action{Run: &model.RunStep{Image: model.ImageRef{Name: "node:22"}, Command: []string{"node", "reindex.js"}}}}
 	r := newRig(t, instance("reindex", j))

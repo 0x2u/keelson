@@ -2684,7 +2684,7 @@ export interface ServiceView extends Ref {
   /** Job and Database are set for the kinds that have more to show. */
   job?: JobInfo;
   database?: DatabaseInfo;
-  /** Plan is what a deployment of the service does, job by job, as its file says (with the defaults that apply): for the pages that show the pipeline next to how it last ran. Absent for jobs and databases, which are not built nor rolled out. */
+  /** Plan is what a deployment of the service does, job by job, as its file says (with the defaults that apply): for the pages that show the pipeline next to how it last ran. Absent for a database and for a job that is not built, which have none. */
   plan?: ServicePlan;
   /** UpdatedAt is when what serves last changed. */
   updated_at?: string;

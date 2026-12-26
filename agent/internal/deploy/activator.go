@@ -31,6 +31,17 @@ func (i Instance) Container() *model.Container {
 	return c
 }
 
+// Build is how the service is built from the source: a container's or a job's, nil for one that is not.
+func (i Instance) Build() *model.Build {
+	switch sp := i.Service.Spec.(type) {
+	case *model.Container:
+		return sp.Build
+	case *model.Job:
+		return sp.Build
+	}
+	return nil
+}
+
 // Routed reports whether a route of the environment sends visitors to the service.
 func (i Instance) Routed() bool {
 	for _, r := range i.Env.Routes {

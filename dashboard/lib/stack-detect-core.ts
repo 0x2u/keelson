@@ -3,12 +3,13 @@
 // it), so every guess here is shown with the reason it was made. Pure; the repository is read in lib/repo-read.ts, and what
 // the source says of how a program starts in lib/stack-source-core.ts.
 
-import { PYTHON_MANIFESTS, goProgram, nodeSource, nodeStart, portOf, probeOf, pythonApp, pythonDepends, pythonVersion, sourceFiles, type SourceDir } from "@/lib/stack-source-core";
+import { SCRIPT_TIMEOUT } from "@/lib/service-edit-core";
+import { PYTHON_MANIFESTS, goProgram, keepsGoing, nodeSource, nodeStart, portOf, probeOf, pythonApp, pythonDepends, pythonScripts, pythonVersion, sourceFiles, type SourceDir } from "@/lib/stack-source-core";
 
 export type StackId = "nextjs" | "nextjs-export" | "nuxt" | "sveltekit" | "astro" | "react-router" | "remix" | "tanstack-start" | "nitro" | "angular" | "vite-spa" | "ssg" | "node-api" | "discord-bot" | "telegram-bot" | "slack-bot" | "extension" | "static-site" | "dockerfile" | "go" | "python" | "compose-image" | "compose-build" | "database" | "image";
 
 /** The kinds of service the model has and the wizard writes. */
-export type ServiceKind = "container" | "static" | "files" | "database";
+export type ServiceKind = "container" | "static" | "files" | "job" | "database";
 
 export interface Step {
   name: string;
@@ -32,6 +33,12 @@ export interface ServiceDraft {
   image?: string;
   build?: { preset?: "nextjs" | "node" | "vite" | "static" | "python" | "go"; dockerfile?: string; context?: string; node?: string; python?: string; install?: string; build_command?: string; start?: string };
   run?: { port?: number; health?: Probe; strategy?: "replace"; order?: "stop_first"; restart?: string; volumes?: string[] };
+  /** job: when it runs; absent, it runs when someone starts it. */
+  schedule?: string;
+  /** job: the time zone its schedule is read in. */
+  timezone?: string;
+  /** job: how long a run may take. */
+  timeout?: string;
   /** static and files: the globs of what is served or published. */
   from?: string[];
   beforeBuild?: Step[];
@@ -514,6 +521,12 @@ function staticGlobs(files: readonly string[], dir: string): string[] {
   return [...globs].sort((a, b) => Number(a.includes("/")) - Number(b.includes("/")) || a.localeCompare(b));
 }
 
+/** How a program with no HTTP port runs: one at a time, judged by staying up. */
+export const WORKER_RUN: NonNullable<ServiceDraft["run"]> = { strategy: "replace", order: "stop_first", health: { none: true, stable_after: "20s" }, restart: "unless-stopped" };
+
+/** What a program with no HTTP port is: a job when it does its work and ends, a container when it keeps going. */
+const alone = (ends: boolean): Pick<ServiceDraft, "kind" | "run" | "timeout" | "routed"> => (ends ? { kind: "job", timeout: SCRIPT_TIMEOUT, routed: false } : { kind: "container", run: WORKER_RUN, routed: false });
+
 const noStart = (where: string): string => `${where}: nothing says how this Python project starts. Write build.start in the file, such as "gunicorn app:app --bind 0.0.0.0:$PORT".`;
 
 interface RootFacts {
@@ -522,7 +535,7 @@ interface RootFacts {
   text: (name: string) => string | undefined;
 }
 
-function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: string, taken: Set<string>, notes: string[], prismaMigrate: boolean): ServiceDraft[] {
+function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: string, taken: Set<string>, notes: string[], prismaMigrate: boolean, bareScript = false): ServiceDraft[] {
   const rootPkg = readPackage(snapshot.texts["package.json"]);
   const at = (name: string) => join(dir, name);
   const root: RootFacts = { dir, has: (n) => fileSet.has(at(n)), text: (n) => snapshot.texts[at(n)] };
@@ -568,7 +581,7 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
 
   // A bot: a gateway process with no route and no HTTP probe.
   const bot = pkg ? BOTS.find((b) => b.node.some((d) => pkg.deps.has(d))) : undefined;
-  const isPython = PYTHON_MANIFESTS.some(root.has);
+  const isPython = bareScript || PYTHON_MANIFESTS.some(root.has);
   const pyDeps = PYTHON_MANIFESTS.map(root.text).filter((t) => t !== undefined).join("\n");
   const goMod = root.text("go.mod") ?? "";
   const pyBot = bot === undefined ? BOTS.find((b) => b.python.some((d) => pythonDepends(pyDeps, d))) : undefined;
@@ -592,7 +605,7 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
         why: `${bot ? "package.json" : goBot ? "go.mod" : "the Python requirements"} in ${where} depend${pyBot ? "" : "s"} on a ${found.type} library: a bot that connects out to ${found.type}, with no HTTP port.`,
         dir,
         build,
-        run: { strategy: "replace", order: "stop_first", health: { none: true, stable_after: "20s" }, restart: "unless-stopped" },
+        run: WORKER_RUN,
         needs: [found.type],
         secrets: [],
         routed: false,
@@ -683,8 +696,14 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
       ];
     }
     const api = SERVER_FRAMEWORKS.find((d) => pkg.deps.has(d));
-    if (api || docker !== null || (pkg.scripts.start !== undefined && !monorepo)) {
-      const code = nodeSource(source);
+    const code = nodeSource(source);
+    const serves = api !== undefined || docker !== null || /\blisten\s*\(|\bcreateServer\s*\(|\bserve\s*\(/.test(code);
+    // A script is told from its source: a program that is built, or written elsewhere, is taken for a server.
+    if (!serves && !monorepo && workspace === undefined && code.trim() !== "" && (pkg.scripts.start !== undefined || nodeStart(source, pkg.main, pkg.deps) !== undefined) && (pkg.scripts.start === undefined || startsServer(pkg.scripts.start))) {
+      const ends = !keepsGoing(code);
+      return [{ name: named(ends ? "script" : "worker"), stack: "node-api", why: `package.json in ${where}, with no server in its source: ${ends ? "a script that does its work and ends" : "a program that keeps running, with no HTTP port"}.`, dir, build: presetBuild("node", project, dir, { start: startOf(pkg, source) }), needs: [], secrets: [], ...alone(ends) }];
+    }
+    if (serves || (pkg.scripts.start !== undefined && !monorepo)) {
       const port = docker?.port ?? portFromScript(pkg.scripts.start) ?? portOf(code) ?? 3000;
       if (pkg.deps.has("fastify") && docker === null && /\blisten\(/.test(code) && !/\bhost\s*:|0\.0\.0\.0/.test(code)) notes.push(`${where}: Fastify only answers its own machine unless it is told otherwise: write listen({ port, host: "0.0.0.0" }) before the first deploy.`);
       return [
@@ -709,13 +728,15 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
   if (python && dir !== "" && python.start === undefined) return [];
   if (python || program) {
     const secrets = (python?.requires ?? []).filter(isSecretName);
-    const name = named(go ? "api" : python!.web ? "web" : "app");
+    const ends = (python ?? program!).ends;
+    const web = (python ?? program!).web;
+    const name = named(!web ? (ends ? "script" : "app") : go ? "api" : "web");
     const what = python?.framework ?? "Python";
     if (python && python.start === undefined) notes.push(noStart(where));
     if (python?.sqlite === true) notes.push(`${where}: this Django project keeps its data in a SQLite file, which each deployment starts again from nothing. Use PostgreSQL for what must stay.`);
     if (program !== undefined && program.others.length > 0) notes.push(`${where}: this Go module has other programs than the one proposed (${program.others.join(", ")}). Add a service for each one that has to run.`);
-    if (python && !python.web) {
-      return [{ name, kind: "container", stack: "python", why: `Python in ${where}, with no web server that was recognised: it runs with no HTTP port.`, dir, build: pythonBuild(python), run: { strategy: "replace", order: "stop_first", health: { none: true, stable_after: "20s" }, restart: "unless-stopped" }, needs: [], secrets, routed: false }];
+    if (!web) {
+      return [{ name, stack: go ? "go" : "python", why: `${go ? "Go" : "Python"} in ${where}, with no web server that was recognised: ${ends ? "a script that does its work and ends" : "it keeps running, with no HTTP port"}.`, dir, build: python ? pythonBuild(python) : goBuild(program!), needs: [], secrets, ...alone(ends) }];
     }
     // The servers of Python are told their port; a program that opens it by itself says which.
     const port = (program === undefined ? python!.port : portOf(program.source)) ?? (go ? 8080 : 8000);
@@ -804,6 +825,8 @@ export function detectStack(snapshot: RepoSnapshot): Detection {
     const { roots, omitted } = rootsOf(snapshot.files);
     const prismaMigrate = hasPath(snapshot.files, "prisma/migrations");
     services = roots.flatMap((dir) => detectRoot(snapshot, fileSet, dir, taken, notes, prismaMigrate && dir === ""));
+    // Only a script, with nothing that lists what it needs.
+    if (services.length === 0 && pythonScripts(snapshot.files).length > 0) services = detectRoot(snapshot, fileSet, "", taken, notes, false, true);
     if (omitted > 0) notes.push(`${omitted} more ${omitted === 1 ? "directory has" : "directories have"} a manifest and was not read: add its service in the file.`);
   }
 
@@ -818,22 +841,25 @@ export function detectStack(snapshot: RepoSnapshot): Detection {
   }
   const database = services.find((s) => s.kind === "database");
   const secrets = ENV_EXAMPLES.flatMap((n) => secretNamesOf(snapshot.texts[n]));
+  const runs = (s: ServiceDraft) => s.kind === "container" || s.kind === "job";
   for (const s of services) {
-    if (s.kind === "container" && s.stack !== "compose-image" && s.build !== undefined && s.needs.length === 0 && s.stack !== "discord-bot") {
+    if (runs(s) && s.stack !== "compose-image" && s.build !== undefined && s.needs.length === 0 && s.stack !== "discord-bot") {
       s.secrets = [...new Set([...s.secrets, ...secrets])].sort();
     }
-    if (database && s.kind === "container" && s.build !== undefined && s.usesDatabase === undefined && s.stack !== "compose-image") s.usesDatabase = [database.name];
+    if (database && runs(s) && s.build !== undefined && s.usesDatabase === undefined && s.stack !== "compose-image") s.usesDatabase = [database.name];
   }
-  if (services.length === 0) notes.push("Nothing here says what to run: no Dockerfile, package.json, manifest.json, index.html or compose file was found. Choose what it is below, or write the file by hand.");
+  if (services.length === 0) notes.push("Nothing here says what to run: no Dockerfile, package.json, manifest.json, index.html, compose file or program was found. Choose what it is below, or write the file by hand.");
   return { services, notes };
 }
 
 /** What a repository that cannot be read is assumed to be: the operator names the stack. Each answer is a draft like a detected one. */
-export const MANUAL_STACKS: { id: "web-image" | "static" | "bot" | "worker"; label: string; hint: string }[] = [
+export const MANUAL_STACKS: { id: "web-image" | "static" | "bot" | "worker" | "python-script" | "node-script"; label: string; hint: string }[] = [
   { id: "web-image", label: "A web application with a Dockerfile", hint: "Built from the Dockerfile at the root and served on a port." },
   { id: "static", label: "A static site built to files", hint: "A build command, then a folder of files served as they are." },
   { id: "bot", label: "A bot", hint: "A process that connects out, with no route." },
   { id: "worker", label: "A worker", hint: "A container with no port and no route." },
+  { id: "python-script", label: "A Python script", hint: "Runs main.py, at set times or when you start it. No Dockerfile needed." },
+  { id: "node-script", label: "A Node.js script", hint: "Runs index.js, at set times or when you start it. No Dockerfile needed." },
 ];
 
 /** A draft for a stack the operator named when the checkout could not be read. */
@@ -845,8 +871,12 @@ export function manualDraft(id: (typeof MANUAL_STACKS)[number]["id"], name: stri
     case "static":
       return { ...base, kind: "static", stack: "vite-spa", why: "Chosen by hand: a site built to dist/.", beforeBuild: [{ name: "build", image: NODE_IMAGE, command: ["sh", "-c", "npm ci && npm run build"] }], from: ["dist/**"], serve: { tryFiles: ["{path}", "/index.html"] }, routed: true };
     case "bot":
-      return { ...base, kind: "container", stack: "discord-bot", why: "Chosen by hand: a bot that connects out.", build: { dockerfile: "Dockerfile" }, run: { strategy: "replace", order: "stop_first", health: { none: true, stable_after: "20s" }, restart: "unless-stopped" }, routed: false };
+      return { ...base, kind: "container", stack: "discord-bot", why: "Chosen by hand: a bot that connects out.", build: { dockerfile: "Dockerfile" }, run: WORKER_RUN, routed: false };
     case "worker":
       return { ...base, kind: "container", stack: "dockerfile", why: "Chosen by hand: a worker.", build: { dockerfile: "Dockerfile" }, run: { strategy: "replace", order: "stop_first", health: { none: true, stable_after: "20s" } }, routed: false };
+    case "python-script":
+      return { ...base, stack: "python", why: "Chosen by hand: a script in Python.", build: { preset: "python", start: "python main.py" }, ...alone(true) };
+    case "node-script":
+      return { ...base, stack: "node-api", why: "Chosen by hand: a script for Node.js.", build: { preset: "node", start: "node index.js" }, ...alone(true) };
   }
 }
