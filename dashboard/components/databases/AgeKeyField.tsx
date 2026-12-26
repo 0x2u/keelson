@@ -13,11 +13,11 @@ export function AgeKeyField({ id, value, onChange, problem, showError = false, d
     <Field
       id={id}
       label="Age secret key"
-      hint={`The key that matches a recipient of the ${what} (AGE-SECRET-KEY-1…), or the whole key file. It is sent once and forgotten.`}
+      hint={`The key that matches a recipient of the ${what} (AGE-SECRET-KEY-…), or the whole key file. It is sent once and forgotten.`}
       error={error}
     >
       <fieldset disabled={disabled} className="min-w-0">
-        <SecretValueInput id={id} label="age secret key" value={value} onChange={onChange} stored={false} invalid={Boolean(error)} describedBy={error ? `${id}-hint ${id}-error` : `${id}-hint`} placeholder="AGE-SECRET-KEY-1…" />
+        <SecretValueInput id={id} label="age secret key" value={value} onChange={onChange} stored={false} invalid={Boolean(error)} describedBy={error ? `${id}-hint ${id}-error` : `${id}-hint`} placeholder="AGE-SECRET-KEY-…" />
       </fieldset>
     </Field>
   );

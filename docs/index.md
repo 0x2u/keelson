@@ -68,7 +68,7 @@ tasks:
   - title: Back up a database
     where: Server, Settings
     steps:
-      - Make a key on your own computer with *age-keygen*. Keep the secret half there.
+      - Make a key in your browser with one click. Keep the secret half on your computer.
       - In the server's *Settings*, give the public key and a place outside the server.
       - "Add a schedule to the database, in the project's file:"
     code: |

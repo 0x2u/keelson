@@ -168,9 +168,11 @@ If a step fails, nothing is stored and you get `job.failed`.
 
 ### Encryption
 
-1. On **your own computer**, run `age-keygen`.
-2. Give the public key (`age1…`) to the server: *Settings, Backups*.
-3. Keep the secret key (`AGE-SECRET-KEY-1…`) somewhere safe, **not on the server**.
+1. Press **Make a key**, in *Settings, Backups* of the server or where a new project asks for one. Your browser makes it.
+2. Keep the file it downloads, `keelson-backup-key.txt`, somewhere safe, **not on the server**. It is the secret key. Neither the server nor the dashboard has it.
+3. Save. The server receives the public key only.
+
+You can also paste the public key (`age1…`) of a pair made with `age-keygen` on your own computer. A post-quantum key (`age1pq1…`) works, but not together with one of the other kind.
 
 The server can make backups and cannot read them. **If you lose the secret key, the backups are lost.** You can give several public keys.
 

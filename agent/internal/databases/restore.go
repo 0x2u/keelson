@@ -136,8 +136,16 @@ func isKeyOf(db resolved, key string) bool {
 	return ok && strings.HasSuffix(key, suffixOf(db.Engine))
 }
 
+// parseIdentity reads an age secret key, post-quantum or not.
 func parseIdentity(secret string) (age.Identity, error) {
-	id, err := age.ParseX25519Identity(strings.TrimSpace(secret))
+	secret = strings.TrimSpace(secret)
+	var id age.Identity
+	var err error
+	if strings.HasPrefix(secret, "AGE-SECRET-KEY-PQ-") {
+		id, err = age.ParseHybridIdentity(secret)
+	} else {
+		id, err = age.ParseX25519Identity(secret)
+	}
 	if err != nil {
 		return nil, &RequestError{"identity must be an age secret key (AGE-SECRET-KEY-1...)"}
 	}

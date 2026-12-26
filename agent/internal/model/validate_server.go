@@ -196,11 +196,7 @@ func (v *val) platform(p *Platform) {
 		v.fail(CodeBadValue, k("platform", "image_updates", "every"), "every must be at least 1h")
 	}
 	if b := p.Backups; b != nil {
-		for i, r := range b.Recipients {
-			if err := recipientError(r); err != nil {
-				v.fail(CodeBadValue, k("platform", "backups", "recipients", i), "%v", err)
-			}
-		}
+		v.recipients(b.Recipients, k("platform", "backups", "recipients"), v.fail, "")
 		v.destinations(b.Destinations, k("platform", "backups", "destinations"))
 		if b.Server != nil {
 			v.serverBackups(b)

@@ -409,7 +409,7 @@ function BackupsDialog({ serverId, project, baseHash, source, connections, onDon
               onChange={(recipients) => setD({ ...d, recipients })}
               error={errors.recipients}
               placeholder="age1…"
-              addLabel="Add a key"
+              addLabel="Paste a key"
             />
             <fieldset className="space-y-3">
               <legend className="mb-2 text-[13px] font-medium text-fg">Where they go</legend>

@@ -208,11 +208,11 @@ func TestAPreviewWhoseDatabaseCannotBeDroppedIsTriedAgain(t *testing.T) {
 	ens := &fakeEnsurer{}
 	r.e.SetDatabaseEnsurer(ens)
 	r.putPreview(5, "v1")
-	ens.err = errors.New("docker is away")
+	ens.failWith(errors.New("docker is away"))
 	if err := r.e.RemovePreview(context.Background(), "shop", "previews", 5); err == nil || !strings.Contains(err.Error(), "docker is away") || !r.hasEnv("pr-5") {
 		t.Fatalf("%v, still there: %v", err, r.hasEnv("pr-5"))
 	}
-	ens.err = nil
+	ens.failWith(nil)
 	if err := r.e.RemovePreview(context.Background(), "shop", "previews", 5); err != nil || r.hasEnv("pr-5") {
 		t.Errorf("%v, still there: %v", err, r.hasEnv("pr-5"))
 	}

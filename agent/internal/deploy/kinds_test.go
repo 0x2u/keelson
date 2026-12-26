@@ -410,6 +410,7 @@ func TestResolveRefusesWhatASiteCannotDeploy(t *testing.T) {
 }
 
 type fakeEnsurer struct {
+	mu sync.Mutex
 	// made is what is no longer missing once a database is made.
 	made    *fakeDatabases
 	refs    []model.Ref
@@ -417,12 +418,23 @@ type fakeEnsurer struct {
 	err     error
 }
 
+// failWith changes its answer: the engine may still be looking after a preview meanwhile.
+func (f *fakeEnsurer) failWith(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.err = err
+}
+
 func (f *fakeEnsurer) Drop(_ context.Context, ref model.Ref) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.dropped = append(f.dropped, ref)
 	return f.err
 }
 
 func (f *fakeEnsurer) Ensure(_ context.Context, ref model.Ref) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.refs = append(f.refs, ref)
 	if f.made != nil && f.err == nil {
 		f.made.missing = nil
