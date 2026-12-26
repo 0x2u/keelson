@@ -567,6 +567,13 @@ func (v *val) recipe(r *Recipe, kind string, sc *scope, keys []any) {
 	v.steps(r.BeforeBuild, sc, at("before_build"), false)
 	v.steps(r.BeforeActivate, sc, at("before_activate"), own)
 	v.steps(r.AfterActivate, sc, at("after_activate"), own)
+	for part, list := range map[string][]Step{"before_build": r.BeforeBuild, "before_activate": r.BeforeActivate, "after_activate": r.AfterActivate} {
+		for i := range list {
+			if st := &list[i]; st.Rehearses() && (!own || part != "before_activate" || st.Run == nil || st.Run.Image.Build != "") {
+				v.fail(CodeBadValue, at(part, i, "rehearse"), "only a command (`run`) of the before_activate of a container can be rehearsed")
+			}
+		}
+	}
 	for i, t := range r.Publish {
 		pk := at("publish", i)
 		if t.Target == "" {

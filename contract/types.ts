@@ -2024,7 +2024,8 @@ export type ReviewRule =
   | 'backup-on-this-server'
   | 'volume-not-backed-up'
   | 'nobody-told'
-  | 'shared-network';
+  | 'shared-network'
+  | 'migration-not-rehearsed';
 
 /** ReviewSeverity is how much a ReviewItem matters. */
 export type ReviewSeverity =

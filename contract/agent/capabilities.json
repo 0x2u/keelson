@@ -416,6 +416,12 @@
     },
     {
       "family": "runtime",
+      "name": "migration_rehearsal",
+      "state": "I",
+      "summary": "a migration is tried on a copy of the database first"
+    },
+    {
+      "family": "runtime",
       "name": "nomad",
       "state": "R",
       "summary": "a Nomad cluster as the target"

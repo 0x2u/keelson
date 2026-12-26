@@ -461,6 +461,9 @@ type Step struct {
 	ContinueOnFailure bool      `yaml:"continue_on_failure"`
 	// OnRollback replays the step when the deployment is rolled back.
 	OnRollback bool `yaml:"on_rollback"`
+	// Rehearse tries the step on a copy of the databases the service uses before it runs for real. False says that it must
+	// not be, and ends the advice of the review.
+	Rehearse *bool `yaml:"rehearse"`
 	// Secrets are the only secrets this step receives.
 	Secrets []string `yaml:"secrets"`
 	Retry   *Retry   `yaml:"retry"`
@@ -472,6 +475,9 @@ type Step struct {
 
 	Line int `yaml:"-"`
 }
+
+// Rehearses says the step is tried on a copy of the databases first.
+func (s Step) Rehearses() bool { return s.Rehearse != nil && *s.Rehearse }
 
 // Retry repeats a step that failed.
 type Retry struct {

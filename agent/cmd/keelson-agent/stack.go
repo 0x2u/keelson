@@ -175,7 +175,7 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.pg = postgres.New(postgres.Options{Engine: s.admin, Connections: s.conns, Busy: func(ref model.Ref) bool { return s.dbs.Busy(ref) }, DataDir: c.dataDir, Log: c.log})
 	s.dbs = databases.New(databases.Options{Store: s.st, Engine: s.admin, Connections: s.conns, Managed: s.pg,
 		Files: s.mgr, Secrets: s.sec, Version: c.version, Emit: s.notifier, DataDir: c.dataDir, Log: c.log})
-	seam := databaseSeam{pg: s.pg}
+	seam := databaseSeam{pg: s.pg, dbs: s.dbs}
 
 	runner := steps.New(steps.Deps{Engine: s.admin, Builder: s.builder, Registries: regs, Backups: s.dbs, Log: c.log})
 	workspaces := steps.NewWorkspaces(c.dataDir)

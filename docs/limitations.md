@@ -30,7 +30,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 
 ## Deployments
 
-- A rollback brings back the image, not the database. A migration is not undone: put a `backup` step before it.
+- A rollback brings back the image, not the database. A migration is not undone: put a `backup` step before it. [Trying it on a copy first](./reference/deployments.md#trying-a-migration-first) avoids most of the need.
 - One deployment of a service runs at a time. By default a new one replaces the one that waits (`concurrency.cancel_pending: false` queues up to 10).
 - A canary follows fixed steps. You cannot pause it or finish it early.
 - A page left open during a deployment may ask for files of the old version, which are gone.

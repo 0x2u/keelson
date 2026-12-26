@@ -255,6 +255,7 @@ A recipe has steps around the build and the activation. A step has a name and ex
 | `memory`, `cpus` | `2g`, `2` | Caps of a `run` container. |
 | `continue_on_failure` | `false` | Warn and go on. |
 | `on_rollback` | `false` | Replay the step when the deployment is rolled back. |
+| `rehearse` | `false` | Run it on a copy of the managed database first. Only for a `run` step in the `before_activate` of a container. See [Trying a migration first](./deployments.md#trying-a-migration-first). |
 | `secrets` | none | The only secrets this step receives. |
 | `retry.attempts`, `.backoff` | none | Repeat a failed step: `attempts` from 1 to 10. |
 

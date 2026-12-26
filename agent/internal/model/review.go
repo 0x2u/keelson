@@ -19,6 +19,7 @@ const (
 	ReviewVolumeUnsaved ReviewRule = "volume-not-backed-up"
 	ReviewNobodyTold    ReviewRule = "nobody-told"
 	ReviewSharedNetwork ReviewRule = "shared-network"
+	ReviewUnrehearsed   ReviewRule = "migration-not-rehearsed"
 )
 
 // ReviewSeverity is how much a ReviewItem matters.
@@ -83,6 +84,10 @@ func (c *Config) Review(p *Project) []ReviewItem {
 			case *Container:
 				shares = shares || sp.Run == nil || sp.Run.Network == ""
 				reviewContainer(sp, report)
+				if st := unrehearsed(env, in, sp); st != "" {
+					report(ReviewUnrehearsed, ReviewInfo, "The migration is not tried first", fmt.Sprintf("The step %s runs on the database at once: one that fails half way leaves it between two versions.", st),
+						"Add rehearse: true to the step. Each deployment then runs it on a copy of the database first, and stops there if it fails.")
+				}
 				if !keeps || sp.Run == nil {
 					continue
 				}
@@ -118,6 +123,28 @@ func (c *Config) Review(p *Project) []ReviewItem {
 		return rank(a) - rank(b)
 	})
 	return out
+}
+
+// unrehearsed is the first command a service runs on its managed PostgreSQL before it is activated without having said
+// whether it is rehearsed, "" when there is none.
+func unrehearsed(env *Env, in Instance, ct *Container) string {
+	managed := slices.ContainsFunc(slices.Concat(env.Uses, in.Service.Common().Uses), func(u Use) bool {
+		s := env.Services[u.Database]
+		if u.Database == "" || s == nil {
+			return false
+		}
+		db, _ := s.Spec.(*Database)
+		return db != nil && db.Managed
+	})
+	if !managed {
+		return ""
+	}
+	for _, st := range ct.BeforeActivate {
+		if st.Run != nil && st.Run.Image.Build == "" && st.Rehearse == nil {
+			return st.Name
+		}
+	}
+	return ""
 }
 
 func (c *Config) nobodyTold(p *Project) bool {

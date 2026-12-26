@@ -154,6 +154,9 @@ type Databases interface {
 	Network(ref model.Ref) string
 	// Attach puts the managed databases on a network, where containers then reach them by the host of their URL.
 	Attach(ctx context.Context, network string) error
+	// Rehearse copies a database beside it, on the same server and for the same role, and returns the name of the copy with
+	// what drops it. An empty name means there is no room for one, which out was told.
+	Rehearse(ctx context.Context, ref model.Ref, out func(string)) (name string, drop func() error, err error)
 }
 
 // Options are what an Engine is made of. Docker, Store, Secrets and Steps are required; the others switch a feature

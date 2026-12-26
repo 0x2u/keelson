@@ -127,3 +127,32 @@ func TestTheNetworkOfAProjectIsPrivateOrShared(t *testing.T) {
 		}
 	}
 }
+
+func TestAReviewAdvisesToRehearseAMigration(t *testing.T) {
+	const doc = `schema: 2
+project: shop
+network: private
+services:
+  db: {kind: database, engine: postgres, managed: %s}
+  web:
+    kind: container
+    image: ghcr.io/x/web
+    uses: [{database: db, env: DATABASE_URL}]
+    before_activate: [{name: migrate, %srun: {command: [m]}}]
+`
+	for _, tc := range []struct {
+		managed, key string
+		want         bool
+	}{
+		{"true", "", true},
+		{"true", "rehearse: true, ", false},
+		{"true", "rehearse: false, ", false},
+		{"false, host: h, user: u, database: x, uses: [{connection: postgres/main}]", "", false}, // only the platform's database can be copied for a step
+	} {
+		text := strings.Replace(strings.Replace(doc, "%s", tc.managed, 1), "%s", tc.key, 1)
+		got := slices.Contains(found(t, config(t, "schema: 2\nserver: node-a\n", text)), "migration-not-rehearsed web production")
+		if got != tc.want {
+			t.Errorf("%+v: advised %v", tc, got)
+		}
+	}
+}
