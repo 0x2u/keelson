@@ -6,6 +6,12 @@ import type { ErrorBody, ErrorCode, ErrorReason, Issue, Ref } from "@/contract/t
 /** The `{ref}` path segment of a service: "project/service@env", which `pathOf` escapes as one segment. */
 export const refKey = (r: Ref): string => `${r.project}/${r.service}@${r.env}`;
 
+/** The parts of a service's reference, `project/service@env`; undefined for anything else. */
+export function parseRef(ref: string): Ref | undefined {
+  const m = /^([^/@]+)\/([^/@]+)@([^/@]+)$/.exec(ref);
+  return m ? { project: m[1], service: m[2], env: m[3] } : undefined;
+}
+
 /** Every code an agent may answer; an answer whose code is not here is not an ErrorBody of this API. */
 const ERROR_CODES: Record<ErrorCode, true> = {
   invalid: true,

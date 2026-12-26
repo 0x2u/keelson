@@ -1,6 +1,5 @@
 import type { AgentClient } from "@/lib/agent";
-import { AgentError } from "@/lib/agent-core";
-import { parseRef } from "@/lib/api-v1-core";
+import { AgentError, parseRef } from "@/lib/agent-core";
 
 type Agent = Pick<AgentClient, "get" | "send">;
 

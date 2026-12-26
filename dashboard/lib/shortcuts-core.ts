@@ -21,6 +21,7 @@ export const SHORTCUT_SHEET: { title: string; items: { keys: string[]; label: st
     title: "Anywhere",
     items: [
       { keys: ["⌘", "K"], label: "Open the command palette (Ctrl K on Windows and Linux)" },
+      { keys: ["Right click"], label: "The menu of what is under the pointer (with Shift, the browser's)" },
       { keys: ["?"], label: "Show this list" },
     ],
   },

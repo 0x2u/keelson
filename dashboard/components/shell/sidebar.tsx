@@ -8,6 +8,7 @@ import { useAccess } from "@/components/kit/access";
 import { useFleetHealth, type FleetHealth } from "@/components/kit/live";
 import { SETTINGS_ICONS } from "@/components/settings/icons";
 import { AccountMenu } from "@/components/shell/account";
+import { FLEET_ICONS } from "@/components/shell/fleet-icons";
 import { LiveIndicator } from "@/components/shell/live-indicator";
 import { StatusLine } from "@/components/shell/status-line";
 import { Notifications } from "@/components/shell/notifications";
@@ -34,16 +35,6 @@ export interface SidebarProps {
   authenticator: boolean;
   stepUp: boolean;
 }
-
-const FLEET_ICONS: Record<string, (typeof ICONS)[keyof typeof ICONS]> = {
-  "/": ICONS.overview,
-  "/projects": ICONS.project,
-  "/servers": ICONS.server,
-  "/environments": ICONS.environment,
-  "/activity": ICONS.activity,
-  "/delivery": ICONS.delivery,
-  "/settings": ICONS.settings,
-};
 
 const PROJECT_ICONS: Record<ProjectTabId, (typeof ICONS)[keyof typeof ICONS]> = {
   services: ICONS.services,

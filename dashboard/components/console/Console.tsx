@@ -11,6 +11,7 @@ import { useLetters } from "@/components/console/Keys";
 import { PaneBar } from "@/components/console/pane";
 import { ServerPanel, UnitPanel } from "@/components/console/Panel";
 import { StayHere } from "@/components/kit/actions";
+import { serviceTabHref } from "@/components/service/nav";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/code";
 import { Input } from "@/components/ui/form";
@@ -18,6 +19,7 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/overlay";
 import { SEGMENT, SEGMENTS, segmentTone } from "@/components/ui/segments";
 import type { AsideItem } from "@/lib/attention-aside-core";
 import { firstUnit, grouped, lastFailure, matches, shows, type Alarm, type GroupBy, type Operation, type Show, type Unit } from "@/lib/console-core";
+import { serverHref } from "@/lib/nav-core";
 import type { ServerRow } from "@/lib/servers-view-core";
 import { cn } from "@/lib/utils";
 
@@ -158,9 +160,9 @@ export function Console({ units, rows, alarms, aside, operations, since, actions
     const u = units.find((x) => x.key === about);
     if (u) return <UnitMenu key={u.key} unit={u} alarms={alarms.filter((a) => a.unit === u.key)} marked={marked.has(u.key)} onMark={mark} />;
     const r = rows.find((x) => serverKey(x.id) === about);
-    if (r) return <ServerMenu key={r.id} row={r} units={units.filter((x) => x.serverId === r.id)} alarms={alarms.filter((a) => a.unit === undefined && a.item.server.id === r.id)} marked={marked} onMark={mark} />;
+    if (r) return <ServerMenu key={r.id} row={r} alarms={alarms.filter((a) => a.unit === undefined && a.item.server.id === r.id)} picking={{ units: units.filter((x) => x.serverId === r.id), marked, onMark: mark }} />;
     const g = groups.find((x) => projectKey(x.key) === about);
-    if (g) return <ProjectMenu group={g} marked={marked} onMark={mark} />;
+    if (g) return <ProjectMenu name={g.name} picking={{ units: g.units, marked, onMark: mark }} />;
     return <BoardMenu shows={SHOWS} show={show} by={by} onShow={(s) => setParam("show", s === "all" ? null : s)} onBy={(g) => setParam("by", g === "server" ? null : g)} />;
   }
 
@@ -218,7 +220,7 @@ export function Console({ units, rows, alarms, aside, operations, since, actions
         <div className="flex min-h-0 flex-1">
           <ContextMenu modal={false}>
             <ContextMenuTrigger asChild>
-              <div ref={column} className="flex min-w-0 flex-1 flex-col" onContextMenuCapture={onContextMenu} onPointerDownCapture={(e) => e.pointerType !== "mouse" && aim(e.target, false)}>
+              <div ref={column} data-own-menu className="flex min-w-0 flex-1 flex-col" onContextMenuCapture={onContextMenu} onPointerDownCapture={(e) => e.pointerType !== "mouse" && aim(e.target, false)}>
                 <div data-menu={BOARD} className="min-h-0 flex-1 bg-surface lg:overflow-y-auto">
                   {groups.length > 0 ? (
                     <Board groups={groups} by={by} rows={rows} operations={live} selected={selected} marked={marked} onSelect={pick} onMark={mark} />
@@ -247,6 +249,7 @@ export function Console({ units, rows, alarms, aside, operations, since, actions
           <section
             aria-label="Controls"
             data-testid="panel"
+            data-thing={picked.length > 0 ? undefined : unit ? serviceTabHref(unit.ref, "overview", unit.serverId) : row ? serverHref(row.id) : undefined}
             className={cn(
               "flex-col bg-surface lg:flex lg:w-[400px] lg:shrink-0 lg:overflow-y-auto lg:border-l xl:w-[440px] 2xl:w-[520px]",
               "max-lg:fixed max-lg:inset-0 max-lg:z-50 max-lg:overflow-y-auto",

@@ -1,6 +1,6 @@
+import { parseRef } from "@/lib/agent-core";
 import type { ApiToken } from "@/lib/api-tokens-core";
 import type { Call, Route } from "@/lib/api-v1-core";
-import { parseRef } from "@/lib/api-v1-core";
 
 // What a token limited to some projects may call. Everything is closed but what is known to be about one project, so that a
 // route added later is refused to such a token until it is placed here (tests/api-token-projects.test.ts lists them all).

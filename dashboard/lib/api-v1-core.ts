@@ -1,6 +1,7 @@
 import { endpoints, type EndpointKey } from "@/contract/endpoints";
 import type { Action, DeployRequest, DeploymentSummary, Op, Ref, VolumePolicy } from "@/contract/types";
 import type { GetKey } from "@/lib/agent";
+import { parseRef } from "@/lib/agent-core";
 import type { ApiScope, ApiToken } from "@/lib/api-tokens-core";
 import * as config from "@/lib/ops/config";
 import * as databases from "@/lib/ops/databases";
@@ -200,12 +201,6 @@ export class Reader {
     const extra = Object.keys(this.fields).find((k) => !this.seen.has(k));
     return extra === undefined ? undefined : invalid(extra, `${extra} is not a field of this request.`);
   }
-}
-
-/** The parts of a service's reference, `project/service@env`, as the path carries it. */
-export function parseRef(ref: string): Ref | undefined {
-  const m = /^([^/@]+)\/([^/@]+)@([^/@]+)$/.exec(ref);
-  return m ? { project: m[1], service: m[2], env: m[3] } : undefined;
 }
 
 const badRef = (ref: string): OpResult<never> => invalid("ref", `A service is written project/service@environment, not "${ref}".`);
