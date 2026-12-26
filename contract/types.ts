@@ -245,7 +245,7 @@ export interface BuildLimits {
 export interface BuildPlan {
   /** On is the server that builds when it is not the one that answers. */
   on?: string;
-  /** Preset writes the Dockerfile (nextjs, node, vite, static); otherwise Dockerfile is the file used. */
+  /** Preset writes the Dockerfile (nextjs, node, vite, static, python, go); otherwise Dockerfile is the file used. */
   preset?: string;
   dockerfile?: string;
   /** Memory, CPUs and Timeout bound the build ("3GiB", 1, "30m"); empty when the server's limits apply. */
