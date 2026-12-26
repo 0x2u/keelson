@@ -136,7 +136,7 @@ export function prismaFile(schema: string | undefined, example: string | undefin
 
 /** Where the image of a preset looks for the kept files (model.KeptDir in the agent). */
 const KEPT_DIR = "/data";
-const PROGRAMS: readonly (string | undefined)[] = ["nextjs", "node", "python", "go"];
+const PROGRAMS: readonly (string | undefined)[] = ["nextjs", "node", "python", "go", "php"];
 
 /** Whether the files of a service can be kept: a container whose image Keelson writes. */
 export const canKeep = (s: ServiceDraft): boolean => s.kind === "container" && PROGRAMS.includes(s.build?.preset);

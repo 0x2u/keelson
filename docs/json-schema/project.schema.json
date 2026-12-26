@@ -192,11 +192,14 @@
         "output_dir": {
           "type": "string"
         },
+        "php": {
+          "type": "string"
+        },
         "platform": {
           "type": "string"
         },
         "preset": {
-          "description": "Preset writes the Dockerfile: nextjs, node, vite, static, python or go. Alternative to Dockerfile.",
+          "description": "Preset writes the Dockerfile: nextjs, node, vite, static, python, go or php. Alternative to Dockerfile.",
           "type": "string"
         },
         "python": {

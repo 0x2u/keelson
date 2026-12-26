@@ -408,10 +408,10 @@ export interface BuildForm {
   lists: StepList[];
 }
 
-export const PRESETS = ["", "nextjs", "node", "vite", "static", "python", "go"] as const;
+export const PRESETS = ["", "nextjs", "node", "vite", "static", "python", "go", "php"] as const;
 
 /** The presets a service of this kind can be built with: a job runs a program, never a website. */
-export const presetsOf = (kind: ServiceKind): readonly string[] => (kind === "job" ? ["", "node", "python", "go"] : PRESETS);
+export const presetsOf = (kind: ServiceKind): readonly string[] => (kind === "job" ? ["", "node", "python", "go", "php"] : PRESETS);
 
 export function buildForm(s: ServiceSource): BuildForm {
   const b = isMap(s.raw.build) ? s.raw.build : undefined;

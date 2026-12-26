@@ -22,6 +22,8 @@ secrets: [SESSION_SECRET, STRIPE_KEY]  # what the project uses
 
 A value is never shown again, by the dashboard or the API. You see names and dates only.
 
+**A new project makes some by itself.** `SECRET_KEY`, `JWT_SECRET`, `SESSION_SECRET`, `NEXTAUTH_SECRET`, the `APP_KEY` of Laravel and the like only have to be random: when you create a project from the dashboard, those it lists and that have no value get one. It tells you which. Set your own on the *Resources* page if you move an application that already has one.
+
 If a name is listed by a service and not by the project, the file is refused.
 
 ## Which value wins

@@ -84,11 +84,12 @@ func (in presetInput) namesBun() bool {
 }
 
 // bunImage is where the Bun of an image comes from: a single file, which runs beside the Node.js that a script may call.
-const bunImage = "oven/bun:1-alpine"
+const bunImage = "oven/bun:1-"
 
-func (in presetInput) addBun(d *dockerfileWriter, pm packageManager) {
+// addBun adds it where the project uses it. system is that of the image, "alpine" or "slim": each has its own Bun.
+func (in presetInput) addBun(d *dockerfileWriter, pm packageManager, system string) {
 	if pm.name == "bun" || in.namesBun() {
-		d.line("COPY --from=%s /usr/local/bin/bun /usr/local/bin/bun", bunImage)
+		d.line("COPY --from=%s%s /usr/local/bin/bun /usr/local/bin/bun", bunImage, system)
 		d.run("ln -sf bun /usr/local/bin/bunx")
 	}
 }
@@ -123,6 +124,9 @@ func (in presetInput) dockerfile() (string, error) {
 	case model.PresetGo:
 		err := in.golang(&d)
 		return d.String(), err
+	case model.PresetPHP:
+		err := in.php(&d)
+		return d.String(), err
 	}
 	pm := in.packageManager()
 	if b.Preset != model.PresetStatic && !in.Root["package.json"] {
@@ -150,7 +154,7 @@ func (in presetInput) buildStage(d *dockerfileWriter, pm packageManager) {
 	if b.Preset == model.PresetNextJS {
 		d.line("ENV NEXT_TELEMETRY_DISABLED=1")
 	}
-	in.addBun(d, pm)
+	in.addBun(d, pm, "alpine")
 	if pm.corepack {
 		d.line("ENV COREPACK_HOME=%s COREPACK_ENABLE_DOWNLOAD_PROMPT=0", corepackHome)
 		d.run(corepackSetup)
@@ -181,7 +185,7 @@ func (in presetInput) buildStage(d *dockerfileWriter, pm packageManager) {
 		d.run(b.BuildCommand)
 	case b.Preset == model.PresetNode:
 		// A plain Node.js app often has nothing to build.
-		d.run("if node -e 'const s=require(\"./package.json\").scripts||{};process.exit(s.build?0:1)'; then " + pm.run + "build; fi")
+		d.run("if " + hasBuildScript + "; then " + pm.run + "build; fi")
 	default:
 		d.run(pm.run + "build")
 	}
@@ -189,6 +193,9 @@ func (in presetInput) buildStage(d *dockerfileWriter, pm packageManager) {
 		d.run("mkdir -p public && test -f .next/standalone/server.js || { echo 'keelson: standalone is on, but the build wrote no .next/standalone/server.js: set output: \"standalone\" in next.config' >&2; exit 1; }")
 	}
 }
+
+// hasBuildScript is the test of a package.json that has something to build.
+const hasBuildScript = `node -e 'const s=require("./package.json").scripts||{};process.exit(s.build?0:1)'`
 
 // copySource brings the whole context, and declares the build arguments after it: before the installation, changing one would
 // install again.
@@ -209,7 +216,7 @@ func (in presetInput) nodeRuntime(d *dockerfileWriter, pm packageManager, withPM
 	d.line("FROM node:%s-alpine", b.NodeVersion())
 	d.run("apk add --no-cache tini")
 	if withPM {
-		in.addBun(d, pm)
+		in.addBun(d, pm, "alpine")
 	}
 	if withPM && pm.corepack {
 		d.line("ENV COREPACK_HOME=%s COREPACK_ENABLE_DOWNLOAD_PROMPT=0", corepackHome)
@@ -291,6 +298,11 @@ var (
 	busyboxChecks = healthChecks{
 		http: "wget -qO- http://127.0.0.1:%s${HEALTH_PATH:-/} >/dev/null || exit 1",
 		tcp:  "nc -z 127.0.0.1 %s || exit 1",
+	}
+	// PHP's images have curl, and no nc.
+	phpChecks = healthChecks{
+		http: "curl -fsS -o /dev/null http://127.0.0.1:%s${HEALTH_PATH:-/} || exit 1",
+		tcp:  `php -r "exit(@fsockopen('127.0.0.1', %s) ? 0 : 1);"`,
 	}
 	// Python's slim images have neither wget nor nc.
 	pythonChecks = healthChecks{

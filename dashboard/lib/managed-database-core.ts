@@ -18,6 +18,8 @@ export interface Dependencies {
   node: ReadonlySet<string> | undefined;
   python: string;
   go: string | undefined;
+  /** The engine a PHP project asks for, as lib/php-app-core.ts tells it. */
+  php?: ManagedEngine;
 }
 
 const CLIENTS: Record<ManagedEngine, { node: string[]; python: string[]; go: RegExp; prisma: RegExp }> = {
@@ -38,7 +40,7 @@ const CLIENTS: Record<ManagedEngine, { node: string[]; python: string[]; go: Reg
 /** Whether a directory depends on a client of the engine, or has a Prisma schema for it. */
 export function wantsEngine(engine: ManagedEngine, d: Dependencies, prisma: string | undefined): boolean {
   const c = CLIENTS[engine];
-  return c.node.some((n) => d.node?.has(n)) || c.python.some((p) => pythonDepends(d.python, p)) || (d.go !== undefined && c.go.test(d.go)) || c.prisma.test(prisma ?? "");
+  return d.php === engine || c.node.some((n) => d.node?.has(n)) || c.python.some((p) => pythonDepends(d.python, p)) || (d.go !== undefined && c.go.test(d.go)) || c.prisma.test(prisma ?? "");
 }
 
 const WORDS: Record<ManagedEngine, string> = { postgres: "POSTGRES(?:QL)?|PG(?:SQL)?", mysql: "MYSQL|MARIADB|JAWSDB|CLEARDB_DATABASE" };

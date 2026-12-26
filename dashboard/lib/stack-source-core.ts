@@ -1,4 +1,5 @@
 import { storageFiles } from "@/lib/kept-files-core";
+import { isPhp, phpFiles } from "@/lib/php-app-core";
 
 // What the source of a repository says of how a program starts: the file that starts it, the port it listens on, the page
 // that tells it is up. Read by the detection (lib/stack-detect-core.ts) from the text of a few files. Pure, and a guess: a
@@ -58,6 +59,10 @@ const MAX_SOURCES = 10;
 /** The files of source to read, for a directory that has these files (paths inside it). */
 export function sourceFiles(files: readonly string[]): string[] {
   const present = new Set(files);
+  if (isPhp(present)) {
+    // A Node.js server may have a page of PHP next to it: its own source is read as well.
+    return [...new Set([...phpFiles(files), ...(present.has("package.json") && !present.has("artisan") && !present.has("symfony.lock") ? nodeFiles(files) : [])])];
+  }
   const storage = storageFiles(files);
   if (present.has("go.mod")) return ["Procfile", ...goMains(files)].filter((f) => present.has(f)).slice(0, MAX_SOURCES).concat(storage.filter((f) => f.endsWith(".go")));
   if (isPython(present)) {

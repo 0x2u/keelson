@@ -2,7 +2,7 @@
 
 Keelson can build your image from your repository. Add `build:` to a container service. No registry is needed.
 
-- **No Dockerfile?** Use a [preset](#build-presets): Next.js, Node.js, Vite, static files, Python or Go.
+- **No Dockerfile?** Use a [preset](#build-presets): Next.js, Node.js, Vite, static files, Python, Go or PHP.
 - **You have one?** Keelson uses `Dockerfile` by default.
 - **The server is too small?** [Build on another machine](../build-on.md).
 
@@ -30,7 +30,7 @@ If a build fails, nothing changes for your visitors, and its log says why.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `preset` | none | `nextjs`, `node`, `vite`, `static`, `python` or `go`. Instead of a Dockerfile. |
+| `preset` | none | `nextjs`, `node`, `vite`, `static`, `python`, `go` or `php`. Instead of a Dockerfile. |
 | `dockerfile` | `Dockerfile` | Its path, inside `context`. |
 | `context` | `.` | The folder of the repository to build. |
 | `target` | none | One stage of the Dockerfile. |
@@ -76,16 +76,18 @@ The agent writes the Dockerfile. You choose the preset. The Node.js ones need a 
 | `static` | Nothing, or `build_command` | The files in `output_dir`, with nginx |
 | `python` | The dependencies, then `build_command` | `start`, else the `main.py`, `app.py`, `bot.py`, `server.py` or `run.py` at the root |
 | `go` | The program at the root of the module, or the only one it has | That program |
+| `php` | `composer install`, then the `build` script of `package.json`, if there is one | The pages in `public`, `web` or `webroot`, else at the root |
 
 | Key | For | Default |
 |---|---|---|
-| `install` | all | From the lockfile: pnpm, yarn, npm or Bun; uv, Poetry, Pipenv or pip; `go mod download` |
+| `install` | all | From the lockfile: pnpm, yarn, npm or Bun; uv, Poetry, Pipenv or pip; `go mod download`; `composer install --no-dev` |
 | `build_command` | all | `<package manager> run build`. Nothing for `python`. For `go`, it writes the program to `/out/app`: `go build -o /out/app ./cmd/api`. |
-| `start` | `nextjs`, `node`, `python`, `go` | The one above. A Go program is called `app`: `app serve`. |
-| `output_dir` | `vite`, `static` | `dist`. `.` serves the whole repository. |
-| `node` | the Node.js ones | `22`. 18 is the oldest. |
+| `start` | `nextjs`, `node`, `python`, `go`, `php` | The one above. A Go program is called `app`: `app serve`. For `php`, `keelson-serve` serves the pages: `php artisan migrate --force && keelson-serve`. |
+| `output_dir` | `vite`, `static`, `php` | `dist`. `.` serves the whole repository. For `php`, the folder of the pages, found by itself. |
+| `node` | the Node.js ones, `php` | `22`. 18 is the oldest. |
 | `python` | `python` | `"3.12"`, in quotes |
-| `keep` | `nextjs`, `node`, `python`, `go` | Nothing. The files that outlive a deployment: [below](#files-to-keep). |
+| `php` | `php` | `"8.4"`, in quotes. 8.2 is the oldest. |
+| `keep` | `nextjs`, `node`, `python`, `go`, `php` | Nothing. The files that outlive a deployment: [below](#files-to-keep). |
 | `spa` | `vite`, `static` | `true`: unknown paths open `index.html`. `false`: they answer 404. |
 | `standalone` | `nextjs` | `false`. `true` makes a much smaller image, and needs `output: "standalone"` in `next.config`. |
 
@@ -94,8 +96,9 @@ The agent writes the Dockerfile. You choose the preset. The Node.js ones need a 
 - **Bun** is added when the repository has its lockfile, or when a command calls `bun`. Node.js stays there too, for the scripts that need it.
 - **Go** is the version `go.mod` asks for. A program that needs cgo builds too.
 - **Python** packages that must be compiled are, and find the PostgreSQL client. Those that need another system library need a Dockerfile.
+- **PHP** runs in [FrankenPHP](https://frankenphp.dev), a web server with PHP inside. It has the usual extensions (MySQL, PostgreSQL, Redis, GD, intl, zip...), and those `composer.json` asks for. An upload can weigh 64 MB. `.htaccess` files are not read; hidden files, `vendor` and database files are never served.
 - `NEXT_PUBLIC_*` values go in `args`.
-- The build needs access to Docker Hub and to the registry of the language (npm, PyPI, the Go proxy).
+- The build needs access to Docker Hub and to the registry of the language (npm, PyPI, the Go proxy, Packagist).
 - A file named `.keelson.Dockerfile` in your repository is refused, not replaced.
 
 ### Files to keep
@@ -144,10 +147,14 @@ When you create a project from a repository, the dashboard proposes its services
 | FastAPI, Starlette, Litestar, Quart | A server run by uvicorn |
 | Flask, Django | A server run by gunicorn. Django migrates its database and gathers its static files. |
 | Streamlit, Gradio | A server |
+| Laravel | A server that migrates its database, with a worker for the jobs of `app/Jobs` and one for the schedule when it uses a database server |
+| Symfony | A server that runs its Doctrine migrations |
+| An `index.php` | A server |
 | A Python, Node.js or Go script that does its work and ends | A [job](./jobs.md#a-script-of-your-repository), run when you start it or at set times |
 | A bot, a worker, a loop | A container with no port |
 | A PostgreSQL or MySQL client, or a Prisma schema | A [managed database](./databases.md) with nightly backups, its address in the variables the code reads: `DATABASE_URL`, or `DB_HOST`, `DB_USER` and the like |
 | A Redis client: ioredis, BullMQ, Celery, go-redis... | A [Redis](./databases.md#redis), its address in the variables the code reads: `REDIS_URL`, `REDIS_HOST` and `REDIS_PORT`, `CELERY_BROKER_URL` |
+| A compose file with only databases and tools | The code of the repository, with those databases |
 | Go | The program at the root, or the one of `cmd/` named like a server |
 | A `Procfile` next to Python or Go | Its `web` command, and its `release` command before each new version |
 
@@ -157,7 +164,9 @@ When you create a project from a repository, the dashboard proposes its services
 
 **The files it writes** are read in the code too: SQLite, Prisma with SQLite, Multer, `UPLOAD_FOLDER`, `MEDIA_ROOT`. See [files to keep](#files-to-keep).
 
-**The Python version** is the one of `.python-version`, `runtime.txt` or `pyproject.toml`.
+**The Python version** is the one of `.python-version`, `runtime.txt` or `pyproject.toml`. **The PHP version** is one that `composer.json` takes.
+
+**Laravel** needs nothing else: `APP_KEY` is made with the project, and `DB_CONNECTION` of `.env.example` chooses the database. With SQLite there is no worker, since two programs cannot share the file: queued jobs run at once, and the schedule is not started.
 
 **In a monorepo**, each application is a service, built from the root of the repository with the lockfile it shares. The packages that the others only import are left out. Turborepo is used when it is there.
 

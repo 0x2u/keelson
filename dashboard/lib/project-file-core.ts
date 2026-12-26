@@ -105,7 +105,7 @@ function serviceLines(s: ServiceDraft, spec: ProjectSpec): string[] {
   if (s.image !== undefined) out.push(`    image: ${scalar(s.image)}`);
   if (s.build !== undefined) {
     const b = s.build;
-    out.push(`    build: ${flow({ preset: b.preset, node: b.node, python: b.python, dockerfile: b.dockerfile, context: b.context, install: b.install, build_command: b.build_command, start: b.start, keep: b.keep })}`);
+    out.push(`    build: ${flow({ preset: b.preset, node: b.node, python: b.python, php: b.php, dockerfile: b.dockerfile, context: b.context, install: b.install, build_command: b.build_command, start: b.start, keep: b.keep })}`);
   }
   if (s.env !== undefined) out.push(`    env: ${flow(s.env)}`);
   if (s.run !== undefined) out.push(...runLines(s.run));

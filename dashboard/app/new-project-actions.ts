@@ -6,8 +6,10 @@ import { projectHref } from "@/lib/nav-core";
 import { nameIssue } from "@/lib/new-project-wizard-core";
 import { runOp } from "@/lib/ops/action";
 import { deployNewServices } from "@/lib/ops/first-deploy";
+import { makeSecrets } from "@/lib/ops/made-secrets";
 import { putConfig } from "@/lib/ops/config";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
+import { ok } from "@/lib/ops/result";
 import { RepoReadError, readRepo, type RepoRead } from "@/lib/repo-read";
 import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
@@ -41,9 +43,9 @@ export async function inspectRepoAction(repo: string, branch?: string): Promise<
 /**
  * Creates the project: its file is written (PUT without a base hash) on the server, which checks it, versions it and applies
  * it. A file written here decides what runs, so it needs the unlock; a project of that name that already exists is refused,
- * not replaced.
+ * not replaced. `made`: the secrets that were made for it.
  */
-export async function createProjectAction(serverId: string, project: string, content: string): Promise<ActionOutcome<ConfigOutcome>> {
+export async function createProjectAction(serverId: string, project: string, content: string): Promise<ActionOutcome<ConfigOutcome & { made: string[] }>> {
   await requireSession();
   const locked = await stepUpError(stepUp.projectCreation(project, false), `create the project ${project}`);
   if (locked) return refusal(locked);
@@ -55,9 +57,11 @@ export async function createProjectAction(serverId: string, project: string, con
     serverId,
     async (ctx) => {
       const written = await putConfig(ctx, { project, content, comment: "created from the new-project wizard" });
+      if (!written.ok) return written;
+      const made = await makeSecrets(ctx, project, content);
       // Its services are on their way when the page opens: the first thing to do with a new project is to see it run.
-      if (written.ok) await deployNewServices(ctx, project);
-      return written;
+      await deployNewServices(ctx, project);
+      return ok({ ...written.value, made });
     },
     { refresh: [{ kind: "project", project }], paths: [projectHref(project), "/projects"] },
   );

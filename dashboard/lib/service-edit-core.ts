@@ -56,7 +56,7 @@ export function serviceVariables(doc: unknown, service: string): string[] {
 export type BearerSource = "" | "secret" | "service";
 
 /** What makes the image of a job that runs the project's own code: a Dockerfile of the repository, or a preset that writes one. */
-export type CodeBuilder = "python" | "node" | "go" | "dockerfile";
+export type CodeBuilder = "python" | "node" | "go" | "php" | "dockerfile";
 
 export interface CodeDraft {
   builder: CodeBuilder;
@@ -89,9 +89,9 @@ export interface JobDraft {
 
 export const newCode = (): CodeDraft => ({ builder: "python", dockerfile: "Dockerfile", command: "python main.py" });
 
-const PRESET_BUILDERS: readonly string[] = ["python", "node", "go"];
+const PRESET_BUILDERS: readonly string[] = ["python", "node", "go", "php"];
 /** The builders whose command is part of the Dockerfile they write; another image is given its command when it runs. */
-const writesCommand = (builder: CodeBuilder): boolean => builder === "python" || builder === "node";
+const writesCommand = (builder: CodeBuilder): boolean => builder === "python" || builder === "node" || builder === "php";
 
 function codeDraft(raw: Raw): CodeDraft | null {
   if (!isMap(raw.build)) return null;
