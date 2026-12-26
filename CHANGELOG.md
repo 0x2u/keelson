@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.8] - 2026-12-26
+
 ### Added
 - **What an application writes survives its deployments.** A new project finds the SQLite file and the upload folders in the code, and keeps them in a volume, with a nightly backup when the server has a backup key. Nothing to change in the application. In a project file: `build.keep` ([how](docs/reference/builds.md#files-to-keep)). Update the agents along with the dashboard: an older agent refuses the key.
 - **Redis in one click.** *New service*, then *Redis*: it starts, keeps its data, and your services receive its address as `REDIS_URL`. A new project whose code uses Redis gets one by itself, and each preview has its own ([how](docs/reference/databases.md#redis)). Update the agents along with the dashboard.
@@ -372,7 +374,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.7...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.8...HEAD
+[1.0.0-rc.8]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.7...v1.0.0-rc.8
 [1.0.0-rc.7]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.6...v1.0.0-rc.7
 [1.0.0-rc.6]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.5...v1.0.0-rc.6
 [1.0.0-rc.5]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.4...v1.0.0-rc.5
