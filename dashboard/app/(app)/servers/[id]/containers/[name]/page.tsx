@@ -143,7 +143,7 @@ export default async function ContainerPage({ params }: { params: Params }) {
           Declared by the file of {s.project}. Deploy, roll back or promote it from its service page.
         </Callout>
         <Section title="Serving">
-          <ServingCard service={s} probe={healthProbe(s.health, capabilities)} serverId={id} />
+          <ServingCard service={s} probe={healthProbe(s.health, capabilities)} serverId={id} canDeploy={snapshot.server.canDeploy} />
         </Section>
         {keeps ? (
           <Section title="Live" description="CPU, memory and network over the last minute, and the container's log as it is written.">

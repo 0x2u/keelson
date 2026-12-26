@@ -80,7 +80,7 @@ describe("the shape step", () => {
     const files = { "package.json": JSON.stringify({ dependencies: { "discord.js": "1" }, scripts: { start: "node ." } }) };
     const d = detectStack({ files: Object.keys(files), texts: files });
     const markup = html(ShapeStep, {
-      state: { name: "helper", server: "a", excluded: [], hosts: {}, connections: {}, trigger: { kind: "auto" }, branch: "main" },
+      state: { name: "helper", server: "a", excluded: [], hosts: {}, runs: {}, connections: {}, trigger: { kind: "auto" }, branch: "main" },
       onState: () => undefined,
       servers,
       pickers: { a: { slot: "service", serverId: "a", types: [], options: [] } },
@@ -124,7 +124,7 @@ describe("the file step and the source step", () => {
 
 describe("a public repository read with no GitHub connection", () => {
   const props = (anonymous: boolean, trigger: { kind: "manual" } | { kind: "push" }) => ({
-    state: { name: "shop", server: "a", excluded: [], hosts: {}, connections: {}, trigger, branch: "main" },
+    state: { name: "shop", server: "a", excluded: [], hosts: {}, runs: {}, connections: {}, trigger, branch: "main" },
     onState: () => undefined,
     servers,
     pickers: {},

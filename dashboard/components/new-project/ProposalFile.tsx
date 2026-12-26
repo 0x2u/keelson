@@ -111,7 +111,7 @@ export function ProposalFile({
           onSelectLine={jump}
         />
         <Card>
-          <CardHeader title="Create" titleAs="h3" description="The file is written on the server and the agent starts what it says." />
+          <CardHeader title="Create" titleAs="h3" description="The file is written on the server and its services are deployed for the first time." />
           <CardBody className="grid gap-3">
             {blockers.length > 0 && (
               <ul className="grid gap-1.5 text-[13px] text-muted" aria-label="What stops the creation">

@@ -15,6 +15,16 @@ const has = (dir: SourceDir, path: string): boolean => dir.files.includes(path);
 /** The files a Node.js server is usually written in, the likeliest first. */
 const NODE_ENTRIES = ["index", "server", "app", "main"].flatMap((n) => [`${n}.js`, `${n}.mjs`, `${n}.cjs`, `${n}.ts`]).flatMap((f) => [f, `src/${f}`]);
 
+/** The programs at the root of a directory that has none of the usual names: a script is called after what it does. */
+const rootPrograms = (files: readonly string[], ext: RegExp, not: RegExp): string[] => files.filter((f) => !f.includes("/") && ext.test(f) && !not.test(f)).sort();
+
+/** The files a Node.js program is written in: those with a usual name, else the others of the root. */
+function nodeFiles(files: readonly string[]): string[] {
+  const present = new Set(files);
+  const usual = NODE_ENTRIES.filter((f) => present.has(f));
+  return (usual.length > 0 ? usual : rootPrograms(files, /\.(?:js|mjs|cjs|ts)$/, /^\.|\.d\.ts$|\.(?:config|test|spec)\.|^(?:gulpfile|gruntfile|jest|setup)/i)).slice(0, 4);
+}
+
 const PYTHON_NAMES = ["main", "app", "asgi", "wsgi", "server", "api", "run", "bot", "streamlit_app", "home", "__init__", "__main__"];
 /** Folders whose Python files are not the program. */
 const NOT_PROGRAM = /(?:^|\/)(?:\.[^/]*|tests?|docs?|examples?|scripts|migrations|node_modules|venv|site-packages|vendor)\//;
@@ -25,10 +35,14 @@ function pythonFiles(files: readonly string[]): string[] {
     const name = path.slice(path.lastIndexOf("/") + 1, -3).toLowerCase();
     return PYTHON_NAMES.indexOf(name) + (path.split("/").length - 1) * PYTHON_NAMES.length;
   };
-  return files
+  const usual = files
     .filter((f) => f.endsWith(".py") && f.split("/").length <= 3 && !NOT_PROGRAM.test(f) && PYTHON_NAMES.includes(f.slice(f.lastIndexOf("/") + 1, -3).toLowerCase()))
     .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  return usual.length > 0 ? usual : pythonScripts(files);
 }
+
+/** The scripts at the root whose name says nothing: neither the parts of a program, nor what packages and tests it. */
+export const pythonScripts = (files: readonly string[]): string[] => rootPrograms(files, /\.py$/, /^(?:setup|conftest|noxfile|tasks|settings|config|constants|utils|helpers|models|test_.*|.*_test)\.py$/);
 
 const DJANGO_SETTINGS = /^[^/]+\/settings(?:\/(?:base|common|production))?\.py$/;
 
@@ -45,7 +59,8 @@ export function sourceFiles(files: readonly string[]): string[] {
   if (isPython(present)) {
     return ["Procfile", ".python-version", "runtime.txt", "manage.py", ...(present.has("manage.py") ? files.filter((f) => DJANGO_SETTINGS.test(f)) : []), ...pythonFiles(files)].filter((f) => present.has(f)).slice(0, MAX_SOURCES);
   }
-  return present.has("package.json") ? NODE_ENTRIES.filter((f) => present.has(f)).slice(0, 4) : [];
+  if (present.has("package.json")) return nodeFiles(files);
+  return present.has("Dockerfile") || present.has("index.html") ? [] : pythonFiles(files).slice(0, MAX_SOURCES);
 }
 
 /** The files that list the dependencies of a Python project. */
@@ -97,17 +112,30 @@ function procfile(dir: SourceDir, name: string): string | undefined {
   return new RegExp(`^${name}\\s*:\\s*(.+)$`, "m").exec(dir.text("Procfile") ?? "")?.[1].trim();
 }
 
+/** What only a program that keeps going has in its source: a loop with no end, a timer, a queue, a schedule of its own. */
+const KEEPS_GOING = [
+  /\bwhile\s*\(?\s*(?:true|1)\s*\)?\s*[:{]|\bfor\s*\(\s*;\s*;\s*\)/i,
+  /\bsetInterval\s*\(|\bnew\s+(?:Worker|CronJob)\s*\(|\b(?:cron\.schedule|scheduleJob)\s*\(|\.(?:subscribe|consume|watch)\s*\(/,
+  /\b(?:run_forever|serve_forever|infinity_polling|run_polling|start_polling|run_pending|start_consuming)\s*\(|\bBlockingScheduler\b|\bKafkaConsumer\b|\bsignal\.pause\s*\(/,
+  /\bfor\s*\{|\bselect\s*\{\s*\}|\bsignal\.Notify\s*\(|\btime\.(?:NewTicker|Tick)\s*\(/,
+];
+
+/** Whether a program stays up once started, as far as its source says; one that does not does its work and ends. */
+export const keepsGoing = (source: string): boolean => KEEPS_GOING.some((p) => p.test(source));
+
 // ---- Node.js ------------------------------------------------------------------------------------------------------------
 
 /** The source of the files a Node.js server is usually written in. */
-export const nodeSource = (dir: SourceDir): string => NODE_ENTRIES.map(dir.text).filter((t) => t !== undefined).join("\n");
+export const nodeSource = (dir: SourceDir): string => nodeFiles(dir.files).map(dir.text).filter((t) => t !== undefined).join("\n");
 
 /** The command that starts a Node.js program whose package.json has no start script: `main` when it exists, else the usual file. */
 export function nodeStart(dir: SourceDir, main: string | undefined, deps: ReadonlySet<string>): string | undefined {
   const named = main?.replace(/^\.\//, "");
   // `npm init` writes main: index.js whatever the file is called. A main that is built is not in the repository.
   if (named !== undefined && (has(dir, named) || /^(?:dist|build|lib|out)\//.test(named))) return `node ${named}`;
-  const entry = NODE_ENTRIES.find((f) => has(dir, f));
+  const files = nodeFiles(dir.files);
+  // Several files with no usual name: none of them says it is the program.
+  const entry = files.length === 1 || NODE_ENTRIES.includes(files[0]) ? files[0] : undefined;
   if (entry === undefined) return named === undefined ? undefined : `node ${named}`;
   return entry.endsWith(".ts") && deps.has("tsx") ? `npx tsx ${entry}` : `node ${entry}`;
 }
@@ -149,6 +177,8 @@ export interface PythonApp {
   migrate?: string;
   /** It answers HTTP. */
   web: boolean;
+  /** It does its work and ends. */
+  ends: boolean;
   /** The port it opens by itself, when it is not told one. */
   port?: number;
   /** Its data are in a file of the container. */
@@ -223,6 +253,7 @@ export function pythonApp(dir: SourceDir, manifests: string): PythonApp {
       // A file of the container is made by the container that reads it, not before it.
       ...(sqlite ? { sqlite } : { migrate: release ?? migrate }),
       web: true,
+      ends: false,
       requires: requiredBy(settings),
     };
   }
@@ -233,22 +264,24 @@ export function pythonApp(dir: SourceDir, manifests: string): PythonApp {
     first(texts, MADE, (m, text) => ({ name: m[1], kind: kindOf(text), factory: false })) ??
     first(texts, FACTORY, (m, text) => (/\b(?:FastAPI|Starlette|Litestar|Quart|Flask)\s*\(/.test(text) ? { name: m[1], kind: kindOf(text), factory: true } : null));
   if (found) {
-    return { framework: found.kind, ...served(`${moduleOf(dir, found.file)}:${found.name}`, { asgi: ASGI.includes(found.kind), factory: found.factory }, manifests), health: healthPathOf(all), ...(web === undefined ? {} : { build: undefined }), ...asked, web: true, requires };
+    return { framework: found.kind, ...served(`${moduleOf(dir, found.file)}:${found.name}`, { asgi: ASGI.includes(found.kind), factory: found.factory }, manifests), health: healthPathOf(all), ...(web === undefined ? {} : { build: undefined }), ...asked, web: true, ends: false, requires };
   }
 
   const importing = (module: string): string | undefined => texts.find((t) => new RegExp(`^(?:import|from)\\s+${module}\\b`, "m").test(t.text))?.file;
   const streamlit = importing("streamlit");
-  if (streamlit !== undefined) return { framework: "Streamlit", start: `streamlit run ${streamlit} --server.port $PORT --server.address 0.0.0.0 --server.headless true`, health: "/_stcore/health", ...asked, web: true, requires };
+  if (streamlit !== undefined) return { framework: "Streamlit", start: `streamlit run ${streamlit} --server.port $PORT --server.address 0.0.0.0 --server.headless true`, health: "/_stcore/health", ...asked, web: true, ends: false, requires };
   const gradio = importing("gradio");
-  if (gradio !== undefined) return { framework: "Gradio", start: `GRADIO_SERVER_NAME=0.0.0.0 GRADIO_SERVER_PORT=$PORT python ${gradio}`, health: "/", ...asked, web: true, requires };
+  if (gradio !== undefined) return { framework: "Gradio", start: `GRADIO_SERVER_NAME=0.0.0.0 GRADIO_SERVER_PORT=$PORT python ${gradio}`, health: "/", ...asked, web: true, ends: false, requires };
 
   // A script: at the root, or a package that runs by itself.
-  const script = files.find((f) => !f.includes("/") && !/^(?:__init__|asgi|wsgi)\.py$/.test(f));
+  const scripts = files.filter((f) => !f.includes("/") && !/^(?:__init__|asgi|wsgi)\.py$/.test(f));
+  const script = scripts.find((f) => PYTHON_NAMES.includes(f.slice(0, -3).toLowerCase())) ?? (scripts.length === 1 ? scripts[0] : scripts.find((f) => /^if\s+__name__\s*==/m.test(dir.text(f) ?? "")));
   const pack = files.find((f) => f.endsWith("/__main__.py"));
-  const start = procfile(dir, "worker") ?? (script !== undefined ? `python ${script}` : pack !== undefined ? `python -m ${moduleOf(dir, pack.replace("/__main__.py", "/__init__.py"))}` : undefined);
+  const worker = procfile(dir, "worker");
+  const start = worker ?? (script !== undefined ? `python ${script}` : pack !== undefined ? `python -m ${moduleOf(dir, pack.replace("/__main__.py", "/__init__.py"))}` : undefined);
   const listens = /\b(?:HTTPServer|TCPServer|make_server|web\.run_app|run_simple)\s*\(/.test(all);
   const port = portOf(all);
-  return { ...(start === undefined ? {} : { start }), health: listens ? healthPathOf(all) : null, ...asked, web: web !== undefined || listens, requires, ...(listens && port !== null ? { port } : {}) };
+  return { ...(start === undefined ? {} : { start }), health: listens ? healthPathOf(all) : null, ...asked, web: web !== undefined || listens, ends: worker === undefined && all.trim() !== "" && !keepsGoing(all), requires, ...(listens && port !== null ? { port } : {}) };
 }
 
 function first<T>(texts: { file: string; text: string }[], pattern: RegExp, of: (m: RegExpExecArray, text: string) => T | null): (T & { file: string }) | null {
@@ -270,6 +303,18 @@ export interface GoProgram {
   others: string[];
   source: string;
   start?: string;
+  /** It answers HTTP. */
+  web: boolean;
+  /** It does its work and ends. */
+  ends: boolean;
+}
+
+/** Whether the program of a Go module answers HTTP: taken as said unless its main file is the whole of it, and serves nothing. */
+function goServes(dir: SourceDir, source: string): boolean {
+  const manifest = dir.text("go.mod") ?? "";
+  const own = /^module\s+(\S+)/m.exec(manifest)?.[1];
+  const whole = source.trim() !== "" && (own === undefined || !source.includes(`"${own}/`));
+  return !whole || procfile(dir, "web") !== undefined || /\b(?:ListenAndServe(?:TLS)?|Serve|Listen)\s*\(/.test(source) || /\b(?:gin-gonic\/gin|labstack\/echo|gofiber\/fiber)\b/.test(manifest);
 }
 
 /** The program a Go module is deployed as: the one at its root, else the one of cmd/ named like a server, else the first. */
@@ -279,9 +324,13 @@ export function goProgram(dir: SourceDir): GoProgram {
   // Of a Procfile, the arguments: the program has another name there.
   const args = /^\S+\s+(.+)$/.exec(procfile(dir, "web") ?? "")?.[1];
   const more = args === undefined ? {} : { start: `app ${args}` };
-  if (mains.length === 0 || mains[0] === "main.go") return { others: [], source: dir.text("main.go") ?? "", ...more };
+  const of = (source: string) => {
+    const web = goServes(dir, source);
+    return { source, web, ends: !web && !keepsGoing(source), ...more };
+  };
+  if (mains.length === 0 || mains[0] === "main.go") return { others: [], ...of(dir.text("main.go") ?? "") };
   const named = /^module\s+(\S+)/m.exec(dir.text("go.mod") ?? "")?.[1].split("/").filter((p) => !/^v\d+$/.test(p)).pop();
   const last = (path: string) => path.split("/").pop()!;
   const chosen = names.find((n) => /^(?:server|api|web|http|app|serve|httpd)$/.test(last(n))) ?? names.find((n) => last(n) === named) ?? names[0];
-  return { package: `./${chosen}`, others: names.filter((n) => n !== chosen).map((n) => `./${n}`), source: dir.text(`${chosen}/main.go`) ?? "", ...more };
+  return { package: `./${chosen}`, others: names.filter((n) => n !== chosen).map((n) => `./${n}`), ...of(dir.text(`${chosen}/main.go`) ?? "") };
 }

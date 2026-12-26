@@ -1547,6 +1547,14 @@
               "description": "Backup names a database service of the project.",
               "type": "string"
             },
+            "build": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/Build"
+                }
+              ],
+              "description": "Build makes the image the job runs in from the project's source: a deployment builds it, and every run uses the version in force. `run` is then optional: without it the image runs its own command."
+            },
             "catch_up": {
               "type": "boolean"
             },

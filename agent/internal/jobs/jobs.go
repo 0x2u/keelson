@@ -60,6 +60,9 @@ var ErrUnknownJob = errors.New("unknown job")
 // ErrBusy is returned when a job is already running.
 var ErrBusy = errors.New("the job is already running")
 
+// ErrNotBuilt is returned for a job built from the source that no deployment has built yet.
+var ErrNotBuilt = errors.New("the job is not built yet: deploy it first")
+
 // Env resolves what a job's action sees. The scheduler never reads a secret itself.
 type Env interface {
 	// For returns the variables of the service ref as a step of it sees them: its plain variables, the variables its
@@ -85,6 +88,8 @@ type entry struct {
 	action  model.Action
 	retry   *model.Retry
 	secrets []string
+	// built marks a job that runs in the image its deployments build.
+	built bool
 	// schedulesBackups marks the backups section of a database service: the databases run it, not the step runner.
 	schedulesBackups bool
 
@@ -195,7 +200,7 @@ func (s *Scheduler) entriesOf(instances []model.Instance) map[model.Ref]*entry {
 		switch spec := inst.Service.Spec.(type) {
 		case *model.Job:
 			e = &entry{
-				ref: inst.Ref, kind: kindOf(spec.Action), action: spec.Action, retry: spec.Retry, secrets: spec.Secrets,
+				ref: inst.Ref, kind: kindOf(spec.Action), action: spec.Does(), retry: spec.Retry, secrets: spec.Secrets, built: spec.Build != nil,
 				cron: spec.Cron(), timezone: spec.Timezone, paused: spec.Paused, catchUp: spec.CatchUp,
 				timeout: spec.RunTimeout(), alertAfter: spec.AlertThreshold(), realert: spec.Realert(),
 			}
@@ -357,9 +362,12 @@ func (s *Scheduler) fireDue(now time.Time) {
 		if !due {
 			continue
 		}
-		if _, _, err := s.start(context.Background(), e, TriggerSchedule); errors.Is(err, ErrBusy) {
+		switch _, _, err := s.start(context.Background(), e, TriggerSchedule); {
+		case errors.Is(err, ErrBusy):
 			s.skip(e)
-		} else if err != nil {
+		case errors.Is(err, ErrNotBuilt):
+			s.log.Info("a scheduled job waits for its first deployment", "job", e.ref.String())
+		case err != nil:
 			s.log.Error("could not start a scheduled job", "job", e.ref.String(), "err", err)
 		}
 	}
@@ -389,7 +397,27 @@ func (s *Scheduler) Run(ctx context.Context, ref model.Ref, trigger string) (str
 	return s.start(ctx, e, trigger)
 }
 
+// imageOf is the image a built job runs in: the version its last deployment put in force. "" for another job.
+func (s *Scheduler) imageOf(ctx context.Context, e *entry) (string, error) {
+	if !e.built {
+		return "", nil
+	}
+	st, err := s.store.GetServiceState(ctx, e.ref)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return "", err
+	}
+	// Before it was built from the source, the job may have been deployed as a mere record: that is no image.
+	if !strings.HasPrefix(st.Version, e.ref.JobImages()+":") {
+		return "", ErrNotBuilt
+	}
+	return st.Version, nil
+}
+
 func (s *Scheduler) start(ctx context.Context, e *entry, trigger string) (string, <-chan struct{}, error) {
+	image, err := s.imageOf(ctx, e)
+	if err != nil {
+		return "", nil, err
+	}
 	s.mu.Lock()
 	st := s.state[e.ref]
 	if st == nil {
@@ -416,7 +444,7 @@ func (s *Scheduler) start(ctx context.Context, e *entry, trigger string) (string
 		defer s.wg.Done()
 		defer close(done)
 		defer s.release(e.ref)
-		s.execute(e, id)
+		s.execute(e, id, image)
 	}()
 	return id, done, nil
 }
@@ -490,12 +518,12 @@ func (t *tail) String() string {
 }
 
 // execute runs one job and records and reports the outcome.
-func (s *Scheduler) execute(e *entry, runID string) {
+func (s *Scheduler) execute(e *entry, runID, image string) {
 	ctx, cancel := context.WithTimeout(context.Background(), e.timeout)
 	defer cancel()
 
 	var out tail
-	err := s.perform(ctx, e, runID, &out)
+	err := s.perform(ctx, e, runID, image, &out)
 
 	status, detail := store.JobSucceeded, ""
 	if err != nil {
@@ -517,8 +545,8 @@ func (s *Scheduler) execute(e *entry, runID string) {
 }
 
 // perform runs the action of the entry: through the step runner for a job, through the databases for the backups a
-// database schedules.
-func (s *Scheduler) perform(ctx context.Context, e *entry, runID string, out *tail) error {
+// database schedules. image is the one a built job runs in.
+func (s *Scheduler) perform(ctx context.Context, e *entry, runID, image string, out *tail) error {
 	if e.schedulesBackups {
 		return s.backups.Backup(ctx, e.ref, func(line string) { _, _ = out.Write([]byte(line + "\n")) })
 	}
@@ -539,6 +567,8 @@ func (s *Scheduler) perform(ctx context.Context, e *entry, runID string, out *ta
 		Deployment: runID,
 		Step:       model.Step{Name: e.ref.Service, Action: e.action, Timeout: model.D(e.timeout), Secrets: e.secrets, Retry: e.retry},
 		Env:        env,
+		Image:      image,
+		Version:    image,
 	}
 	if e.action.Run != nil {
 		if req.Network, req.ExtraNetworks, err = s.env.Networks(ctx, e.ref); err != nil {
@@ -804,6 +834,9 @@ func target(e *entry) string {
 		return a.Host[0]
 	case KindBackup:
 		return "backup of database " + a.Backup
+	}
+	if e.built {
+		return "container of the image it builds"
 	}
 	if a.Run != nil && a.Run.Image.Name != "" {
 		return "container of image " + a.Run.Image.Name

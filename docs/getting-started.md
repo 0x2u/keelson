@@ -99,9 +99,11 @@ If another program holds port 80 or 443, the Proxy page says which one and how t
 2. Press **New project**, then *From a repository*. Pick the repository, the branch and the server.
 3. Check the services Keelson found, then create the project.
 
-From now on, each push to that branch builds and deploys. Pull requests can get their own [preview](./reference/previews.md).
+Its first version is built and deployed at once. From now on, each push to that branch does the same. Pull requests can get their own [preview](./reference/previews.md).
 
-A **public** repository works without connecting GitHub: type `owner/repo`. You then deploy it by hand.
+A **public** repository works without connecting GitHub: type `owner/repo`. After the first version, you deploy it by hand.
+
+**A script?** Choose when it runs: all the time, at set times or when you start it ([how](./reference/jobs.md#a-script-of-your-repository)).
 
 ## 7. Roll back
 

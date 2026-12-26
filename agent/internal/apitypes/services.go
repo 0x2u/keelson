@@ -98,7 +98,8 @@ type ServiceView struct {
 	Job      *JobInfo      `json:"job,omitempty"`
 	Database *DatabaseInfo `json:"database,omitempty"`
 	// Plan is what a deployment of the service does, job by job, as its file says (with the defaults that apply): for the
-	// pages that show the pipeline next to how it last ran. Absent for jobs and databases, which are not built nor rolled out.
+	// pages that show the pipeline next to how it last ran. Absent for a database and for a job that is not built, which
+	// have none.
 	Plan *ServicePlan `json:"plan,omitempty"`
 	// UpdatedAt is when what serves last changed.
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`

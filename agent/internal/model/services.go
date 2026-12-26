@@ -350,8 +350,20 @@ type Job struct {
 	RealertAfter *Duration `yaml:"realert_after"`
 	CatchUp      bool      `yaml:"catch_up"`
 	Paused       bool      `yaml:"paused"`
-	Action       `yaml:",inline"`
-	Retry        *Retry `yaml:"retry"`
+	// Build makes the image the job runs in from the project's source: a deployment builds it, and every run uses the
+	// version in force. `run` is then optional: without it the image runs its own command.
+	Build  *Build `yaml:"build"`
+	Action `yaml:",inline"`
+	Retry  *Retry `yaml:"retry"`
+}
+
+// Does is the action of the job. One that is built runs its image, whether or not it says more in `run`.
+func (j *Job) Does() Action {
+	a := j.Action
+	if j.Build != nil && a.Run == nil {
+		a.Run = &RunStep{}
+	}
+	return a
 }
 
 // Database is a data store with backups.

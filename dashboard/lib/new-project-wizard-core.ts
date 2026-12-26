@@ -214,7 +214,7 @@ export function anonymousTriggerNote(anonymous: boolean, trigger: TriggerChoice,
   if (!anonymous) return null;
   const where = branch === "" ? "the default branch" : branch;
   return trigger.kind === "manual"
-    ? `Read as a public repository, with no GitHub connection: nothing tells Keelson about a push, so this project is deployed from its service page (Deploy latest of ${where}). Connect GitHub in Settings > Integrations to make every push deploy it.`
+    ? `Read as a public repository, with no GitHub connection: nothing tells Keelson about a push. Creating the project deploys it once; after that, deploy from its service page (Deploy latest of ${where}). Connect GitHub in Settings > Integrations to make every push deploy it.`
     : "Read as a public repository, with no GitHub connection: this trigger only works once GitHub is connected in Settings > Integrations. Until then, deploy from the service page.";
 }
 

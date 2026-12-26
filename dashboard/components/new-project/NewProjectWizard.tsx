@@ -16,6 +16,7 @@ import type { PickerData } from "@/lib/connections-core";
 import { blockers, imageName, imageService, initialServer, initialTrigger, pinnedRefNote, slugName, unroutedServices, type DoorId, type ImageInput, type Option, type PickableRepo, type WizardServer } from "@/lib/new-project-wizard-core";
 import { projectNameOf, renderProject, type SourceSpec } from "@/lib/project-file-core";
 import { AGE_RECIPIENT, type BackupTarget } from "@/lib/service-edit-core";
+import { withRunChoice } from "@/lib/run-mode-core";
 import { manualDraft, MANUAL_STACKS, type Detection, type ServiceDraft } from "@/lib/stack-detect-core";
 
 type StepId = "source" | "image" | "shape" | "file";
@@ -35,7 +36,7 @@ const STEPS: Record<Exclude<DoorId, "import">, readonly { id: StepId; label: str
 /** The heading of each step: what it asks, in one line under it. */
 const HEADINGS: Record<StepId, { title: string; text: string }> = {
   source: { title: "Where is the code?", text: "Keelson reads a GitHub repository (a public one needs no connection) and proposes what to run. A checkout on the server is described by you." },
-  shape: { title: "What it is", text: "Keep or drop what was found, give a host to what answers HTTP, choose what deploys it." },
+  shape: { title: "What it is", text: "Keep or drop what was found, say how it runs, give a host to what answers HTTP, choose what deploys it." },
   image: { title: "Which image?", text: "The image, the port it listens on and the domain it answers to." },
   file: { title: "The project file", text: "Everything you answered, as the file the server will hold. Edit it freely: the agent checks it as you type." },
 };
@@ -99,7 +100,7 @@ export function NewProjectWizard({
   const [origin, setOrigin] = useState<Origin | null>(null);
   const [drafts, setDrafts] = useState<ServiceDraft[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
-  const [shape, setShape] = useState<ShapeState>({ name: "", server: initialServer(servers, initialServerId), excluded: [], hosts: {}, connections: {}, trigger: { kind: "auto" }, branch: "main" });
+  const [shape, setShape] = useState<ShapeState>({ name: "", server: initialServer(servers, initialServerId), excluded: [], hosts: {}, runs: {}, connections: {}, trigger: { kind: "auto" }, branch: "main" });
   const [image, setImage] = useState<ImageInput>({ image: "", port: "80", healthPath: "" });
   const [imageHost, setImageHost] = useState("");
   const [text, setText] = useState<string | null>(null);
@@ -119,10 +120,10 @@ export function NewProjectWizard({
   // The services the proposal writes: the ones kept, with a database reference dropped when its database was dropped.
   const services = useMemo<ServiceDraft[]>(() => {
     if (door === "image") return image.image.trim() === "" ? [] : [imageService(image, imageName(image.image))];
-    const kept = drafts.filter((s) => !shape.excluded.includes(s.name));
+    const kept = drafts.filter((s) => !shape.excluded.includes(s.name)).map((s) => withRunChoice(s, shape.runs[s.name]));
     const names = new Set(kept.map((s) => s.name));
     return kept.map((s) => (s.usesDatabase ? { ...s, usesDatabase: s.usesDatabase.filter((n) => names.has(n)) } : s));
-  }, [door, drafts, shape.excluded, image]);
+  }, [door, drafts, shape.excluded, shape.runs, image]);
 
   const known = shape.server === null ? undefined : backups[shape.server];
   // A database is proposed with its backups, which need a key: asked for only when the server has none.
@@ -164,14 +165,14 @@ export function NewProjectWizard({
     setDrafts(detection.services);
     const pinned = pinnedRefNote(f.ref, f.branch);
     setNotes([...detection.notes, ...(pinned ? [pinned] : []), ...(f.truncated ? ["The repository is large: its list of files is partial, so something may have been missed."] : [])]);
-    setShape((s) => ({ ...s, name: slugName(f.repo), branch: f.branch, trigger: initialTrigger(f.anonymous), excluded: [], hosts: {}, connections: {} }));
+    setShape((s) => ({ ...s, name: slugName(f.repo), branch: f.branch, trigger: initialTrigger(f.anonymous), excluded: [], hosts: {}, runs: {}, connections: {} }));
     setText(null);
     go("shape");
   }
 
   function addManual(id: (typeof MANUAL_STACKS)[number]["id"]) {
     const taken = new Set(drafts.map((d) => d.name));
-    let n = id === "bot" ? "bot" : id === "worker" ? "worker" : "web";
+    let n = id === "bot" ? "bot" : id === "worker" ? "worker" : id === "python-script" || id === "node-script" ? "script" : "web";
     for (let i = 2; taken.has(n); i++) n = `${n.replace(/-\d+$/, "")}-${i}`;
     setDrafts([...drafts, manualDraft(id, n)]);
   }
@@ -204,7 +205,7 @@ export function NewProjectWizard({
               setOrigin({ kind: "checkout", dir });
               setDrafts([]);
               setNotes([]);
-              setShape((s) => ({ ...s, name: slugName(dir), excluded: [], hosts: {}, connections: {} }));
+              setShape((s) => ({ ...s, name: slugName(dir), excluded: [], hosts: {}, runs: {}, connections: {} }));
               setText(null);
               go("shape");
             }}

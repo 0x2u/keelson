@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **Run a script of your repository**, in Python, Node.js or Go, with no Dockerfile. A new project recognises it and asks when it runs: all the time, at set times or when you start it. Each push can build the next version, each run keeps its output, and you can roll back ([how](docs/reference/jobs.md#a-script-of-your-repository)). Update the agents along with the dashboard: an older agent refuses a job with a `build`.
+- **A new project from a repository deploys at once.** You no longer have to press *Deploy latest* after creating it. What only a release tag deploys still waits for its tag.
 - **Python and Go deploy without a Dockerfile.** Two new presets, `python` and `go`. A new project recognises FastAPI, Flask, Django, Streamlit, Gradio, a plain script or bot, and Go programs, and writes how each is installed and started: uv, Poetry, Pipenv or pip, uvicorn or gunicorn, the migrations of Django ([how](docs/reference/builds.md#build-presets)). Update the agents along with the dashboard.
 - **More frameworks deploy without a Dockerfile.** A new project now recognises Nuxt, SvelteKit, React Router, Remix, Astro with a server, Angular and TanStack Start, and writes how each is built and started ([list](docs/reference/builds.md#what-is-recognised)).
 - **Monorepos.** The services of a pnpm, npm, yarn or Turborepo monorepo are built from its root, with the lockfile they share. The packages they only import are not proposed as services.
@@ -16,6 +18,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Fixed
 - **A simple API no longer fails its first deployment.** A new project asked every Node.js server for its home page, which an API often does not have. It now reads the port and the health page in the code, and checks that the port is open when there is no such page. An API without a `start` script starts too.
 - **A bot built with a preset was shown as unhealthy.** Its image asked for a web page that a bot does not have.
+- **A service is no longer shown as down, with an alarm, during its first deployment.** When that deployment fails, the message says so instead of "its container is gone".
+- **A program that ends by itself says what to do.** Deployed as a container, a script that did its work failed with "exited with code 0". The message now says to make it a job.
+- **"Rolled back to" shows the short version** in the list of deployments, instead of a long image name over the next columns.
 - **SvelteKit, React Router and Remix were taken for static sites** by a new project, and their first deployment failed. A Vite project whose `start` script runs a server was too.
 
 ## [1.0.0-rc.6] - 2026-12-26

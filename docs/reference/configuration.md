@@ -329,10 +329,11 @@ Versioned files built by steps and published, such as a signed extension.
 
 ### Job
 
-A job runs on a schedule or on demand. It has exactly one action: `run`, `host`, `http` or `backup` (same shapes as in [Steps](#steps)).
+A job runs on a schedule or on demand. It has a `build`, or exactly one action: `run`, `host`, `http` or `backup` (same shapes as in [Steps](#steps)).
 
 | Key | Default | Meaning |
 |---|---|---|
+| `build` | none | Builds the image it runs in from the source of the project, [as for a container](./builds.md). `run` then only takes `command` and `env`, and `on` says what builds the next version. |
 | `schedule` | none (manual only) | A cron expression, a descriptor (`@daily`) or `@every 10m`. |
 | `timezone` | UTC | An IANA zone. |
 | `timeout` | `1m` | How long a run may take. |

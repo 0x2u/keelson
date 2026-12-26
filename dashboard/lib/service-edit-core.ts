@@ -1,7 +1,7 @@
 import type { Op } from "@/contract/types";
 import { scheduleError } from "@/lib/cron-describe";
 import { durationError } from "@/lib/duration-core";
-import { isMap, keyOps, list, newStep, same, stepDraft, stepErrors, stepValue, text, type Path, type Raw, type StepDraft, type StepKind } from "@/lib/stage-edit-core";
+import { isMap, joinWords, keyOps, list, newStep, same, splitWords, stepDraft, stepErrors, stepValue, text, type Path, type Raw, type StepDraft, type StepKind } from "@/lib/stage-edit-core";
 
 // The forms of a project's page that edit a job, the backups of a database, or add a service, instead of the YAML. Like the
 // forms of a pipeline's stages, a form starts from the service as the file writes it, and saving sends only the keys the
@@ -9,6 +9,9 @@ import { isMap, keyOps, list, newStep, same, stepDraft, stepErrors, stepValue, t
 
 const ACTIONS: readonly StepKind[] = ["run", "host", "http", "backup"];
 const MAX_RETRIES = 10;
+
+/** How long a run of a script may take: the minute a job gets by default suits a request, not a script. */
+export const SCRIPT_TIMEOUT = "15m";
 
 const orUndefined = (v: string): string | undefined => (v.trim() === "" ? undefined : v.trim());
 const intOrUndefined = (v: string): number | undefined => (v.trim() === "" ? undefined : Number(v.trim()));
@@ -52,7 +55,19 @@ export function serviceVariables(doc: unknown, service: string): string[] {
 
 export type BearerSource = "" | "secret" | "service";
 
+/** What makes the image of a job that runs the project's own code: a Dockerfile of the repository, or a preset that writes one. */
+export type CodeBuilder = "python" | "node" | "go" | "dockerfile";
+
+export interface CodeDraft {
+  builder: CodeBuilder;
+  dockerfile: string;
+  /** Empty: the image's own command. */
+  command: string;
+}
+
 export interface JobDraft {
+  /** The job runs the project's code, built by its deployments, instead of `action`; null for one that does not. */
+  code: CodeDraft | null;
   /** Empty: on demand only. */
   schedule: string;
   timezone: string;
@@ -72,12 +87,37 @@ export interface JobDraft {
   backoff: string;
 }
 
+export const newCode = (): CodeDraft => ({ builder: "python", dockerfile: "Dockerfile", command: "python main.py" });
+
+const PRESET_BUILDERS: readonly string[] = ["python", "node", "go"];
+/** The builders whose command is part of the Dockerfile they write; another image is given its command when it runs. */
+const writesCommand = (builder: CodeBuilder): boolean => builder === "python" || builder === "node";
+
+function codeDraft(raw: Raw): CodeDraft | null {
+  if (!isMap(raw.build)) return null;
+  const preset = text(raw.build.preset);
+  const builder = PRESET_BUILDERS.includes(preset) ? (preset as CodeBuilder) : "dockerfile";
+  const run = isMap(raw.run) ? list(raw.run.command) : [];
+  return { builder, dockerfile: text(raw.build.dockerfile), command: run.length > 0 ? joinWords(run) : text(raw.build.start) };
+}
+
+/** The keys of `build` and of `run` the form writes. A command the file gives when the image runs stays there. */
+function codeKeys(c: CodeDraft, inRun: boolean): { build: Raw; run: Raw } {
+  const command = c.command.trim();
+  const written = writesCommand(c.builder) && !inRun;
+  return {
+    build: defined({ preset: c.builder === "dockerfile" ? undefined : c.builder, dockerfile: c.builder === "dockerfile" ? orUndefined(c.dockerfile) : undefined, start: written ? orUndefined(command) : undefined }),
+    run: !written && command !== "" ? { command: splitWords(command) } : {},
+  };
+}
+
 export function jobDraft(raw: Raw): JobDraft {
   const action = ACTIONS.some((k) => raw[k] !== undefined) ? stepDraft(raw, "job") : newStep("job", "http");
   const http = isMap(raw.http) ? raw.http : {};
   const bearer = isMap(http.bearer) ? http.bearer : {};
   const retry = isMap(raw.retry) ? raw.retry : {};
   return {
+    code: codeDraft(raw),
     schedule: text(raw.schedule),
     timezone: text(raw.timezone),
     timeout: text(raw.timeout),
@@ -96,10 +136,11 @@ export function jobDraft(raw: Raw): JobDraft {
   };
 }
 
-export type JobErrors = Partial<Record<"schedule" | "timeout" | "alertAfter" | "realertAfter" | "attempts" | "backoff" | "bearer" | "image" | "command" | "url" | "database", string>>;
+export type JobErrors = Partial<Record<"schedule" | "timeout" | "alertAfter" | "realertAfter" | "attempts" | "backoff" | "bearer" | "image" | "command" | "url" | "database" | "dockerfile", string>>;
 
 export function jobErrors(d: JobDraft): JobErrors {
-  const out: JobErrors = { ...stepErrors(d.action) };
+  const out: JobErrors = d.code ? {} : { ...stepErrors(d.action) };
+  if (d.code?.builder === "dockerfile" && !d.code.dockerfile.trim()) out.dockerfile = "The Dockerfile's path in the repository.";
   const s = d.schedule.trim() ? scheduleError(d.schedule) : null;
   if (s) out.schedule = s;
   for (const key of ["timeout", "realertAfter", "backoff"] as const) {
@@ -111,7 +152,7 @@ export function jobErrors(d: JobDraft): JobErrors {
   const attempts = intError(d.attempts, 1, MAX_RETRIES, "Attempts");
   if (attempts) out.attempts = attempts;
   else if (!d.attempts.trim() && d.backoff.trim()) out.attempts = "Say how many attempts the backoff is for.";
-  if (d.action.kind === "http") {
+  if (!d.code && d.action.kind === "http") {
     if (d.bearer === "secret" && !d.bearerSecret) out.bearer = "Choose the secret.";
     if (d.bearer === "service" && (!d.bearerService || !d.bearerEnv.trim())) out.bearer = "Choose the service and name its variable.";
   }
@@ -146,23 +187,36 @@ function retryOf(d: JobDraft): Raw | undefined {
   return d.attempts.trim() ? defined({ attempts: Number(d.attempts.trim()), backoff: orUndefined(d.backoff) }) : undefined;
 }
 
+/** What the job does, by key: its action, or the build of its code with the command it is given. */
+function doesOf(d: JobDraft, inRun = false): Raw {
+  if (d.code) {
+    const { build, run } = codeKeys(d.code, inRun);
+    return { build, ...(Object.keys(run).length > 0 ? { run } : {}) };
+  }
+  const { key, value } = actionOf(d);
+  return { [key]: value };
+}
+
 /** A job as a new service writes it. */
 export function jobValue(d: JobDraft): Raw {
-  const { key, value } = actionOf(d);
   const retry = retryOf(d);
-  return { kind: "job", ...defined(jobKeys(d)), [key]: value, ...(retry ? { retry } : {}) };
+  return { kind: "job", ...defined(jobKeys(d)), ...doesOf(d), ...(retry ? { retry } : {}) };
 }
 
 /** The edits of a job (`path`: `services.<job>`; `raw`: what the file writes there). */
 export function jobOps(path: Path, raw: Raw, before: JobDraft, after: JobDraft): Op[] {
   const ops = keyOps(path, raw, changed(jobKeys(before), jobKeys(after)));
-  const a = actionOf(before);
-  const b = actionOf(after);
-  if (!same(a, b)) {
-    const was = raw[b.key];
-    // The same kind of action edits its block key by key; another kind replaces it.
-    if (a.key === b.key && isMap(was) && isMap(a.value) && isMap(b.value)) ops.push(...keyOps([...path, b.key], was, changed(a.value, b.value)));
-    else ops.push(...keyOps(path, raw, Object.fromEntries(ACTIONS.map((k) => [k, k === b.key ? b.value : undefined]))));
+  const inRun = before.code !== null && isMap(raw.run) && list(raw.run.command).length > 0;
+  const a = doesOf(before, inRun);
+  const b = doesOf(after, inRun);
+  for (const key of ["build", ...ACTIONS]) {
+    if (same(a[key], b[key])) continue;
+    const [was, from, to] = [raw[key], a[key], b[key]];
+    // The command of a job that runs the project's code is one key of its run: the others stay.
+    const command = key === "run" && before.code !== null && after.code !== null && Object.keys(isMap(was) ? was : {}).some((k) => k !== "command");
+    // What it did and still does is edited key by key; the rest is replaced.
+    if (isMap(was) && ((isMap(from) && isMap(to)) || command)) ops.push(...keyOps([...path, key], was, changed(isMap(from) ? from : {}, isMap(to) ? to : {})));
+    else ops.push(...keyOps(path, raw, { [key]: to }));
   }
   const ra = retryOf(before);
   const rb = retryOf(after);
@@ -286,7 +340,8 @@ export interface NewServiceDraft {
   nightly: boolean;
 }
 
-export const newServiceDraft = (): NewServiceDraft => ({
+/** `hasSource`: the project has code, so a new job is proposed as a script of it. */
+export const newServiceDraft = (hasSource = false): NewServiceDraft => ({
   kind: "image",
   image: "",
   port: "",
@@ -294,7 +349,7 @@ export const newServiceDraft = (): NewServiceDraft => ({
   dockerfile: "Dockerfile",
   preset: "nextjs",
   from: ["dist/**"],
-  job: jobDraft({}),
+  job: hasSource ? { ...jobDraft({}), code: newCode(), timeout: SCRIPT_TIMEOUT } : jobDraft({}),
   engine: "postgres-managed",
   host: "",
   dbPort: "",

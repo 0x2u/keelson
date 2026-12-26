@@ -170,7 +170,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
         pickers={pickers}
         providers={providers}
         triggers={optionsOf(caps, "trigger", WRITTEN_TRIGGERS)}
-        kinds={optionsOf(caps, "kind", ["container", "static", "files", "database"])}
+        kinds={optionsOf(caps, "kind", ["container", "static", "files", "job", "database"])}
         {...(one(query.repo) ? { initialRepo: one(query.repo) } : {})}
         {...(server ? { initialServerId: server } : {})}
         publicUrl={publicUrl()?.href ?? null}

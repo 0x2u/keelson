@@ -72,6 +72,7 @@ func (e *Engine) imagesInUse(ctx context.Context) (protected, repos map[string]b
 	}
 	protected, repos = map[string]bool{}, map[string]bool{}
 	for _, in := range instances {
+		in = jobImage(in)
 		ct := in.Container()
 		if ct == nil {
 			continue

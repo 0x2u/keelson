@@ -70,7 +70,7 @@ func (c *containerActivator) keptVersionsN(ctx context.Context, r *Run, keep int
 		return nil, err
 	}
 	for _, st := range states {
-		if st.Kind == "container" && st.Version != "" {
+		if (st.Kind == "container" || st.Kind == "job") && st.Version != "" {
 			protected[st.Version] = true
 			var detail stateDetail
 			if json.Unmarshal(st.Detail, &detail) == nil && !detail.Built {

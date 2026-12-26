@@ -26,12 +26,15 @@ const ACTIONS: Record<JobAction, string> = {
   backup: "Database backup",
 };
 
-export const jobActionLabel = (action: JobAction): string => ACTIONS[action];
+export const jobActionLabel = (action: JobAction, built = false): string => (built ? "The project's code" : ACTIONS[action]);
+
+/** Whether the service is a job that runs the project's code, which its deployments build. */
+export const isBuiltJob = (s: Pick<ServiceView, "kind" | "plan">): boolean => s.kind === "job" && s.plan?.build !== undefined;
 
 /** What the job is doing or has done, worst first: the order of the list. */
-export type JobState = "failed" | "missed" | "running" | "never" | "ok" | "on-demand" | "paused" | "disabled";
+export type JobState = "unbuilt" | "failed" | "missed" | "running" | "never" | "ok" | "on-demand" | "paused" | "disabled";
 
-const ORDER: Record<JobState, number> = { failed: 0, missed: 1, running: 2, never: 3, ok: 4, "on-demand": 5, paused: 6, disabled: 7 };
+const ORDER: Record<JobState, number> = { failed: 0, missed: 1, unbuilt: 2, running: 3, never: 4, ok: 5, "on-demand": 6, paused: 7, disabled: 8 };
 
 export interface JobRow {
   ref: Ref;
@@ -39,6 +42,8 @@ export interface JobRow {
   schedule?: string;
   timezone?: string;
   action: JobAction;
+  /** It runs the project's code: it is deployed, then run. */
+  built: boolean;
   paused: boolean;
   nextRun?: string;
   lastRun?: JobRun;
@@ -49,6 +54,7 @@ export interface JobRow {
 export function jobState(svc: ServiceView): JobState {
   const job = svc.job;
   if (!svc.enabled) return "disabled";
+  if (isBuiltJob(svc) && svc.version === undefined) return "unbuilt";
   if (!job) return "never";
   if (job.paused) return "paused";
   const last = job.last_run;
@@ -71,6 +77,7 @@ export function jobRows(projects: readonly { services: readonly ServiceView[] }[
         ...(svc.job?.schedule ? { schedule: svc.job.schedule } : {}),
         ...(svc.job?.timezone ? { timezone: svc.job.timezone } : {}),
         action: svc.job?.action ?? "run",
+        built: isBuiltJob(svc),
         paused: svc.job?.paused ?? false,
         ...(svc.job?.next_run ? { nextRun: svc.job.next_run } : {}),
         ...(svc.job?.last_run ? { lastRun: svc.job.last_run } : {}),
@@ -89,6 +96,7 @@ export function findJob(projects: readonly { services: readonly ServiceView[] }[
 /** The reason "Run now" is not offered, or null when it is. The agent still has the last word (a run already going is refused as busy). */
 export function runNowBlocked(row: Pick<JobRow, "state" | "service">): string | null {
   if (row.state === "disabled") return "This job is switched off in its project's file.";
+  if (row.state === "unbuilt") return "Its code is not built yet: deploy it first.";
   if (row.state === "running") return "A run is already going.";
   return null;
 }
@@ -97,6 +105,7 @@ export function runNowBlocked(row: Pick<JobRow, "state" | "service">): string | 
 export function noRunsText(row: Pick<JobRow, "state" | "schedule">): string {
   if (row.state === "paused") return "This job is paused, so it will not run on its schedule.";
   if (row.state === "disabled") return "This job is switched off in its project's file.";
+  if (row.state === "unbuilt") return "Its code is not built yet: deploy it, then it can run.";
   return row.schedule ? "The first run happens at the next scheduled time." : "This job has no schedule: it only runs when you start it.";
 }
 
@@ -109,6 +118,7 @@ export function runToast(serverId: string, ref: Ref, runId: string): OutcomeToas
 export const JOB_STATES: Record<JobState, StatusView> = {
   failed: { tone: "danger", label: "Last run failed" },
   missed: { tone: "warning", label: "Run missed" },
+  unbuilt: { tone: "warning", label: "Not built yet" },
   running: { tone: "info", label: "Running", live: true },
   never: { tone: "muted", label: "Not run yet" },
   ok: { tone: "success", label: "Last run succeeded" },

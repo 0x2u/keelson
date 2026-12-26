@@ -47,7 +47,7 @@ export function JobsTable({ serverId, rows, canDeploy, inProject, history = true
                       <RefName value={row.ref} inProject={inProject} />
                     </RowLink>
                     <p className="mt-0.5 truncate text-xs text-muted">
-                      {jobActionLabel(row.action)}
+                      {jobActionLabel(row.action, row.built)}
                       <span className="md:hidden"> · {words}</span>
                     </p>
                     <div className="mt-2 sm:hidden">

@@ -135,7 +135,17 @@ func (e *Engine) statusOf(ctx context.Context, in Instance) ServiceStatus {
 	case !sv.Present && st.LastDeployment == nil:
 		return unknown("never deployed")
 	case !sv.Present:
-		st.State, st.Reason = StateDown, "nothing serves it: its container is gone"
+		past, err := e.st.Succeeded(ctx, in.Ref, 1)
+		switch s := st.LastDeployment.Status; {
+		case err != nil:
+			return unknown("the deployments cannot be read: %v", err)
+		case len(past) > 0:
+			st.State, st.Reason = StateDown, "nothing serves it: its container is gone"
+		case s == store.StatusPending || s == store.StatusRunning:
+			return unknown("its first deployment is under way")
+		default:
+			st.State, st.Reason = StateDown, "nothing serves it: no deployment succeeded yet"
+		}
 	case sv.Restarting:
 		st.State, st.Reason = StateDown, "it keeps restarting"
 	case !sv.Running:
@@ -153,8 +163,12 @@ func (e *Engine) statusOf(ctx context.Context, in Instance) ServiceStatus {
 }
 
 // stale tells whether the secrets and connections of the service differ from those its last successful deployment was
-// given. A service that was never deployed, or deployed before inputs were recorded, is not stale.
+// given. A service that was never deployed, or deployed before inputs were recorded, is not stale; nor is a job, whose
+// every run reads them again.
 func (e *Engine) stale(ctx context.Context, in Instance) (bool, error) {
+	if _, ok := in.Service.Spec.(*model.Job); ok {
+		return false, nil
+	}
 	past, err := e.st.Succeeded(ctx, in.Ref, 1)
 	if err != nil || len(past) == 0 {
 		return false, err

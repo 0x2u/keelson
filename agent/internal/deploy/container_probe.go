@@ -59,6 +59,9 @@ func (e *Engine) waitStable(ctx context.Context, h *model.Health, name string, l
 		}
 		st := det.State
 		switch {
+		case (st.Restarting || !st.Running) && st.ExitCode == 0:
+			// Nothing failed: the program did its work. Kept as a container it would only be started again and again.
+			return errors.New("the program ended by itself (exit code 0), and a container has to keep running: a script that does its work and ends is a job (kind: job)")
 		case st.Restarting:
 			return fmt.Errorf("container is restarting in a loop (exit code %d)", st.ExitCode)
 		case !st.Running:

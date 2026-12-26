@@ -36,6 +36,15 @@ describe("the source of a commit", () => {
     expect(source).not.toHaveProperty("token");
   });
 
+  it("reads the server again for a project the snapshot does not have yet: one that was just created", async () => {
+    snapshot = { projects: [] };
+    refreshed.mockImplementationOnce(async () => {
+      snapshot = { projects: [{ name: "shop", source: { repo: "acme/shop" } }] };
+    });
+    expect(await sourceFor("s1")(ref, SHA)).toMatchObject({ public: true });
+    expect(refreshed).toHaveBeenCalledWith("s1", [{ kind: "project", project: "shop" }]);
+  });
+
   it("is nothing for a project that names no GitHub repository, so the agent decides", async () => {
     snapshot = { projects: [{ name: "shop", source: { dir: "/srv/shop" } }] };
     expect(await sourceFor("s1")(ref, SHA)).toBeUndefined();

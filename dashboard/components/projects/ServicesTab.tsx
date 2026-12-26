@@ -38,7 +38,7 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
   const configHref = projectTabHref(p.name, "config");
   const envs = environmentColumns(placement);
   const rank = (env: string) => (envs.includes(env) ? envs.indexOf(env) : envs.length);
-  const pipelines = p.services
+  const all = p.services
     .filter((s) => envs.includes(s.env) && !s.build_only)
     .sort((a, b) => rank(a.env) - rank(b.env))
     .flatMap((s) => {
@@ -47,6 +47,9 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
       const one = servicePipeline(s, { server: server.name, source: p.source, routes: p.routes, ...(lp ? { last: lp.pipeline, lastHref: lp.href } : {}), ...(at ? { changedAt: at } : {}) });
       return one ? [one] : [];
     });
+  // The pipeline of a job that runs the project's code is with the jobs.
+  const pipelines = all.filter((sp) => sp.kind !== "job");
+  const jobPipelines = all.filter((sp) => sp.kind === "job");
   const jobs = jobRows([p]);
   const databases = databaseRows([p]);
   // A server that only builds a service (build.on) holds its file and runs none of it: the pipeline is where it runs.
@@ -90,6 +93,7 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
   const doc = edit && file?.doc;
   const notRunning = new Set([...serviceNames(doc, "job"), ...serviceNames(doc, "database")]);
   const context: JobContext = {
+    hasSource: p.source !== undefined,
     secrets: declaredSecrets(doc),
     databases: serviceNames(doc, "database"),
     variables: Object.fromEntries(
@@ -160,6 +164,11 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
               return source && edit ? <JobEditButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} source={source} context={context} /> : null;
             }}
           />
+          {jobPipelines.length > 0 && (
+            <div className="mt-3">
+              <ServicePipelines pipelines={jobPipelines} hrefOf={hrefOf} editHref={editHref} edit={edit} container={container} />
+            </div>
+          )}
         </Section>
       )}
       {databases.length > 0 && (

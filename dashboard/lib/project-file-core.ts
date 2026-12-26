@@ -82,7 +82,7 @@ function runLines(run: NonNullable<ServiceDraft["run"]>): string[] {
   return ["    run:", ...entries.map(([k, v]) => `      ${k}: ${flow(v)}`)];
 }
 
-const builtFromSource = (s: ServiceDraft): boolean => s.kind === "static" || s.kind === "files" || (s.kind === "container" && s.build !== undefined);
+const builtFromSource = (s: ServiceDraft): boolean => s.kind === "static" || s.kind === "files" || s.build !== undefined;
 
 function onOf(s: ServiceDraft, spec: ProjectSpec): string | null {
   if (!builtFromSource(s) || spec.trigger.kind === "manual") return null;
@@ -98,6 +98,9 @@ function serviceLines(s: ServiceDraft, spec: ProjectSpec): string[] {
     if (s.backups !== undefined) out.push(`    backups: ${flow({ ...s.backups, ...targetKeys(spec.backup) } as Flow)}`);
     return out;
   }
+  if (s.schedule !== undefined) out.push(`    schedule: ${scalar(s.schedule)}`);
+  if (s.timezone !== undefined) out.push(`    timezone: ${scalar(s.timezone)}`);
+  if (s.timeout !== undefined) out.push(`    timeout: ${scalar(s.timeout)}`);
   if (s.image !== undefined) out.push(`    image: ${scalar(s.image)}`);
   if (s.build !== undefined) {
     const b = s.build;

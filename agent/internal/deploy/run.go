@@ -403,8 +403,8 @@ func (e *Engine) openWorkspace(ctx context.Context, r *Run) error {
 		}
 		src.Dir = r.Project.Source.Dir
 	}
-	if c := r.Container(); c != nil && c.Build != nil {
-		src.Hosts, src.MaxSourceBytes = c.Build.SourceHostList(), c.Build.MaxSourceBytes()
+	if b := r.Build(); b != nil {
+		src.Hosts, src.MaxSourceBytes = b.SourceHostList(), b.MaxSourceBytes()
 	}
 	dir, err := e.o.Workspaces.Create(e.buildContext(ctx), r.ID, src)
 	if err != nil {

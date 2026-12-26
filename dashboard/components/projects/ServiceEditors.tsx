@@ -19,6 +19,8 @@ import {
   DEFAULT_BACKUP_SCHEDULE,
   jobDraft,
   jobErrors,
+  newCode,
+  SCRIPT_TIMEOUT,
   jobOps,
   newServiceDraft,
   newServiceErrors,
@@ -26,6 +28,7 @@ import {
   type BackupsDraft,
   type BackupTarget,
   type DatabaseEngine,
+  type CodeBuilder,
   type JobDraft,
   type JobErrors,
   type NewKind,
@@ -37,6 +40,8 @@ import { volumeDatabase } from "@/lib/volume-backup-core";
 
 /** What a job's action may name in the project: its declared secrets, its databases, the variables of each service. */
 export interface JobContext {
+  /** The project names where its code comes from: a job can run it. */
+  hasSource: boolean;
   secrets: string[];
   databases: string[];
   /** Service name → the variables it names (its env and its secrets), for a bearer taken from it. */
@@ -201,7 +206,7 @@ function VolumeBackupDialog({ serverId, project, baseHash, volume, name, target,
 
 // --- Jobs ------------------------------------------------------------------------------------------------------------------
 
-const JOB_KEYS = ["schedule", "timezone", "timeout", "alert_after", "realert_after", "catch_up", "paused", "run", "host", "http", "backup", "retry"];
+const JOB_KEYS = ["schedule", "timezone", "timeout", "alert_after", "realert_after", "catch_up", "paused", "build", "run", "host", "http", "backup", "retry"];
 
 /** The pencil of a job on the project's page: its schedule, its action, its limits and retries, saved into the file. */
 export function JobEditButton({ serverId, project, baseHash, source, context }: { serverId: string; project: string; baseHash: string; source: ServiceSource; context: JobContext }) {
@@ -233,10 +238,21 @@ function JobDialog({ serverId, project, baseHash, source, context, onDone }: { s
   );
 }
 
+/** What a job does, the project's own code among it. */
+const DOES: { value: string; label: string }[] = [{ value: "code", label: "Run the project's code" }, ...STEP_KINDS];
+const CODE_BUILDERS: { value: CodeBuilder; label: string }[] = [
+  { value: "python", label: "Python" },
+  { value: "node", label: "Node.js" },
+  { value: "go", label: "Go" },
+  { value: "dockerfile", label: "Its Dockerfile" },
+];
+const COMMANDS: Record<CodeBuilder, string> = { python: "python main.py", node: "node index.js", go: "", dockerfile: "" };
+
 /** The fields of a job: when it runs, what it does, its limits and its retries. Shared by the job's pencil and a new job. */
 function JobFields({ draft: d, onChange, errors, timezoneProblem, context }: { draft: JobDraft; onChange: (d: JobDraft) => void; errors: JobErrors; timezoneProblem: string | undefined; context: JobContext }) {
   const id = useId();
   const a = d.action;
+  const code = d.code;
   const setAction = (next: Partial<JobDraft["action"]>) => onChange({ ...d, action: { ...a, ...next } });
   const services = Object.keys(context.variables);
   return (
@@ -263,15 +279,36 @@ function JobFields({ draft: d, onChange, errors, timezoneProblem, context }: { d
       </fieldset>
       <fieldset className="space-y-4">
         <legend className="mb-2 text-[13px] font-medium text-fg">What it does</legend>
-        <SelectField id={`${id}-kind`} label="Does" value={a.kind} onValueChange={(v) => setAction({ kind: v as StepKind })} options={STEP_KINDS} />
-        {a.kind === "run" && (
+        <SelectField
+          id={`${id}-kind`}
+          label="Does"
+          hint={code ? "Built from the repository when the job is deployed. Each run starts the latest build." : undefined}
+          value={code ? "code" : a.kind}
+          onValueChange={(v) => onChange(v === "code" ? { ...d, code: code ?? newCode(), timeout: d.timeout || SCRIPT_TIMEOUT } : { ...d, code: null, action: { ...a, kind: v as StepKind } })}
+          options={DOES}
+        />
+        {code && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectField
+              id={`${id}-builder`}
+              label="Written in"
+              value={code.builder}
+              // A command that was typed is kept; the one of a language goes with it.
+              onValueChange={(v) => onChange({ ...d, code: { ...code, builder: v as CodeBuilder, dockerfile: code.dockerfile || "Dockerfile", command: code.command === COMMANDS[code.builder] ? COMMANDS[v as CodeBuilder] : code.command } })}
+              options={CODE_BUILDERS}
+            />
+            {code.builder === "dockerfile" && <TextField id={`${id}-dockerfile`} label="Dockerfile" hint="Its path in the repository." value={code.dockerfile} onChange={(e) => onChange({ ...d, code: { ...code, dockerfile: e.target.value } })} error={errors.dockerfile} mono />}
+            <TextField id={`${id}-start`} label="Command" hint={code.builder === "go" || code.builder === "dockerfile" ? "Empty: the image's own." : undefined} placeholder={COMMANDS[code.builder] || undefined} value={code.command} onChange={(e) => onChange({ ...d, code: { ...code, command: e.target.value } })} optional mono />
+          </div>
+        )}
+        {!code && a.kind === "run" && (
           <div className="grid gap-3 sm:grid-cols-2">
             <TextField id={`${id}-image`} label="Image" placeholder="alpine:3" value={a.image} onChange={(e) => setAction({ image: e.target.value })} error={errors.image} mono />
             <TextField id={`${id}-command`} label="Command" placeholder="sh -c 'echo hello'" value={a.command} onChange={(e) => setAction({ command: e.target.value })} mono />
           </div>
         )}
-        {a.kind === "host" && <TextField id={`${id}-host`} label="Command on the server" hint="Needs host steps allowed in the server's file." value={a.command} onChange={(e) => setAction({ command: e.target.value })} error={errors.command} mono />}
-        {a.kind === "backup" && (
+        {!code && a.kind === "host" && <TextField id={`${id}-host`} label="Command on the server" hint="Needs host steps allowed in the server's file." value={a.command} onChange={(e) => setAction({ command: e.target.value })} error={errors.command} mono />}
+        {!code && a.kind === "backup" && (
           <SelectField
             id={`${id}-database`}
             label="Database"
@@ -282,7 +319,7 @@ function JobFields({ draft: d, onChange, errors, timezoneProblem, context }: { d
             error={errors.database}
           />
         )}
-        {a.kind === "http" && (
+        {!code && a.kind === "http" && (
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
               <SelectField id={`${id}-method`} label="Method" value={a.method || "GET"} onValueChange={(method) => setAction({ method })} options={METHODS} />
@@ -429,7 +466,7 @@ const KINDS: { value: NewKind; title: string; description: string }[] = [
   { value: "image", title: "Container from an image", description: "Runs an image of a registry, such as ghcr.io/acme/web." },
   { value: "build", title: "Container built here", description: "Built from the project's repository, with its Dockerfile or a preset." },
   { value: "static", title: "Static site", description: "Files of the project served by the proxy." },
-  { value: "job", title: "Job", description: "A command or a request, on a schedule or on demand." },
+  { value: "job", title: "Job", description: "A script of the project, a command or a request: on a schedule or on demand." },
   { value: "database", title: "Database", description: "PostgreSQL or SQLite, with nightly backups." },
 ];
 const ENGINES: { value: DatabaseEngine; label: string }[] = [
@@ -462,7 +499,7 @@ function NewServiceDialog({ serverId, project, baseHash, existing, environments,
   const id = useId();
   const save = useOpAction();
   const [name, setName] = useState("");
-  const [d, setD] = useState<NewServiceDraft>(newServiceDraft);
+  const [d, setD] = useState<NewServiceDraft>(() => newServiceDraft(context.hasSource));
   const [key, setKey] = useState("");
   const [sent, setSent] = useState(false);
   const nameError = !NAME_PATTERN.test(name) ? NAME_HINT : existing.includes(name) ? `${project} already has a service named ${name}.` : undefined;

@@ -63,8 +63,14 @@ function DeployDialog({ serverId, service, recent, builds, note, open, onOpenCha
           title={`Deploy ${service.service} to ${service.env}`}
           description={
             <>
-              {service.version ? <>{shortRef(service.version)} serves in {service.env} now.</> : <>Nothing serves in {service.env} yet.</>} Name what to put in service: it is checked healthy before traffic moves, and
-              rolled back if it is not.
+              {service.kind === "job" ? (
+                <>{service.version ? <>It runs {shortRef(service.version)} now.</> : <>Its code is not built yet.</>} Choose what to build: the next runs start it. A build that fails changes nothing.</>
+              ) : (
+                <>
+                  {service.version ? <>{shortRef(service.version)} serves in {service.env} now.</> : <>Nothing serves in {service.env} yet.</>} Name what to put in service: it is checked healthy before traffic moves, and
+                  rolled back if it is not.
+                </>
+              )}
             </>
           }
         />
@@ -251,15 +257,15 @@ export function useServiceControls({ serverId, service, actions, recent, builds 
   };
 
   const LOOK: Record<ServiceActionId, Pick<Control, "icon" | "effect" | "tone" | "press">> = {
-    deploy: { icon: ICONS.deploy, effect: builds ? "A commit or a version, checked before it serves." : "A version, checked before it serves.", press: () => setDeployOpen(true) },
+    deploy: { icon: ICONS.deploy, effect: service.kind === "job" ? "Builds a commit: the next runs start it." : builds ? "A commit or a version, checked before it serves." : "A version, checked before it serves.", press: () => setDeployOpen(true) },
     rollback: { icon: ICONS.rollback, effect: `Back to ${service.previous_version ? shortRef(service.previous_version) : "the version before"}, as a new deployment.`, press: () => setRollbackOpen(true) },
-    promote: { icon: ICONS.promote, effect: `${from ?? "What serves"} to another environment, as it is.`, press: () => setPromoteOpen(true) },
+    promote: { icon: ICONS.promote, effect: `${from ?? (service.kind === "job" ? "What it runs" : "What serves")} to another environment, as it is.`, press: () => setPromoteOpen(true) },
     start: { icon: PlayIcon, effect: `Starts the container in ${service.env}.`, press: () => move("start", start) },
     restart: { icon: RotateCwIcon, effect: "Stops and starts it: a few seconds down.", press: () => setRestartOpen(true) },
     stop: { icon: SquareIcon, effect: "Its routes answer 503 until it is started.", tone: "danger", press: () => setStopOpen(true) },
   };
   const controls: Control[] = [
-    ...(latest && deploy?.enabled ? [{ id: "latest" as const, label: latest.label, icon: GitBranchIcon, effect: "Builds the newest commit and puts it in service.", enabled: true, press: () => setLatestOpen(true) }] : []),
+    ...(latest && deploy?.enabled ? [{ id: "latest" as const, label: latest.label, icon: GitBranchIcon, effect: service.kind === "job" ? "Builds the newest commit: the next runs start it." : "Builds the newest commit and puts it in service.", enabled: true, press: () => setLatestOpen(true) }] : []),
     ...(["deploy", "rollback", "promote", "start", "restart", "stop"] as const).flatMap((id) => {
       const a = by(id);
       return a ? [{ id, label: a.label, enabled: a.enabled, ...(a.note ? { note: a.note } : {}), ...LOOK[id] }] : [];
@@ -298,7 +304,7 @@ export function useServiceControls({ serverId, service, actions, recent, builds 
           open={latestOpen}
           onOpenChange={close(setLatestOpen)}
           title={`${latest.label}?`}
-          description={`${service.service} is built from the newest commit of ${latest.branch ?? "the default branch"} on GitHub and put in service in ${service.env}: it is checked healthy before traffic moves, and rolled back if it is not.`}
+          description={`${service.service} is built from the newest commit of ${latest.branch ?? "the default branch"} on GitHub${service.kind === "job" ? `: its next runs in ${service.env} start it. A build that fails changes nothing.` : ` and put in service in ${service.env}: it is checked healthy before traffic moves, and rolled back if it is not.`}`}
           confirmLabel="Deploy"
           pending={op.pending}
           error={op.error}

@@ -67,6 +67,10 @@ func (r Ref) Base() string {
 	return r.Project + "-" + r.Service + "-" + r.Env
 }
 
+// JobImages is the repository of the images built for a job. The environments of the job share it, so that a promotion
+// runs in one what ran in another.
+func (r Ref) JobImages() string { return "keelson-local/" + r.Project + "-" + r.Service }
+
 // Volume is the Docker volume of a volume the project declares, for this reference's environment:
 // keelson-<project>-<env>-<name>.
 func (r Ref) Volume(name string) string {

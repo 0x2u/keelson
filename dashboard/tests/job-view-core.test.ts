@@ -28,8 +28,18 @@ describe("where a job stands", () => {
     expect(jobState(service({ kind: "job" }))).toBe("never");
   });
 
+  it("asks for a deployment before a job that runs the project's code can run", () => {
+    const plan = { line: 1, steps: [], before_build: [], before_activate: [], after_activate: [], publish: [], build: { preset: "python", database: false } };
+    const [unbuilt] = jobRows(projects(job("a", {}, { plan, version: undefined })));
+    expect(unbuilt).toMatchObject({ state: "unbuilt", built: true });
+    expect(runNowBlocked(unbuilt)).toContain("deploy it first");
+    const [built] = jobRows(projects(job("a", { schedule: undefined }, { plan, version: "keelson-local/shop-a:1" })));
+    expect(built.state).toBe("on-demand");
+    expect(runNowBlocked(built)).toBeNull();
+  });
+
   it("has a badge for every state", () => {
-    for (const state of ["failed", "missed", "running", "never", "ok", "on-demand", "paused", "disabled"] as const) expect(JOB_STATES[state].label).not.toBe("");
+    for (const state of ["unbuilt", "failed", "missed", "running", "never", "ok", "on-demand", "paused", "disabled"] as const) expect(JOB_STATES[state].label).not.toBe("");
   });
 });
 
