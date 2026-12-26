@@ -632,6 +632,35 @@ func TestCreatingAndDeletingAProject(t *testing.T) {
 	}
 }
 
+// The project is gone by the time its volumes are: one that cannot be deleted is named, and the others go.
+func TestDeletingAProjectWithItsVolumes(t *testing.T) {
+	var containersGone bool
+	r := newRig(t, func(r *rig) {
+		r.deps.RemoveVolume = func(_ context.Context, name string) (bool, error) {
+			containersGone = slices.Contains(r.eng.calls, "remove blog")
+			if strings.HasSuffix(name, "-shared") {
+				return false, &docker.Error{Status: 409, Message: "volume is in use"}
+			}
+			return !strings.HasSuffix(name, "-unborn"), nil
+		}
+	})
+	doc := "schema: 2\nproject: blog\nresources: {volumes: {data: {}, shared: {}, unborn: {}}}\nservices:\n  web:\n    kind: container\n    image: nginx:1\n    run: {volumes: ['data:/a', 'shared:/b', 'unborn:/c']}\n"
+	if a := r.sign("PUT", "/v2/projects/blog/config", apitypes.ConfigPutRequest{Content: doc}); a.status != 200 {
+		t.Fatalf("%d %s", a.status, a.body)
+	}
+	d := r.sign("DELETE", "/v2/projects/blog?volumes=delete", nil)
+	var out apitypes.ProjectDeleted
+	if err := json.Unmarshal(d.body, &out); err != nil || d.status != 200 {
+		t.Fatalf("%d %s", d.status, d.body)
+	}
+	if !slices.Equal(out.Volumes, []string{"keelson-blog-production-data"}) || !slices.Equal(out.VolumesLeft, []string{"keelson-blog-production-shared"}) {
+		t.Errorf("deleted %v, left %v", out.Volumes, out.VolumesLeft)
+	}
+	if !containersGone {
+		t.Error("the containers must go first: they hold the volumes")
+	}
+}
+
 // ---- secrets never come back
 
 func TestNoAnswerEverCarriesASecretValue(t *testing.T) {

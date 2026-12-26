@@ -108,7 +108,7 @@ func (e *Engine) used(in Instance) (map[string]secrets.Value, error) {
 			if e.o.Databases == nil {
 				return nil, &BlockedError{Reason: fmt.Sprintf("database %s: this agent has no database service", u.Database)}
 			}
-			url, err := e.o.Databases.URL(model.Of(in.Ref.Project, u.Database, in.Ref.Env))
+			url, err := e.o.Databases.URL(model.Of(in.Ref.Project, u.Database, in.Ref.Env), in.Service.OnHostNetwork())
 			if err != nil {
 				return nil, &BlockedError{Reason: fmt.Sprintf("database %s: %v", u.Database, err)}
 			}

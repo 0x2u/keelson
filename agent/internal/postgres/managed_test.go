@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
@@ -280,6 +281,44 @@ func TestEnsureCreatesTheRoleAndDatabaseOnceAndKeepsItsPassword(t *testing.T) {
 	if _, err := m.Ensure(context.Background(), model.Of("shop", "other", "production")); !errors.Is(err, ErrUnknownDatabase) {
 		t.Errorf("undeclared: %v", err)
 	}
+}
+
+// The first deployment of a database starts while the agent brings the instance up: it waits, where a request is refused.
+func TestEnsureWaitsForTheOperationInProgress(t *testing.T) {
+	m := newReadyManager(t, &fakeEngine{}, nil)
+	end, err := m.begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Drop(context.Background(), shopDB); !errors.Is(err, ErrBusy) {
+		t.Errorf("a request meanwhile: %v", err)
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := m.Ensure(gone, shopDB); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled deployment keeps waiting: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := m.Ensure(context.Background(), shopDB); done <- err }()
+	select {
+	case err := <-done:
+		t.Fatalf("Ensure did not wait: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	end()
+	if err := <-done; err != nil {
+		t.Errorf("once free: %v", err)
+	}
+
+	if end, err = m.begin(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, err := m.Ensure(context.Background(), shopDB); done <- err }()
+	go m.Shutdown(time.Second)
+	if err := <-done; !errors.Is(err, ErrShuttingDown) {
+		t.Errorf("during the shutdown: %v", err)
+	}
+	end()
 }
 
 func TestHostURLUsesThePortTheInstanceIsPublishedOn(t *testing.T) {

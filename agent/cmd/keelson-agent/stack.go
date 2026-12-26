@@ -398,6 +398,7 @@ func (s *stack) apiDeps() api.Deps {
 		OnConnectionsChanged: s.reloadConnections,
 		ProbeConnection:      probeConnection(s.conns, s.log),
 		Clone:                s.dbs.Clone,
+		RemoveVolume:         s.admin.RemoveVolume,
 		RemoveNetwork: func(ctx context.Context, project string) error {
 			return s.admin.RemoveNetwork(ctx, model.ProjectNetwork(project), postgres.Container)
 		},

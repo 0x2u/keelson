@@ -272,6 +272,35 @@ func TestExecRefusesWhatCannotRun(t *testing.T) {
 	}
 }
 
+func TestRemoveVolumeSaysWhatWentAndWhatIsUsed(t *testing.T) {
+	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] {
+		case "gone":
+			w.WriteHeader(404)
+		case "used":
+			w.WriteHeader(409)
+		default:
+			w.WriteHeader(204)
+		}
+	}}
+	a, ctx := newAdmin(t, f), context.Background()
+	if removed, err := a.RemoveVolume(ctx, "data"); !removed || err != nil {
+		t.Errorf("a volume: %v %v", removed, err)
+	}
+	if removed, err := a.RemoveVolume(ctx, "gone"); removed || err != nil {
+		t.Errorf("one that is not there: %v %v", removed, err)
+	}
+	if _, err := a.RemoveVolume(ctx, "used"); err == nil {
+		t.Error("a volume still in use counts as removed")
+	}
+	if _, err := a.RemoveVolume(ctx, "../containers/x"); err == nil {
+		t.Error("a name that is a path was sent")
+	}
+	if got, want := f.requests(), []string{"DELETE /volumes/data", "DELETE /volumes/gone", "DELETE /volumes/used"}; !slices.Equal(got, want) {
+		t.Errorf("asked %q", got)
+	}
+}
+
 func TestRemoveNetworkLetsGoOfTheContainersItIsGiven(t *testing.T) {
 	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
 		switch {

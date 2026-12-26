@@ -237,6 +237,9 @@ func (f *fakeEngine) RemovePreview(ctx context.Context, project, template string
 	}
 	return f.st.DeleteEnvironment(ctx, project, model.PreviewEnvName(pr))
 }
+func (f *fakeEngine) RemoveProject(_ context.Context, project string) error {
+	return f.call("remove " + project)
+}
 func (f *fakeEngine) ImagePlans(context.Context) ([]deploy.ImagePlan, error) {
 	return []deploy.ImagePlan{{
 		Ref: webImage.UsedBy[0].Ref, Policy: "patch", Status: apitypes.PolicyScheduled, Version: "web:v2.0.1@sha256:" + strings.Repeat("d", 64),

@@ -22,8 +22,12 @@ type fakeDatabases struct {
 	copyErr error
 }
 
-func (f *fakeDatabases) URL(ref model.Ref) (string, error) {
-	return "postgresql://u:p@keelson-postgres:5432/" + ref.Base(), nil
+func (f *fakeDatabases) URL(ref model.Ref, onHost bool) (string, error) {
+	host := "keelson-postgres:5432"
+	if onHost {
+		host = "127.0.0.1:5442"
+	}
+	return "postgresql://u:p@" + host + "/" + ref.Base(), nil
 }
 func (f *fakeDatabases) Network(model.Ref) string { return "keelson-postgres" }
 
@@ -103,6 +107,14 @@ func TestWhereTheContainersOfAServiceRun(t *testing.T) {
 			step := r.sr.reqs[0]
 			if got := append([]string{step.Network}, step.ExtraNetworks...); !slices.Equal(got, tc.on) {
 				t.Errorf("the step is on %q, want %q", got, tc.on)
+			}
+			// The name of the container means nothing on the host's network.
+			host := "keelson-postgres:5432"
+			if tc.run == "host" {
+				host = "127.0.0.1:5442"
+			}
+			if url := step.Env["DATABASE_URL"]; !strings.Contains(url, host) {
+				t.Errorf("the database is given at %q, want %s", url, host)
 			}
 			if !slices.Equal(dbs.attached, tc.attached) {
 				t.Errorf("databases attached to %q, want %q", dbs.attached, tc.attached)

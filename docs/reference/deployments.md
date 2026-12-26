@@ -285,7 +285,7 @@ Its last output (200 lines, 32 KB) is kept in the deployment's log, as it was wr
 |---|---|
 | Log of a running container | 3 files of 10 MB. Change it with `run.log`. |
 | Logs of past containers | 30 days (`platform.retention.logs`), 50 per service, 64 MB each. Kept as written. |
-| Images | The last 3 (`run.keep_images`). An image in use is never removed. |
+| Images | The last 3 (`run.keep_images`). An image in use, or one that Keelson did not deploy, is never removed. |
 
 ## Static and files services
 

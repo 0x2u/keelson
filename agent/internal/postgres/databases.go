@@ -123,14 +123,14 @@ func (m *Manager) HostURL(ctx context.Context, ref model.Ref) (string, error) {
 // Ensure makes the role and the database of a declared managed database exist, bringing the instance up first, and
 // returns how to reach it. The order is the order in which a crash does the least harm, and every step can be repeated:
 // the instance, the password file, the role and the database. A request repeated after a crash finishes what the first
-// started. It runs under the agent's context, not the caller's: a caller that goes away must not leave a role made and a
-// database not.
-func (m *Manager) Ensure(_ context.Context, ref model.Ref) (Access, error) {
+// started. The caller's context bounds the wait for the operation in progress; the work itself runs under the agent's: a
+// caller that goes away must not leave a role made and a database not.
+func (m *Manager) Ensure(caller context.Context, ref model.Ref) (Access, error) {
 	id, err := m.declared(ref)
 	if err != nil {
 		return Access{}, err
 	}
-	end, err := m.begin()
+	end, err := m.beginWhenFree(caller)
 	if err != nil {
 		return Access{}, err
 	}

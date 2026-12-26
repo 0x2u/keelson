@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/docker"
@@ -121,8 +122,15 @@ type databaseSeam struct {
 	dbs *databases.Service
 }
 
-// URL is the connection URL of a managed database service.
-func (d databaseSeam) URL(ref model.Ref) (string, error) { return d.pg.URL(ref) }
+// URL is the connection URL of a managed database service, on the port of the host when the service runs on its network.
+func (d databaseSeam) URL(ref model.Ref, onHost bool) (string, error) {
+	if !onHost {
+		return d.pg.URL(ref)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return d.pg.HostURL(ctx, ref)
+}
 
 // Network is the Docker network the managed PostgreSQL is on: a database that has a URL is reached on it.
 func (d databaseSeam) Network(ref model.Ref) string {
@@ -221,7 +229,7 @@ func (e jobEnv) For(_ context.Context, ref model.Ref) (map[string]string, error)
 				out[name] = v.Reveal()
 			}
 		case u.Database != "":
-			url, err := e.dbs.URL(model.Of(ref.Project, u.Database, ref.Env))
+			url, err := e.dbs.URL(model.Of(ref.Project, u.Database, ref.Env), in.Service.OnHostNetwork())
 			if err != nil {
 				return nil, fmt.Errorf("database %s: %w", u.Database, err)
 			}
