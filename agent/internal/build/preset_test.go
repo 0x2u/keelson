@@ -51,6 +51,8 @@ func TestPresetDockerfilesMatchTheGoldenFiles(t *testing.T) {
 		{name: "node-npm", build: "      preset: node\n", root: []string{"package.json", "package-lock.json"}},
 		{name: "node-nolock", build: "      preset: node\n      node: 20\n", root: []string{"package.json"}},
 		{name: "node-yarn-start", build: "      preset: node\n      start: node dist/main.js --port \"$PORT\"\n", root: []string{"package.json", "yarn.lock", ".yarnrc.yml"}},
+		{name: "node-bun", build: "      preset: node\n", root: []string{"package.json", "bun.lock"}},
+		{name: "node-npm-bun", build: "      preset: node\n      start: bun run start\n", root: []string{"package.json", "package-lock.json"}},
 		{name: "vite-pnpm", build: "      preset: vite\n", root: []string{"package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"}},
 		{name: "vite-nospa-outdir", build: "      preset: vite\n      output_dir: build\n      spa: false\n      build_command: npm run build:prod\n", root: []string{"package.json", "package-lock.json"}},
 		{name: "static-plain", build: "      preset: static\n      output_dir: public\n", root: []string{"index.html"}},
@@ -107,6 +109,8 @@ func TestPresetPickTheirPackageManagerFromTheLockfile(t *testing.T) {
 		{[]string{"package.json", "yarn.lock", "package-lock.json"}, "yarn install --frozen-lockfile", "yarn run build"},
 		{[]string{"package.json", "package-lock.json"}, "npm ci", "npm run build"},
 		{[]string{"package.json"}, "npm install", "npm run build"},
+		{[]string{"package.json", "bun.lock"}, "bun install --frozen-lockfile", "bun run build"},
+		{[]string{"package.json", "bun.lockb"}, "bun install --frozen-lockfile", "bun run build"},
 	}
 	for _, c := range cases {
 		b, _ := presetBuild(t, "      preset: vite\n")

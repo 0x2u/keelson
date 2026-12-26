@@ -5,6 +5,30 @@ import { detectStack, manualDraft, readCompose, rootsOf, secretNamesOf, wantedFi
 const snap = (texts: Record<string, string>, extra: string[] = []): RepoSnapshot => ({ files: [...Object.keys(texts), ...extra], texts });
 const pkg = (deps: string[], scripts: Record<string, string> = {}, more: object = {}) => JSON.stringify({ dependencies: Object.fromEntries(deps.map((d) => [d, "1"])), scripts, ...more });
 
+describe("a project of Bun", () => {
+  const SERVER = 'import { Database } from "bun:sqlite";\nconst db = new Database("data/app.db");\nBun.serve({ port: process.env.PORT ?? 4000, routes: { "/health": new Response("ok") } });';
+
+  it("is installed and started with Bun, told by its lockfile", () => {
+    const [s] = detectStack(snap({ "package.json": pkg([], {}, { module: "index.ts" }), "index.ts": SERVER }, ["bun.lock"])).services;
+    expect(s).toMatchObject({ kind: "container", build: { preset: "node", start: "bun index.ts" }, kept: ["data/app.db"], run: { port: 4000 } });
+    const [started] = detectStack(snap({ "package.json": pkg(["elysia"], { start: "bun src/index.ts" }) }, ["bun.lockb"])).services;
+    expect(started.build).toEqual({ preset: "node", node: "22" });
+  });
+
+  it("is told by its commands when it has no lockfile, or the one of npm", () => {
+    const scripts = { start: "bun run src/index.ts" };
+    expect(detectStack(snap({ "package.json": pkg(["hono"], scripts) })).services[0].build).toMatchObject({ start: "bun start" });
+    expect(detectStack(snap({ "package.json": pkg(["hono"], scripts) }, ["package-lock.json"])).services[0].build).toMatchObject({ start: "bun run start" });
+    expect(detectStack(snap({ "package.json": pkg(["express"], { start: "node ." }) })).services[0].build?.start).toBeUndefined();
+  });
+
+  it("builds its sites and its packages with Bun", () => {
+    expect(detectStack(snap({ "package.json": pkg(["vite"], { build: "vite build" }), "index.html": "" }, ["bun.lock"])).services[0].beforeBuild?.[0].command).toEqual(["sh", "-c", "npm install -g bun@1 && bun install --frozen-lockfile && bun run build"]);
+    const root = pkg([], {}, { workspaces: ["apps/*"] });
+    expect(detectStack(snap({ "package.json": root, "apps/api/package.json": pkg(["hono"], { build: "tsc", start: "bun dist/index.js" }) }, ["bun.lock"])).services[0].build).toMatchObject({ build_command: "bun install --frozen-lockfile && bun run --cwd apps/api build", start: "cd apps/api && bun start" });
+  });
+});
+
 describe("detectStack", () => {
   it("proposes a server-rendered container for Next.js, with the preset and port 3000", () => {
     const d = detectStack(snap({ "package.json": pkg(["next", "react"]) }, ["pnpm-lock.yaml"]));

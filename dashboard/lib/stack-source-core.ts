@@ -23,7 +23,8 @@ const rootPrograms = (files: readonly string[], ext: RegExp, not: RegExp): strin
 /** The files a Node.js program is written in: those with a usual name, else the others of the root. */
 function nodeFiles(files: readonly string[]): string[] {
   const present = new Set(files);
-  const usual = NODE_ENTRIES.filter((f) => present.has(f));
+  const bun = present.has("bun.lock") || present.has("bun.lockb");
+  const usual = [...NODE_ENTRIES, ...(bun ? ["index.tsx", "src/index.tsx"] : [])].filter((f) => present.has(f));
   return (usual.length > 0 ? usual : rootPrograms(files, /\.(?:js|mjs|cjs|ts)$/, /^\.|\.d\.ts$|\.(?:config|test|spec)\.|^(?:gulpfile|gruntfile|jest|setup)/i)).slice(0, 4);
 }
 
@@ -133,16 +134,17 @@ export const keepsGoing = (source: string): boolean => KEEPS_GOING.some((p) => p
 /** The source of the files a Node.js server is usually written in. */
 export const nodeSource = (dir: SourceDir): string => nodeFiles(dir.files).map(dir.text).filter((t) => t !== undefined).join("\n");
 
-/** The command that starts a Node.js program whose package.json has no start script: `main` when it exists, else the usual file. */
-export function nodeStart(dir: SourceDir, main: string | undefined, deps: ReadonlySet<string>): string | undefined {
+/** The command that starts a Node.js or Bun program whose package.json has no start script: `main` when it exists, else the usual file. */
+export function nodeStart(dir: SourceDir, main: string | undefined, deps: ReadonlySet<string>, bun = false): string | undefined {
+  const run = bun ? "bun" : "node";
   const named = main?.replace(/^\.\//, "");
   // `npm init` writes main: index.js whatever the file is called. A main that is built is not in the repository.
-  if (named !== undefined && (has(dir, named) || /^(?:dist|build|lib|out)\//.test(named))) return `node ${named}`;
+  if (named !== undefined && (has(dir, named) || /^(?:dist|build|lib|out)\//.test(named))) return `${run} ${named}`;
   const files = nodeFiles(dir.files);
   // Several files with no usual name: none of them says it is the program.
-  const entry = files.length === 1 || NODE_ENTRIES.includes(files[0]) ? files[0] : undefined;
-  if (entry === undefined) return named === undefined ? undefined : `node ${named}`;
-  return entry.endsWith(".ts") && deps.has("tsx") ? `npx tsx ${entry}` : `node ${entry}`;
+  const entry = files.length === 1 || NODE_ENTRIES.includes(files[0]) || files[0]?.endsWith("index.tsx") ? files[0] : undefined;
+  if (entry === undefined) return named === undefined ? undefined : `${run} ${named}`;
+  return entry.endsWith(".ts") && !bun && deps.has("tsx") ? `npx tsx ${entry}` : `${run} ${entry}`;
 }
 
 // ---- Python -------------------------------------------------------------------------------------------------------------
