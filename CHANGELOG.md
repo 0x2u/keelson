@@ -4,10 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-## [1.0.0-rc.4] - 2026-12-26
-
 ### Added
 - **Backups larger than 5 GiB go to S3.** They are sent in parts, and a part that fails is sent again alone.
+
+## [1.0.0-rc.4] - 2026-12-26
 
 ### Added
 - **Your sites are checked from outside.** Each minute, another of your servers, or the dashboard, visits every domain the way a visitor does. A broken DNS record, a closed port, a refused certificate or an error is told after three minutes, once, and again when the site is back. There is nothing to set up. *Routes* shows the last visit of each domain, *Needs attention* and the status pages count the outages. Update the agents along with the dashboard ([how](docs/reference/notifications.md#a-site-visitors-cannot-reach)).
