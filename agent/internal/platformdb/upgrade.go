@@ -1,4 +1,4 @@
-package postgres
+package platformdb
 
 import (
 	"context"
@@ -119,7 +119,7 @@ func (m *Manager) StartUpgrade(caller context.Context, to int, tryOnly bool) err
 
 // upgradable checks that the instance can be moved to a version now, and returns it with the superuser's password.
 func (m *Manager) upgradable(caller context.Context, to int) (instance, string, error) {
-	ctx, cancel := context.WithTimeout(caller, psqlTimeout)
+	ctx, cancel := context.WithTimeout(caller, sqlTimeout)
 	defer cancel()
 	if m.recErr != nil {
 		return instance{}, "", m.recErr
@@ -143,7 +143,7 @@ func (m *Manager) upgradable(caller context.Context, to int) (instance, string, 
 	if err != nil {
 		return instance{}, "", fmt.Errorf("read the superuser password: %w", err)
 	}
-	return instanceOf(d), password, nil
+	return m.instanceOf(d), password, nil
 }
 
 func (m *Manager) setPhase(p UpgradePhase) error {
@@ -343,10 +343,10 @@ func (m *Manager) newVolume(ctx context.Context, image string, size int64) (stri
 	if err := m.saveRecord(func(r *record) { r.Pending = name }); err != nil {
 		return "", err
 	}
-	if _, err := m.eng.EnsureVolume(ctx, name, map[string]string{instanceLabel: "true"}); err != nil {
+	if _, err := m.eng.EnsureVolume(ctx, name, map[string]string{m.kind.label(): "true"}); err != nil {
 		return "", m.wrapInstance("create the volume of the new version: %v", err)
 	}
-	lines, err := m.run(ctx, docker.ContainerSpec{Image: image, Cmd: []string{"df", "-Pk", "/target"}, Binds: []string{name + ":/target"}, NetworkMode: "none"}, psqlTimeout)
+	lines, err := m.run(ctx, docker.ContainerSpec{Image: image, Cmd: []string{"df", "-Pk", "/target"}, Binds: []string{name + ":/target"}, NetworkMode: "none"}, sqlTimeout)
 	if err != nil {
 		return "", err
 	}
@@ -377,6 +377,9 @@ func freeOf(lines []string) (int64, bool) {
 // discard removes what an upgrade that is over left: its containers, then the volume it was filling. Two servers on the
 // same data would destroy them, so nothing starts the instance while the containers cannot be removed.
 func (m *Manager) discard(ctx context.Context) error {
+	if !m.kind.upgrades {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoTimeout)
 	defer cancel()
 	for _, name := range []string{upgradeTarget, upgradeSource} {
@@ -422,7 +425,7 @@ func (m *Manager) settleUpgrade() error {
 // startServer runs a server for the agent alone: on a volume, published nowhere, under a name no service knows.
 func (m *Manager) startServer(ctx context.Context, name, image, volume, password string) error {
 	spec := m.serverSpec(name, image, volume, m.settings().Memory.Bytes())
-	spec.Labels = map[string]string{jobLabel: "true", adminLabel: "true"}
+	spec.Labels = map[string]string{jobLabel: "true", m.kind.adminLabel(): "true"}
 	spec.RestartPolicy = "no"
 	spec.Healthcheck.Interval = time.Second
 	// The volume is thrown away if anything fails before a clean stop writes it all.
@@ -483,7 +486,7 @@ func conninfo(name string) string {
 
 // databaseNames are the databases of a server besides "postgres" and the templates.
 func (m *Manager) databaseNames(ctx context.Context, host, image, password string) ([]string, error) {
-	lines, err := m.query(ctx, host, image, password, "dbname=postgres", psqlTimeout,
+	lines, err := m.query(ctx, host, image, password, "dbname=postgres", sqlTimeout,
 		`SELECT encode(convert_to(datname, 'UTF8'), 'hex') FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' ORDER BY datname`)
 	if err != nil {
 		return nil, err

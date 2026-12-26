@@ -53,6 +53,7 @@ type Server struct {
 type Platform struct {
 	Proxy       *ProxyPlatform    `yaml:"proxy"`
 	Postgres    *PostgresPlatform `yaml:"postgres"`
+	MySQL       *MySQLPlatform    `yaml:"mysql"`
 	BuildLimits *BuildLimits      `yaml:"build_limits"`
 	Builds      *BuildsPlatform   `yaml:"builds"`
 	// Labels are what this server announces about itself (arch, os...).
@@ -104,6 +105,12 @@ type PostgresPlatform struct {
 	Version *int  `yaml:"version"`
 	Port    *int  `yaml:"port"`
 	Memory  *Size `yaml:"memory"`
+}
+
+// MySQLPlatform tunes the shared MySQL of the server.
+type MySQLPlatform struct {
+	Port   *int  `yaml:"port"`
+	Memory *Size `yaml:"memory"`
 }
 
 // NoBackupKey is why a backup that no key can read is not made.
@@ -334,11 +341,13 @@ type Use struct {
 	// Service is a container of the same project: its address in the environment.
 	Service string `yaml:"service"`
 	Env     UseEnv `yaml:"env"`
-	Line    int    `yaml:"-"`
+	// Scheme is that of the URL of a database, for a client that reads its driver there: "mysql+pymysql" for SQLAlchemy.
+	Scheme string `yaml:"scheme"`
+	Line   int    `yaml:"-"`
 }
 
 // UseEnv is the `env:` of a use: a map from a field of the connection to a variable name, the same for the parts
-// of the address of a service (AddressFields), or, for a database or a service, the name of the variable that receives the URL.
+// of the address of a service or a database (AddressFields, DatabaseFields), or, for a database or a service, the name of the variable that receives the URL.
 type UseEnv struct {
 	// Single is the variable of the URL of a database or a service.
 	Single string

@@ -1,4 +1,4 @@
-package postgres
+package platformdb
 
 import (
 	"context"
@@ -101,12 +101,12 @@ func (m *Manager) Access(ref model.Ref) (Access, error) {
 	if err != nil {
 		return Access{}, err
 	}
-	return Access{Host: Container, Port: ContainerPort, Network: Network, Database: id, User: id, Password: secrets.NewValue(pw, secrets.Scope{}, m.now()), Major: m.Major()}, nil
+	return m.accessOf(id, pw), nil
 }
 
 // URL is the connection URL of a declared managed database for a service on a Docker network (`uses: [{database: db, env:
 // DATABASE_URL}]`): the instance is reached by the name of its container on the keelson network, which the service joins.
-// The password is the one of the file under <data>/postgres, percent-encoded; it is in no project file.
+// The password is the one of the file under the data directory, percent-encoded; it is in no project file.
 func (m *Manager) URL(ref model.Ref) (string, error) {
 	id, err := m.declared(ref)
 	if err != nil {
@@ -116,7 +116,7 @@ func (m *Manager) URL(ref model.Ref) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return connectionURL(Container, ContainerPort, id, pw, id), nil
+	return connectionURL(m.kind.Scheme, m.kind.Container, m.kind.Port, m.kind.User(id), pw, id), nil
 }
 
 // HostURL is URL for a service on the host network: the instance is reached on loopback, through the port it is
@@ -135,13 +135,13 @@ func (m *Manager) HostURL(ctx context.Context, ref model.Ref) (string, error) {
 		return "", err
 	}
 	if d == nil {
-		return "", &InstanceError{Msg: "the managed PostgreSQL does not exist"}
+		return "", &InstanceError{Msg: "the " + m.title() + " does not exist"}
 	}
-	port := instanceOf(d).hostPort
+	port := m.instanceOf(d).hostPort
 	if port == 0 {
 		return "", &InstanceError{Msg: "the instance is not published on a loopback port, which a service on the host network needs"}
 	}
-	return connectionURL("127.0.0.1", port, id, pw, id), nil
+	return connectionURL(m.kind.Scheme, "127.0.0.1", port, m.kind.User(id), pw, id), nil
 }
 
 // Ensure makes the role and the database of a declared managed database exist, bringing the instance up first, and
@@ -180,15 +180,15 @@ func (m *Manager) Ensure(caller context.Context, ref model.Ref) (Access, error) 
 		}
 	}
 	image := in.detail.Image
-	if err := m.createRole(ctx, image, superPassword, id, password); err != nil {
+	if err := m.kind.createRole(m, ctx, image, superPassword, id, password); err != nil {
 		return Access{}, m.fail("create the role of "+id, err, password, superPassword)
 	}
-	if err := m.createDatabase(ctx, image, superPassword, id); err != nil {
+	if err := m.kind.createDatabase(m, ctx, image, superPassword, id); err != nil {
 		return Access{}, m.fail("create the database "+id, err, password, superPassword)
 	}
 	m.forgetProbe()
 	m.log.Info("managed database ready", "database", ref.String(), "name", id)
-	return Access{Host: Container, Port: ContainerPort, Network: Network, Database: id, User: id, Password: secrets.NewValue(password, secrets.Scope{}, m.now()), Major: m.Major()}, nil
+	return m.accessOf(id, password), nil
 }
 
 // ready brings the instance up and returns it with the superuser's password.
@@ -210,6 +210,22 @@ func (m *Manager) fail(what string, err error, secrets ...string) error {
 		return err
 	}
 	return fmt.Errorf("%s: %w", what, m.noSecret(err, secrets...))
+}
+
+// Manages says the reference is a database declared on this server for the instance to hold.
+func (m *Manager) Manages(ref model.Ref) bool {
+	_, err := m.declared(ref)
+	return err == nil
+}
+
+// Holds says a database was made for the reference and not dropped since, whether or not it is still declared.
+func (m *Manager) Holds(ref model.Ref) bool {
+	id, err := Identifier(ref)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(m.roleFile(id))
+	return err == nil
 }
 
 // Drop drops the database and the role of a managed database service (and any database the role made, such as a restore
@@ -242,11 +258,11 @@ func (m *Manager) Drop(caller context.Context, ref model.Ref) error {
 		if err != nil {
 			return err
 		}
-		if err := m.dropDatabases(ctx, in.detail.Image, superPassword, id); err != nil {
+		if err := m.kind.dropDatabases(m, ctx, in.detail.Image, superPassword, id); err != nil {
 			return m.fail("drop the database "+id, err, superPassword)
 		}
 	} else {
-		m.log.Warn("the managed PostgreSQL does not exist: nothing to drop on the server", "database", ref.String())
+		m.log.Warn("the "+m.title()+" does not exist: nothing to drop on the server", "database", ref.String())
 	}
 	if err := os.Remove(m.roleFile(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove the password file of %s: %w", id, err)
@@ -288,7 +304,7 @@ func (m *Manager) RotatePassword(_ context.Context, ref model.Ref) error {
 	if err := writeSecret(m.roleFile(id), password); err != nil {
 		return fmt.Errorf("store the password of %s: %w", id, err)
 	}
-	if err := m.setPassword(ctx, in.detail.Image, superPassword, id, password); err != nil {
+	if err := m.kind.setPassword(m, ctx, in.detail.Image, superPassword, id, password); err != nil {
 		return m.fail("change the password of "+id, err, password, superPassword)
 	}
 	m.log.Info("managed database password rotated", "database", ref.String(), "name", id)

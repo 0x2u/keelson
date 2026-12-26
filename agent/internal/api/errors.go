@@ -16,7 +16,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/pastlogs"
-	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/platformdb"
 	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -36,9 +36,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		dbReq    *databases.RequestError
 		exReq    *explore.RequestError
 		dbQuery  *databases.QueryError
-		pgReq    *postgres.RequestError
-		pgClash  *postgres.ConflictError
-		pgInst   *postgres.InstanceError
+		pgReq    *platformdb.RequestError
+		pgClash  *platformdb.ConflictError
+		pgInst   *platformdb.InstanceError
 		dockerEr *docker.Error
 		tooBig   *http.MaxBytesError
 		setup    *proxy.SetupError
@@ -71,7 +71,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, confmgr.ErrNotFound), errors.Is(err, secrets.ErrNotFound),
 		errors.Is(err, deploy.ErrUnknownService), errors.Is(err, deploy.ErrNoPreview), errors.Is(err, deploy.ErrNotObserved),
-		errors.Is(err, deploy.ErrNoContainer), errors.Is(err, databases.ErrUnknownDatabase), errors.Is(err, postgres.ErrUnknownDatabase), errors.Is(err, explore.ErrUnknownTable),
+		errors.Is(err, deploy.ErrNoContainer), errors.Is(err, databases.ErrUnknownDatabase), errors.Is(err, platformdb.ErrUnknownDatabase), errors.Is(err, explore.ErrUnknownTable),
 		errors.Is(err, jobs.ErrUnknownJob), errors.Is(err, pastlogs.ErrNotFound), errors.Is(err, imagescan.ErrNotFound), docker.IsNotFound(err):
 		writeError(w, apitypes.CodeNotFound, "not found")
 
@@ -83,21 +83,21 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeErrorStatus(w, http.StatusRequestEntityTooLarge, apitypes.CodeInvalid, err.Error())
 
 	case errors.Is(err, deploy.ErrBusy), errors.Is(err, deploy.ErrQueueFull), errors.Is(err, jobs.ErrBusy), errors.Is(err, build.ErrBuildQueueFull),
-		errors.Is(err, databases.ErrRestoreBusy), errors.Is(err, databases.ErrTestBusy), errors.Is(err, databases.ErrBackupBusy), errors.Is(err, databases.ErrServerBackupBusy), errors.Is(err, databases.ErrDrillBusy), errors.Is(err, postgres.ErrBusy):
+		errors.Is(err, databases.ErrRestoreBusy), errors.Is(err, databases.ErrTestBusy), errors.Is(err, databases.ErrBackupBusy), errors.Is(err, databases.ErrServerBackupBusy), errors.Is(err, databases.ErrDrillBusy), errors.Is(err, platformdb.ErrBusy):
 		writeError(w, apitypes.CodeBusy, err.Error())
 
 	case errors.Is(err, store.ErrAlreadyDecided), errors.Is(err, store.ErrAlreadyApproved), errors.Is(err, store.ErrOwnDeployment), errors.Is(err, store.ErrInvalidTransition), errors.Is(err, store.ErrIdempotencyConflict),
 		errors.Is(err, deploy.ErrNoRollbackTarget), errors.Is(err, deploy.ErrNoVersion), errors.Is(err, deploy.ErrNoBuild), errors.Is(err, deploy.ErrBuildOnly), errors.Is(err, deploy.ErrBuiltElsewhere),
 		errors.Is(err, deploy.ErrNotPending), errors.Is(err, deploy.ErrNotFinished), errors.Is(err, deploy.ErrNoKind),
 		errors.Is(err, deploy.ErrNotManaged), errors.Is(err, deploy.ErrManaged), errors.Is(err, deploy.ErrNotControllable),
-		errors.Is(err, databases.ErrEngineNotImplemented), errors.Is(err, postgres.ErrNotProvisioned), errors.Is(err, databases.ErrExists),
+		errors.Is(err, databases.ErrEngineNotImplemented), errors.Is(err, platformdb.ErrNotProvisioned), errors.Is(err, databases.ErrExists),
 		errors.Is(err, databases.ErrInUse), errors.Is(err, jobs.ErrNotBuilt):
 		writeError(w, apitypes.CodeConflict, err.Error())
 
-	case errors.Is(err, deploy.ErrShuttingDown), errors.Is(err, databases.ErrShuttingDown), errors.Is(err, postgres.ErrShuttingDown):
+	case errors.Is(err, deploy.ErrShuttingDown), errors.Is(err, databases.ErrShuttingDown), errors.Is(err, platformdb.ErrShuttingDown):
 		writeError(w, apitypes.CodeUnavailable, "the agent is shutting down")
 	case errors.Is(err, databases.ErrDestination), errors.Is(err, databases.ErrServer), errors.Is(err, databases.ErrSecret),
-		errors.Is(err, postgres.ErrForeign), errors.Is(err, postgres.ErrPasswordLost):
+		errors.Is(err, platformdb.ErrForeign), errors.Is(err, platformdb.ErrPasswordLost):
 		s.log.Error("dependency failed", "path", r.URL.Path, "err", err)
 		writeError(w, apitypes.CodeUnavailable, "a dependency of the agent failed: "+kindOf(err))
 	case errors.As(err, &dockerEr), errors.Is(err, context.DeadlineExceeded):
@@ -124,10 +124,10 @@ func kindOf(err error) string {
 		return "the database server could not be queried"
 	case errors.Is(err, databases.ErrSecret):
 		return "a secret could not be read"
-	case errors.Is(err, postgres.ErrForeign):
-		return "a container named like the managed PostgreSQL is not the agent's"
+	case errors.Is(err, platformdb.ErrForeign):
+		return "a container named like the managed database server is not the agent's"
 	}
-	return "the managed PostgreSQL password file is missing"
+	return "the password file of the managed database server is missing"
 }
 
 // unavailable answers a request whose part of the agent is not wired on this server.

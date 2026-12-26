@@ -104,7 +104,7 @@ func (e *Engine) drive(ctx context.Context, r *Run) (string, error) {
 			return store.StatusFailed, fmt.Errorf("refused: %w", err)
 		}
 	} else {
-		if err := e.ensurePreviewDatabases(ctx, r); err != nil {
+		if err := e.ensureDatabases(ctx, r); err != nil {
 			return store.StatusFailed, err
 		}
 		inputs, err := e.resolveInputs(in, true)

@@ -20,7 +20,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
 	"github.com/0x2u/keelson/agent/internal/pastlogs"
-	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/platformdb"
 	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -84,10 +84,11 @@ type Deps struct {
 	// Docker reads containers: the logs and stats of services, the disk accounting, the engine's identity.
 	Docker Docker
 	// Jobs schedules and runs jobs (and the backups of databases, which are jobs); Databases backs databases up and
-	// restores them; Postgres is the shared instance. Nil for none.
+	// restores them; Postgres and MySQL are the shared instances. Nil for none.
 	Jobs      Jobs
 	Databases Databases
 	Postgres  Postgres
+	MySQL     MySQL
 	// ProxySetup starts the Caddy the agent owns, for POST /v2/server/proxy/enable (*proxy.Setup); nil answers CodeUnavailable.
 	ProxySetup ProxySetup
 	// Notifier gives the history of notifications and sends the test (*notify.Service); nil for none.
@@ -230,9 +231,15 @@ type Databases interface {
 	RestoreServer(ctx context.Context, req apitypes.ServerRestoreRequest, actor string) (out apitypes.ServerRestore, changed []string, err error)
 }
 
-// Postgres is *postgres.Manager.
+// MySQL is *platformdb.Manager, for the part of it that is not PostgreSQL's own.
+type MySQL interface {
+	Manages(ref model.Ref) bool
+	RotatePassword(ctx context.Context, ref model.Ref) error
+}
+
+// Postgres is *platformdb.Manager.
 type Postgres interface {
-	Status(ctx context.Context) (postgres.Status, error)
+	Status(ctx context.Context) (platformdb.Status, error)
 	RotatePassword(ctx context.Context, ref model.Ref) error
 	StartUpgrade(ctx context.Context, to int, tryOnly bool) error
 	Revert(ctx context.Context, version int) error

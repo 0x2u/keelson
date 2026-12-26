@@ -10,7 +10,7 @@ import (
 
 // networks says what the containers of a service join: mode is the network they start on ("" is the engine's shared
 // bridge) and extra the ones they join besides. run.network wins over the project's own network. On the project's own
-// network the managed PostgreSQL comes to them (see JoinNetworks), so that two projects that use it never share a network
+// network the managed database servers come to them (see JoinNetworks), so that two projects that use it never share a network
 // with each other; everywhere else they join the platform's.
 func (e *Engine) networks(in Instance) (mode string, extra []string) {
 	if ct := in.Container(); ct != nil && ct.Run != nil {
@@ -21,26 +21,27 @@ func (e *Engine) networks(in Instance) (mode string, extra []string) {
 			return mode, nil
 		}
 	}
-	if db := e.databaseNetwork(in); db != "" && db != mode && mode != "host" {
+	if db, _ := e.managedDatabases(in); db != "" && db != mode && mode != "host" {
 		extra = []string{db}
 	}
 	return mode, extra
 }
 
-// databaseNetwork is the platform's network the managed databases the service uses are on, "" when it uses none.
-func (e *Engine) databaseNetwork(in Instance) string {
+// managedDatabases are the managed databases the service uses, and the platform's network they are on, "" for none.
+func (e *Engine) managedDatabases(in Instance) (network string, refs []model.Ref) {
 	if e.o.Databases == nil {
-		return ""
+		return "", nil
 	}
 	for _, u := range uses(in) {
 		if u.Database == "" {
 			continue
 		}
-		if n := e.o.Databases.Network(model.Of(in.Ref.Project, u.Database, in.Ref.Env)); n != "" {
-			return n
+		ref := model.Of(in.Ref.Project, u.Database, in.Ref.Env)
+		if n := e.o.Databases.Network(ref); n != "" {
+			network, refs = n, append(refs, ref)
 		}
 	}
-	return ""
+	return network, refs
 }
 
 // JoinNetworks is networks, once the project's own network exists and the managed databases the service uses are on it. A
@@ -56,8 +57,8 @@ func (e *Engine) JoinNetworks(ctx context.Context, in Instance) (mode string, ex
 		}
 		return "", nil, fmt.Errorf("create the network %s of the project: %w", mode, err)
 	}
-	if e.databaseNetwork(in) != "" {
-		if err := e.o.Databases.Attach(ctx, mode); err != nil {
+	if _, refs := e.managedDatabases(in); len(refs) > 0 {
+		if err := e.o.Databases.Attach(ctx, mode, refs); err != nil {
 			return "", nil, fmt.Errorf("connect the managed databases to the network %s: %w", mode, err)
 		}
 	}

@@ -101,7 +101,7 @@ func (s *Service) beginTest(ctx context.Context, db resolved, key string) (store
 	}
 	// A sqlite or volume test works on a copy in the staging directory: there is no scratch database to drop.
 	scratch := ""
-	if db.Engine == enginePostgres {
+	if !fileEngine(db.Engine) {
 		scratch = scratchName(db.Database)
 	}
 	t := store.RestoreTest{ID: store.NewID(), Ref: db.Ref, Backup: key, BackupTime: at, Scratch: scratch, StartedAt: s.now()}
@@ -205,8 +205,8 @@ func (s *Service) restoreTest(ctx context.Context, db resolved, t store.RestoreT
 	if err := s.createDatabase(ctx, db, d, t.Scratch); err != nil {
 		return nil, fmt.Errorf("create the scratch database: %w", err)
 	}
-	if _, err := s.pgRestore(ctx, db, d, t.Scratch, false); err != nil {
-		return nil, fmt.Errorf("pg_restore: %w", err)
+	if _, err := s.load(ctx, db, d, t.Scratch, false); err != nil {
+		return nil, err
 	}
 	backup, backupCapped, err := s.tableCounts(ctx, db, d, t.Scratch)
 	if err != nil {
@@ -225,7 +225,7 @@ func (s *Service) clearScratch(id string) {
 	}
 }
 
-// tableCount is the rows of one table, named "schema.table".
+// tableCount is the rows of one table, named "schema.table" (MySQL has no schema: "table").
 type tableCount struct {
 	name string
 	rows int64
@@ -234,6 +234,10 @@ type tableCount struct {
 // tableCounts counts the rows of every table of a database, at most maxTestTables of them, in the byte order of their
 // names. capped says there were more: only the first ones are returned.
 func (s *Service) tableCounts(ctx context.Context, db resolved, d stagedDump, dbname string) (counts []tableCount, capped bool, err error) {
+	if db.Engine == engineMySQL {
+		counts, total, err := s.mysqlCounts(ctx, db, dbname, maxTestTables)
+		return counts, total > len(counts), err
+	}
 	query := `select table_schema || '.' || table_name || '|' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text ` +
 		`from information_schema.tables where table_schema not in ('pg_catalog', 'information_schema', 'pg_toast') and table_type = 'BASE TABLE' ` +
 		`order by (table_schema || '.' || table_name) collate "C" limit ` + strconv.Itoa(maxTestTables+1)

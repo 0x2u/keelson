@@ -4,7 +4,9 @@
 // the source says of how a program starts in lib/stack-source-core.ts.
 
 import { keptPaths, prismaFile } from "@/lib/kept-files-core";
-import { REDIS_VARIABLE, redisDraft, redisEnv, wantsRedis, type AddressEnv } from "@/lib/redis-core";
+import type { AddressEnv } from "@/lib/given-address-core";
+import { DATABASE_VARIABLE, databaseDraft, databaseEnv, databaseScheme, ENGINE_NAMES, variablesOf, wantsEngine, type Dependencies, type ManagedEngine } from "@/lib/managed-database-core";
+import { REDIS_VARIABLE, redisDraft, redisEnv, wantsRedis } from "@/lib/redis-core";
 import { SCRIPT_TIMEOUT } from "@/lib/service-edit-core";
 import { PYTHON_MANIFESTS, goProgram, keepsGoing, nodeSource, nodeStart, portOf, probeOf, pythonApp, pythonDepends, pythonScripts, pythonVersion, sourceFiles, type SourceDir } from "@/lib/stack-source-core";
 
@@ -55,12 +57,15 @@ export interface ServiceDraft {
   keep?: number;
   /** A tag glob instead of a push to the branch: what a release is. */
   onTag?: string;
-  engine?: "postgres";
-  /** database: the platform's PostgreSQL rather than an external one. */
+  engine?: ManagedEngine;
+  /** database: on a server the platform runs rather than an external one. */
   managed?: boolean;
   backups?: { schedule: string; keep: number };
   /** Names of the services this one reads a database from (`uses: [{database: db, env: DATABASE_URL}]`). */
   usesDatabase?: string[];
+  /** The variables it receives their address in, when it is not DATABASE_URL, and the scheme of the URL its driver wants. */
+  databaseEnv?: AddressEnv[];
+  databaseScheme?: string;
   /** The other containers of the project it receives the address of, and in which variable. */
   usesServices?: { service: string; env: AddressEnv }[];
   /** Connection types the service reads (discord, telegram, slack): the operator picks the connection of each type. */
@@ -368,6 +373,8 @@ interface ComposeService {
   build?: { context?: string; dockerfile?: string };
   ports: number[];
   volumes: string[];
+  /** Its variables, with the value written. */
+  env: Record<string, string>;
 }
 
 const indentOf = (line: string): number => line.length - line.trimStart().length;
@@ -375,7 +382,7 @@ const unquote = (v: string): string => v.replace(/\s+#.*$/, "").trim().replace(/
 
 /**
  * The services of a compose file, read by indentation: the keys under `services:` and, for each service, `image`, `build`
- * (a path or a mapping with `context` and `dockerfile`), `ports` and `volumes`. Anything else in the file is left alone: the
+ * (a path or a mapping with `context` and `dockerfile`), `ports`, `volumes` and `environment`. Anything else in the file is left alone: the
  * proposal is a draft, and an anchor or an extension field the reader does not follow only means a field the operator adds.
  */
 export function readCompose(text: string): ComposeService[] {
@@ -385,7 +392,7 @@ export function readCompose(text: string): ComposeService[] {
   const out: ComposeService[] = [];
   let serviceIndent = -1;
   let current: ComposeService | null = null;
-  let section: "build" | "ports" | "volumes" | null = null;
+  let section: "build" | "ports" | "volumes" | "environment" | null = null;
   let sectionIndent = 0;
   for (const line of lines.slice(start + 1)) {
     const indent = indentOf(line);
@@ -394,7 +401,7 @@ export function readCompose(text: string): ComposeService[] {
     if (serviceIndent < 0) serviceIndent = indent;
     if (indent === serviceIndent) {
       const m = /^([A-Za-z0-9_.-]+):\s*$/.exec(body);
-      current = m ? { name: m[1], ports: [], volumes: [] } : null;
+      current = m ? { name: m[1], ports: [], volumes: [], env: {} } : null;
       if (current) out.push(current);
       section = null;
       continue;
@@ -404,6 +411,10 @@ export function readCompose(text: string): ComposeService[] {
       if (section === "build") {
         const m = /^(context|dockerfile):\s*(.+)$/.exec(body);
         if (m) current.build = { ...current.build, [m[1]]: unquote(m[2]) };
+      } else if (section === "environment") {
+        // "NAME: value", or "- NAME=value".
+        const m = /^(?:-\s*["']?([A-Za-z_]\w*)(?:=(.*?))?["']?|([A-Za-z_]\w*):\s*(.*))$/.exec(body);
+        if (m) current.env[m[1] ?? m[3]] = unquote(m[2] ?? m[4] ?? "");
       } else if (body.startsWith("- ")) {
         const item = unquote(body.slice(2));
         if (section === "ports") {
@@ -427,7 +438,7 @@ export function readCompose(text: string): ComposeService[] {
         sectionIndent = indent;
         current.build = {};
       } else current.build = { context: unquote(value) };
-    } else if ((key === "ports" || key === "volumes") && value === "") {
+    } else if ((key === "ports" || key === "volumes" || key === "environment") && value === "") {
       section = key;
       sectionIndent = indent;
     }
@@ -440,7 +451,6 @@ const normalizeDir = (path: string): string => path.replace(/^\.\//, "").replace
 const DATA_STORES: { match: RegExp; port: number; redis?: boolean }[] = [
   { match: /^(?:redis|valkey)$/, port: 6379, redis: true },
   { match: /^(?:redis|valkey|keydb)\b/, port: 6379 },
-  { match: /^(?:mysql|mariadb)\b/, port: 3306 },
   { match: /^(?:mongo)\b/, port: 27017 },
   { match: /^(?:memcached)\b/, port: 11211 },
   { match: /^(?:rabbitmq)\b/, port: 5672 },
@@ -448,36 +458,37 @@ const DATA_STORES: { match: RegExp; port: number; redis?: boolean }[] = [
 
 const imageName = (image: string): string => image.replace(/^.*\//, "").replace(/[:@].*$/, "").toLowerCase();
 const isPostgres = (image: string): boolean => /^(?:postgres|postgis|timescaledb|pgvector)$/.test(imageName(image)) || /^(?:bitnami\/)?postgresql?[:@]?/.test(image) || imageName(image) === "postgresql";
+const isMysql = (image: string): boolean => /^(?:mysql|mysql-server|mariadb|percona|percona-server)$/.test(imageName(image));
+const engineOf = (image: string | undefined): ManagedEngine | undefined => (image === undefined ? undefined : isPostgres(image) ? "postgres" : isMysql(image) ? "mysql" : undefined);
 
-function composeDrafts(text: string, taken: Set<string>): ServiceDraft[] {
+/** The services of a compose file; `variables` receives those it gives each, one a line, as an example file has them. */
+function composeDrafts(text: string, taken: Set<string>, variables: Map<string, string>): ServiceDraft[] {
   const services = readCompose(text);
   const drafts: ServiceDraft[] = [];
-  const dbName = services.some((s) => s.image !== undefined && isPostgres(s.image)) ? "db" : null;
+  const databases = new Map<string, string>();
+  for (const s of services) if (engineOf(s.image) !== undefined) databases.set(s.name, nameFor(databases.size === 0 ? "db" : s.name, taken));
+  /** The databases whose name a service has in its variables: with a single one, that one. */
+  const databasesOf = (s: ComposeService): string[] => {
+    const named = [...databases].filter(([compose]) => Object.values(s.env).some((v) => new RegExp(`(?:^|[/@])${compose.replace(/[.]/g, "\\.")}(?:[:/]|$)`).test(v)));
+    return (databases.size > 1 && named.length > 0 ? named : [...databases].slice(0, 1)).map(([, name]) => name);
+  };
   for (const s of services) {
     const volumes = s.volumes.filter((v) => /^[A-Za-z0-9_.-]+:\//.test(v));
     const volumeNames = volumes.map((v) => v.slice(0, v.indexOf(":")));
-    if (s.image !== undefined && isPostgres(s.image)) {
-      drafts.push({
-        name: nameFor(dbName ?? s.name, taken),
-        kind: "database",
-        stack: "database",
-        why: `docker-compose runs ${s.image} as ${s.name}: PostgreSQL is managed by the platform, with backups, instead of a container.`,
-        dir: "",
-        engine: "postgres",
-        managed: true,
-        backups: { schedule: "0 3 * * *", keep: 14 },
-        needs: [],
-        secrets: [],
-        routed: false,
-      });
+    const engine = engineOf(s.image);
+    if (engine !== undefined) {
+      const what = /mariadb/i.test(s.image!) ? "MySQL, which reads the same SQL," : ENGINE_NAMES[engine];
+      drafts.push(databaseDraft(databases.get(s.name)!, engine, `docker-compose runs ${s.image} as ${s.name}: ${what} is managed by the platform, with backups, instead of a container.`));
       continue;
     }
     const store = s.image === undefined ? undefined : DATA_STORES.find((d) => d.match.test(imageName(s.image!)));
     const port = store?.port ?? s.ports[0];
     const built = s.build !== undefined;
     const context = built ? normalizeDir(s.build?.context ?? "") : "";
+    const name = nameFor(s.name, taken);
+    variables.set(name, Object.entries(s.env).map(([k, v]) => `${k}=${v}\n`).join(""));
     drafts.push({
-      name: nameFor(s.name, taken),
+      name,
       kind: "container",
       stack: built ? "compose-build" : "compose-image",
       why: built ? `docker-compose builds ${s.name} from ${context === "" ? "the repository root" : context}.` : `docker-compose runs the image ${s.image ?? "?"} as ${s.name}.`,
@@ -492,7 +503,7 @@ function composeDrafts(text: string, taken: Set<string>): ServiceDraft[] {
       secrets: [],
       // A data store or a worker with no published port is not reached from outside.
       routed: store === undefined && s.ports.length > 0,
-      ...(dbName !== null && store === undefined ? { usesDatabase: [dbName] } : {}),
+      ...(databases.size > 0 && store === undefined ? { usesDatabase: databasesOf(s) } : {}),
       ...(volumeNames.length > 0 ? { volumeNames } : {}),
     });
   }
@@ -811,23 +822,60 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
 /** Whether a file list names a path (a directory counts when a file is under it). */
 const hasPath = (files: readonly string[], path: string): boolean => files.some((f) => f === path || f.startsWith(`${path}/`));
 
-/** The Postgres a service can use: the client of a language, or a Prisma schema that says postgresql. */
-function wantsPostgres(snapshot: RepoSnapshot, pkgs: PackageJson[]): boolean {
-  if (pkgs.some((p) => ["pg", "postgres", "@neondatabase/serverless", "pg-promise", "slonik"].some((d) => p.deps.has(d)))) return true;
-  for (const [path, text] of Object.entries(snapshot.texts)) {
-    const name = path.slice(path.lastIndexOf("/") + 1);
-    if (PYTHON_MANIFESTS.includes(name) && ["psycopg", "psycopg2", "psycopg2-binary", "asyncpg", "pg8000"].some((d) => pythonDepends(text, d))) return true;
-    if (name === "go.mod" && /^\s*(?:require\s+)?github\.com\/(?:lib\/pq|jackc\/pgx(?:\/v\d+)?)\s(?!.*\/\/ indirect)/m.test(text)) return true;
+const dependenciesOf = (snapshot: RepoSnapshot, dir: string): Dependencies => {
+  const read = (name: string) => snapshot.texts[join(dir, name)];
+  return { node: readPackage(read("package.json"))?.deps, python: PYTHON_MANIFESTS.map((m) => read(m) ?? "").join("\n"), go: read("go.mod") };
+};
+
+const exampleOf = (snapshot: RepoSnapshot): string | undefined => ENV_EXAMPLES.map((n) => snapshot.texts[n]).find((t) => t !== undefined);
+
+/** The source files that were read under a directory. */
+const sourcesOf = (snapshot: RepoSnapshot, dir: string): string[] =>
+  Object.entries(snapshot.texts)
+    .filter(([path]) => (dir === "" || path.startsWith(`${dir}/`)) && /\.(?:[mc]?[jt]s|py|go)$/.test(path))
+    .map(([, text]) => text);
+
+/** The engine of the database the code asks for: with the clients of two, that of the Prisma schema, else the one the example file names. */
+function wantedEngine(snapshot: RepoSnapshot): ManagedEngine | undefined {
+  const dirs = [...new Set(snapshot.files.map(dirOf))].map((d) => dependenciesOf(snapshot, d));
+  const prisma = snapshot.texts["prisma/schema.prisma"];
+  const wanted = (["postgres", "mysql"] as const).filter((e) => dirs.some((d) => wantsEngine(e, d, prisma)));
+  if (wanted.length < 2) return wanted[0];
+  const none: Dependencies = { node: undefined, python: "", go: undefined };
+  const example = exampleOf(snapshot) ?? "";
+  return wanted.find((e) => wantsEngine(e, none, prisma)) ?? (/mysql|mariadb/i.test(example) && !/postgres/i.test(example) ? "mysql" : "postgres");
+}
+
+/** Gives each program the address of its database, in the variables where it looks for it. `variables` are those a compose file gives. */
+function giveDatabase(services: ServiceDraft[], snapshot: RepoSnapshot, variables: ReadonlyMap<string, string>, notes: string[]): void {
+  const prisma = snapshot.texts["prisma/schema.prisma"];
+  for (const s of services) {
+    const database = services.find((d) => d.kind === "database" && d.name === s.usesDatabase?.[0]);
+    if (database === undefined) continue;
+    const engine = database.engine ?? "postgres";
+    const built = s.build !== undefined;
+    const example = [variables.get(s.name), built ? exampleOf(snapshot) : undefined].filter((t) => t !== undefined).join("\n");
+    const sources = built ? [...sourcesOf(snapshot, s.dir), ...(prisma !== undefined && s.dir === "" ? [prisma] : [])] : [];
+    const deps = dependenciesOf(snapshot, s.dir);
+    // Go opens a MySQL with a form of its own, unless the example shows that the program reads a URL.
+    const dsn = built && engine === "mysql" && deps.go !== undefined && !/=\s*["']?mysql:\/\//m.test(example);
+    const env = databaseEnv(engine, sources, example, dsn);
+    if (env.length > 0 && !(env.length === 1 && env[0] === DATABASE_VARIABLE)) s.databaseEnv = env;
+    else if (env.length === 0 && dsn) s.databaseEnv = [{ dsn: DATABASE_VARIABLE }];
+    const scheme = built ? databaseScheme(engine, deps.python, example) : undefined;
+    if (scheme !== undefined) s.databaseScheme = scheme;
+    if (env.length === 0 && engine === "mysql" && built && wantsEngine(engine, deps, undefined)) notes.push(`${s.name}: it depends on a MySQL client, but no variable for its address was found in the files read. It receives ${DATABASE_VARIABLE}: the code has to read it, not localhost.`);
+    const given = new Set(s.databaseEnv === undefined ? [DATABASE_VARIABLE] : variablesOf(s.databaseEnv));
+    s.secrets = s.secrets.filter((n) => !given.has(n) && !(engine === "mysql" && /(?:MYSQL|MARIADB|DB)_ROOT_PASSWORD$/.test(n)));
   }
-  return /provider\s*=\s*"postgresql"/.test(snapshot.texts["prisma/schema.prisma"] ?? "");
 }
 
 /** The Redis of a service that depends on a client of one: that of the compose file, else one that is added. */
 function giveRedis(services: ServiceDraft[], snapshot: RepoSnapshot, taken: Set<string>, notes: string[]): void {
   const users = services.filter((s) => {
     if (s.build === undefined || (s.kind !== "container" && s.kind !== "job")) return false;
-    const read = (name: string) => snapshot.texts[join(s.dir, name)];
-    return wantsRedis(readPackage(read("package.json"))?.deps, PYTHON_MANIFESTS.map((m) => read(m) ?? "").join("\n"), read("go.mod"));
+    const { node, python, go } = dependenciesOf(snapshot, s.dir);
+    return wantsRedis(node, python, go);
   });
   if (users.length === 0) return;
   let redis = services.find((s) => s.image !== undefined && /^(?:redis|valkey)$/.test(imageName(s.image)));
@@ -836,23 +884,21 @@ function giveRedis(services: ServiceDraft[], snapshot: RepoSnapshot, taken: Set<
     services.push(redis);
   }
   const { name } = redis;
-  const example = ENV_EXAMPLES.map((n) => snapshot.texts[n]).find((t) => t !== undefined);
   for (const s of users) {
-    const sources = Object.entries(snapshot.texts).filter(([path]) => (s.dir === "" || path.startsWith(`${s.dir}/`)) && /\.(?:[mc]?[jt]s|py|go)$/.test(path));
-    const env = redisEnv(sources.map(([, text]) => text), example);
+    const env = redisEnv(sourcesOf(snapshot, s.dir), exampleOf(snapshot));
     if (env.length === 0) notes.push(`${s.name}: it depends on a Redis client, but no variable for its address was found in the files read. It receives ${REDIS_VARIABLE}: the code has to read it, not localhost.`);
     s.usesServices = (env.length > 0 ? env : [REDIS_VARIABLE]).map((e) => ({ service: name, env: e }));
   }
 }
 
-/** Adds to a service the files it writes and that a deployment must not erase. With a PostgreSQL, a SQLite file is only for development. */
-function findKept(s: ServiceDraft, snapshot: RepoSnapshot, postgres: boolean, notes: string[]): void {
+/** Adds to a service the files it writes and that a deployment must not erase. With a database server, a SQLite file is only for development. */
+function findKept(s: ServiceDraft, snapshot: RepoSnapshot, database: boolean, notes: string[]): void {
   const source: SourceDir = { files: filesIn(snapshot.files, s.dir), text: (name) => snapshot.texts[join(s.dir, name)] };
   // A package of a monorepo is built from the root of the repository.
   const at = (path: string) => (s.build?.context === undefined ? join(s.dir, path) : path);
-  const prisma = s.dir === "" ? prismaFile(snapshot.texts["prisma/schema.prisma"], ENV_EXAMPLES.map((n) => snapshot.texts[n]).find((t) => t !== undefined)) : null;
+  const prisma = s.dir === "" ? prismaFile(snapshot.texts["prisma/schema.prisma"], exampleOf(snapshot)) : null;
   if (prisma?.fromEnv) s.env = { ...s.env, DATABASE_URL: `file:/app/${prisma.path}` };
-  const kept = [...new Set([...keptPaths(source), ...(prisma ? [prisma.path] : [])])].filter((p) => !postgres || p.endsWith("/"));
+  const kept = [...new Set([...keptPaths(source), ...(prisma ? [prisma.path] : [])])].filter((p) => !database || p.endsWith("/"));
   if (kept.length === 0) return;
   s.kept = kept.map(at);
   const committed = kept.filter((p) => !p.endsWith("/") && source.files.includes(p));
@@ -867,9 +913,10 @@ export function detectStack(snapshot: RepoSnapshot): Detection {
   const compose = COMPOSE_NAMES.find((n) => fileSet.has(n));
   const composeText = compose === undefined ? undefined : snapshot.texts[compose];
 
+  const variables = new Map<string, string>();
   let services: ServiceDraft[];
   if (composeText !== undefined && readCompose(composeText).length > 0) {
-    services = composeDrafts(composeText, taken);
+    services = composeDrafts(composeText, taken, variables);
     notes.push(`${compose} lists ${services.length} ${services.length === 1 ? "service" : "services"}: each became one, with its volumes. Variables written in the compose file are not copied: set them as secrets or edit the file.`);
   } else {
     const { roots, omitted } = rootsOf(snapshot.files);
@@ -881,13 +928,10 @@ export function detectStack(snapshot: RepoSnapshot): Detection {
   }
 
   // A database: asked for by the code when no compose file already declares one.
-  const pkgs = [...new Set(snapshot.files.map(dirOf))].flatMap((d) => {
-    const p = readPackage(snapshot.texts[join(d, "package.json")]);
-    return p ? [p] : [];
-  });
-  if (!services.some((s) => s.kind === "database") && wantsPostgres(snapshot, pkgs)) {
-    const name = nameFor("db", taken);
-    services.push({ name, kind: "database", stack: "database", why: "The code depends on a PostgreSQL client: a managed PostgreSQL with daily backups, read by the services as DATABASE_URL.", dir: "", engine: "postgres", managed: true, backups: { schedule: "0 3 * * *", keep: 14 }, needs: [], secrets: [], routed: false });
+  const engine = services.some((s) => s.kind === "database") ? undefined : wantedEngine(snapshot);
+  if (engine !== undefined) {
+    const name = ENGINE_NAMES[engine];
+    services.push(databaseDraft(nameFor("db", taken), engine, `The code depends on a ${name} client: a managed ${name} with daily backups, whose address the services receive.`));
   }
   const database = services.find((s) => s.kind === "database");
   const secrets = ENV_EXAMPLES.flatMap((n) => secretNamesOf(snapshot.texts[n]));
@@ -901,6 +945,7 @@ export function detectStack(snapshot: RepoSnapshot): Detection {
     if (database && runs(s) && s.build !== undefined && s.usesDatabase === undefined && s.stack !== "compose-image") s.usesDatabase = [database.name];
     if (runs(s) && s.build?.preset !== undefined) findKept(s, snapshot, database !== undefined, notes);
   }
+  giveDatabase(services, snapshot, variables, notes);
   if (services.length === 0) notes.push("Nothing here says what to run: no Dockerfile, package.json, manifest.json, index.html, compose file or program was found. Choose what it is below, or write the file by hand.");
   return { services, notes };
 }

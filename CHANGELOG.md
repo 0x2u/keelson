@@ -4,6 +4,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **MySQL, with nothing to set up.** A new project whose code or Compose file uses MySQL or MariaDB gets a managed MySQL 8.4, with nightly backups, restores, copies, previews and the table explorer, like PostgreSQL. In a project: *New service*, *Database*, *MySQL on the platform* ([how](docs/reference/databases.md#managed-mysql)). Update the agents along with the dashboard.
+- **The address of a database arrives where the code looks for it.** A new project finds the variables, such as `DB_HOST`, `DB_USER` and `DB_PASSWORD`, and no longer asks you for them. It also gives SQLAlchemy the driver your code uses. In a project file: `uses: [{database: db, env: {host: DB_HOST, ...}}]` ([how](docs/reference/configuration.md#uses)).
+- **A new database is linked to your services as you add it.** *New service*, *Database* asks which ones receive `DATABASE_URL`, and creates it at once.
+
+### Fixed
+- **A new project that uses a database starts at the first try.** Its first deployment ended *blocked*, because the database did not exist yet. A deployment now creates it.
+- **You can restore over a live managed database from the dashboard.** Its name has a dash, which the dashboard refused.
+- **A job receives the address of the services it uses**, such as `REDIS_URL`.
+
 ## [1.0.0-rc.8] - 2026-12-26
 
 ### Added

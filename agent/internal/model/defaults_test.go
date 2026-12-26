@@ -354,7 +354,7 @@ func TestPlatformDefaults(t *testing.T) {
 		if s.ProxyAdmin() != "http://127.0.0.1:2019" || s.Allows(AllowHostSteps) {
 			t.Errorf("proxy admin %s", s.ProxyAdmin())
 		}
-		if got := s.PostgresSettings(); got != (PostgresSettings{Version: 16, Port: 5442, Memory: 512 << 20}) {
+		if got := s.PostgresSettings(); got != (DatabaseServerSettings{Version: 16, Port: 5442, Memory: 512 << 20}) {
 			t.Errorf("postgres: %+v", got)
 		}
 		if p, q := s.BuildQueue(); p != 1 || q != 20 {
@@ -388,7 +388,7 @@ platform:
 	if s.ProxyAdmin() != "http://caddy:2019" || !s.Allows(AllowHostSteps) || s.Allows(AllowDockerSocket) {
 		t.Errorf("proxy/allow: %s", s.ProxyAdmin())
 	}
-	if got := s.PostgresSettings(); got != (PostgresSettings{Version: 17, Port: 5500, Memory: 1 << 30}) {
+	if got := s.PostgresSettings(); got != (DatabaseServerSettings{Version: 17, Port: 5500, Memory: 1 << 30}) {
 		t.Errorf("postgres: %+v", got)
 	}
 	if p, q := s.BuildQueue(); p != 2 || q != 0 {

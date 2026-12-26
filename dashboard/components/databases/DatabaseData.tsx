@@ -6,6 +6,7 @@ import { ICONS } from "@/components/ui/icons";
 import { RelativeTime } from "@/components/ui/time";
 import type { DatabaseOverview, Ref } from "@/contract/types";
 import type { Loaded } from "@/lib/data";
+import { engineLabel, isFileEngine } from "@/lib/database-view-core";
 import { formatBytes } from "@/lib/format";
 
 /**
@@ -23,13 +24,13 @@ export async function DatabaseData({ serverId, dbRef, overview, canDeploy }: { s
     );
   }
   const o = result.data;
-  const pg = o.engine === "postgres";
+  const server = !isFileEngine(o.engine);
   return (
     <div className="space-y-4">
       <div className={STAT_GROUP}>
-        <Stat label={pg ? "PostgreSQL" : "SQLite"} value={<span className="tabular">{o.server_version}</span>} hint={pg && o.started_at ? <>up since <RelativeTime at={o.started_at} /></> : o.journal_mode ? `journal ${o.journal_mode}` : undefined} />
+        <Stat label={engineLabel({ engine: o.engine })} value={<span className="tabular">{o.server_version}</span>} hint={server && o.started_at ? <>up since <RelativeTime at={o.started_at} /></> : o.journal_mode ? `journal ${o.journal_mode}` : undefined} />
         <Stat label="Size" value={<span className="tabular">{formatBytes(o.size_bytes)}</span>} hint={o.database} />
-        {pg ? (
+        {server ? (
           <Stat
             label="Connections"
             tone={o.long_queries ? "warning" : undefined}

@@ -5,10 +5,15 @@ Keelson backs up your databases on a schedule, encrypts and checks each copy, an
 | Engine | What it backs up |
 |---|---|
 | `postgres` | A PostgreSQL that Keelson runs for you (**managed**), or your own |
+| `mysql` | A MySQL 8.4 that Keelson runs for you |
 | `sqlite` | One SQLite file |
 | `volume` | All the files of a volume, such as uploads |
 
-MySQL, MariaDB, MongoDB and ClickHouse are not supported yet. [Redis](#redis) runs as a container of your project.
+MongoDB, ClickHouse and a MySQL you run yourself are not supported yet. [Redis](#redis) runs as a container of your project.
+
+## Adding one
+
+**New service**, then *Database*: choose the engine, and tick the services that receive its address. It is created at once. A new project whose code uses PostgreSQL or MySQL gets one by itself, in the variables the code reads.
 
 ## Declaring a database
 
@@ -48,8 +53,8 @@ services:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `engine` | required | `postgres`, `sqlite` or `volume`. |
-| `managed` | `false` | Keelson runs it. Not with `host`. |
+| `engine` | required | `postgres`, `mysql`, `sqlite` or `volume`. |
+| `managed` | `false` | Keelson runs it. Not with `host`. Required for `mysql`. |
 | `shared` | `false` | Marks a managed database used by several projects. |
 | `host`, `database`, `user` | | Your own PostgreSQL. All three are required. |
 | `port` | `5432` | |
@@ -80,9 +85,11 @@ A migration in `before_activate` and a [job](./jobs.md) that use the database re
 
 Removing the service from the file does not delete its data.
 
+A program that does not read a URL [receives each part](./configuration.md#uses) in its own variable.
+
 ### Upgrading it
 
-On the *Databases* page of the server, **Upgrade** moves every managed database to a newer major version, 14 to 19.
+On the *Databases* page of the server, **Upgrade** moves every managed PostgreSQL database to a newer major version, 14 to 19.
 
 1. The new version is tried on a copy, while your databases answer as usual. If the trial fails, it stops there. *Only try it on a copy* does this step alone.
 2. The agent waits for the backups and deployments that run.
@@ -94,6 +101,25 @@ The databases are away for two to three times as long as the trial took: 33 seco
 The disk needs room for a second copy of the databases. The old data are kept until you press *Delete them*. Until then, *Go back* runs the old version again, without what was written since the upgrade: those data are kept too. You delete the old data before the next upgrade.
 
 The new version is written in the server file for you. Backups of the older version can still be restored.
+
+## Managed MySQL
+
+```yaml
+  db: {kind: database, engine: mysql, managed: true, backups: {schedule: "0 3 * * *"}}
+```
+
+It works like the managed PostgreSQL: one MySQL 8.4 per server, in the container `keelson-mysql`, with a database, a user and a password for each service. Its data is in the volume `keelson-mysql-data`. Backups, restores, copies, previews and the table explorer are the same.
+
+```yaml
+platform:
+  mysql: {port: 3316, memory: 512m}     # the defaults; 384m at least
+```
+
+- A service reaches it at `keelson-mysql:3306`, or `127.0.0.1:3316` on the host network.
+- The user and the database have the same name, such as `shop-db`. MySQL cuts the name of a user at 32 characters: a longer one ends with a code.
+- MariaDB is not run. A `mariadb` found in a Compose file becomes this MySQL: check the few things that differ, such as `RETURNING` and sequences.
+- A view that reads a table that is gone cannot be saved. It is left out of the backup, whose output names it.
+- There is no button to change its version yet.
 
 ## Backups
 
@@ -156,8 +182,8 @@ On the database's page, choose a backup and paste your secret key. The key is us
 
 | Engine | Where it goes |
 |---|---|
-| PostgreSQL | By default, a **new** database beside the live one. Compare, then decide. |
-| PostgreSQL, over the live one | Asks for its name. A safety backup is made first. |
+| PostgreSQL, MySQL | By default, a **new** database beside the live one. Compare, then decide. |
+| The same, over the live one | Asks for its name. A safety backup is made first. The backup of a MySQL is first restored beside it: one that fails changes nothing. |
 | SQLite, volume | Over the current files. The services that use them stop meanwhile. |
 
 If a safety backup fails, nothing is replaced.
@@ -302,7 +328,7 @@ Keelson remembers what it has seen work: a key that opened a backup, a restore t
 
 - **Protect the destination.** Somebody who can write there can plant a backup that harms you when you restore it. Give those credentials to nobody else.
 - **A local destination must be writable by the agent.** `/var/backups/keelson` works. `/etc` and `/home` do not. To allow another folder, run `sudo systemctl edit keelson-agent` and add `ReadWritePaths=`.
-- Passwords never appear in a file, a log or an answer. The one of a PostgreSQL is visible for a few seconds to whoever controls Docker.
+- Passwords never appear in a file, a log or an answer. The one of a PostgreSQL or a MySQL is visible for a few seconds to whoever controls Docker.
 - The connection to your own PostgreSQL is TCP. Client certificates are not supported.
 
 ## Routes
@@ -327,4 +353,4 @@ Keelson remembers what it has seen work: a key that opened a backup, a restore t
 | `DELETE /v2/server/postgres/previous` | signed | Deletes those data. |
 | `GET /v2/proofs` | read | The latest proofs. |
 
-`confirm` is the database's name for a PostgreSQL restore. Everywhere else, it is its reference: `notes/data-files@production`.
+`confirm` is the database's name for a PostgreSQL or MySQL restore. Everywhere else, it is its reference: `notes/data-files@production`.

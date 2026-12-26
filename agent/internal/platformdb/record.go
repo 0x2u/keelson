@@ -1,4 +1,4 @@
-package postgres
+package platformdb
 
 import (
 	"encoding/json"
@@ -45,7 +45,7 @@ func (m *Manager) loadRecord() {
 		err = json.Unmarshal(b, &m.rec)
 	}
 	if err != nil {
-		m.recErr = fmt.Errorf("read which data the managed PostgreSQL runs on (%s): %w", m.recordFile(), err)
+		m.recErr = fmt.Errorf("read which data the %s runs on (%s): %w", m.title(), m.recordFile(), err)
 	}
 }
 
@@ -55,7 +55,7 @@ func (m *Manager) recorded() record {
 	defer m.mu.Unlock()
 	r := m.rec
 	if r.Volume == "" {
-		r.Volume = Volume
+		r.Volume = m.kind.Volume
 	}
 	return r
 }
@@ -69,7 +69,7 @@ func (m *Manager) saveRecord(change func(*record)) error {
 		return err
 	}
 	if err := writeSecret(m.recordFile(), string(b)); err != nil {
-		return fmt.Errorf("record which data the managed PostgreSQL runs on: %w", err)
+		return fmt.Errorf("record which data the %s runs on: %w", m.title(), err)
 	}
 	m.mu.Lock()
 	m.rec = r

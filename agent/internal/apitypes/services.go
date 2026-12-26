@@ -286,7 +286,7 @@ type JobInfo struct {
 // DatabaseInfo is what a database service shows. It holds no password and no path to one.
 type DatabaseInfo struct {
 	Engine string `json:"engine"`
-	// Managed is true for a database on the platform's PostgreSQL.
+	// Managed is true for a database on a server of the platform.
 	Managed  bool   `json:"managed"`
 	Host     string `json:"host,omitempty"`
 	Port     int    `json:"port,omitempty"`

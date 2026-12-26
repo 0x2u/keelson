@@ -15,6 +15,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import type { PickerData } from "@/lib/connections-core";
 import { blockers, imageName, imageService, initialServer, initialTrigger, pinnedRefNote, slugName, unroutedServices, type DoorId, type ImageInput, type Option, type PickableRepo, type WizardServer } from "@/lib/new-project-wizard-core";
 import { parseKept, savesFiles, withKept } from "@/lib/kept-files-core";
+import { withoutMysql } from "@/lib/managed-database-core";
 import { withoutAddresses } from "@/lib/redis-core";
 import { projectNameOf, renderProject, type SourceSpec } from "@/lib/project-file-core";
 import { AGE_RECIPIENT, type BackupTarget } from "@/lib/service-edit-core";
@@ -122,16 +123,18 @@ export function NewProjectWizard({
   const agent = servers.find((s) => s.id === shape.server);
   const keepsFiles = agent?.keptFiles === true;
   const givesAddresses = agent?.serviceAddress === true;
+  const runsMysql = agent?.mysql === true;
   // The services the proposal writes: the ones kept, with a database reference dropped when its database was dropped.
   const services = useMemo<ServiceDraft[]>(() => {
     if (door === "image") return image.image.trim() === "" ? [] : [imageService(image, imageName(image.image))];
-    const kept = drafts.filter((s) => !shape.excluded.includes(s.name)).map((s) => withRunChoice(s, shape.runs[s.name]));
+    const chosen = drafts.filter((s) => !shape.excluded.includes(s.name)).map((s) => withRunChoice(s, shape.runs[s.name]));
+    const kept = runsMysql ? chosen : withoutMysql(chosen);
     const names = new Set(kept.map((s) => s.name));
     return (givesAddresses ? kept : withoutAddresses(kept))
       .map((s) => (s.usesServices ? { ...s, usesServices: s.usesServices.filter((u) => names.has(u.service)) } : s))
       .map((s) => (s.usesDatabase ? { ...s, usesDatabase: s.usesDatabase.filter((n) => names.has(n)) } : s))
       .map((s) => (keepsFiles ? withKept(s, shape.kept[s.name] === undefined ? (s.kept ?? []) : parseKept(shape.kept[s.name])) : s));
-  }, [door, drafts, shape.excluded, shape.runs, shape.kept, image, keepsFiles, givesAddresses]);
+  }, [door, drafts, shape.excluded, shape.runs, shape.kept, image, keepsFiles, givesAddresses, runsMysql]);
 
   const known = shape.server === null ? undefined : backups[shape.server];
   // A database is proposed with its backups, which need a key: asked for only when the server has none.

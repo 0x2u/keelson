@@ -112,7 +112,11 @@ func (e *Engine) used(in Instance) (map[string]secrets.Value, error) {
 			if err != nil {
 				return nil, &BlockedError{Reason: fmt.Sprintf("database %s: %v", u.Database, err)}
 			}
-			vars = map[string]secrets.Value{u.Variable(): secrets.NewValue(url, secrets.Scope{}, e.now())}
+			address, err := model.DatabaseAddress(url)
+			if err != nil {
+				return nil, &BlockedError{Reason: fmt.Sprintf("database %s: %v", u.Database, err)}
+			}
+			vars = e.values(u, address)
 		case u.Service != "":
 			var ct *model.Container
 			if s := in.Env.Services[u.Service]; s != nil {
@@ -122,14 +126,20 @@ func (e *Engine) used(in Instance) (map[string]secrets.Value, error) {
 				return nil, &BlockedError{Reason: fmt.Sprintf("service %s has no address in %s", u.Service, in.Ref.Env)}
 			}
 			address := ct.Address(model.Of(in.Ref.Project, u.Service, in.Ref.Env).Base())
-			vars = map[string]secrets.Value{}
-			for field, name := range u.AddressVariables() {
-				vars[name] = secrets.NewValue(address[field], secrets.Scope{}, e.now())
-			}
+			vars = e.values(u, address)
 		}
 		maps.Copy(out, vars)
 	}
 	return out, nil
+}
+
+// values are the variables a use of a service or of a database sets.
+func (e *Engine) values(u model.Use, address map[string]string) map[string]secrets.Value {
+	out := map[string]secrets.Value{}
+	for name, v := range u.Values(address) {
+		out[name] = secrets.NewValue(v, secrets.Scope{}, e.now())
+	}
+	return out
 }
 
 // Environ is the environment of the container of the service: the file's variables, then the secrets, then the

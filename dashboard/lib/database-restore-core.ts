@@ -99,7 +99,7 @@ export const fileRestoreRequest = (draft: RestoreDraft, name: string): RestoreRe
  * (kind pre-restore) is taken first and nothing is overwritten if it fails. Into a new database nothing existing is touched.
  */
 export const OVERWRITE_HELP =
-  "Replaces what is in it with the backup, using pg_restore --clean. Only over the live database: the agent first takes a safety backup of what is there now (kind pre-restore) and overwrites nothing if that fails. Restoring into a new database touches nothing that exists.";
+  "Replaces what is in it with the backup. Only over the live database: the agent first takes a safety backup of what is there now (kind pre-restore) and overwrites nothing if that fails. Restoring into a new database touches nothing that exists.";
 
 export const overwriteConfirmation = (database: string): string =>
-  `Replaces what is in ${database} with the backup, using pg_restore --clean. Everything in it that is not in the backup is lost, and services connected to it will see the change. A safety backup of the current database is taken first (kind pre-restore); if it fails, nothing is overwritten.`;
+  `Replaces what is in ${database} with the backup. Everything in it that is not in the backup is lost, and services connected to it will see the change. A safety backup of the current database is taken first (kind pre-restore); if it fails, nothing is overwritten.`;

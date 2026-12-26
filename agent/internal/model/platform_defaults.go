@@ -16,6 +16,8 @@ const (
 	DefaultPostgresVersion = 16
 	DefaultPostgresPort    = 5442
 	DefaultPostgresMemory  = 512 << 20
+	DefaultMySQLPort       = 3316
+	DefaultMySQLMemory     = 512 << 20
 
 	DefaultBuildsParallel = 1
 	DefaultBuildsQueue    = 20
@@ -68,16 +70,16 @@ func (s *Server) ProxyAccessLog() string {
 	return ""
 }
 
-// PostgresSettings are the settings of the platform's PostgreSQL with every default filled in.
-type PostgresSettings struct {
+// DatabaseServerSettings are the settings of a database server of the platform with every default filled in.
+type DatabaseServerSettings struct {
 	Version int
 	Port    int
 	Memory  Size
 }
 
 // PostgresSettings returns the settings of the platform's PostgreSQL.
-func (s *Server) PostgresSettings() PostgresSettings {
-	out := PostgresSettings{Version: DefaultPostgresVersion, Port: DefaultPostgresPort, Memory: DefaultPostgresMemory}
+func (s *Server) PostgresSettings() DatabaseServerSettings {
+	out := DatabaseServerSettings{Version: DefaultPostgresVersion, Port: DefaultPostgresPort, Memory: DefaultPostgresMemory}
 	if pg := s.platform().Postgres; pg != nil {
 		if pg.Version != nil {
 			out.Version = *pg.Version
@@ -87,6 +89,20 @@ func (s *Server) PostgresSettings() PostgresSettings {
 		}
 		if pg.Memory != nil {
 			out.Memory = *pg.Memory
+		}
+	}
+	return out
+}
+
+// MySQLSettings returns the settings of the platform's MySQL. Its version is not one of them: there is one.
+func (s *Server) MySQLSettings() DatabaseServerSettings {
+	out := DatabaseServerSettings{Version: 8, Port: DefaultMySQLPort, Memory: DefaultMySQLMemory}
+	if my := s.platform().MySQL; my != nil {
+		if my.Port != nil {
+			out.Port = *my.Port
+		}
+		if my.Memory != nil {
+			out.Memory = *my.Memory
 		}
 	}
 	return out

@@ -904,6 +904,13 @@ func (v *val) database(d *Database, sc *scope, keys []any) {
 		if d.Volume != "" || d.Path != "" {
 			v.fail(CodeConflict, keys, "volume and path are for a file-based engine such as sqlite")
 		}
+	case "mysql":
+		if !d.Managed {
+			v.fail(CodeRequired, at("managed"), "a mysql database is `managed: true`: one on another server is not supported yet")
+		}
+		if d.Host != "" || d.Port != 0 || d.Database != "" || d.User != "" || d.Version != 0 || d.Volume != "" || d.Path != "" {
+			v.fail(CodeConflict, keys, "a managed mysql database has no other key than `backups`: the platform names it and says where it is")
+		}
 	case "sqlite":
 		v.sqlitePath(d, sc, keys)
 		if d.Managed || d.Host != "" || d.Port != 0 {

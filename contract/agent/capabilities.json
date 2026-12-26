@@ -21,8 +21,8 @@
     {
       "family": "engine",
       "name": "mysql",
-      "state": "R",
-      "summary": "MySQL"
+      "state": "I",
+      "summary": "MySQL, managed on the platform"
     },
     {
       "family": "engine",
@@ -172,7 +172,7 @@
       "family": "kind",
       "name": "database",
       "state": "I",
-      "summary": "a data store with backups: PostgreSQL, SQLite, the files of a volume"
+      "summary": "a data store with backups: PostgreSQL, MySQL, SQLite, the files of a volume"
     },
     {
       "family": "kind",

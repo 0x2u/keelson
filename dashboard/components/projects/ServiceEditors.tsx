@@ -2,7 +2,7 @@
 
 import { PencilIcon, PlusIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
-import { addRedisAction, addServiceAction, saveServiceStageAction } from "@/app/project-config-actions";
+import { addDatabaseAction, addRedisAction, addServiceAction, saveServiceStageAction } from "@/app/project-config-actions";
 import { toastSaved } from "@/components/config/saved-toast";
 import { DurationField, NAME_HINT, NAME_PATTERN, ReorderButtons, moveItem, SaveProblems, StringListField } from "@/components/config/FormParts";
 import { ScheduleField, timezoneError, TimezoneField } from "@/components/config/ScheduleFields";
@@ -48,6 +48,8 @@ export interface JobContext {
   variables: Record<string, string[]>;
   /** What a new Redis could be given to, and whether it takes the project to a network of its own; absent when the agent cannot. */
   redis?: { users: string[]; likely: string[]; joinsNetwork: boolean };
+  /** What a new managed database could be given to, and whether the agent runs a MySQL. */
+  managed: { users: string[]; likely: string[]; mysql: boolean };
 }
 
 const NONE = "none";
@@ -141,7 +143,7 @@ interface VolumeBackupProps {
 export function DatabaseServerBackupHint({ volume }: { volume: string }) {
   return (
     <Callout tone="muted" title={`The volume ${volume} is not backed up`}>
-      It holds the files of a database server, which cannot be copied while it runs. Back it up as a PostgreSQL database service, or dump it from a scheduled job.
+      It holds the files of a database server, which cannot be copied while it runs. Make it a database service of the project, PostgreSQL or MySQL, or dump it from a scheduled job.
     </Callout>
   );
 }
@@ -469,11 +471,12 @@ const KINDS: { value: NewKind | "redis"; title: string; description: string }[] 
   { value: "build", title: "Container built here", description: "Built from the project's repository, with its Dockerfile or a preset." },
   { value: "static", title: "Static site", description: "Files of the project served by the proxy." },
   { value: "job", title: "Job", description: "A script of the project, a command or a request: on a schedule or on demand." },
-  { value: "database", title: "Database", description: "PostgreSQL or SQLite, with nightly backups." },
+  { value: "database", title: "Database", description: "PostgreSQL, MySQL or SQLite, with nightly backups." },
   { value: "redis", title: "Redis", description: "A cache or a queue that only this project reaches. Nothing to set." },
 ];
 const ENGINES: { value: DatabaseEngine; label: string }[] = [
   { value: "postgres-managed", label: "PostgreSQL on the platform" },
+  { value: "mysql-managed", label: "MySQL on the platform" },
   { value: "postgres-external", label: "PostgreSQL on another server" },
   { value: "sqlite", label: "SQLite file" },
 ];
@@ -498,6 +501,19 @@ export function NewServiceButton({ serverId, project, baseHash, existing, enviro
   );
 }
 
+/** Which services receive the address of the one that is added. */
+function AddressUsers({ id, variable, all, chosen, onChange }: { id: string; variable: string; all: string[]; chosen: string[]; onChange: (users: string[]) => void }) {
+  if (all.length === 0) return null;
+  return (
+    <fieldset className="space-y-2">
+      <legend className="mb-2 text-[13px] font-medium text-fg">Give its address, as {variable}, to</legend>
+      {all.map((u) => (
+        <CheckboxField key={u} id={`${id}-${u}`} label={u} checked={chosen.includes(u)} onCheckedChange={(on) => onChange(on === true ? [...chosen, u] : chosen.filter((x) => x !== u))} />
+      ))}
+    </fieldset>
+  );
+}
+
 function NewServiceDialog({ serverId, project, baseHash, existing, environments, context, backupTarget, onDone }: { serverId: string; project: string; baseHash: string; existing: string[]; environments: string[]; context: JobContext; backupTarget?: BackupTarget; onDone: () => void }) {
   const id = useId();
   const save = useOpAction();
@@ -505,6 +521,8 @@ function NewServiceDialog({ serverId, project, baseHash, existing, environments,
   const [d, setD] = useState<NewServiceDraft>(() => newServiceDraft(context.hasSource));
   const [redis, setRedis] = useState(false);
   const [users, setUsers] = useState<string[]>(context.redis?.likely ?? []);
+  const [readers, setReaders] = useState<string[]>(context.managed.likely);
+  const managed = !redis && d.kind === "database" && (d.engine === "postgres-managed" || d.engine === "mysql-managed");
   const [key, setKey] = useState("");
   const [sent, setSent] = useState(false);
   const nameError = !NAME_PATTERN.test(name) ? NAME_HINT : existing.includes(name) ? `${project} already has a service named ${name}.` : undefined;
@@ -523,6 +541,16 @@ function NewServiceDialog({ serverId, project, baseHash, existing, environments,
         () => addRedisAction(serverId, project, baseHash, name, users, backupTarget),
         (o) => {
           toastSaved(o, `${name} added to ${project}`, users.length > 0 ? `It is starting. Deploy ${users.join(", ")} again to receive REDIS_URL.` : "It is starting.");
+          onDone();
+        },
+      );
+      return;
+    }
+    if (managed) {
+      save.run(
+        () => addDatabaseAction(serverId, project, baseHash, name, newServiceValue(d, backupTarget ?? { recipients: [key], destinations: [] }), readers),
+        (o) => {
+          toastSaved(o, `${name} added to ${project}`, readers.length > 0 ? `It is being created. Deploy ${readers.join(", ")} again to receive DATABASE_URL.` : "It is being created.");
           onDone();
         },
       );
@@ -554,14 +582,7 @@ function NewServiceDialog({ serverId, project, baseHash, existing, environments,
         />
         {redis && context.redis && (
           <div className="space-y-3">
-            {context.redis.users.length > 0 && (
-              <fieldset className="space-y-2">
-                <legend className="mb-2 text-[13px] font-medium text-fg">Give its address, as REDIS_URL, to</legend>
-                {context.redis.users.map((u) => (
-                  <CheckboxField key={u} id={`${id}-redis-${u}`} label={u} checked={users.includes(u)} onCheckedChange={(on) => setUsers(on === true ? [...users, u] : users.filter((x) => x !== u))} />
-                ))}
-              </fieldset>
-            )}
+            <AddressUsers id={`${id}-redis`} variable="REDIS_URL" all={context.redis.users} chosen={users} onChange={setUsers} />
             <p className="text-xs text-muted">
               It starts at once and keeps its data in a volume{backupTarget ? ", backed up every night" : ""}. The services you tick read its address when you deploy them again.
               {context.redis.joinsNetwork && " The project gets a network of its own (network: private), which each service joins at its next deployment: until then, it does not reach the Redis."}
@@ -597,7 +618,8 @@ function NewServiceDialog({ serverId, project, baseHash, existing, environments,
         {!redis && d.kind === "job" && <JobFields draft={d.job} onChange={(job) => setD({ ...d, job })} errors={sent ? (errors.job ?? {}) : {}} timezoneProblem={tz} context={context} />}
         {!redis && d.kind === "database" && (
           <div className="space-y-4">
-            <SelectField id={`${id}-engine`} label="Engine" value={d.engine} onValueChange={(engine) => setD({ ...d, engine: engine as DatabaseEngine })} options={ENGINES} />
+            <SelectField id={`${id}-engine`} label="Engine" value={d.engine} onValueChange={(engine) => setD({ ...d, engine: engine as DatabaseEngine })} options={ENGINES.filter((e) => e.value !== "mysql-managed" || context.managed.mysql)} />
+            {managed && <AddressUsers id={`${id}-managed`} variable="DATABASE_URL" all={context.managed.users} chosen={readers} onChange={setReaders} />}
             {d.engine === "postgres-external" && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextField id={`${id}-host`} label="Host" value={d.host} onChange={(e) => setD({ ...d, host: e.target.value })} error={show(errors.host)} required mono />

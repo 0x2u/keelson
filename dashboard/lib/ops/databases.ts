@@ -71,7 +71,9 @@ export async function restoreDatabase(ctx: OpsContext, input: RestoreInput): Pro
       if (input.backup.trim() === "") return invalid("backup", "Choose the backup to restore.");
       const key = identityOf(input.identity);
       if ("refusal" in key) return key.refusal;
-      if (input.target !== undefined && input.target !== "" && !TARGET_PATTERN.test(input.target)) return invalid("target", "A database's name has letters, digits and underscores, and does not start with a digit.");
+      // The live database is called as its server has it, such as shop-db: that rule is for a name to create.
+      const live = input.overwrite === true && input.target === input.confirm;
+      if (!live && input.target !== undefined && input.target !== "" && !TARGET_PATTERN.test(input.target)) return invalid("target", "A database's name has letters, digits and underscores, and does not start with a digit.");
       if (input.overwrite && (input.confirm ?? "") === "") return invalid("confirm", "Restoring over the live database needs its name as the confirmation.");
       try {
         return ok(

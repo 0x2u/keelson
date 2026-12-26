@@ -76,7 +76,7 @@ A flag wins over its variable. Prefer files to variables for secrets.
 | | |
 |---|---|
 | `agent.db`, `snapshots/` | The history, and a daily copy of it |
-| `secrets/`, `connections/`, `postgres/` | Secrets |
+| `secrets/`, `connections/`, `postgres/`, `mysql/` | Secrets |
 | `credentials.json` | The credentials after a rotation. They win over the ones in `/etc/keelson`. |
 | `sites/` | The files of `static` and `files` services |
 | `logs/` | Logs of past containers |

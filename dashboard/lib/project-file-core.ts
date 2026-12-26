@@ -122,7 +122,7 @@ function serviceLines(s: ServiceDraft, spec: ProjectSpec): string[] {
     const ref = spec.connections[type];
     if (ref) uses.push({ connection: ref });
   }
-  for (const db of s.usesDatabase ?? []) uses.push({ database: db, env: "DATABASE_URL" });
+  for (const db of s.usesDatabase ?? []) for (const env of s.databaseEnv ?? ["DATABASE_URL"]) uses.push({ database: db, env, ...(s.databaseScheme ? { scheme: s.databaseScheme } : {}) });
   for (const { service, env } of s.usesServices ?? []) uses.push({ service, env });
   if (uses.length > 0) out.push("    uses:", ...uses.map((u) => `      - ${flow(u)}`));
   if (s.secrets.length > 0) out.push(`    secrets: ${flow(s.secrets)}`);

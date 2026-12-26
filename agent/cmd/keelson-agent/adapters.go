@@ -14,7 +14,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
-	"github.com/0x2u/keelson/agent/internal/postgres"
+	"github.com/0x2u/keelson/agent/internal/platformdb"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 )
 
@@ -23,7 +23,7 @@ import (
 // the connections, the services) and the secret store (the rest). They read both at every call, so that a change of the
 // configuration or a rotated secret is seen by the next run without anyone being told.
 
-// connections implements notify.Connections, databases.Connections and postgres.Connections.
+// connections implements notify.Connections, databases.Connections and platformdb.Connections.
 type connections struct {
 	cfg func() *model.Config
 	sec *secrets.Store
@@ -118,31 +118,50 @@ func canonicalRegistry(host string) string {
 // databaseSeam is what the engine knows of the databases of a project: the URL a service receives, and the network it
 // reaches them on. It also makes a database exist when its service is deployed (deploy.DatabaseEnsurer).
 type databaseSeam struct {
-	pg  *postgres.Manager
-	dbs *databases.Service
+	pg, mysql *platformdb.Manager
+	dbs       *databases.Service
+}
+
+// of is the server that holds a declared database.
+func (d databaseSeam) of(ref model.Ref) *platformdb.Manager {
+	if d.mysql.Manages(ref) {
+		return d.mysql
+	}
+	return d.pg
 }
 
 // URL is the connection URL of a managed database service, on the port of the host when the service runs on its network.
 func (d databaseSeam) URL(ref model.Ref, onHost bool) (string, error) {
 	if !onHost {
-		return d.pg.URL(ref)
+		return d.of(ref).URL(ref)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return d.pg.HostURL(ctx, ref)
+	return d.of(ref).HostURL(ctx, ref)
 }
 
-// Network is the Docker network the managed PostgreSQL is on: a database that has a URL is reached on it.
+// Network is the Docker network the managed database servers are on: a database that has a URL is reached on it.
 func (d databaseSeam) Network(ref model.Ref) string {
-	if _, err := d.pg.URL(ref); err != nil {
+	if _, err := d.of(ref).URL(ref); err != nil {
 		return ""
 	}
-	return postgres.Network
+	return platformdb.Network
 }
 
-// Attach puts the managed PostgreSQL on a network of a project.
-func (d databaseSeam) Attach(ctx context.Context, network string) error {
-	return d.pg.Attach(ctx, network)
+// Attach puts the servers of some databases on a network of their project.
+func (d databaseSeam) Attach(ctx context.Context, network string, refs []model.Ref) error {
+	done := map[*platformdb.Manager]bool{}
+	for _, ref := range refs {
+		m := d.of(ref)
+		if done[m] {
+			continue
+		}
+		done[m] = true
+		if err := m.Attach(ctx, network); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Rehearse copies a database for a migration to be tried on.
@@ -152,12 +171,17 @@ func (d databaseSeam) Rehearse(ctx context.Context, ref model.Ref, out func(stri
 
 // Ensure creates the role and the database of a managed database service.
 func (d databaseSeam) Ensure(ctx context.Context, ref model.Ref) error {
-	_, err := d.pg.Ensure(ctx, ref)
+	_, err := d.of(ref).Ensure(ctx, ref)
 	return err
 }
 
-// Drop drops the database of a preview, and its role.
-func (d databaseSeam) Drop(ctx context.Context, ref model.Ref) error { return d.pg.Drop(ctx, ref) }
+// Drop drops the database of a preview, and its role. It may not be declared any more: the server that made it knows it.
+func (d databaseSeam) Drop(ctx context.Context, ref model.Ref) error {
+	if d.mysql.Holds(ref) {
+		return d.mysql.Drop(ctx, ref)
+	}
+	return d.pg.Drop(ctx, ref)
+}
 
 // jobEnv implements jobs.Env: what a step of a job sees is what a deployment of its service would give its container,
 // minus the engine's own variables.
@@ -236,11 +260,17 @@ func (e jobEnv) For(_ context.Context, ref model.Ref) (map[string]string, error)
 			if err != nil {
 				return nil, fmt.Errorf("database %s: %w", u.Database, err)
 			}
-			name := u.Env.Single
-			if name == "" {
-				name = "DATABASE_URL"
+			address, err := model.DatabaseAddress(url)
+			if err != nil {
+				return nil, fmt.Errorf("database %s: %w", u.Database, err)
 			}
-			out[name] = url
+			maps.Copy(out, u.Values(address))
+		case u.Service != "":
+			if s := in.Env.Services[u.Service]; s != nil {
+				if ct, _ := s.Spec.(*model.Container); ct != nil {
+					maps.Copy(out, u.Values(ct.Address(model.Of(ref.Project, u.Service, ref.Env).Base())))
+				}
+			}
 		}
 	}
 	return out, nil

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { projectTabPage } from "@/components/projects/project-tab-page";
 import { ServicesTab } from "@/components/projects/ServicesTab";
+import { runsMysql } from "@/lib/managed-database-core";
 import { hasRuntime } from "@/lib/new-project-wizard-core";
 import { loadCapabilities } from "@/lib/project-data";
 import { lastPipelines, projectDocument } from "@/lib/project-pipeline-data";
@@ -33,6 +34,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         connections={snapshot.connections}
         imageUpdates={capabilities.some((c) => c.family === "trigger" && c.name === "image_update")}
         redis={hasRuntime(capabilities, "service_address")}
+        mysql={runsMysql(capabilities)}
         {...(backupTarget ? { backupTarget } : {})}
       />
     );

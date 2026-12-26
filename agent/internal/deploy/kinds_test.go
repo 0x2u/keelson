@@ -410,6 +410,8 @@ func TestResolveRefusesWhatASiteCannotDeploy(t *testing.T) {
 }
 
 type fakeEnsurer struct {
+	// made is what is no longer missing once a database is made.
+	made    *fakeDatabases
 	refs    []model.Ref
 	dropped []model.Ref
 	err     error
@@ -422,6 +424,9 @@ func (f *fakeEnsurer) Drop(_ context.Context, ref model.Ref) error {
 
 func (f *fakeEnsurer) Ensure(_ context.Context, ref model.Ref) error {
 	f.refs = append(f.refs, ref)
+	if f.made != nil && f.err == nil {
+		f.made.missing = nil
+	}
 	return f.err
 }
 

@@ -1,4 +1,4 @@
-package postgres
+package platformdb
 
 import (
 	"crypto/rand"
@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-func (m *Manager) stateDir() string { return filepath.Join(m.dir, stateDirName) }
+func (m *Manager) stateDir() string { return filepath.Join(m.dir, m.kind.Engine) }
 
 // superFile holds the password of the instance's superuser.
 func (m *Manager) superFile() string { return filepath.Join(m.stateDir(), "superuser.pw") }
@@ -101,9 +101,9 @@ func (m *Manager) superuserPassword(dataExists bool) (string, error) {
 // connectionURL is the URL a service connects with. The password is percent-encoded, so a character such as @, :, / or #
 // in it (a password the operator chose, not one the agent generated) cannot change which host or database the URL
 // means.
-func connectionURL(host string, port int, user, password, database string) string {
+func connectionURL(scheme, host string, port int, user, password, database string) string {
 	u := url.URL{
-		Scheme: "postgresql",
+		Scheme: scheme,
 		User:   url.UserPassword(user, password),
 		Host:   net.JoinHostPort(host, strconv.Itoa(port)),
 		Path:   "/" + database,

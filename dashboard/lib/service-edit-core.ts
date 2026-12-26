@@ -315,7 +315,7 @@ export function backupsOps(path: Path, raw: Raw, before: BackupsDraft, after: Ba
 // --- A new service ---------------------------------------------------------------------------------------------------------
 
 export type NewKind = "image" | "build" | "static" | "job" | "database";
-export type DatabaseEngine = "postgres-managed" | "postgres-external" | "sqlite";
+export type DatabaseEngine = "postgres-managed" | "mysql-managed" | "postgres-external" | "sqlite";
 
 export interface NewServiceDraft {
   kind: NewKind;
@@ -424,7 +424,7 @@ export function newServiceValue(d: NewServiceDraft, target?: BackupTarget): Raw 
     case "database": {
       const backups = d.nightly ? { backups: { schedule: DEFAULT_BACKUP_SCHEDULE, ...targetKeys(target) } } : {};
       if (d.engine === "sqlite") return { kind: "database", engine: "sqlite", path: d.path.trim(), ...backups };
-      if (d.engine === "postgres-managed") return { kind: "database", engine: "postgres", managed: true, ...backups };
+      if (d.engine === "postgres-managed" || d.engine === "mysql-managed") return { kind: "database", engine: d.engine === "mysql-managed" ? "mysql" : "postgres", managed: true, ...backups };
       return { kind: "database", engine: "postgres", host: d.host.trim(), ...(intOrUndefined(d.dbPort) ? { port: Number(d.dbPort.trim()) } : {}), database: d.database.trim(), user: d.user.trim(), ...backups };
     }
   }

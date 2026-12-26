@@ -1,7 +1,10 @@
 package model
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,23 +40,76 @@ func (c *Container) Address(host string) map[string]string {
 	return map[string]string{"url": scheme + "://" + address, "host": host, "port": strconv.Itoa(port), "address": address}
 }
 
-// AddressVariables is the variable that receives each part of the address of the service a use names.
+// DatabaseFields are the parts of the address of a database, for a program that does not read a URL. "dsn" is the form that is
+// no URL: "user:password@tcp(host:port)/name", which Go reads, for a MySQL; "host=... dbname=..." for a PostgreSQL.
+var DatabaseFields = []string{"url", "host", "port", "user", "password", "database", "dsn"}
+
+var databaseScheme = regexp.MustCompile(`^(postgres|postgresql|mysql|mariadb)(\+[a-z0-9_]+)?$`)
+
+// defaultDatabaseVariable is what receives the URL of a database whose use names no variable.
+const defaultDatabaseVariable = "DATABASE_URL"
+
+// AddressVariables is the variable that receives each part of the address of the service or the database a use names.
 func (u Use) AddressVariables() map[string]string {
-	if u.Env.Single != "" {
+	switch {
+	case u.Env.Single != "":
 		return map[string]string{"url": u.Env.Single}
+	case u.Env.Map == nil && u.Database != "":
+		return map[string]string{"url": defaultDatabaseVariable}
 	}
 	return u.Env.Map
 }
 
-// addressVariables checks the variables that receive the address of a service.
+// Values are the variables a use sets, given the parts of the address it names (Container.Address, DatabaseAddress).
+func (u Use) Values(address map[string]string) map[string]string {
+	out := map[string]string{}
+	for field, name := range u.AddressVariables() {
+		v := address[field]
+		if _, rest, ok := strings.Cut(v, "://"); ok && field == "url" && u.Scheme != "" {
+			v = u.Scheme + "://" + rest
+		}
+		out[name] = v
+	}
+	return out
+}
+
+// DatabaseAddress is the URL of a database cut into its parts, by the names of DatabaseFields.
+func DatabaseAddress(raw string) (map[string]string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, errors.New("the address of the database could not be read") // the error of Parse quotes the password
+	}
+	user, name := u.User.Username(), strings.TrimPrefix(u.Path, "/")
+	password, _ := u.User.Password()
+	dsn := user + ":" + password + "@tcp(" + u.Host + ")/" + name + "?parseTime=true"
+	if u.Scheme != "mysql" {
+		quote := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+		dsn = fmt.Sprintf("host=%s port=%s user='%s' password='%s' dbname='%s'", u.Hostname(), u.Port(), quote.Replace(user), quote.Replace(password), quote.Replace(name))
+	}
+	return map[string]string{
+		"url": raw, "host": u.Hostname(), "port": u.Port(), "user": user, "password": password, "database": name, "dsn": dsn,
+	}, nil
+}
+
+// addressVariables checks the variables that receive the address of a service or of a database.
 func (v *val) addressVariables(u Use, at []any) {
 	at = append(at, "env")
+	what, fields := "service", AddressFields
+	example := "REDIS_URL, or one for each part: {host: REDIS_HOST, port: REDIS_PORT}"
+	if u.Database != "" {
+		what, fields = "database", DatabaseFields
+		example = "DATABASE_URL, or one for each part: {host: DB_HOST, port: DB_PORT, user: DB_USER, password: DB_PASSWORD, database: DB_NAME}"
+	}
+	if u.Scheme != "" && (u.Database == "" || !databaseScheme.MatchString(u.Scheme)) {
+		v.fail(CodeBadValue, append(slices.Clone(at[:len(at)-1]), "scheme"), "`scheme` is that of the URL of a database, such as postgresql or mysql+pymysql")
+	}
 	if u.Env.IsZero() {
-		v.fail(CodeRequired, at, "a service use needs `env:` naming the variable that receives its URL, such as REDIS_URL, or one for each part: {host: REDIS_HOST, port: REDIS_PORT}")
+		v.fail(CodeRequired, at, "a %s use needs `env:` naming the variable that receives its URL, such as %s", what, example)
+		return
 	}
 	for field, name := range u.AddressVariables() {
-		if !slices.Contains(AddressFields, field) {
-			v.fail(CodeUnknown, append(slices.Clone(at), field), "the address of a service has no field %q (fields: %s)", field, strings.Join(AddressFields, ", "))
+		if !slices.Contains(fields, field) {
+			v.fail(CodeUnknown, append(slices.Clone(at), field), "the address of a %s has no field %q (fields: %s)", what, field, strings.Join(fields, ", "))
 		} else if !envNamePattern.MatchString(name) {
 			v.fail(CodeBadValue, at, "%q is not a variable name", name)
 		}

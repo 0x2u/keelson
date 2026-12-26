@@ -988,7 +988,7 @@ export class FakeAgent {
       const svc = this.serviceOf(params.ref);
       // A build-only service builds the commit into an image and stops there; its version is the image's reference. Nothing
       // named deploys what the file names (here: what the service runs).
-      const version = svc.build_only && body.sha ? `keelson-local/${svc.service}:${body.sha}` : (body.version ?? body.tag ?? body.digest ?? body.sha ?? svc.version ?? (svc.plan?.image && !svc.plan.build ? "tag-from-file" : undefined));
+      const version = svc.build_only && body.sha ? `keelson-local/${svc.service}:${body.sha}` : (body.version ?? body.tag ?? body.digest ?? body.sha ?? svc.version ?? (svc.plan?.image && !svc.plan.build ? "tag-from-file" : svc.kind === "database" ? "20260102T030405Z-local" : undefined));
       if (!version) throw new Fail("invalid", "the file names no version of this service: say one, or a commit to build");
       if (this.state.deployRefusal) throw new Fail(this.state.deployRefusal.code, this.state.deployRefusal.message);
       // What was built elsewhere is deployed from the engine: an image that was never imported is not there to start.

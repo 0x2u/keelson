@@ -115,9 +115,10 @@ func TestJobEnvIsWhatADeploymentWouldGiveTheService(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newRig(t, "schema: 2\nkind: server\nconnections:\n  variables/stripe: {type: variables, keys: [KEY]}\n", map[string]string{
-		"shop": "schema: 2\nproject: shop\nsecrets: [CRON_SECRET, UNUSED]\nservices:\n" +
+		"shop": "schema: 2\nproject: shop\nnetwork: private\nsecrets: [CRON_SECRET, UNUSED]\nservices:\n" +
+			"  cache: {kind: container, image: 'redis:8', run: {strategy: replace, order: stop_first}}\n" +
 			"  tick:\n    kind: job\n    schedule: '@daily'\n    http: {url: 'http://x/y', bearer: {secret: CRON_SECRET}}\n" +
-			"    env_file: " + envFile + "\n    env: {OVERRIDDEN: yaml, PLAIN: value}\n    secrets: [CRON_SECRET]\n    uses: [{connection: variables/stripe, env: {KEY: STRIPE_KEY}}]\n",
+			"    env_file: " + envFile + "\n    env: {OVERRIDDEN: yaml, PLAIN: value}\n    secrets: [CRON_SECRET]\n    uses: [{connection: variables/stripe, env: {KEY: STRIPE_KEY}}, {service: cache, env: REDIS_URL}]\n",
 	})
 	if err := r.sec.Set(secrets.ProjectScope("shop"), []string{"CRON_SECRET", "UNUSED"}, map[string]string{"CRON_SECRET": "cron-value", "UNUSED": "nope"}); err != nil {
 		t.Fatal(err)
@@ -132,7 +133,7 @@ func TestJobEnvIsWhatADeploymentWouldGiveTheService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"FROM_FILE": "file", "OVERRIDDEN": "yaml", "QUOTED": "two words", "PLAIN": "value", "CRON_SECRET": "cron-value", "STRIPE_KEY": "sk_live"}
+	want := map[string]string{"FROM_FILE": "file", "OVERRIDDEN": "yaml", "QUOTED": "two words", "PLAIN": "value", "CRON_SECRET": "cron-value", "STRIPE_KEY": "sk_live", "REDIS_URL": "redis://shop-cache:6379"}
 	if len(got) != len(want) {
 		t.Errorf("variables: %v", got)
 	}

@@ -356,12 +356,18 @@ func (s *Server) cloneDatabase(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) rotatePassword(w http.ResponseWriter, r *http.Request) {
-	if s.d.Postgres == nil {
-		unavailable(w, "the managed PostgreSQL")
-		return
-	}
 	ref, ok := refOf(w, r)
 	if !ok {
+		return
+	}
+	var rotate func(context.Context, model.Ref) error
+	switch {
+	case s.d.MySQL != nil && s.d.MySQL.Manages(ref):
+		rotate = s.d.MySQL.RotatePassword
+	case s.d.Postgres != nil:
+		rotate = s.d.Postgres.RotatePassword
+	default:
+		unavailable(w, "the managed PostgreSQL")
 		return
 	}
 	var q apitypes.RotatePasswordRequest
@@ -374,7 +380,7 @@ func (s *Server) rotatePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	c, cancel := contextWithTimeout(r, probeTimeout)
 	defer cancel()
-	if err := s.d.Postgres.RotatePassword(c, ref); err != nil {
+	if err := rotate(c, ref); err != nil {
 		s.fail(w, r, err)
 		return
 	}

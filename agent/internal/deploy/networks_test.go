@@ -20,9 +20,14 @@ type fakeDatabases struct {
 	dropped int
 	full    bool
 	copyErr error
+	// missing is what the URL answers until the database is made.
+	missing error
 }
 
 func (f *fakeDatabases) URL(ref model.Ref, onHost bool) (string, error) {
+	if f.missing != nil {
+		return "", f.missing
+	}
 	host := "keelson-postgres:5432"
 	if onHost {
 		host = "127.0.0.1:5442"
@@ -43,7 +48,7 @@ func (f *fakeDatabases) Rehearse(_ context.Context, ref model.Ref, out func(stri
 	f.copies = append(f.copies, ref.Service)
 	return "copy", func() error { f.dropped++; return nil }, nil
 }
-func (f *fakeDatabases) Attach(_ context.Context, network string) error {
+func (f *fakeDatabases) Attach(_ context.Context, network string, _ []model.Ref) error {
 	f.attached = append(f.attached, network)
 	return f.err
 }

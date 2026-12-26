@@ -9,10 +9,11 @@ import (
 const (
 	keyTimeLayout = "20060102T150405Z"
 	// keySuffix ends the key of a PostgreSQL dump, sqliteKeySuffix that of a SQLite snapshot (a database file),
-	// volumeKeySuffix that of the archive of a volume.
+	// volumeKeySuffix that of the archive of a volume, mysqlKeySuffix that of a MySQL dump.
 	keySuffix       = ".dump.age"
 	sqliteKeySuffix = ".sqlite.age"
 	volumeKeySuffix = ".tar.gz.age"
+	mysqlKeySuffix  = ".sql.gz.age"
 )
 
 // suffixOf is the end of the keys of an engine's backups.
@@ -22,6 +23,8 @@ func suffixOf(engine string) string {
 		return sqliteKeySuffix
 	case engineVolume:
 		return volumeKeySuffix
+	case engineMySQL:
+		return mysqlKeySuffix
 	}
 	return keySuffix
 }
@@ -52,7 +55,7 @@ func BackupKeyOf(database, kind string, t time.Time) string {
 	return backupKey(database, kind, keySuffix, t)
 }
 
-// backupKey is the key of a backup with the suffix of its engine: ".dump.age", ".sqlite.age" or ".tar.gz.age".
+// backupKey is the key of a backup with the suffix of its engine: ".dump.age", ".sqlite.age", ".tar.gz.age" or ".sql.gz.age".
 func backupKey(database, kind, suffix string, t time.Time) string {
 	stamp := t.UTC().Format(keyTimeLayout)
 	if kind != KindScheduled {
@@ -75,7 +78,7 @@ func parseKey(database, key string) (time.Time, string, bool) {
 		return time.Time{}, "", false
 	}
 	stamp, ok := "", false
-	for _, suffix := range []string{keySuffix, sqliteKeySuffix, volumeKeySuffix} {
+	for _, suffix := range []string{keySuffix, sqliteKeySuffix, volumeKeySuffix, mysqlKeySuffix} {
 		if stamp, ok = strings.CutSuffix(rest, suffix); ok {
 			break
 		}

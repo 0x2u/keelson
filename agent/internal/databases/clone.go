@@ -125,7 +125,7 @@ func (s *Service) clone(ctx context.Context, from, to resolved, key string, iden
 	if err != nil {
 		return err
 	}
-	if !fileEngine(to.Engine) && majorOf(fromImage) > majorOf(toImage) {
+	if to.Engine == enginePostgres && majorOf(fromImage) > majorOf(toImage) {
 		return fmt.Errorf("%s runs PostgreSQL %d and %s PostgreSQL %d: a dump of a newer server cannot be restored into an older one, nothing was changed",
 			from.Ref, majorOf(fromImage), to.Ref, majorOf(toImage))
 	}
@@ -176,12 +176,12 @@ func (s *Service) clone(ctx context.Context, from, to resolved, key string, iden
 		if err := s.safetyBackup(ctx, to, out); err != nil {
 			return err
 		}
-		lines, err := s.pgRestore(ctx, to, stagedDump{dir: dir, image: toImage}, to.Database, true)
+		lines, err := s.load(ctx, to, stagedDump{dir: dir, image: toImage}, to.Database, true)
 		for _, l := range lines {
 			out(l)
 		}
 		if err != nil {
-			return fmt.Errorf("pg_restore: %w", err)
+			return err
 		}
 	}
 	out(fmt.Sprintf("cloned %s over %s", from.Ref, to.Ref))

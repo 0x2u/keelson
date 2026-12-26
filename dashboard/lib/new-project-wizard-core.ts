@@ -53,6 +53,8 @@ export interface WizardServer {
   keptFiles?: boolean;
   /** Its agent gives a service the address of another. An older one refuses the key. */
   serviceAddress?: boolean;
+  /** Its agent runs a MySQL, and gives the parts of the address of a database. */
+  mysql?: boolean;
 }
 
 /** Whether the agent has a feature of the "runtime" family; an older one refuses the keys that go with it. */

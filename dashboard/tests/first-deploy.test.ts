@@ -85,9 +85,15 @@ describe("the first deployment of a new project", () => {
     expect(head).not.toHaveBeenCalled();
   });
 
-  it("leaves a service that serves, one switched off and a database alone", async () => {
+  it("leaves a service that serves, one switched off and a database that is only declared alone", async () => {
     await deployNewServices(ctx(), "blog");
     for (const name of ["serving", "off", "db"]) expect(deployed().some((d) => d.path.includes(`/blog/${name}@`))).toBe(false);
+  });
+
+  it("creates a managed database, before what uses it", async () => {
+    fake.state.projects[0].services.push(fresh("shared", { kind: "database", plan: undefined, database: { engine: "mysql", managed: true, has_password: false } as never }));
+    expect(await deployNewServices(ctx(), "blog")).toBe(3);
+    expect(deployed()[0].path).toBe("/v2/services/blog/shared@production/deployments");
   });
 
   it("starts nothing, and fails nothing, for a project the agent does not have", async () => {

@@ -9,8 +9,8 @@ import { githubRepoOf } from "@/lib/source-archive-core";
 const waitsForTag = (s: ServiceView): boolean => s.triggers.tag !== undefined && !s.triggers.push;
 
 /**
- * Starts the first deployment of a new project: its production services that nothing has deployed yet, except databases. One
- * that runs an image deploys what its file names, exactly as the Deploy button does with the field left empty; one that is made
+ * Starts the first deployment of a new project: its production services that nothing has deployed yet. A
+ * managed database is created; the others are declared, there is nothing to start. One that runs an image deploys what its file names, exactly as the Deploy button does with the field left empty; one that is made
  * from the repository deploys the newest commit of the branch the file names, as "Deploy latest" does. Left alone: what only a
  * release tag deploys, and what is made from a directory of the server (it has no commit to read). Each start is audited as a
  * deployment.
@@ -25,11 +25,13 @@ export async function deployNewServices(ctx: OpsContext, project: string): Promi
   } catch {
     return 0;
   }
-  const fresh = services.filter((s) => s.enabled && s.version === undefined && s.last_deployment === undefined && s.kind !== "database");
+  const never = services.filter((s) => s.enabled && s.version === undefined && s.last_deployment === undefined);
+  const databases = never.filter((s) => s.database?.managed);
+  const fresh = never.filter((s) => s.kind !== "database");
   const fromImage = fresh.filter((s) => s.kind === "container" && s.plan?.image !== undefined && s.plan.build === undefined);
   const fromSource = fresh.filter((s) => (s.plan?.build !== undefined || s.kind === "static" || s.kind === "files") && !waitsForTag(s));
   let started = 0;
-  for (const s of fromImage) {
+  for (const s of [...databases, ...fromImage]) {
     const result = await deploy(ctx, { ref: { project: s.project, service: s.service, env: s.env }, trigger: "manual" });
     if (result.ok) started++;
   }

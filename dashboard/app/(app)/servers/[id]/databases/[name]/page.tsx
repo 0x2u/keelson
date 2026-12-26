@@ -176,7 +176,7 @@ export default async function DatabasePage({ params, searchParams }: { params: P
               <CardBody className="pt-5">
                 <Facts columns={2}>
                   <Fact label="Engine">{engineLabel(db)}</Fact>
-                  <Fact label="Managed">{db.managed ? "Yes: on the platform's PostgreSQL" : db.engine === "sqlite" ? "No: a file on the server" : db.engine === "volume" ? "No: a volume on the server" : "No: declared from outside"}</Fact>
+                  <Fact label="Managed">{db.managed ? `Yes: on the platform's ${engineLabel({ engine: db.engine })}` : db.engine === "sqlite" ? "No: a file on the server" : db.engine === "volume" ? "No: a volume on the server" : "No: declared from outside"}</Fact>
                   <Fact label="Address" className="sm:col-span-2">
                     {address ? (
                       <span className="flex min-w-0 items-center gap-1">
