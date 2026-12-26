@@ -62,7 +62,7 @@ These actions need root. Each will be a named action, never a free command. It i
 
 **Reach further**
 
-- MySQL, MariaDB, Redis and MongoDB.
+- MariaDB and MongoDB.
 - Fill the database of a preview with a copy of another one, without its personal data.
 - GitLab, Gitea and Forgejo.
 - Replicas on several servers.

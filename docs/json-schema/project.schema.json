@@ -2073,6 +2073,10 @@
         "env": {
           "$ref": "#/$defs/useEnv"
         },
+        "scheme": {
+          "description": "Scheme is that of the URL of a database, for a client that reads its driver there: \"mysql+pymysql\" for SQLAlchemy.",
+          "type": "string"
+        },
         "service": {
           "description": "Service is a container of the same project: its address in the environment.",
           "type": "string"

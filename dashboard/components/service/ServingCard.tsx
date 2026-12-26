@@ -137,7 +137,7 @@ function DatabaseCard({ service, serverId }: { service: ServiceView; serverId: s
     <Card>
       <CardHeader
         title={engineLabel(db)}
-        description={db.managed ? "Managed on the platform's PostgreSQL" : "External: Keelson backs it up, it does not run it"}
+        description={db.managed ? `Managed on the platform's ${engineLabel({ engine: db.engine })}` : "External: Keelson backs it up, it does not run it"}
         actions={
           <Link href={databaseHref(serverId, service)} className={`${LINK} text-xs`}>
             Backups <ArrowUpRightIcon className="size-3" aria-hidden />

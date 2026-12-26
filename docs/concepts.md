@@ -27,7 +27,7 @@ Names cannot be changed. To rename, create a new one.
 | `static` | A static website | Builds the files and switches to them at once |
 | `files` | Files to publish: a release, a browser extension | Publishes a new version of the files |
 | `job` | A task on a schedule or on demand | Records the new definition |
-| `database` | PostgreSQL, a SQLite file, or a volume to back up | Makes sure it exists and records its backups |
+| `database` | PostgreSQL, MySQL, a SQLite file, or a volume to back up | Makes sure it exists and records its backups |
 
 ## Environments
 

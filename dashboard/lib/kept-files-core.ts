@@ -74,11 +74,11 @@ const FOLDERS = [
 ];
 
 /** The names of the files that say where a program keeps its data, apart from the one that starts it. */
-const STORAGE_NAME = /(?:^|\/)(?:db|database|sqlite|storage|store|uploads?|multer|config|settings|redis|cache|queues?|celery|celeryconfig|celery_app)(?:\/index)?\.(?:js|mjs|cjs|ts|py|go)$/i;
+const STORAGE_NAME = /(?:^|\/)(?:(?:db|database)(?:[-_.]?(?:config|connection|pool))?|sqlite|mysql|mariadb|postgres(?:ql)?|pg|pool|connection|sequelize|knexfile|drizzle\.config|data-?source|ormconfig|env|storage|store|uploads?|multer|config|settings|redis|cache|queues?|celery|celeryconfig|celery_app)(?:\/index)?\.(?:js|mjs|cjs|ts|py|go)$/i;
 const NOT_READ = /(?:^|\/)(?:\.[^/]*|tests?|docs?|examples?|migrations|node_modules|venv|site-packages|dist|build)\//;
 
 /** The most of those files read for one directory. */
-const MAX_STORAGE = 6;
+const MAX_STORAGE = 8;
 
 /** The files to read, on top of the program itself, to know what it keeps. */
 export const storageFiles = (files: readonly string[]): string[] =>

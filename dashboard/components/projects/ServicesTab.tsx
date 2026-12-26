@@ -21,7 +21,9 @@ import { projectTabHref } from "@/lib/nav-core";
 import type { LastPipeline, ProjectDocument } from "@/lib/project-pipeline-data";
 import { servicePipeline, type ServicePipeline } from "@/lib/project-pipeline-core";
 import { environmentColumns } from "@/lib/project-view-core";
-import { joinsNetwork, likelyRedisUsers, redisUsers } from "@/lib/redis-core";
+import { joinsNetwork, likelyUsers } from "@/lib/given-address-core";
+import { databaseUsers, likelyDatabaseUsers } from "@/lib/managed-database-core";
+import { redisUsers } from "@/lib/redis-core";
 import type { FleetProject, Placement } from "@/lib/projects-core";
 import { serviceStats } from "@/lib/server-data";
 import { declaredSecrets, serviceNames, serviceVariables, type BackupTarget } from "@/lib/service-edit-core";
@@ -32,7 +34,7 @@ import { serviceSource } from "@/lib/stage-edit-core";
  * each with its container's log and controls and opening on its pipeline, its jobs and its databases. With the file at hand and the right to deploy, a job, the backups
  * of a database and a new service are edited here too (`connections`: the server's, for a backup's destination).
  */
-export function ServicesTab({ project, placement, last, canDeploy, file, connections, imageUpdates, redis, backupTarget }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; canDeploy: boolean; file?: ProjectDocument; connections: readonly ConnectionView[]; imageUpdates?: boolean; /** The agent can give a service the address of a Redis. */ redis?: boolean; backupTarget?: BackupTarget }) {
+export function ServicesTab({ project, placement, last, canDeploy, file, connections, imageUpdates, redis, mysql, backupTarget }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; canDeploy: boolean; file?: ProjectDocument; connections: readonly ConnectionView[]; imageUpdates?: boolean; /** The agent can give a service the address of a Redis. */ redis?: boolean; /** The agent runs a MySQL. */ mysql?: boolean; backupTarget?: BackupTarget }) {
   const p = placement.project;
   const server = placement.server;
   const stale = p.services.filter((s) => s.stale.length > 0);
@@ -102,7 +104,8 @@ export function ServicesTab({ project, placement, last, canDeploy, file, connect
         .filter((n) => !notRunning.has(n))
         .map((n) => [n, serviceVariables(doc, n)]),
     ),
-    ...(redis ? { redis: { users: redisUsers(doc), likely: likelyRedisUsers(doc), joinsNetwork: joinsNetwork(doc) } } : {}),
+    ...(redis ? { redis: { users: redisUsers(doc), likely: likelyUsers(doc, redisUsers(doc)), joinsNetwork: joinsNetwork(doc) } } : {}),
+    managed: { users: databaseUsers(doc), likely: likelyDatabaseUsers(doc), mysql: mysql === true },
   };
   const s3 = connections.filter((c) => c.type === "s3" && c.defined).map((c) => c.name);
   const newService = edit && <NewServiceButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} existing={serviceNames(doc)} environments={envs} context={context} backupTarget={backupTarget} />;

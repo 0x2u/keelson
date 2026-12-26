@@ -20,9 +20,14 @@ type fakeDatabases struct {
 	dropped int
 	full    bool
 	copyErr error
+	// missing is what the URL answers until the database is made.
+	missing error
 }
 
 func (f *fakeDatabases) URL(ref model.Ref, onHost bool) (string, error) {
+	if f.missing != nil {
+		return "", f.missing
+	}
 	host := "keelson-postgres:5432"
 	if onHost {
 		host = "127.0.0.1:5442"

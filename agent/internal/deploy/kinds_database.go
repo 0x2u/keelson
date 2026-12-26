@@ -52,23 +52,39 @@ func newDatabaseActivator(e *Engine) *recordActivator {
 	return a
 }
 
-// ensurePreviewDatabases creates the managed databases a preview has of its own, unless an earlier deployment of it did.
-// Each is recorded before it is made: what was created is dropped with the preview, whatever the file says by then.
-func (e *Engine) ensurePreviewDatabases(ctx context.Context, r *Run) error {
+// ensureDatabases creates the managed databases a service uses that are not there yet: a new project is deployed at once, and
+// a preview has databases of its own. Each one of a preview is recorded before it is made: what was created is dropped with
+// the preview, whatever the file says by then.
+func (e *Engine) ensureDatabases(ctx context.Context, r *Run) error {
 	d := e.dbs.get()
-	if r.Env.PullRequest == 0 || d == nil {
+	if d == nil {
 		return nil
 	}
+	preview := r.Env.PullRequest != 0
 	seen := map[string]bool{}
 	for _, u := range uses(r.Instance) {
 		if seen[u.Database] || r.Project.Services[u.Database].ManagedEngine() == "" {
 			continue
 		}
 		seen[u.Database] = true
+		ref := model.Of(r.Ref.Project, u.Database, r.Ref.Env)
+		if !preview {
+			if e.o.Databases == nil {
+				continue
+			}
+			if _, err := e.o.Databases.URL(ref, false); err == nil {
+				continue
+			}
+			r.Log.Info("%s: the database does not exist yet, it is created", u.Database)
+			if err := d.Ensure(ctx, ref); err != nil {
+				return fmt.Errorf("create the database %s: %w", u.Database, err)
+			}
+			continue
+		}
 		if err := e.st.AddEnvironmentDatabase(ctx, r.Ref.Project, r.Ref.Env, u.Database); err != nil {
 			return err
 		}
-		if err := d.Ensure(ctx, model.Of(r.Ref.Project, u.Database, r.Ref.Env)); err != nil {
+		if err := d.Ensure(ctx, ref); err != nil {
 			return fmt.Errorf("create the database %s of the preview: %w", u.Database, err)
 		}
 		r.Log.Info("%s: the preview uses a database of its own, empty when it was created", u.Database)

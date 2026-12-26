@@ -69,7 +69,7 @@ If it needs something, add it back for previews only:
 
 ## Its own database
 
-A service that uses a [managed PostgreSQL](./databases.md) gets a new, **empty** one in each preview. There is nothing to set up.
+A service that uses a [managed PostgreSQL or MySQL](./databases.md) gets a new, **empty** one in each preview. There is nothing to set up.
 
 - It arrives in the same variable, such as `DATABASE_URL`, with its own password. It cannot open the one of production.
 - The commands (`run`) of `before_activate` run on it before each deployment, so your migrations build the tables. They get no secret and no variable of production. Backups and HTTP calls are left out.

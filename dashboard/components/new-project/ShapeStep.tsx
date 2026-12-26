@@ -206,6 +206,11 @@ export function ShapeStep({
               The project is written without it: this agent cannot give a service the address of another.
             </Callout>
           )}
+          {target !== undefined && !target.mysql && kept.some((s) => s.engine === "mysql") && (
+            <Callout tone="warning" title={`Update the agent of ${target.name} to have a MySQL`}>
+              The project is written without it: this agent runs no MySQL.
+            </Callout>
+          )}
           {services.length === 0 ? (
             <Card>
               <EmptyState icon={<ICONS.services />} title="Nothing was recognised" description="Add what this is below, or go on and write the file by hand." />

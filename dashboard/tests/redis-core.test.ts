@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderProject } from "@/lib/project-file-core";
-import { joinsNetwork, likelyRedisUsers, redisOps, redisEnv, redisUsers, wantsRedis, withoutAddresses } from "@/lib/redis-core";
+import { joinsNetwork, likelyUsers } from "@/lib/given-address-core";
+import { redisOps, redisEnv, redisUsers, wantsRedis, withoutAddresses } from "@/lib/redis-core";
 import { detectStack } from "@/lib/stack-detect-core";
 
 const detect = (texts: Record<string, string>) => detectStack({ files: Object.keys(texts), texts });
@@ -76,8 +77,8 @@ describe("a Redis added to a project", () => {
 
   it("is offered to the programs that have none, and proposed for the project's own code", () => {
     expect(redisUsers(doc)).toEqual(["web", "proxy", "report"]);
-    expect(likelyRedisUsers(doc)).toEqual(["web", "report"]);
-    expect(likelyRedisUsers({ services: { only: { kind: "container", image: "x" } } })).toEqual(["only"]);
+    expect(likelyUsers(doc, redisUsers(doc))).toEqual(["web", "report"]);
+    expect(likelyUsers({ services: { only: { kind: "container", image: "x" } } }, ["only"])).toEqual(["only"]);
   });
 
   it("adds to what a service uses, and takes the project to its own network", () => {

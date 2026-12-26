@@ -11,6 +11,7 @@ import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
 import { setSecrets } from "@/lib/ops/secrets";
 import { loadSecrets } from "@/lib/project-data";
 import { projectDocument } from "@/lib/project-pipeline-data";
+import { databaseOps, databaseUsers } from "@/lib/managed-database-core";
 import { redisOps, redisUsers } from "@/lib/redis-core";
 import { reviewFix } from "@/lib/review-fix-core";
 import { passwordScopes, type PasswordWrite } from "@/lib/routes-edit-core";
@@ -174,6 +175,31 @@ export async function addServiceAction(serverId: string, project: string, baseHa
   const locked = await stepUpError(stepUp.configEdit(ops), `add the service ${name} to ${project}`);
   if (locked) return refusal(locked);
   return runOp(serverId, (ctx) => patchConfig(ctx, { project, ops, baseHash, comment: `add ${value.kind} service ${name}, from the project page` }), refreshing(project));
+}
+
+/** Adds a managed database to the project, gives its URL to `users` and creates it. The services that use it read the address when they are deployed next. */
+export async function addDatabaseAction(serverId: string, project: string, baseHash: string, name: string, value: Record<string, unknown>, users: string[]): Promise<ActionOutcome<ConfigOutcome>> {
+  await requireSession();
+  if (!isMap(value) || value.kind !== "database" || value.managed !== true) return refusal("Not a managed database.", "invalid");
+  const file = await projectDocument(serverId, project);
+  if (!file) return refusal(`The file of ${project} cannot be read.`, "invalid");
+  if (serviceNames(file.doc).includes(name)) return refusal(`${project} already has a service named ${name}.`, "invalid");
+  const free = databaseUsers(file.doc);
+  const unknown = users.find((u) => !free.includes(u));
+  if (unknown !== undefined) return refusal(`${unknown} cannot be given a database: it is no program, or has a DATABASE_URL already.`, "invalid");
+  const ops = databaseOps(file.doc, name, value, users);
+  const locked = await stepUpError(stepUp.configEdit(ops), `add a database to ${project}`);
+  if (locked) return refusal(locked);
+  return runOp(
+    serverId,
+    async (ctx) => {
+      const written = await patchConfig(ctx, { project, ops, baseHash, comment: `add the database ${name}, from the project page` });
+      // A creation that fails is told by the page: the service is in the file.
+      if (written.ok) await deploy(ctx, { ref: { project, service: name, env: "production" }, trigger: "manual" });
+      return written;
+    },
+    refreshing(project),
+  );
 }
 
 /** Adds a Redis to the project, gives its address to `users` and starts it. The services that use it read the address when they are deployed next. */

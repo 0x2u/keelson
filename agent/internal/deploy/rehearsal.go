@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -48,7 +49,11 @@ func (e *Engine) rehearse(ctx context.Context, r *Run, list []model.Step) error 
 				r.Log.Warn("%v", err)
 			}
 		}()
-		copies = append(copies, copied{live: live, name: name, variables: nameVariables(r.Instance, u.Database)})
+		c, err := copyOf(r.Instance, u.Database, live, name)
+		if err != nil {
+			return fmt.Errorf("rehearsal: %w; nothing was changed", err)
+		}
+		copies = append(copies, c)
 	}
 	if len(copies) == 0 {
 		r.Log.Warn("`rehearse` has nothing to copy: the service uses no managed database")
@@ -68,21 +73,38 @@ func (e *Engine) rehearse(ctx context.Context, r *Run, list []model.Step) error 
 	return nil
 }
 
-// copied is a database that has a copy: its URL, the name of the copy, on the same server, and the variables that hold
-// the name alone.
+// copied is a database that has a copy: its URL, the name of the copy, on the same server, and the variables the uses of
+// the database set, each with its value and the one it has for the copy.
 type copied struct {
 	live, name string
-	variables  []string
+	given      map[string][2]string
 }
 
-// nameVariables are the variables that receive the name of a database.
-func nameVariables(in Instance, database string) (out []string) {
-	for _, u := range uses(in) {
-		if name := u.AddressVariables()["database"]; u.Database == database && name != "" {
-			out = append(out, name)
+// copyOf is the copy called name of a database a service uses.
+func copyOf(in Instance, database, live, name string) (copied, error) {
+	c := copied{live: live, name: name, given: map[string][2]string{}}
+	u, err := url.Parse(live)
+	if err != nil {
+		return c, errors.New("the address of the database could not be read")
+	}
+	u.Path, u.RawPath = "/"+name, ""
+	address, err := model.DatabaseAddress(live)
+	if err != nil {
+		return c, err
+	}
+	copied, err := model.DatabaseAddress(u.String())
+	if err != nil {
+		return c, err
+	}
+	for _, use := range uses(in) {
+		if use.Database == database {
+			values := use.Values(copied)
+			for name, v := range use.Values(address) {
+				c.given[name] = [2]string{v, values[name]}
+			}
 		}
 	}
-	return out
+	return c, nil
 }
 
 // onCopies points every variable that holds the address of a copied database to its copy, whatever gave the variable: a
@@ -93,6 +115,11 @@ func onCopies(env map[string]string, copies []copied) {
 		if err != nil {
 			continue
 		}
+		for name, v := range c.given {
+			if value, ok := env[name]; ok && value == v[0] {
+				env[name] = v[1]
+			}
+		}
 		for name, value := range env {
 			if !strings.Contains(value, live.Host) {
 				continue
@@ -100,11 +127,6 @@ func onCopies(env map[string]string, copies []copied) {
 			if u, err := url.Parse(value); err == nil && u.Host == live.Host && u.Path == live.Path {
 				u.Path, u.RawPath = "/"+c.name, ""
 				env[name] = u.String()
-			}
-		}
-		for _, name := range c.variables {
-			if _, ok := env[name]; ok {
-				env[name] = c.name
 			}
 		}
 	}

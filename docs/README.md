@@ -31,7 +31,7 @@ New here? Start with [Getting started](./getting-started.md).
 | [Connections](./reference/connections.md) | Bots, buckets, registries |
 | [Reverse proxy](./reference/proxy.md) | Domains, certificates, passwords, static files |
 | [Scheduled jobs](./reference/jobs.md) | Tasks on a schedule |
-| [Databases and backups](./reference/databases.md) | PostgreSQL, SQLite, volumes, restore |
+| [Databases and backups](./reference/databases.md) | PostgreSQL, MySQL, SQLite, volumes, restore |
 | [Notifications](./reference/notifications.md) | Alerts: channels, events, thresholds |
 | [Metrics](./reference/metrics.md) | Prometheus and Grafana |
 | [Delivery performance](./reference/delivery.md) | How often and how safely you deploy |

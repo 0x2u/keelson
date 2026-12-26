@@ -6,7 +6,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 
 - **Docker only.** No Kubernetes, Nomad or Swarm. Docker Compose files are not accepted.
 - **One service, one server.** [Replicas](./reference/deployments.md#replicas) run on the same server. Nothing moves to another one by itself.
-- **PostgreSQL and SQLite only.** No MySQL or MongoDB. [Redis](./reference/databases.md#redis) is saved through its volume. You can back up the files of any volume, but copying the files of a running database is not a backup.
+- **PostgreSQL, MySQL and SQLite only.** No MongoDB or MariaDB, and a MySQL has to be the one Keelson runs. [Redis](./reference/databases.md#redis) is saved through its volume. You can back up the files of any volume, but copying the files of a running database is not a backup.
 - **Node.js, Python, Go and static sites build without a Dockerfile.** [Which ones](./reference/builds.md#what-is-recognised). Anything else needs one.
 - **No server updates from the dashboard.** It tells you when updates or a restart are waiting, with the command to run.
 - **Three roles.** No custom roles, no groups, no rights per environment. Single sign-on is OpenID Connect only.
@@ -56,8 +56,8 @@ What Keelson does not do, and what has not been tested. What an update may chang
 - By default, backups stay on the same disk. **Add an S3 destination.**
 - A dump holds no roles or grants. Restoring over a live database drops the grants on its tables.
 - A restore test compares numbers of rows, not their content.
-- There is one managed PostgreSQL per server. [Upgrading it](./reference/databases.md#upgrading-it) moves all its databases at once, and they do not answer while they are copied.
-- Removing a database from a project's file does not delete it from PostgreSQL.
+- There is one managed PostgreSQL and one managed MySQL per server. [Upgrading it](./reference/databases.md#upgrading-it) moves all the PostgreSQL databases at once, and they do not answer while they are copied. MySQL stays at 8.4.
+- Removing a database from a project's file does not delete it from the server.
 - SQLite files and volumes are restored in place only, with their services stopped.
 - A clone stays on the same server and engine.
 - **Never backed up by itself:** files mounted from the host, and the dashboard unless you turn on [its copies](./hosting.md#what-to-back-up).
@@ -102,7 +102,7 @@ The file format reserves these names. Using one is refused with a clear message.
 
 | Where | Reserved |
 |---|---|
-| Databases | `mysql`, `mariadb`, `mongodb`, `redis`, `clickhouse` |
+| Databases | `mariadb`, `mongodb`, `redis`, `clickhouse` |
 | Services | kind `process`; keys `extends`, `needs` |
 | Runtimes | `kubernetes`, `nomad` |
 | Sources | `gitlab`, `gitea`, `forgejo`, `git`, `upload` |

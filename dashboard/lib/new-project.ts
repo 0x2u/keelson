@@ -3,6 +3,7 @@ import { fleetSnapshots } from "@/lib/fleet-cache";
 import { githubRepos } from "@/lib/github";
 import { listInstalledRepos } from "@/lib/github-app";
 import { githubAppSummary, githubConnection } from "@/lib/integrations";
+import { runsMysql } from "@/lib/managed-database-core";
 import { hasRuntime, type PickableRepo, type WizardServer } from "@/lib/new-project-wizard-core";
 import { loadCapabilities } from "@/lib/project-data";
 
@@ -16,7 +17,7 @@ export async function loadWizardServers(): Promise<WizardServer[]> {
       if (s.reach !== "up") return { ...base, unusable: s.error ?? "the agent does not answer" };
       if (!s.server.canDeploy) return { ...base, unusable: "it is read-only here: add its deploy access in the server's settings" };
       const capabilities = await loadCapabilities(s.server.id);
-      return { ...base, privateNetwork: hasRuntime(capabilities, "private_network"), rehearsal: hasRuntime(capabilities, "migration_rehearsal"), keptFiles: hasRuntime(capabilities, "kept_files"), serviceAddress: hasRuntime(capabilities, "service_address") };
+      return { ...base, privateNetwork: hasRuntime(capabilities, "private_network"), rehearsal: hasRuntime(capabilities, "migration_rehearsal"), keptFiles: hasRuntime(capabilities, "kept_files"), serviceAddress: hasRuntime(capabilities, "service_address"), mysql: runsMysql(capabilities) };
     }),
   );
 }

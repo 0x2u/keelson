@@ -145,6 +145,7 @@ When you create a project from a repository, the dashboard proposes its services
 | Streamlit, Gradio | A server |
 | A Python, Node.js or Go script that does its work and ends | A [job](./jobs.md#a-script-of-your-repository), run when you start it or at set times |
 | A bot, a worker, a loop | A container with no port |
+| A PostgreSQL or MySQL client, or a Prisma schema | A [managed database](./databases.md) with nightly backups, its address in the variables the code reads: `DATABASE_URL`, or `DB_HOST`, `DB_USER` and the like |
 | A Redis client: ioredis, BullMQ, Celery, go-redis... | A [Redis](./databases.md#redis), its address in the variables the code reads: `REDIS_URL`, `REDIS_HOST` and `REDIS_PORT`, `CELERY_BROKER_URL` |
 | Go | The program at the root, or the one of `cmd/` named like a server |
 | A `Procfile` next to Python or Go | Its `web` command, and its `release` command before each new version |

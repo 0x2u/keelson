@@ -185,6 +185,23 @@ func TestAPreviewMigratesItsOwnDatabaseAndTakesItAway(t *testing.T) {
 	}
 }
 
+func TestTheFirstDeploymentMakesTheDatabaseItUses(t *testing.T) {
+	r, dbs := newRehearsalRig(t)
+	dbs.missing = errors.New("does not exist yet")
+	ens := &fakeEnsurer{made: dbs, err: errors.New("no room on the disk")}
+	r.e.SetDatabaseEnsurer(ens)
+	if d := r.deploy(webRef, Request{Tag: "v1"}); d.Status != store.StatusFailed || !strings.Contains(d.Error, "no room on the disk") {
+		t.Fatalf("%s: %s", d.Status, d.Error)
+	}
+	ens.err, ens.refs = nil, nil
+	for range 2 { // the second one finds it
+		wantStatus(t, r.deploy(webRef, Request{Tag: "v1"}), store.StatusSucceeded)
+	}
+	if !slices.Equal(ens.refs, []model.Ref{model.Of("shop", "db", "production")}) {
+		t.Errorf("made %v", ens.refs)
+	}
+}
+
 func TestAPreviewWhoseDatabaseCannotBeDroppedIsTriedAgain(t *testing.T) {
 	r := newRig(t, databaseProject)
 	r.e.o.Databases = &fakeDatabases{}

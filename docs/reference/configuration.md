@@ -72,6 +72,7 @@ A complete server file is [`docs/examples/server.yaml`](../examples/server.yaml)
 | `platform.postgres.version` | `16` | Major version of a new shared PostgreSQL. One that has data is [upgraded](./databases.md#upgrading-it) instead. |
 | `platform.postgres.port` | `5442` | Its port on the server. |
 | `platform.postgres.memory` | `512m` | Its memory. |
+| `platform.mysql.port`, `.memory` | `3316`, `512m` | The port on the server and the memory of the shared [MySQL](./databases.md#managed-mysql). At least `384m`. |
 | `platform.build_limits.memory` | no ceiling | What this server accepts to build for other servers: a request above a ceiling is refused, never clamped. |
 | `platform.build_limits.cpus` | `256` | CPU ceiling. |
 | `platform.build_limits.timeout` | `1h` | Time ceiling (1s to 1h). |
@@ -233,6 +234,8 @@ uses:
 ```
 
 - **A database:** `env` is the name of the variable that receives its URL.
+  - For a program that wants the parts: `env: {host: DB_HOST, port: DB_PORT, user: DB_USER, password: DB_PASSWORD, database: DB_NAME}`. Write only those it reads. `dsn` is the form that is no URL: `user:password@tcp(host:port)/name?parseTime=true`, which Go reads, for a MySQL; `host=... dbname=...` for a PostgreSQL. This needs a managed database or a PostgreSQL of yours.
+  - `scheme: mysql+pymysql` changes the start of the URL, for SQLAlchemy.
 - **A service:** `env` is the name of the variable that receives its address: `redis://shop-redis:6379` for Redis and Valkey, `http://shop-api:3000` for the others, with the port of `run.port`. For a program that wants the parts: `env: {host: REDIS_HOST, port: REDIS_PORT}`, or `address` for both at once. The project needs `network: private`, and the other service `run: {strategy: replace, order: stop_first}`, one replica and the same server: any other changes its address at each deployment.
 - **A connection:** its fields go to their [usual variables](./connections.md#types). `env` gives a field another name.
 
@@ -351,8 +354,8 @@ See [Scheduled jobs](./jobs.md).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `engine` | required | `postgres`, `sqlite` or `volume`. |
-| `managed` | `false` | `true` puts the database on the server's shared PostgreSQL; otherwise the keys below name an existing server. |
+| `engine` | required | `postgres`, `mysql`, `sqlite` or `volume`. |
+| `managed` | `false` | `true` puts the database on the server's shared PostgreSQL or MySQL; otherwise the keys below name an existing server. Always `true` for `mysql`. |
 | `shared` | `false` | Only with `managed`: marks the database as shared. |
 | `host`, `port`, `database`, `user` | port `5432` | An existing PostgreSQL server. |
 | `version` | none | The PostgreSQL major version. |

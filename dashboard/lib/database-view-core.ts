@@ -102,9 +102,9 @@ export function addressOf(db: DatabaseInfo): string {
 }
 
 /** A database reached with a password (a server, not a file): only then does a missing password matter. */
-export const needsPassword = (db: Pick<DatabaseInfo, "engine">): boolean => db.engine === "postgres";
+export const needsPassword = (db: Pick<DatabaseInfo, "engine">): boolean => !isFileEngine(db.engine);
 
-const ENGINES: Record<string, string> = { postgres: "PostgreSQL", sqlite: "SQLite", volume: "Volume" };
+const ENGINES: Record<string, string> = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", volume: "Volume" };
 
 /** "PostgreSQL 16", or the engine's own word for one nobody named here. */
 export function engineLabel(db: Pick<DatabaseInfo, "engine" | "version">): string {

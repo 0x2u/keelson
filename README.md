@@ -38,7 +38,7 @@ Open the link it prints and choose a password. Then:
 - **Deploys on push.** Connect GitHub: each push is built on your server. No registry needed.
 - **Runs everything from one page.** Deploy, roll back, restart and read the log of any service, on any server.
 - **Warns you.** Telegram, Slack or mail when a deploy fails, a site goes down or a disk fills up, with a link to the page to open.
-- **Backs up your data.** PostgreSQL, SQLite and volumes, encrypted, with restore tests.
+- **Backs up your data.** PostgreSQL, MySQL, SQLite and volumes, encrypted, with restore tests.
 - **Works as a team.** Accounts with roles, single sign-on, approvals.
 - **Updates in one click.** The dashboard and the agents, with automatic rollback.
 

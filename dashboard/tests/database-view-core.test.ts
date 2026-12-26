@@ -95,7 +95,8 @@ describe("how a database is written", () => {
     expect(engineLabel({ engine: "postgres", version: 16 })).toBe("PostgreSQL 16");
     expect(engineLabel({ engine: "postgres" })).toBe("PostgreSQL");
     expect(engineLabel({ engine: "sqlite" })).toBe("SQLite");
-    expect(engineLabel({ engine: "mysql", version: 8 })).toBe("mysql 8");
+    expect(engineLabel({ engine: "mysql" })).toBe("MySQL");
+    expect(engineLabel({ engine: "mongodb", version: 8 })).toBe("mongodb 8");
   });
 
   it("tells this server's disk from a connection", () => {

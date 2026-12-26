@@ -305,9 +305,11 @@ func ownUses(s *Service, shared []Use, patch *yaml.Node, siblings map[string]*Se
 			continue
 		}
 		databases = databases || key == "database"
-		out = append(out, &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: u.Line, Content: []*yaml.Node{
-			scalar(key, u.Line), scalar(name, u.Line), scalar("env", u.Line), env,
-		}})
+		content := []*yaml.Node{scalar(key, u.Line), scalar(name, u.Line), scalar("env", u.Line), env}
+		if u.Scheme != "" {
+			content = append(content, scalar("scheme", u.Line), scalar(u.Scheme, u.Line))
+		}
+		out = append(out, &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: u.Line, Content: content})
 	}
 	return out, databases
 }

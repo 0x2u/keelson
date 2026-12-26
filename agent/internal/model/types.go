@@ -341,11 +341,13 @@ type Use struct {
 	// Service is a container of the same project: its address in the environment.
 	Service string `yaml:"service"`
 	Env     UseEnv `yaml:"env"`
-	Line    int    `yaml:"-"`
+	// Scheme is that of the URL of a database, for a client that reads its driver there: "mysql+pymysql" for SQLAlchemy.
+	Scheme string `yaml:"scheme"`
+	Line   int    `yaml:"-"`
 }
 
 // UseEnv is the `env:` of a use: a map from a field of the connection to a variable name, the same for the parts
-// of the address of a service (AddressFields), or, for a database or a service, the name of the variable that receives the URL.
+// of the address of a service or a database (AddressFields, DatabaseFields), or, for a database or a service, the name of the variable that receives the URL.
 type UseEnv struct {
 	// Single is the variable of the URL of a database or a service.
 	Single string

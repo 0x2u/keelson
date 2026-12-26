@@ -104,6 +104,10 @@ describe("restoreDatabase", () => {
     expect(over).toMatchObject({ ok: true, value: { target: "shop" } });
     expect(JSON.parse(fake.writes[0].body)).toMatchObject({ overwrite: true, confirm: "shop" });
     expect(audits[0].detail).toContain("over the live database");
+    // A managed database is called after its project and its service, with a dash: the agent is asked, and only it knows the name.
+    await restoreDatabase(ctx(), { ...request, target: "shop-db", overwrite: true, confirm: "shop-db" });
+    expect(JSON.parse(fake.writes[1].body)).toMatchObject({ target: "shop-db", confirm: "shop-db" });
+    expect(await restoreDatabase(ctx(), { ...request, target: "shop-db" })).toMatchObject({ ok: false, error: { issues: [{ path: "target" }] } });
     const wrong = await restoreDatabase(ctx(), { ...request, target: "shop", overwrite: true, confirm: "Shop" });
     expect(wrong).toMatchObject({ ok: false, error: { code: "invalid" } });
   });

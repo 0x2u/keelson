@@ -60,7 +60,7 @@ export function RestoreDialog({
   const base = useId();
   const name = refKey(service);
   const files = isFileEngine(info.engine);
-  // What an overwrite is confirmed with: the PostgreSQL database's name, or the reference of a database of files.
+  // What an overwrite is confirmed with: the name of a database on a server, or the reference of a database of files.
   const database = files ? name : (info.database ?? service.service);
   const what = files ? filesLabel(info) : database;
   const stops = info.services ?? [];

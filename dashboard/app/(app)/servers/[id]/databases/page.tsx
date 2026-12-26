@@ -31,7 +31,7 @@ export default async function ServerDatabasesPage({ params }: { params: Promise<
   const rows = databaseRows(snapshot.projects);
   const look = rows.filter((r) => isProblem(r.state)).length;
   const managed = rows.filter((r) => r.database.managed).length;
-  const postgres = managed > 0 ? await managedPostgres(id) : null;
+  const postgres = rows.some((r) => r.database.managed && r.database.engine === "postgres") ? await managedPostgres(id) : null;
   const backedUp = rows.filter((r) => r.state === "ok").length;
   const next = rows
     .filter((r) => r.database.backups?.next_run && !r.database.backups.paused)

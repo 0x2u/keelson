@@ -83,7 +83,7 @@ services:
 
 With `rehearse: true`, a step of `before_activate` runs twice: once on a copy of the database, then for real. A migration that fails on your data stops the deployment while the database is still as it was, and the version in service keeps running.
 
-1. The agent copies each [managed PostgreSQL](./databases.md#managed-postgresql) the service uses, beside the original.
+1. The agent copies each [managed database](./databases.md) the service uses, beside the original.
 2. The steps that have the key run there. Every variable that held the address of the database, even one that comes from a secret, holds that of the copy.
 3. The copy is dropped, whatever happened. Then all the steps run for real, the `backup` step included.
 
@@ -92,7 +92,7 @@ The log of the deployment says how long the rehearsal took, a fair idea of how l
 - New projects have it: the dashboard writes the key for the migrations it finds. For an older one, the [review](../dashboard.md#the-review-of-a-project) of the project has a button. `rehearse: false` ends the advice.
 - What the command does outside the database (an email, a call to an API) happens twice.
 - With no room on the disk for the copy, which takes about twice the size of the database for a moment, the deployment goes on without a rehearsal and says so.
-- A rollback rehearses nothing. An external database, MySQL and SQLite are not copied.
+- A rollback rehearses nothing. An external database and SQLite are not copied.
 - The copy is of a moment: people keep writing to the real database, so a rehearsal cannot foresee a lock that waits for them.
 
 All keys: [Steps](./configuration.md#steps). A `run` step finds the project's files in `/workspace`, and `KEELSON_PROJECT`, `KEELSON_SERVICE`, `KEELSON_ENV`, `KEELSON_DEPLOYMENT`, `KEELSON_VERSION` and `KEELSON_STEP` in its environment.
@@ -254,7 +254,7 @@ With `network: private` in the project file, the containers of the project are o
 
 - **Projects created in the dashboard have it.** An older project keeps the network every container of the server shares, until you say otherwise: the *Review* of its *Configuration* tab has the button. Nothing restarts. Each service moves at its next deployment.
 - The network is named `keelson-net-<project>`. All the environments of the project share it, with its steps and its jobs.
-- Routes work as before, and so does the [managed PostgreSQL](./databases.md#managed-postgresql).
+- Routes work as before, and so do the [managed databases](./databases.md).
 - `run.network` on a service wins over it.
 - `network: shared` keeps the shared network and ends the warning. Use it when a container of another project must reach this one by its address.
 - A service that reaches a program of the server itself now comes from another address range. If that program or a firewall only lets `172.17.0.0/16` in, let the new range in first: `docker network inspect keelson-net-<project>` gives it.
@@ -298,7 +298,7 @@ A version is a folder on the server, and the proxy serves the current one. A dep
 
 ## Jobs and databases
 
-A deployment only records that their settings apply. Nothing is started. See [Jobs](./jobs.md) and [Databases](./databases.md).
+A deployment only records that their settings apply. Nothing is started, but a managed database that does not exist yet is created. A service that uses one does the same: you need no order. See [Jobs](./jobs.md) and [Databases](./databases.md).
 
 ## Gates, concurrency and approvals
 
