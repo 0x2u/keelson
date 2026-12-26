@@ -32,6 +32,7 @@ export const SHORTCUT_SHEET: { title: string; items: { keys: string[]; label: st
       { keys: ["/"], label: "Filter the services" },
       { keys: ["x"], label: "Pick the line, to act on several" },
       { keys: ["o"], label: "Open the page of what is picked" },
+      { keys: ["m"], label: "Its menu, or a right click" },
       { keys: ["d"], label: "Deploy" },
       { keys: ["l"], label: "Deploy the latest commit" },
       { keys: ["b"], label: "Roll back" },

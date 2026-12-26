@@ -27,10 +27,11 @@ The first page. Pick a service, act on it and watch the result, without changing
 | **Alarms** | What is not fine, most urgent first. |
 | **Operations** | What is under way, and the last deployments, jobs and backups. |
 
-- **Several at once:** tick services, or a whole server, then restart, stop or start them together.
+- **Right-click anything:** a service, a server, a project, an alarm or the empty part of the list opens its menu: its actions, its settings, its pages, and its name or address to copy. Press **…** in the panel, or hold a finger on the line, for the same menu. With Shift, you get the menu of the browser.
+- **Several at once:** tick services, or a whole server, then restart, stop or start them together, from the panel or from a right click on one of them.
 - **Hide an alarm:** press its bell. It comes back when it changes, or after the time you choose. This does not stop the [alerts sent by your servers](./reference/notifications.md).
 - **Share what you see:** the address of the page includes the service you picked.
-- **Keyboard:** `j` `k` move, `/` filters, `x` ticks, `o` opens. `d` deploys, `l` deploys the latest commit, `b` rolls back, `p` promotes, `r` restarts, `s` stops or starts.
+- **Keyboard:** `j` `k` move, `/` filters, `x` ticks, `o` opens, `m` opens the menu. `d` deploys, `l` deploys the latest commit, `b` rolls back, `p` promotes, `r` restarts, `s` stops or starts.
 
 ## Projects
 

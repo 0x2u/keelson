@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRightIcon, XIcon } from "lucide-react";
+import { ArrowUpRightIcon, EllipsisIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { Keys } from "@/components/console/Keys";
@@ -32,7 +32,10 @@ import type { ServerRow } from "@/lib/servers-view-core";
 import type { StatusView } from "@/lib/status-core";
 import { cn } from "@/lib/utils";
 
-function Head({ title, view, where, reason, href, open, onClose }: { title: string; view: ReactNode; where: ReactNode; reason?: { text: string; tone: StatusView["tone"] }; href: string; open: string; onClose: () => void }) {
+/** Opens the menu of what is in the panel, the one of a right click on its line, at a point of the window. */
+export type OpenMenu = (x: number, y: number) => void;
+
+function Head({ title, view, where, reason, href, open, onMenu, onClose }: { title: string; view: ReactNode; where: ReactNode; reason?: { text: string; tone: StatusView["tone"] }; href: string; open: string; onMenu: OpenMenu; onClose: () => void }) {
   return (
     <header className="shrink-0 border-b px-4 pt-3 pb-3">
       <div className="flex items-center gap-2.5">
@@ -43,6 +46,19 @@ function Head({ title, view, where, reason, href, open, onClose }: { title: stri
             <Link href={href} aria-label={open}>
               Open <ArrowUpRightIcon />
             </Link>
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Menu of ${title}`}
+            aria-haspopup="menu"
+            title="Menu, also on a right click"
+            onClick={(e) => {
+              const at = e.currentTarget.getBoundingClientRect();
+              onMenu(at.left, at.bottom + 4);
+            }}
+          >
+            <EllipsisIcon />
           </Button>
           <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close" className="lg:hidden">
             <XIcon />
@@ -140,10 +156,9 @@ function UnitLog({ unit }: { unit: Unit }) {
   return <LiveLogs compact url={`/api/servers/${encodeURIComponent(unit.serverId)}/services/${encodeURIComponent(name)}/logs?tail=200`} name={name} />;
 }
 
-/** A service in the panel: what it does now, everything that can be done to it, and its log to see the effect. */
-export function UnitPanel({ unit, operation, failure, alarms, onClose }: { unit: Unit; operation?: Operation; failure?: Operation; alarms: readonly Alarm[]; onClose: () => void }) {
-  const may = useCan("deploy");
-  const { controls, dialogs } = useServiceControls({
+/** What can be done to a unit now. The panel and the menu are drawn from it. */
+export function useUnitControls(unit: Unit) {
+  return useServiceControls({
     serverId: unit.serverId,
     service: { ...unit.ref, kind: unit.kind, version: unit.version, previous_version: unit.previousVersion, build_on: unit.buildOn, gate: unit.gate },
     actions: unit.reachable ? unit.actions : unit.actions.map((a) => ({ ...a, enabled: false, note: `${unit.serverName} does not answer.` })),
@@ -153,6 +168,12 @@ export function UnitPanel({ unit, operation, failure, alarms, onClose }: { unit:
     intent: NO_INTENT,
     latest: unit.reachable ? unit.latest : null,
   });
+}
+
+/** A service in the panel: what it does now, everything that can be done to it, and its log to see the effect. */
+export function UnitPanel({ unit, operation, failure, alarms, onMenu, onClose }: { unit: Unit; operation?: Operation; failure?: Operation; alarms: readonly Alarm[]; onMenu: OpenMenu; onClose: () => void }) {
+  const may = useCan("deploy");
+  const { controls, dialogs } = useUnitControls(unit);
   const { run } = unit;
   return (
     <>
@@ -172,6 +193,7 @@ export function UnitPanel({ unit, operation, failure, alarms, onClose }: { unit:
         reason={unit.reason ? { text: unit.reason, tone: unit.view.tone } : undefined}
         href={run ? run.href : unit.href}
         open={`Open the page of ${unit.ref.service}`}
+        onMenu={onMenu}
         onClose={onClose}
       />
       {operation && <OperationNow key={operation.id} operation={operation} canDeploy={unit.canDeploy} />}
@@ -254,7 +276,7 @@ const WAYS: { tab: ServerTabId; label: string; hint: string; icon: keyof typeof 
 ];
 
 /** A server in the panel: its levels against their normal range, what is wrong, and where to act on it. */
-export function ServerPanel({ row, alarms, onClose }: { row: ServerRow; alarms: readonly Alarm[]; onClose: () => void }) {
+export function ServerPanel({ row, alarms, onMenu, onClose }: { row: ServerRow; alarms: readonly Alarm[]; onMenu: OpenMenu; onClose: () => void }) {
   const access = useAccess();
   return (
     <>
@@ -275,6 +297,7 @@ export function ServerPanel({ row, alarms, onClose }: { row: ServerRow; alarms: 
         reason={row.reach === "down" && row.reason ? { text: row.reason, tone: "danger" } : undefined}
         href={serverHref(row.id)}
         open={`Open the page of ${row.name}`}
+        onMenu={onMenu}
         onClose={onClose}
       />
       <Alarms alarms={alarms.filter((a) => a.unit === undefined)} />

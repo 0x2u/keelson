@@ -6,6 +6,16 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+/** Copies a value from a menu, that closes on the press: a toast says it. */
+export async function copyText(value: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(value);
+    toast.success("Copied", { description: value });
+  } catch {
+    toast.error("Could not copy: the browser refused clipboard access.");
+  }
+}
+
 /** Copies a value (a digest, an id, a command). Confirms in place and to screen readers. */
 export function CopyButton({ value, label = "Copy", className, size = "icon-xs" }: { value: string; label?: string; className?: string; size?: "icon-xs" | "icon-sm" }) {
   const [copied, setCopied] = useState(false);

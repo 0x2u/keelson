@@ -107,6 +107,7 @@ The console is edge to edge, in panes that scroll on their own (`data-console`).
 - Sentence case. Name the thing and the result: *Deploy v2.4.1 to production*, not *Submit*.
 - Say what is wrong and what to do, in one line, where it shows.
 - Times are relative, with the exact one on hover. Durations are short: `1m 12s`.
+- The menu of a right click repeats what the page has, in fewer steps. It is never the only way to an action, it opens the same dialog as the button, and **…** opens it too.
 - Keys: `⌘K` opens the search, `g` then a letter goes to a page, `?` lists the rest. They do nothing in a field.
 
 ## Glossary and copy rules

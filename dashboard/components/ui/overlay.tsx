@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { Dialog as SheetPrimitive, DropdownMenu as MenuPrimitive, Popover as PopoverPrimitive, Tooltip as TooltipPrimitive } from "radix-ui";
+import { ContextMenu as ContextPrimitive, Dialog as SheetPrimitive, DropdownMenu as MenuPrimitive, Popover as PopoverPrimitive, Tooltip as TooltipPrimitive } from "radix-ui";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -60,8 +60,10 @@ export function MenuContent({ className, sideOffset = 6, align = "end", ...props
 const ITEM =
   "relative flex cursor-default items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[highlighted]:bg-raised [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-faint data-[highlighted]:[&_svg]:text-fg";
 
+const DANGER = "text-danger-text data-[highlighted]:bg-danger-soft [&_svg]:text-danger-text";
+
 export function MenuItem({ className, tone, ...props }: ComponentProps<typeof MenuPrimitive.Item> & { tone?: "danger" }) {
-  return <MenuPrimitive.Item className={cn(ITEM, tone === "danger" && "text-danger-text data-[highlighted]:bg-danger-soft [&_svg]:text-danger-text", className)} {...props} />;
+  return <MenuPrimitive.Item className={cn(ITEM, tone === "danger" && DANGER, className)} {...props} />;
 }
 
 export function MenuRadioItem({ className, children, ...props }: ComponentProps<typeof MenuPrimitive.RadioItem>) {
@@ -114,6 +116,61 @@ export function MenuSubContent({ className, ...props }: ComponentProps<typeof Me
 /** A keyboard hint at the right of a menu item. */
 export function MenuShortcut({ className, ...props }: ComponentProps<"span">) {
   return <span className={cn("ml-auto pl-4 font-mono text-[11px] text-faint", className)} {...props} />;
+}
+
+// --- Context menu: the menu of a right click, a long press or the menu key. The same look as a menu. -----------------------
+
+export const ContextMenu = ContextPrimitive.Root;
+export const ContextMenuTrigger = ContextPrimitive.Trigger;
+export const ContextMenuSub = ContextPrimitive.Sub;
+export const ContextMenuRadioGroup = ContextPrimitive.RadioGroup;
+
+export function ContextMenuContent({ className, ...props }: ComponentProps<typeof ContextPrimitive.Content>) {
+  return (
+    <ContextPrimitive.Portal>
+      <ContextPrimitive.Content collisionPadding={8} className={cn(POP, "max-h-[var(--radix-context-menu-content-available-height)] w-60 overflow-y-auto p-1", className)} {...props} />
+    </ContextPrimitive.Portal>
+  );
+}
+
+export function ContextMenuItem({ className, tone, ...props }: ComponentProps<typeof ContextPrimitive.Item> & { tone?: "danger" }) {
+  return <ContextPrimitive.Item className={cn(ITEM, tone === "danger" && DANGER, className)} {...props} />;
+}
+
+export function ContextMenuRadioItem({ className, children, ...props }: ComponentProps<typeof ContextPrimitive.RadioItem>) {
+  return (
+    <ContextPrimitive.RadioItem className={cn(ITEM, "pr-8", className)} {...props}>
+      {children}
+      <ContextPrimitive.ItemIndicator className="absolute right-2.5">
+        <CheckIcon className="size-4 text-accent-text!" />
+      </ContextPrimitive.ItemIndicator>
+    </ContextPrimitive.RadioItem>
+  );
+}
+
+export function ContextMenuLabel({ className, ...props }: ComponentProps<typeof ContextPrimitive.Label>) {
+  return <ContextPrimitive.Label className={cn("px-2 pt-1.5 pb-1 text-xs font-medium text-faint", className)} {...props} />;
+}
+
+export function ContextMenuSeparator({ className, ...props }: ComponentProps<typeof ContextPrimitive.Separator>) {
+  return <ContextPrimitive.Separator className={cn("-mx-1 my-1 h-px bg-line", className)} {...props} />;
+}
+
+export function ContextMenuSubTrigger({ className, children, ...props }: ComponentProps<typeof ContextPrimitive.SubTrigger>) {
+  return (
+    <ContextPrimitive.SubTrigger className={cn(ITEM, "data-[state=open]:bg-raised", className)} {...props}>
+      {children}
+      <ChevronRightIcon className="ml-auto" />
+    </ContextPrimitive.SubTrigger>
+  );
+}
+
+export function ContextMenuSubContent({ className, ...props }: ComponentProps<typeof ContextPrimitive.SubContent>) {
+  return (
+    <ContextPrimitive.Portal>
+      <ContextPrimitive.SubContent collisionPadding={8} className={cn(POP, "max-w-80 min-w-44 p-1", className)} {...props} />
+    </ContextPrimitive.Portal>
+  );
 }
 
 // --- Popover ---------------------------------------------------------------------------------------------------------
