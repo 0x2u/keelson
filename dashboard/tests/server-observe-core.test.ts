@@ -15,6 +15,9 @@ describe("containers of a server", () => {
   it("orders the services by project, service, then environment", () => {
     expect(serverServices([shop, blog]).map(serviceTitle)).toEqual(["blog/site", "shop/api", "shop/api@staging", "shop/web"]);
   });
+  it("leaves the jobs out: their containers end with each run", () => {
+    expect(serverServices([project({ services: [service(), service({ service: "report", kind: "job" })] })]).map((s) => s.service)).toEqual(["web"]);
+  });
   it("makes the page's address from the reference, escaped as one segment", () => {
     expect(containerHref("s 1", "shop/web@production")).toBe("/servers/s%201/containers/shop%2Fweb%40production");
   });

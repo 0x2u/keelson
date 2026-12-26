@@ -168,11 +168,120 @@ describe("detectStack", () => {
     expect(at("FROM node\nCOPY . .\n")).toEqual({ dockerfile: "Dockerfile", context: "apps/web" });
   });
 
-  it("says when a Go project has no Dockerfile, and when nothing is recognised", () => {
-    const go = detectStack(snap({ "go.mod": "module x\n" }));
-    expect(go.services[0]).toMatchObject({ stack: "go" });
-    expect(go.notes.join(" ")).toContain("needs a Dockerfile");
+  it("says when nothing is recognised", () => {
     expect(detectStack(snap({}, ["README.md"])).notes.join(" ")).toContain("Nothing here says what to run");
+  });
+});
+
+describe("a Node.js API", () => {
+  const api = (server: string, more: Record<string, string> = {}, manifest = pkg(["express"], {}, { main: "index.js" })) => detectStack(snap({ "package.json": manifest, "server.js": server, ...more }));
+
+  it("runs with no start script and no home page: its file, its port, and whether the port is open", () => {
+    const d = api('const app = express();\napp.get("/users", list);\napp.listen(4000);\n');
+    expect(d.services[0]).toMatchObject({ build: { preset: "node", start: "node server.js" }, run: { port: 4000, health: { tcp: { port: 4000 } } }, routed: true });
+    expect(d.notes).toEqual([]);
+  });
+
+  it("asks the page made for it, else the home page", () => {
+    expect(api('app.get("/", home); app.get("/healthz", ok); app.listen(process.env.PORT || 8081)').services[0].run).toEqual({ port: 8081, health: { path: "/healthz" } });
+    expect(api("app.get('/', home); app.listen(Number(process.env.PORT ?? 8082))").services[0].run).toEqual({ port: 8082, health: { path: "/" } });
+  });
+
+  it("says that Fastify only answers its own machine, unless it was told otherwise", () => {
+    const fastify = pkg(["fastify"], { start: "node server.js" });
+    expect(api("app.listen({ port: 3000 })", {}, fastify).notes.join(" ")).toContain("0.0.0.0");
+    expect(api('app.listen({ port: 3000, host: "0.0.0.0" })', {}, fastify).notes).toEqual([]);
+  });
+});
+
+describe("Python", () => {
+  const py = (texts: Record<string, string>, extra: string[] = []) => detectStack(snap(texts, extra));
+
+  it("serves FastAPI with uvicorn, and installs it when the project does not list it", () => {
+    const main = 'from fastapi import FastAPI\napp = FastAPI()\n@app.get("/health")\ndef health(): ...\n';
+    expect(py({ "requirements.txt": "fastapi\nuvicorn[standard]\n", "app/main.py": main }).services).toEqual([expect.objectContaining({ kind: "container", stack: "python", build: { preset: "python", start: "uvicorn app.main:app --host 0.0.0.0 --port $PORT" }, run: { port: 8000, health: { path: "/health" } }, routed: true })]);
+    expect(py({ "pyproject.toml": '[project]\ndependencies = ["fastapi>=0.1"]\n', "src/shop/main.py": "app: FastAPI = FastAPI(\n)\n" }, ["uv.lock", "src/shop/__init__.py"]).services[0]).toMatchObject({ build: { build_command: "pip install uvicorn", start: "uvicorn shop.main:app --host 0.0.0.0 --port $PORT" }, run: { health: { tcp: { port: 8000 } } } });
+  });
+
+  it("serves Flask with gunicorn, from a variable or from the function that makes it", () => {
+    expect(py({ "requirements.txt": "Flask==3\ngunicorn\n", "app.py": "app = Flask(__name__)\n" }).services[0].build).toEqual({ preset: "python", start: "gunicorn app:app --bind 0.0.0.0:$PORT --threads 8" });
+    expect(py({ "requirements.txt": "flask\ngunicorn\n", "blog/__init__.py": "def create_app():\n    app = Flask(__name__)\n" }).services[0].build?.start).toBe("gunicorn 'blog:create_app()' --bind 0.0.0.0:$PORT --threads 8");
+    expect(py({ "requirements.txt": "flask\ngunicorn\n", "blog/__init__.py": "def create_app():\n    app = Flask(__name__)\n", "wsgi.py": "from blog import create_app\napp = create_app()\n" }).services[0].build?.start).toContain("gunicorn wsgi:app ");
+  });
+
+  const manage = 'os.environ.setdefault("DJANGO_SETTINGS_MODULE", "shop.settings")\n';
+  it("migrates Django before a new version, gathers its files without what only the server has, and declares its secret", () => {
+    const d = py({ "requirements.txt": "django\ngunicorn\npsycopg[binary]\n", "manage.py": manage, "shop/settings.py": "SECRET_KEY = os.environ['SECRET_KEY']\nX = env('DATABASE_URL')\nSTATIC_ROOT = 'x'\n" });
+    expect(d.services[0]).toMatchObject({
+      build: { build_command: "DATABASE_URL=sqlite://:memory: SECRET_KEY=build python manage.py collectstatic --noinput", start: "gunicorn shop.wsgi --bind 0.0.0.0:$PORT --threads 8" },
+      run: { health: { tcp: { port: 8000 } } },
+      secrets: ["SECRET_KEY"],
+      usesDatabase: ["db"],
+      beforeActivate: [{ name: "migrate", command: ["sh", "-c", "python manage.py migrate --noinput"] }],
+    });
+    expect(d.services[1]).toMatchObject({ kind: "database", managed: true });
+  });
+
+  it("migrates the SQLite of a Django project where it is, and says that it does not last", () => {
+    const d = py({ "requirements.txt": "django\ngunicorn\n", "manage.py": manage, "shop/settings.py": "" });
+    expect(d.services[0].build?.start).toMatch(/^python manage.py migrate --noinput && gunicorn /);
+    expect(d.services[0].beforeActivate).toBeUndefined();
+    expect(d.notes.join(" ")).toContain("SQLite");
+  });
+
+  it("starts what a Procfile says", () => {
+    const d = py({ "requirements.txt": "flask\n", "app.py": "app = Flask(__name__)\n", Procfile: "release: flask db upgrade\nweb: gunicorn app:app -w 3\n" });
+    expect(d.services[0]).toMatchObject({ build: { preset: "python", start: "gunicorn app:app -w 3" }, beforeActivate: [{ command: ["sh", "-c", "flask db upgrade"] }] });
+    expect(d.services[0].build?.build_command).toBeUndefined();
+  });
+
+  it("runs a bot or a script with no port", () => {
+    const bot = py({ "requirements.txt": "discord.py==2.3\n", "bot.py": "client.run(token)\n" });
+    expect(bot.services[0]).toMatchObject({ stack: "discord-bot", needs: ["discord"], routed: false, build: { preset: "python", start: "python bot.py" }, run: { health: { none: true } } });
+    expect(bot.notes).toEqual([]);
+    expect(py({ "requirements.txt": "requests\n", "main.py": "while True: work()\n" }).services[0]).toMatchObject({ routed: false, build: { start: "python main.py" }, run: { health: { none: true } } });
+    expect(py({ "pyproject.toml": "", "main.py": 'HTTPServer(("", 8088), H).serve_forever()\n' }).services[0]).toMatchObject({ routed: true, run: { port: 8088, health: { tcp: { port: 8088 } } } });
+  });
+
+  it("says when nothing tells how it starts, and leaves out a folder that is only imported", () => {
+    expect(py({ "requirements.txt": "requests\n" }).notes.join(" ")).toContain("build.start");
+    expect(py({ "requirements.txt": "flask\n", "app.py": "app = Flask(__name__)\n", "libs/pyproject.toml": "" }).services.map((s) => s.dir)).toEqual([""]);
+  });
+
+  it("wins over a package.json that only makes its style sheets, and says so", () => {
+    const d = py({ "requirements.txt": "flask\n", "app.py": "app = Flask(__name__)\n", "package.json": pkg(["vite", "tailwindcss"], { build: "vite build" }) });
+    expect(d.services).toHaveLength(1);
+    expect(d.services[0].stack).toBe("python");
+    expect(d.notes.join(" ")).toContain("build script of package.json is not run");
+  });
+
+  it("takes the version the project asks for", () => {
+    const version = (texts: Record<string, string>) => py({ "requirements.txt": "", "main.py": "", ...texts }).services[0].build?.python;
+    const requires = (range: string) => version({ "pyproject.toml": `requires-python = "${range}"\n` });
+    expect(version({})).toBeUndefined();
+    expect(version({ ".python-version": "3.11.4\n" })).toBe("3.11");
+    expect(version({ "runtime.txt": "python-3.10.2" })).toBe("3.10");
+    expect([">=3.9", ">=3.14", ">=3.9,<3.12", "==3.11.*", "~=3.11.2", "~=3.10", "^3.8"].map(requires)).toEqual([undefined, "3.14", "3.11", "3.11", "3.11", undefined, undefined]);
+  });
+});
+
+describe("Go", () => {
+  const web = 'http.HandleFunc("GET /healthz", ok)\nhttp.ListenAndServe(":9090", nil)\n';
+
+  it("builds the program at the root, on the port its source names", () => {
+    expect(detectStack(snap({ "go.mod": "module x\n", "main.go": web })).services[0]).toMatchObject({ kind: "container", stack: "go", build: { preset: "go" }, run: { port: 9090, health: { path: "/healthz" } }, routed: true });
+    expect(detectStack(snap({ "go.mod": "module x\n" })).services[0]).toMatchObject({ build: { preset: "go" }, run: { port: 8080, health: { tcp: { port: 8080 } } } });
+  });
+
+  it("builds the server among several programs, and names the others", () => {
+    const d = detectStack(snap({ "go.mod": "module github.com/acme/shop\n\nrequire github.com/jackc/pgx/v5 v5.7.1\n", "cmd/worker/main.go": "", "cmd/api/main.go": web }));
+    expect(d.services[0].build).toEqual({ preset: "go", build_command: "go build -o /out/app ./cmd/api" });
+    expect(d.notes.join(" ")).toContain("./cmd/worker");
+    expect(d.services[1]).toMatchObject({ kind: "database" });
+  });
+
+  it("knows a bot by its library", () => {
+    expect(detectStack(snap({ "go.mod": "module x\nrequire github.com/bwmarrin/discordgo v0.28.1\n", "main.go": "" })).services[0]).toMatchObject({ stack: "discord-bot", routed: false, build: { preset: "go" } });
   });
 });
 
@@ -190,6 +299,13 @@ describe("the readers", () => {
 
   it("keeps only the names that look like secrets", () => {
     expect(secretNamesOf("API_KEY=\nDEBUG=1\n# TOKEN=\nexport DB_PASSWORD=a\nDISCORD_TOKEN=")).toEqual(["API_KEY", "DB_PASSWORD"]);
+  });
+});
+
+describe("the source that is read", () => {
+  it("is of the language of each directory, after every manifest, and never tests or examples", () => {
+    const files = ["requirements.txt", "app.py", "shop/main.py", "tests/main.py", "shop/models.py", "api/go.mod", "api/main.go", "api/cmd/job/main.go", "web/package.json", "web/src/server.ts", ".env.example"];
+    expect(wantedFiles(files)).toEqual(["requirements.txt", "api/go.mod", "web/package.json", ".env.example", "app.py", "shop/main.py", "api/main.go", "api/cmd/job/main.go", "web/src/server.ts"]);
   });
 });
 

@@ -2,7 +2,7 @@ import type { Observed, ProjectView, Ref, ServiceKind, ServiceView } from "@/con
 import { refKey } from "@/lib/agent-core";
 import { serverHref } from "@/lib/nav-core";
 
-// What runs on one server, as its Containers page tells it: the services the projects' files place here, and the containers
+// What stays up on one server, as its Services page tells it: the services the projects' files place here, and the containers
 // Docker holds that no file declares (observed). Pure: the snapshot is read by the page.
 
 /** The page of one container of a server. `name` is a service's reference ("project/service@env") or an observed container's name. */
@@ -17,10 +17,11 @@ const KIND_LABELS: Record<ServiceKind, string> = { container: "Container", stati
 
 export const kindLabel = (kind: ServiceKind): string => KIND_LABELS[kind];
 
-/** The services of the server in a stable order: project, service, then environment. */
+/** The services of the server that stay up, in a stable order: project, service, then environment. A job runs and ends: the Jobs page has it. */
 export function serverServices(projects: readonly ProjectView[]): ServiceView[] {
   return projects
     .flatMap((p) => p.services)
+    .filter((s) => s.kind !== "job")
     .sort((a, b) => a.project.localeCompare(b.project) || a.service.localeCompare(b.service) || a.env.localeCompare(b.env));
 }
 

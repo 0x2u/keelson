@@ -7,7 +7,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 - **Docker only.** No Kubernetes, Nomad or Swarm. Docker Compose files are not accepted.
 - **One service, one server.** [Replicas](./reference/deployments.md#replicas) run on the same server. Nothing moves to another one by itself.
 - **PostgreSQL and SQLite only.** No MySQL, MongoDB or Redis backups. You can back up the files of any volume, but copying the files of a running database is not a backup.
-- **Node.js and static sites build without a Dockerfile.** [Which ones](./reference/builds.md#what-is-recognised). Anything else needs one.
+- **Node.js, Python, Go and static sites build without a Dockerfile.** [Which ones](./reference/builds.md#what-is-recognised). Anything else needs one.
 - **No server updates from the dashboard.** It tells you when updates or a restart are waiting, with the command to run.
 - **Three roles.** No custom roles, no groups, no rights per environment. Single sign-on is OpenID Connect only.
 - **One maintainer.** Fixes go in the latest version only.

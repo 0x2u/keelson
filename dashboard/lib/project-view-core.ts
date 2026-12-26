@@ -1,6 +1,7 @@
 import type { ConnectionView, DeploymentSummary, Issue, Ref, RouteView, ServiceKind, ServiceState, ServiceView, UseView } from "@/contract/types";
 import { projectHref, projectTabs, serviceHref, type ProjectTabId, type ProjectTabView } from "@/lib/nav-core";
 import {
+  countServices,
   DEFAULT_ENVIRONMENT,
   environmentState,
   projectServices,
@@ -31,7 +32,7 @@ export interface ProjectRow {
   /** Declared environments and templates; the previews are counted apart. */
   envs: EnvPill[];
   previews: number;
-  services: number;
+  services: string;
   /** Services that need a redeploy. */
   stale: number;
   /** Problems found in the project's files. */
@@ -77,7 +78,7 @@ export function projectRow(p: FleetProject, now: number): ProjectRow {
     state: p.enabled ? serviceStatus(p.state) : { tone: "muted", label: "Disabled" },
     envs: p.environments.filter((e) => e.env.kind !== "instance").map((e) => ({ name: e.env.name, kind: e.env.kind, view: environmentState(e, now) })),
     previews: p.environments.filter((e) => e.env.kind === "instance").length,
-    services: new Set(projectServices(p).map((s) => s.service)).size,
+    services: countServices([...new Map(projectServices(p).map((s) => [s.service, s])).values()]),
     stale: p.stale,
     issues: p.issues,
     ...(p.repo ? { repo: p.repo } : {}),

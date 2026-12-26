@@ -76,7 +76,7 @@ export function serviceCause(s: ServiceView): string | null {
 
 const CAUSE_TONE: Partial<Record<ServiceView["state"], string>> = { down: "text-danger-text", blocked: "text-danger-text", degraded: "text-warning-text", stale: "text-warning-text" };
 
-/** The services the projects' files place on this server, each with its state and, when it is not fine, why. Nothing when none is placed here. */
+/** The services the projects' files keep up on this server, each with its state and, when it is not fine, why. Nothing when none is placed here. */
 export function ServicesSection({ snapshot }: { snapshot: ServerSnapshot }) {
   const id = snapshot.server.id;
   const services = serverServices(snapshot.projects);
@@ -113,7 +113,7 @@ export function ServicesSection({ snapshot }: { snapshot: ServerSnapshot }) {
           <div className="rounded-b-xl border-t bg-raised/30 px-4 py-2.5 text-xs text-muted">
             {services.length - SHOWN} more on the{" "}
             <Link href={serverTabHref(id, "containers")} className="font-medium text-accent-text hover:underline">
-              containers page
+              services page
             </Link>
             .
           </div>

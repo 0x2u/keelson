@@ -117,6 +117,14 @@ export function soleService(p: FleetProject): ServiceView | null {
   return names.size === 1 ? all[0] : null;
 }
 
+/** How many services there are, the jobs told apart: "3 services, 1 job". */
+export function countServices(services: readonly Pick<ServiceView, "kind">[]): string {
+  const jobs = services.filter((s) => s.kind === "job").length;
+  const up = services.length - jobs;
+  const said = [...(up > 0 || jobs === 0 ? [`${up} service${up === 1 ? "" : "s"}`] : []), ...(jobs > 0 ? [`${jobs} job${jobs === 1 ? "" : "s"}`] : [])];
+  return said.join(", ");
+}
+
 /** The services of every environment of a project, one per service name and environment. */
 export const projectServices = (p: FleetProject): ServiceView[] => p.environments.flatMap((e) => e.services);
 

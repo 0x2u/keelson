@@ -129,7 +129,7 @@ If the new container fails, the old one is put back.
 
 ### Health
 
-**Always set an HTTP check:** `health: {path: /healthz}`.
+**Always set an HTTP check:** `health: {path: /healthz}`. The page must answer 2xx or 3xx within `timeout`.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -153,7 +153,7 @@ run:
   drain: 10s
   soak: 60s                          # 30s by default, 10m at most, 0s to turn off
   verify:                            # 10 pages at most
-    - {path: /}                      # any 2xx
+    - {path: /}                      # any 2xx or 3xx
     - {path: /legacy, status: 301}   # a redirect must be named
 ```
 

@@ -185,7 +185,7 @@ const (
 // Probe is the one probe a health block chose, its short form (`path:`) read as an HTTP one.
 type Probe struct {
 	Kind string
-	// Path and Status are an HTTP probe's: Status 0 accepts any 2xx.
+	// Path and Status are an HTTP probe's: Status 0 accepts any 2xx or 3xx.
 	Path   string
 	Status int
 	// Port is the port of an HTTP or a TCP probe; 0 on an HTTP probe is the port the service listens on.

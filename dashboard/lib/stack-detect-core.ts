@@ -1,6 +1,9 @@
 // What a repository is, told from its list of files and the text of a few of them: the first half of the new-project
 // wizard. The answer is a draft of the project's services (never a decision: the operator reads the proposed file and edits
-// it), so every guess here is shown with the reason it was made. Pure; the repository is read in lib/repo-read.ts.
+// it), so every guess here is shown with the reason it was made. Pure; the repository is read in lib/repo-read.ts, and what
+// the source says of how a program starts in lib/stack-source-core.ts.
+
+import { PYTHON_MANIFESTS, goProgram, nodeSource, nodeStart, portOf, probeOf, pythonApp, pythonDepends, pythonVersion, sourceFiles, type SourceDir } from "@/lib/stack-source-core";
 
 export type StackId = "nextjs" | "nextjs-export" | "nuxt" | "sveltekit" | "astro" | "react-router" | "remix" | "tanstack-start" | "nitro" | "angular" | "vite-spa" | "ssg" | "node-api" | "discord-bot" | "telegram-bot" | "slack-bot" | "extension" | "static-site" | "dockerfile" | "go" | "python" | "compose-image" | "compose-build" | "database" | "image";
 
@@ -27,7 +30,7 @@ export interface ServiceDraft {
   /** The directory of the repository it lives in; "" for the root. */
   dir: string;
   image?: string;
-  build?: { preset?: "nextjs" | "node" | "vite" | "static"; dockerfile?: string; context?: string; node?: string; install?: string; build_command?: string; start?: string };
+  build?: { preset?: "nextjs" | "node" | "vite" | "static" | "python" | "go"; dockerfile?: string; context?: string; node?: string; python?: string; install?: string; build_command?: string; start?: string };
   run?: { port?: number; health?: Probe; strategy?: "replace"; order?: "stop_first"; restart?: string; volumes?: string[] };
   /** static and files: the globs of what is served or published. */
   from?: string[];
@@ -78,13 +81,13 @@ const SKIPPED_DIRS = new Set(["node_modules", ".git", "vendor", "dist", "build",
 /** The most directories below the root that are read as a service of their own. */
 export const MAX_ROOTS = 6;
 /** The most files read for one repository. */
-export const MAX_READ = 40;
+export const MAX_READ = 60;
 
 const COMPOSE_NAMES = ["docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"];
 const ENV_EXAMPLES = [".env.example", ".env.sample", ".env.template"];
 const NEXT_CONFIGS = ["next.config.js", "next.config.mjs", "next.config.ts", "next.config.cjs"];
 const ROUTER_CONFIGS = ["react-router.config.ts", "react-router.config.js"];
-const PER_ROOT = ["package.json", "Dockerfile", "manifest.json", "go.mod", "requirements.txt", "pyproject.toml", "angular.json", ...NEXT_CONFIGS, ...ROUTER_CONFIGS];
+const PER_ROOT = ["package.json", "Dockerfile", "manifest.json", "go.mod", ...PYTHON_MANIFESTS, "angular.json", ...NEXT_CONFIGS, ...ROUTER_CONFIGS];
 
 const dirOf = (path: string): string => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 const join = (dir: string, name: string): string => (dir === "" ? name : `${dir}/${name}`);
@@ -95,7 +98,7 @@ const depthOf = (dir: string): number => (dir === "" ? 0 : dir.split("/").length
  * their own (a monorepo's `apps/web`, `services/api`), the shallowest first and at most MAX_ROOTS in all.
  */
 export function rootsOf(files: readonly string[]): { roots: string[]; omitted: number } {
-  const manifests = new Set(["package.json", "Dockerfile", "go.mod", "requirements.txt", "manifest.json"]);
+  const manifests = new Set(["package.json", "Dockerfile", "go.mod", "manifest.json", ...PYTHON_MANIFESTS]);
   const found = new Set<string>();
   for (const f of files) {
     const dir = dirOf(f);
@@ -108,15 +111,20 @@ export function rootsOf(files: readonly string[]): { roots: string[]; omitted: n
   return { roots: ["", ...ordered.slice(0, MAX_ROOTS - 1)], omitted: Math.max(0, ordered.length - (MAX_ROOTS - 1)) };
 }
 
-/** The paths to read, from the file list: only those that exist, and no more than MAX_READ. */
+/** The files of a directory, by their path inside it. */
+const filesIn = (files: readonly string[], dir: string): string[] => (dir === "" ? [...files] : files.filter((f) => f.startsWith(`${dir}/`)).map((f) => f.slice(dir.length + 1)));
+
+/** The paths to read, from the file list: only those that exist, and no more than MAX_READ. The manifests first, the source last. */
 export function wantedFiles(files: readonly string[]): string[] {
   const present = new Set(files);
   const wanted: string[] = [];
   const add = (path: string) => {
     if (present.has(path) && !wanted.includes(path)) wanted.push(path);
   };
-  for (const root of rootsOf(files).roots) for (const name of PER_ROOT) add(join(root, name));
+  const { roots } = rootsOf(files);
+  for (const root of roots) for (const name of PER_ROOT) add(join(root, name));
   for (const name of [...COMPOSE_NAMES, ...ENV_EXAMPLES, "prisma/schema.prisma"]) add(name);
+  for (const root of roots) for (const name of sourceFiles(filesIn(files, root))) add(join(root, name));
   return wanted.slice(0, MAX_READ);
 }
 
@@ -240,10 +248,10 @@ function presetBuild(preset: "nextjs" | "node", project: NodeProject, dir: strin
 
 // ---- Frameworks ---------------------------------------------------------------------------------------------------------
 
-const BOTS: { stack: "discord-bot" | "telegram-bot" | "slack-bot"; type: string; node: string[]; python: string[] }[] = [
-  { stack: "discord-bot", type: "discord", node: ["discord.js", "eris", "@discordjs/voice", "discord-interactions"], python: ["discord.py", "py-cord", "disnake", "nextcord", "discord"] },
-  { stack: "telegram-bot", type: "telegram", node: ["telegraf", "grammy", "node-telegram-bot-api", "@grammyjs/runner"], python: ["python-telegram-bot", "aiogram", "pytelegrambotapi", "telebot"] },
-  { stack: "slack-bot", type: "slack", node: ["@slack/bolt", "@slack/web-api"], python: ["slack-bolt", "slack_bolt", "slack-sdk", "slack_sdk"] },
+const BOTS: { stack: "discord-bot" | "telegram-bot" | "slack-bot"; type: string; node: string[]; python: string[]; go: string[] }[] = [
+  { stack: "discord-bot", type: "discord", node: ["discord.js", "eris", "@discordjs/voice", "discord-interactions"], python: ["discord.py", "py-cord", "disnake", "nextcord", "discord"], go: ["github.com/bwmarrin/discordgo", "github.com/disgoorg/disgo"] },
+  { stack: "telegram-bot", type: "telegram", node: ["telegraf", "grammy", "node-telegram-bot-api", "@grammyjs/runner"], python: ["python-telegram-bot", "aiogram", "pytelegrambotapi", "telebot"], go: ["github.com/go-telegram-bot-api/", "github.com/go-telegram/bot", "gopkg.in/telebot", "gopkg.in/tucnak/telebot", "github.com/mymmrac/telego"] },
+  { stack: "slack-bot", type: "slack", node: ["@slack/bolt", "@slack/web-api"], python: ["slack-bolt", "slack_bolt", "slack-sdk", "slack_sdk"], go: ["github.com/slack-go/slack"] },
 ];
 
 const SERVER_FRAMEWORKS = ["express", "fastify", "koa", "hono", "@nestjs/core", "@hapi/hapi", "restify", "@trpc/server", "polka"];
@@ -277,19 +285,21 @@ const SECRET_NAME = /(SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|_KEY$|^KE
 /** Variables that are the platform's or a connection's to give: never declared as a secret to type. */
 const PROVIDED = /^(PORT|NODE_ENV|HOSTNAME|DATABASE_URL|DISCORD_.*|TELEGRAM_.*|SLACK_.*)$/;
 
+const isSecretName = (name: string): boolean => SECRET_NAME.test(name) && !PROVIDED.test(name) && !name.startsWith("NEXT_PUBLIC_");
+
 /** The variables an example file lists that look like secrets, sorted, without duplicates. */
 export function secretNamesOf(text: string | undefined): string[] {
   if (text === undefined) return [];
   const names = new Set<string>();
   for (const line of text.split("\n")) {
     const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
-    if (m && SECRET_NAME.test(m[1]) && !PROVIDED.test(m[1]) && !m[1].startsWith("NEXT_PUBLIC_")) names.add(m[1]);
+    if (m && isSecretName(m[1])) names.add(m[1]);
   }
   return [...names].sort();
 }
 
-/** `main` or the start script, as the command a bot runs when `npm start` is not there. */
-const startOf = (pkg: PackageJson): string | undefined => (pkg.scripts.start !== undefined ? undefined : pkg.main !== undefined ? `node ${pkg.main}` : undefined);
+/** The command that starts a program when `npm start` is not there. */
+const startOf = (pkg: PackageJson, dir: SourceDir): string | undefined => (pkg.scripts.start !== undefined ? undefined : nodeStart(dir, pkg.main, pkg.deps));
 
 /** Whether a start script serves the application for real, and is not the development server of a site made of files. */
 const startsServer = (script: string | undefined): boolean => script !== undefined && !/\b(?:vite|serve|http-server|astro|ng|react-scripts|gatsby|eleventy|docusaurus|vitepress)\b/.test(script);
@@ -504,6 +514,8 @@ function staticGlobs(files: readonly string[], dir: string): string[] {
   return [...globs].sort((a, b) => Number(a.includes("/")) - Number(b.includes("/")) || a.localeCompare(b));
 }
 
+const noStart = (where: string): string => `${where}: nothing says how this Python project starts. Write build.start in the file, such as "gunicorn app:app --bind 0.0.0.0:$PORT".`;
+
 interface RootFacts {
   dir: string;
   has: (name: string) => boolean;
@@ -514,6 +526,7 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
   const rootPkg = readPackage(snapshot.texts["package.json"]);
   const at = (name: string) => join(dir, name);
   const root: RootFacts = { dir, has: (n) => fileSet.has(at(n)), text: (n) => snapshot.texts[at(n)] };
+  const source: SourceDir = { files: filesIn(snapshot.files, dir), text: root.text };
   const where = dir === "" ? "the repository root" : dir;
   const pkg = readPackage(root.text("package.json"));
   const docker = root.has("Dockerfile") ? parseDockerfile(root.text("Dockerfile") ?? "") : null;
@@ -555,19 +568,28 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
 
   // A bot: a gateway process with no route and no HTTP probe.
   const bot = pkg ? BOTS.find((b) => b.node.some((d) => pkg.deps.has(d))) : undefined;
-  const pyDeps = (root.text("requirements.txt") ?? root.text("pyproject.toml") ?? "").toLowerCase();
-  const pyBot = bot === undefined ? BOTS.find((b) => b.python.some((d) => new RegExp(`(^|[\\s"'])${d.replace(/[.-]/g, "[.-]")}([\\s=<>~\\[;"']|$)`, "m").test(pyDeps))) : undefined;
-  const found = bot ?? pyBot;
+  const isPython = PYTHON_MANIFESTS.some(root.has);
+  const pyDeps = PYTHON_MANIFESTS.map(root.text).filter((t) => t !== undefined).join("\n");
+  const goMod = root.text("go.mod") ?? "";
+  const pyBot = bot === undefined ? BOTS.find((b) => b.python.some((d) => pythonDepends(pyDeps, d))) : undefined;
+  const goBot = bot === undefined && pyBot === undefined ? BOTS.find((b) => b.go.some((d) => goMod.includes(d))) : undefined;
+  const found = bot ?? pyBot ?? goBot;
+  const context = dir === "" ? {} : { context: dir };
+  const pythonBuild = (app: { start?: string; build?: string }): NonNullable<ServiceDraft["build"]> => {
+    const version = pythonVersion(source);
+    return { preset: "python", ...(version === undefined ? {} : { python: version }), ...context, ...(app.build === undefined ? {} : { build_command: app.build }), ...(app.start === undefined ? {} : { start: app.start }) };
+  };
+  const goBuild = (program: { package?: string; start?: string }): NonNullable<ServiceDraft["build"]> => ({ preset: "go", ...context, ...(program.package === undefined ? {} : { build_command: `go build -o /out/app ${program.package}` }), ...(program.start === undefined ? {} : { start: program.start }) });
   if (found) {
-    const start = pkg ? startOf(pkg) : undefined;
-    const build = docker !== null ? dockerBuild : pkg ? presetBuild("node", project, dir, { start }) : dockerBuild;
-    if (docker === null && !pkg) notes.push(`${where}: a ${found.type} bot written in Python needs a Dockerfile; add one before the first deploy.`);
+    const python = pyBot === undefined ? undefined : pythonApp(source, pyDeps);
+    const build = docker !== null ? dockerBuild : python ? pythonBuild(python) : goBot ? goBuild(goProgram(source)) : presetBuild("node", project, dir, { start: startOf(pkg!, source) });
+    if (docker === null && python !== undefined && python.start === undefined) notes.push(noStart(where));
     return [
       {
         name: named("bot"),
         kind: "container",
         stack: found.stack,
-        why: `${pkg ? "package.json" : "the Python requirements"} in ${where} depend${pkg ? "s" : ""} on a ${found.type} library: a bot that connects out to ${found.type}, with no HTTP port.`,
+        why: `${bot ? "package.json" : goBot ? "go.mod" : "the Python requirements"} in ${where} depend${pyBot ? "" : "s"} on a ${found.type} library: a bot that connects out to ${found.type}, with no HTTP port.`,
         dir,
         build,
         run: { strategy: "replace", order: "stop_first", health: { none: true, stable_after: "20s" }, restart: "unless-stopped" },
@@ -578,8 +600,16 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
     ];
   }
 
+  // A server in Python or in Go, whose package.json only makes its style sheets or its scripts.
+  const go = root.has("go.mod");
+  const python = isPython && docker === null && !go ? pythonApp(source, pyDeps) : undefined;
+  const program = go && docker === null ? goProgram(source) : undefined;
+  const nodeServer = pkg !== null && (pkg.deps.has("next") || startsServer(pkg.scripts.start) || SERVER_FRAMEWORKS.some((d) => pkg.deps.has(d)));
+  const leads = !nodeServer && (python?.framework !== undefined || (program !== undefined && program.source !== ""));
+  if (leads && pkg?.scripts.build !== undefined) notes.push(`${where}: the build script of package.json is not run for a ${go ? "Go" : "Python"} server. Commit what it makes, or add a Dockerfile.`);
+
   // A package that the others of a monorepo import is not a service, whatever it is made with.
-  if (pkg && !(workspace !== undefined && pkg.library && docker === null && pkg.scripts.start === undefined)) {
+  if (pkg && !leads && !(workspace !== undefined && pkg.library && docker === null && pkg.scripts.start === undefined)) {
     const migrate = prismaMigrate ? { beforeActivate: [{ name: "migrate", command: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"] }] } : {};
     const nextExport = pkg.deps.has("next") && exportsStatically(NEXT_CONFIGS.map(root.text).find((t) => t !== undefined));
     if (pkg.deps.has("next") && !nextExport) {
@@ -654,8 +684,9 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
     }
     const api = SERVER_FRAMEWORKS.find((d) => pkg.deps.has(d));
     if (api || docker !== null || (pkg.scripts.start !== undefined && !monorepo)) {
-      const start = startOf(pkg);
-      const port = docker?.port ?? portFromScript(pkg.scripts.start) ?? 3000;
+      const code = nodeSource(source);
+      const port = docker?.port ?? portFromScript(pkg.scripts.start) ?? portOf(code) ?? 3000;
+      if (pkg.deps.has("fastify") && docker === null && /\blisten\(/.test(code) && !/\bhost\s*:|0\.0\.0\.0/.test(code)) notes.push(`${where}: Fastify only answers its own machine unless it is told otherwise: write listen({ port, host: "0.0.0.0" }) before the first deploy.`);
       return [
         {
           name: named("api"),
@@ -663,8 +694,8 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
           stack: "node-api",
           why: api ? `package.json in ${where} depends on ${api}: an HTTP server.` : docker !== null ? `${where} has a Dockerfile and a package.json.` : `package.json in ${where} has a start script.`,
           dir,
-          build: docker !== null ? dockerBuild : presetBuild("node", project, dir, { start }),
-          run: { port, health: docker?.healthcheck === true ? { docker: true } : { path: "/" } },
+          build: docker !== null ? dockerBuild : presetBuild("node", project, dir, { start: startOf(pkg, source) }),
+          run: { port, health: docker?.healthcheck === true ? { docker: true } : probeOf(code, port) },
           needs: [],
           secrets: [],
           routed: true,
@@ -674,22 +705,48 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
     }
   }
 
-  // A Dockerfile alone, Go or Python: a container built from it.
-  const go = root.has("go.mod");
-  const python = root.has("requirements.txt") || root.has("pyproject.toml");
-  if (docker !== null || go || python) {
-    const stack: StackId = go ? "go" : python ? "python" : "dockerfile";
-    if (docker === null) notes.push(`${where}: a ${go ? "Go" : "Python"} project needs a Dockerfile; add one before the first deploy.`);
-    const port = docker?.port ?? 8080;
+  // A package of a repository in Python that nothing starts is one that the others import.
+  if (python && dir !== "" && python.start === undefined) return [];
+  if (python || program) {
+    const secrets = (python?.requires ?? []).filter(isSecretName);
+    const name = named(go ? "api" : python!.web ? "web" : "app");
+    const what = python?.framework ?? "Python";
+    if (python && python.start === undefined) notes.push(noStart(where));
+    if (python?.sqlite === true) notes.push(`${where}: this Django project keeps its data in a SQLite file, which each deployment starts again from nothing. Use PostgreSQL for what must stay.`);
+    if (program !== undefined && program.others.length > 0) notes.push(`${where}: this Go module has other programs than the one proposed (${program.others.join(", ")}). Add a service for each one that has to run.`);
+    if (python && !python.web) {
+      return [{ name, kind: "container", stack: "python", why: `Python in ${where}, with no web server that was recognised: it runs with no HTTP port.`, dir, build: pythonBuild(python), run: { strategy: "replace", order: "stop_first", health: { none: true, stable_after: "20s" }, restart: "unless-stopped" }, needs: [], secrets, routed: false }];
+    }
+    // The servers of Python are told their port; a program that opens it by itself says which.
+    const port = (program === undefined ? python!.port : portOf(program.source)) ?? (go ? 8080 : 8000);
+    return [
+      {
+        name,
+        kind: "container",
+        stack: go ? "go" : "python",
+        why: python ? `Python in ${where}: ${what === "Python" ? "a program that answers HTTP" : `a server made with ${what}`}.` : `go.mod in ${where}: an HTTP server written in Go.`,
+        dir,
+        build: python ? pythonBuild(python) : goBuild(program!),
+        run: { port, health: python ? (python.health === null ? { tcp: { port } } : { path: python.health }) : probeOf(program!.source, port) },
+        needs: [],
+        secrets,
+        routed: true,
+        ...(python?.migrate === undefined ? {} : { beforeActivate: [{ name: "migrate", command: ["sh", "-c", python.migrate] }] }),
+      },
+    ];
+  }
+
+  // A Dockerfile alone: a container built from it.
+  if (docker !== null) {
     return [
       {
         name: named(go ? "api" : "app"),
         kind: "container",
-        stack,
-        why: docker !== null ? `${where} has a Dockerfile${docker.port === null ? "" : ` that exposes ${docker.port}`}.` : `${where} has ${go ? "a go.mod" : "Python requirements"} and no Dockerfile.`,
+        stack: go ? "go" : isPython ? "python" : "dockerfile",
+        why: `${where} has a Dockerfile${docker.port === null ? "" : ` that exposes ${docker.port}`}.`,
         dir,
         build: dockerBuild,
-        run: { port, health: docker?.healthcheck === true ? { docker: true } : { path: "/" } },
+        run: { port: docker.port ?? 8080, health: docker.healthcheck ? { docker: true } : { path: "/" } },
         needs: [],
         secrets: [],
         routed: true,
@@ -720,9 +777,14 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
 /** Whether a file list names a path (a directory counts when a file is under it). */
 const hasPath = (files: readonly string[], path: string): boolean => files.some((f) => f === path || f.startsWith(`${path}/`));
 
-/** The Postgres a service can use: a `pg`-like dependency, or a Prisma schema that says postgresql. */
+/** The Postgres a service can use: the client of a language, or a Prisma schema that says postgresql. */
 function wantsPostgres(snapshot: RepoSnapshot, pkgs: PackageJson[]): boolean {
   if (pkgs.some((p) => ["pg", "postgres", "@neondatabase/serverless", "pg-promise", "slonik"].some((d) => p.deps.has(d)))) return true;
+  for (const [path, text] of Object.entries(snapshot.texts)) {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    if (PYTHON_MANIFESTS.includes(name) && ["psycopg", "psycopg2", "psycopg2-binary", "asyncpg", "pg8000"].some((d) => pythonDepends(text, d))) return true;
+    if (name === "go.mod" && /^\s*(?:require\s+)?github\.com\/(?:lib\/pq|jackc\/pgx(?:\/v\d+)?)\s(?!.*\/\/ indirect)/m.test(text)) return true;
+  }
   return /provider\s*=\s*"postgresql"/.test(snapshot.texts["prisma/schema.prisma"] ?? "");
 }
 

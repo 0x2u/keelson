@@ -169,7 +169,7 @@ func (c *containerActivator) buildRequest(ctx context.Context, in Instance, req 
 			network = c.buildDatabaseNetwork(in)
 		}
 	}
-	breq := build.Request{Image: repo, SHA: req.SHA, Config: ct.Build, Source: req.Source, Args: args, Port: containerPort(ct), HealthPath: httpHealthPath(ct), Network: network}
+	breq := build.Request{Image: repo, SHA: req.SHA, Config: ct.Build, Source: req.Source, Args: args, Port: containerPort(ct), Health: ct.Run.HealthSpec().Probe(), Network: network}
 	switch {
 	case workspace != "":
 		breq.Dir = workspace
@@ -359,13 +359,4 @@ func containerPort(ct *model.Container) int {
 		return 0
 	}
 	return ct.Run.Port.Container
-}
-
-// httpHealthPath is the path an HTTP health probe requests, "" for any other probe: the image a preset generates checks
-// it with its HEALTHCHECK.
-func httpHealthPath(ct *model.Container) string {
-	if p := ct.Run.HealthSpec().Probe(); p.Kind == model.ProbeHTTP {
-		return p.Path
-	}
-	return ""
 }

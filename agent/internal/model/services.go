@@ -281,7 +281,7 @@ type DockerOpts struct {
 
 // Build lets the agent build the image from the project's source.
 type Build struct {
-	// Preset writes the Dockerfile: nextjs, node, vite or static. Alternative to Dockerfile.
+	// Preset writes the Dockerfile: nextjs, node, vite, static, python or go. Alternative to Dockerfile.
 	Preset     string `yaml:"preset"`
 	Dockerfile string `yaml:"dockerfile"`
 	// Preset tuning.
@@ -290,6 +290,7 @@ type Build struct {
 	Start        string `yaml:"start"`
 	OutputDir    string `yaml:"output_dir"`
 	Node         string `yaml:"node"`
+	Python       string `yaml:"python"`
 	SPA          *bool  `yaml:"spa"`
 	Standalone   bool   `yaml:"standalone"`
 

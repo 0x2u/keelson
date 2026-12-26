@@ -120,6 +120,8 @@ func TestProjectRefusals(t *testing.T) {
 		{"source reserved provider", head + "source: {provider: gitlab, repo: a/b}\n", CodeReserved, "gitlab"},
 		{"source nothing", head + "source: {branch: main}\n", CodeRequired, "repo or a dir"},
 		{"build preset and dockerfile", head + "services:\n  a: {kind: container, build: {preset: node, dockerfile: D}}\n", CodeConflict, "not both"},
+		{"python version", head + "services:\n  a: {kind: container, build: {preset: python, python: \"3\"}}\n", CodeBadValue, "3.13"},
+		{"python version without preset", head + "services:\n  a: {kind: container, build: {python: \"3.13\"}}\n", CodeConflict, "tunes a preset"},
 		{"build tuning without preset", head + "services:\n  a: {kind: container, build: {start: node x}}\n", CodeConflict, "tunes a preset"},
 		{"build context escape", head + "services:\n  a: {kind: container, build: {context: ../x}}\n", CodeBadValue, "inside the repository"},
 		{"duration as number", head + "services:\n  a: {kind: container, image: x, run: {soak: 30}}\n", CodeBadValue, "duration"},

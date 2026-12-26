@@ -49,7 +49,7 @@ export default async function ContainerPage({ params }: { params: Params }) {
   const snapshot = await serverSnapshot(id);
   const found = findContainer(snapshot, name);
   if (!found) notFound();
-  const listCrumb = { label: "Containers", href: serverTabHref(id, "containers") };
+  const listCrumb = { label: "Services", href: serverTabHref(id, "containers") };
 
   if (found.kind === "observed") {
     const o = found.observed;

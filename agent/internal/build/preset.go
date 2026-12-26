@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/0x2u/keelson/agent/internal/model"
@@ -20,9 +21,9 @@ type contextFile struct {
 type presetInput struct {
 	// Build is the service's build block (defaults applied, so its preset options are valid).
 	Build *model.Build
-	// Port is the service's port; HealthPath its health_path, which the image's HEALTHCHECK follows.
-	Port       int
-	HealthPath string
+	// Port is the service's port; Health its probe, which the image's HEALTHCHECK follows.
+	Port   int
+	Health model.Probe
 	// Args are the names of the build arguments: the generated Dockerfile declares them for the build stage.
 	Args []string
 	// Root holds the names at the top of the build context, files and directories alike.
@@ -32,7 +33,7 @@ type presetInput struct {
 // ignoreFile is the .dockerignore the agent adds when the repository has none.
 const (
 	ignoreName = ".dockerignore"
-	ignoreBody = ".git\n.next\nnode_modules\n**/node_modules\n"
+	ignoreBody = ".git\n.next\nnode_modules\n**/node_modules\n.venv\n**/__pycache__\n"
 )
 
 // packageManager is the Node.js package manager of a project, told by its lockfile.
@@ -85,11 +86,19 @@ func (in presetInput) port() int { return model.PresetPort(in.Build.Preset, in.P
 
 func (in presetInput) dockerfile() (string, error) {
 	b := in.Build
+	var d dockerfileWriter
+	switch b.Preset {
+	case model.PresetPython:
+		err := in.python(&d)
+		return d.String(), err
+	case model.PresetGo:
+		err := in.golang(&d)
+		return d.String(), err
+	}
 	pm := detectPackageManager(in.Root)
 	if b.Preset != model.PresetStatic && !in.Root["package.json"] {
 		return "", archiveErr("the %s preset needs a package.json at the root of the build context (context: %q)", b.Preset, b.ContextDir())
 	}
-	var d dockerfileWriter
 	if b.HasBuildStage() {
 		in.buildStage(&d, pm)
 	}
@@ -137,10 +146,7 @@ func (in presetInput) buildStage(d *dockerfileWriter, pm packageManager) {
 	} else if b.Install != "" {
 		d.run(b.Install)
 	}
-	d.line("COPY . .")
-	for _, name := range in.Args {
-		d.line("ARG %s", name)
-	}
+	in.copySource(d)
 	switch {
 	case b.BuildCommand != "":
 		d.run(b.BuildCommand)
@@ -152,6 +158,15 @@ func (in presetInput) buildStage(d *dockerfileWriter, pm packageManager) {
 	}
 	if b.Preset == model.PresetNextJS && b.Standalone {
 		d.run("mkdir -p public && test -f .next/standalone/server.js || { echo 'keelson: standalone is on, but the build wrote no .next/standalone/server.js: set output: \"standalone\" in next.config' >&2; exit 1; }")
+	}
+}
+
+// copySource brings the whole context, and declares the build arguments after it: before the installation, changing one would
+// install again.
+func (in presetInput) copySource(d *dockerfileWriter) {
+	d.line("COPY . .")
+	for _, name := range in.Args {
+		d.line("ARG %s", name)
 	}
 }
 
@@ -176,18 +191,57 @@ func (in presetInput) nodeRuntime(d *dockerfileWriter, pm packageManager, withPM
 }
 
 func (in presetInput) nodeTail(d *dockerfileWriter, start string) {
-	d.line("USER node")
+	in.serverTail(d, "node", "/sbin/tini", start, busyboxChecks)
+}
+
+// serverTail ends the image of a program that listens: who runs it, its health check, and its command under tini.
+func (in presetInput) serverTail(d *dockerfileWriter, user, tini, start string, checks healthChecks) {
+	d.line("USER %s", user)
 	d.line("EXPOSE %d", in.port())
-	d.line("HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=3 CMD wget -qO- http://127.0.0.1:$PORT${HEALTH_PATH:-/} >/dev/null || exit 1")
+	in.healthcheck(d, "10s", checks)
 	d.line("STOPSIGNAL SIGTERM")
-	d.line(`ENTRYPOINT ["/sbin/tini", "-g", "--"]`)
+	d.line(`ENTRYPOINT [%q, "-g", "--"]`, tini)
 	d.exec("CMD", "sh", "-c", start)
 }
 
 func (in presetInput) healthEnv(d *dockerfileWriter) {
-	if in.HealthPath != "" {
-		d.line("ENV HEALTH_PATH=%q", in.HealthPath)
+	if in.Health.Path != "" {
+		d.line("ENV HEALTH_PATH=%q", in.Health.Path)
 	}
+}
+
+// healthChecks are the commands an image checks itself with, %s being the port: a page that has to answer, and a port
+// that has to be open.
+type healthChecks struct{ http, tcp string }
+
+var (
+	busyboxChecks = healthChecks{
+		http: "wget -qO- http://127.0.0.1:%s${HEALTH_PATH:-/} >/dev/null || exit 1",
+		tcp:  "nc -z 127.0.0.1 %s || exit 1",
+	}
+	// Python's slim images have neither wget nor nc.
+	pythonChecks = healthChecks{
+		http: `python -c "import urllib.request as r; r.urlopen('http://127.0.0.1:%s${HEALTH_PATH:-/}', timeout=3)" || exit 1`,
+		tcp:  `python -c "import socket; socket.create_connection(('127.0.0.1', %s), 3)" || exit 1`,
+	}
+)
+
+// healthcheck writes a HEALTHCHECK that asks what the probe of the file asks. A service whose probe is a command of its
+// own, or that has none (a bot, a worker), gets no HEALTHCHECK: one that asks for a page would call it unhealthy.
+func (in presetInput) healthcheck(d *dockerfileWriter, startPeriod string, checks healthChecks) {
+	h := in.Health
+	check := checks.http
+	switch {
+	case h.Kind == model.ProbeNone || h.Kind == model.ProbeExec:
+		return
+	case h.Kind == model.ProbeTCP, h.Status != 0 && h.Status/100 != 2: // neither command can be told to expect an error
+		check = checks.tcp
+	}
+	port := "$PORT"
+	if h.Port != 0 && h.Port != in.port() {
+		port = strconv.Itoa(h.Port)
+	}
+	d.line("HEALTHCHECK --interval=5s --timeout=3s --start-period=%s --retries=3 CMD %s", startPeriod, fmt.Sprintf(check, port))
 }
 
 func (in presetInput) nodeRunner(d *dockerfileWriter, pm packageManager) {
@@ -235,7 +289,7 @@ func (in presetInput) nginxRunner(d *dockerfileWriter) {
 	}
 	d.line("USER nginx")
 	d.line("EXPOSE %d", in.port())
-	d.line("HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 CMD wget -qO- http://127.0.0.1:$PORT${HEALTH_PATH:-/} >/dev/null || exit 1")
+	in.healthcheck(d, "5s", busyboxChecks)
 	d.line("STOPSIGNAL SIGQUIT")
 	d.exec("CMD", "sh", "-c", `case "$PORT" in ''|*[!0-9]*) echo "keelson: PORT must be a number" >&2; exit 1;; esac; `+
 		`sed "s/__PORT__/$PORT/" /etc/nginx/keelson.conf.tpl > /tmp/nginx.conf && exec nginx -c /tmp/nginx.conf -g 'daemon off;'`)

@@ -294,7 +294,7 @@ func TestBuildDefaults(t *testing.T) {
 }
 
 func TestPresets(t *testing.T) {
-	if !reflect.DeepEqual(Presets, []string{"nextjs", "node", "vite", "static"}) {
+	if !reflect.DeepEqual(Presets, []string{"nextjs", "node", "vite", "static", "python", "go"}) {
 		t.Fatalf("presets: %v", Presets)
 	}
 	for _, p := range Presets {
@@ -310,6 +310,8 @@ func TestPresets(t *testing.T) {
 		"node":   {"install", "build_command", "start", "node"},
 		"vite":   {"install", "build_command", "output_dir", "node", "spa"},
 		"static": {"install", "build_command", "output_dir", "node", "spa"},
+		"python": {"install", "build_command", "start", "python"},
+		"go":     {"install", "build_command", "start"},
 	}
 	for p, want := range opts {
 		if !reflect.DeepEqual(PresetOptions(p), want) {
@@ -320,7 +322,7 @@ func TestPresets(t *testing.T) {
 		preset   string
 		declared int
 		want     int
-	}{{"nextjs", 0, 3000}, {"node", 0, 3000}, {"vite", 0, 8080}, {"static", 0, 8080}, {"vite", 5173, 5173}, {"nextjs", 4000, 4000}} {
+	}{{"nextjs", 0, 3000}, {"node", 0, 3000}, {"vite", 0, 8080}, {"static", 0, 8080}, {"python", 0, 8080}, {"go", 0, 8080}, {"vite", 5173, 5173}, {"nextjs", 4000, 4000}} {
 		if got := PresetPort(c.preset, c.declared); got != c.want {
 			t.Errorf("PresetPort(%s, %d) = %d, want %d", c.preset, c.declared, got, c.want)
 		}

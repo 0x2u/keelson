@@ -192,7 +192,8 @@ func (e *Engine) probeUntil(ctx context.Context, h *model.Health, what string, a
 	}
 }
 
-// httpCheck requests url once: status 0 accepts any 2xx, another wants exactly it.
+// httpCheck requests url once: status 0 accepts any 2xx and a redirect (a home page that sends to a login or to a language
+// answers), another wants exactly it.
 func (e *Engine) httpCheck(ctx context.Context, url string, status int) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -205,7 +206,7 @@ func (e *Engine) httpCheck(ctx context.Context, url string, status int) error {
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 	resp.Body.Close()
 	switch {
-	case status == 0 && resp.StatusCode/100 == 2, status != 0 && resp.StatusCode == status:
+	case status == 0 && (resp.StatusCode/100 == 2 || resp.StatusCode/100 == 3), status != 0 && resp.StatusCode == status:
 		return nil
 	case status != 0:
 		return fmt.Errorf("answered %d, wanted %d", resp.StatusCode, status)

@@ -96,6 +96,8 @@ const (
 	PresetNode   = "node"
 	PresetVite   = "vite"
 	PresetStatic = "static"
+	PresetPython = "python"
+	PresetGo     = "go"
 
 	// PresetDockerfile is where the generated Dockerfile lives in the build context. A repository that already has a file
 	// of this name is refused: a repository file is never overwritten.
@@ -105,12 +107,15 @@ const (
 	DefaultPresetNode = "22"
 	// MinPresetNode is the oldest Node.js major version accepted.
 	MinPresetNode = 18
+	// DefaultPresetPython is the Python version of the generated images. Not the newest: requirements that were pinned a while
+	// ago have nothing ready for it, and do not always compile.
+	DefaultPresetPython = "3.12"
 	// DefaultPresetOutputDir is where Vite and most build tools write the site.
 	DefaultPresetOutputDir = "dist"
 )
 
 // Presets are the values of build.preset, in the order the dashboard shows them.
-var Presets = []string{PresetNextJS, PresetNode, PresetVite, PresetStatic}
+var Presets = []string{PresetNextJS, PresetNode, PresetVite, PresetStatic, PresetPython, PresetGo}
 
 // presetOptions say which tuning options each preset reads.
 var presetOptions = map[string][]string{
@@ -118,6 +123,8 @@ var presetOptions = map[string][]string{
 	PresetNode:   {"install", "build_command", "start", "node"},
 	PresetVite:   {"install", "build_command", "output_dir", "node", "spa"},
 	PresetStatic: {"install", "build_command", "output_dir", "node", "spa"},
+	PresetPython: {"install", "build_command", "start", "python"},
+	PresetGo:     {"install", "build_command", "start"},
 }
 
 // ValidPreset reports whether p is a preset name.
@@ -129,8 +136,8 @@ func ValidPreset(p string) bool {
 // PresetOptions lists the tuning keys a preset reads, nil for a name that is not a preset.
 func PresetOptions(preset string) []string { return slices.Clone(presetOptions[preset]) }
 
-// HasBuildStage says whether the generated image builds the site with Node.js before serving it: always for the Vite,
-// Next.js and Node presets, and for static only when it was given a build command.
+// HasBuildStage says whether the generated image builds something before running it: always, except for static, which only
+// does when it was given a build command.
 func (b *Build) HasBuildStage() bool { return b.Preset != PresetStatic || b.BuildCommand != "" }
 
 // SPAEnabled says whether unknown paths of a Vite or static site answer with /index.html (the default).
@@ -142,6 +149,14 @@ func (b *Build) NodeVersion() string {
 		return DefaultPresetNode
 	}
 	return b.Node
+}
+
+// PythonVersion is the Python version of the generated image.
+func (b *Build) PythonVersion() string {
+	if b.Python == "" {
+		return DefaultPresetPython
+	}
+	return b.Python
 }
 
 // OutputDirectory is where a Vite or static build writes the site.
@@ -158,8 +173,8 @@ func PresetPort(preset string, declared int) int {
 	switch {
 	case declared > 0:
 		return declared
-	case preset == PresetStatic || preset == PresetVite:
-		return 8080
+	case preset == PresetNextJS || preset == PresetNode:
+		return 3000
 	}
-	return 3000
+	return 8080
 }
