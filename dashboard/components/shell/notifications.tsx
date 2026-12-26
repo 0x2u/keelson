@@ -40,14 +40,14 @@ export function Notifications() {
           type="button"
           aria-label={bellLabel(unread)}
           data-testid="notifications-bell"
-          className="relative flex size-8 items-center justify-center rounded-lg text-muted transition-colors outline-none hover:bg-raised hover:text-fg focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-raised aria-expanded:text-fg"
+          className="relative flex size-8 items-center justify-center rounded-md text-muted transition-colors outline-none hover:bg-raised hover:text-fg focus-visible:ring-2 focus-visible:ring-accent aria-expanded:bg-raised aria-expanded:text-fg"
         >
           <BellIcon className="size-[17px]" aria-hidden />
           {unread > 0 && (
             <span
               data-testid="notifications-count"
               className={cn(
-                "tabular absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold ring-2 ring-canvas",
+                "tabular absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold",
                 view?.critical ? "bg-danger text-white" : "bg-accent text-on-accent",
               )}
             >
@@ -65,7 +65,7 @@ export function Notifications() {
           </Button>
         }
       >
-        {inbox.state ? <Panel state={inbox.state} inbox={inbox} close={() => setOpen(false)} /> : <div className="space-y-3 p-5">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-14 rounded-xl" />)}</div>}
+        {inbox.state ? <Panel state={inbox.state} inbox={inbox} close={() => setOpen(false)} /> : <div className="space-y-3 p-4">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-14 rounded-xl" />)}</div>}
       </SheetContent>
     </Sheet>
   );
@@ -85,7 +85,7 @@ function Panel({ state, inbox, close }: { state: InboxState; inbox: Inbox; close
     <div className="flex min-h-full flex-col">
       <Group heading="New" items={fresh} age={age} inbox={inbox} close={close} empty={NOTHING_NEW} />
       <Group heading="Earlier" items={earlier} age={age} inbox={inbox} close={close} />
-      <div className="mt-auto border-t px-5 py-3">
+      <div className="mt-auto border-t px-4 py-3">
         <Link href="/activity" onClick={close} className="text-[13px] font-medium text-accent-text hover:underline">
           All activity
         </Link>
@@ -123,7 +123,7 @@ function Row({ item, age, inbox, close }: { item: InboxEntry; age: (at: number) 
           if (item.unread) inbox.markRead(item.id);
           close();
         }}
-        className={cn("flex items-start gap-3 rounded-md px-2 py-2.5 transition-colors outline-none hover:bg-raised focus-visible:bg-raised", item.setup && "pr-9")}
+        className={cn("flex items-start gap-3 rounded-lg px-2.5 py-2.5 transition-colors outline-none hover:bg-raised focus-visible:bg-raised", item.setup && "pr-9")}
       >
         <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", box, (item.resolved || (!item.unread && !item.setup)) && "opacity-60")} />
         <span className="min-w-0 flex-1">

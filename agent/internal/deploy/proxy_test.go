@@ -85,8 +85,21 @@ func TestReconcileAppliesWhatChangedAndNothingElse(t *testing.T) {
 		t.Errorf("upstreams %+v, state port %d", got, r.state(webRef).HostPort)
 	}
 
-	// A container that does not run has no upstream: the vhost has nothing to answer with.
+	// One that is being replaced in place keeps its route while it is stopped: the proxy holds the requests.
 	r.dk.modify(name, func(c *fakeContainer) { c.running = false })
+	r.e.mu.Lock()
+	r.e.slots[webRef] = &slot{running: "d1"}
+	r.e.mu.Unlock()
+	r.e.BeginSwap(webRef)
+	if err := r.e.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := upstreamsOf(ip.lastApplied()); len(got) != 1 {
+		t.Errorf("the service being replaced lost its route: %+v", got)
+	}
+	r.e.EndSwap(webRef)
+
+	// A container that does not run has no upstream: the vhost has nothing to answer with.
 	if err := r.e.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -45,6 +45,13 @@ describe("the templates", () => {
     }
   });
 
+  it("give the project its own network, on an agent that knows the key", () => {
+    for (const t of TEMPLATES) {
+      expect(parse(renderTemplate(t, { name: "demo", host: "", privateNetwork: true })).network, t.id).toBe("private");
+      expect(parse(renderTemplate(t, { name: "demo", host: "" })), t.id).not.toHaveProperty("network");
+    }
+  });
+
   it("write the domain into the variables that carry it only when there is one, and never a secret", () => {
     const vw = templateOf("vaultwarden")!;
     expect(parse(renderTemplate(vw, { name: "v", host: "" })).services.vaultwarden.env).toBeUndefined();
@@ -52,6 +59,15 @@ describe("the templates", () => {
     for (const t of TEMPLATES) for (const k of Object.keys({ ...t.env, ...t.hostEnv })) expect(k, t.id).not.toMatch(/SECRET|PASSWORD|TOKEN|KEY/i);
     // The agent refuses a variable that is not upper case (a lower-case one, as some apps read, is not a name it accepts).
     for (const t of TEMPLATES) for (const k of Object.keys({ ...t.env, ...t.hostEnv })) expect(k, t.id).toMatch(/^[A-Z][A-Z0-9_]*$/);
+  });
+
+  it("save the volume every night with the key and destinations given, and declare no database without them", () => {
+    const memos = templateOf("memos")!;
+    const recipient = `age1${"q".repeat(58)}`;
+    const file = parse(renderTemplate(memos, { name: "demo", host: "", backup: { recipients: [recipient], destinations: [{ connection: "s3/offsite" }] } })) as { services: Record<string, unknown> };
+    expect(file.services["data-files"]).toEqual({ kind: "database", engine: "volume", volume: "data", backups: { schedule: "0 3 * * *", recipients: [recipient], destinations: [{ connection: "s3/offsite" }] } });
+    const bare = parse(renderTemplate(memos, { name: "demo", host: "" })) as Parsed;
+    expect(Object.keys(bare.services)).toEqual(["memos"]);
   });
 
   it("name the project after the template when no name is given", () => {

@@ -1,7 +1,8 @@
 import type { Capability, Deployment, DeploymentSummary, HealthKind, ServiceKind, ServiceView, SourceView, StepName, TriggerSummary } from "@/contract/types";
 import { duration } from "@/lib/format";
-import { triggerLabel } from "@/lib/labels-core";
+import { startedBy, triggerLabel } from "@/lib/labels-core";
 import { deploymentHref } from "@/lib/nav-core";
+import { gateWords } from "@/lib/approval-core";
 import { READ_ONLY_REASON } from "@/lib/gate-core";
 import { githubRepoOf } from "@/lib/source-archive-core";
 import { deploymentStatus, type StatusView } from "@/lib/status-core";
@@ -26,7 +27,7 @@ export interface RecipeEntry {
 /** The triggers the platform has implemented, for an agent whose registry could not be read. */
 const KNOWN_TRIGGERS: Capability[] = ["push", "tag", "pull_request", "workflow"].map((name) => ({ family: "trigger", name, state: "I", summary: "" }));
 
-const TRIGGER_LABELS: Record<string, string> = { push: "Push", tag: "Tag", pull_request: "Pull request preview", workflow: "CI workflow", watch: "Watch the source folder", schedule: "Schedule", webhook: "Webhook", poll: "Poll a repository" };
+const TRIGGER_LABELS: Record<string, string> = { push: "Push", tag: "Tag", pull_request: "Pull request preview", workflow: "CI workflow", watch: "Watch the source folder", image_update: "New images of the registry", schedule: "Schedule", webhook: "Webhook", poll: "Poll a repository" };
 
 function triggerDetail(name: string, t: TriggerSummary): { on: boolean; detail?: string } {
   switch (name) {
@@ -42,6 +43,8 @@ function triggerDetail(name: string, t: TriggerSummary): { on: boolean; detail?:
       return { on: t.workflow !== undefined && t.workflow !== "", detail: t.workflow };
     case "watch":
       return { on: t.watch === true };
+    case "image_update":
+      return { on: t.image_update !== undefined, detail: t.image_update };
     default:
       return { on: false };
   }
@@ -75,6 +78,7 @@ const PHASES: Record<StepName, string> = {
   source: "Fetch the source",
   before_build: "Before the build",
   build: "Build",
+  scan: "Vulnerability scan",
   before_activate: "Before activation",
   activate: "Activate",
   verify: "Verify it is healthy",
@@ -99,7 +103,10 @@ export interface RailItem {
   version: string;
   view: StatusView;
   trigger: string;
-  actor?: string;
+  /** Who or what started it, to follow "by". */
+  by?: string;
+  /** What its commit is called. */
+  title?: string;
   at: string;
   took?: string;
   /** This is the version that serves now. */
@@ -108,21 +115,26 @@ export interface RailItem {
 
 const stamp = (d: DeploymentSummary): string => d.finished_at ?? d.started_at ?? d.created_at;
 
-/** The deployments of a service, newest first, the one that put the serving version in place marked. */
-export function deploymentRail(deployments: readonly DeploymentSummary[], serving: string | undefined, now: number): RailItem[] {
+/** The deployments of a service, newest first, the one that put the serving version in place marked. `titleOf` names the commit of one. */
+export function deploymentRail(deployments: readonly DeploymentSummary[], serving: string | undefined, now: number, titleOf: (d: DeploymentSummary) => string | undefined = () => undefined): RailItem[] {
   const sorted = [...deployments].sort((a, b) => b.created_at.localeCompare(a.created_at));
   const current = serving === undefined ? undefined : sorted.find((d) => d.status === "succeeded" && d.version === serving);
-  return sorted.map((d) => ({
-    id: d.id,
-    href: deploymentHref(d.id),
-    version: d.version,
-    view: deploymentStatus(d.status, { waitingFor: d.waiting_for, trigger: d.trigger, version: d.version }),
-    trigger: triggerLabel(d.trigger),
-    ...(d.actor ? { actor: d.actor } : {}),
-    at: stamp(d),
-    ...(d.started_at && d.finished_at ? { took: duration(d.started_at, d.finished_at, now) } : {}),
-    serving: d === current,
-  }));
+  return sorted.map((d) => {
+    const by = startedBy(d.trigger, d.actor);
+    const title = titleOf(d);
+    return {
+      id: d.id,
+      href: deploymentHref(d.id),
+      version: d.version,
+      view: deploymentStatus(d.status, { waitingFor: d.waiting_for, trigger: d.trigger, version: d.version }),
+      trigger: triggerLabel(d.trigger),
+      ...(by ? { by } : {}),
+      ...(title ? { title } : {}),
+      at: stamp(d),
+      ...(d.started_at && d.finished_at ? { took: duration(d.started_at, d.finished_at, now) } : {}),
+      serving: d === current,
+    };
+  });
 }
 
 /** Versions that ran before, newest first and without repeats, to offer in the deploy dialog. */
@@ -154,7 +166,7 @@ export function serviceActions(s: ServiceView, ctx: { canDeploy: boolean; otherE
   const runs = s.kind === "container";
   const stopped = s.state === "stopped";
   const off = (reason: string): { enabled: false; note: string } => ({ enabled: false, note: reason });
-  const gate = (): { note?: string } => (s.gate === "manual" ? { note: "Waits for an approval before it goes out." } : {});
+  const gate = (): { note?: string } => (s.gate === "manual" ? { note: `Waits for ${gateWords(s)} before it goes out.` } : {});
   const list: ServiceAction[] = [];
   if (runs) {
     list.push({ id: "start", label: "Start", ...(stopped ? (s.enabled ? { enabled: true } : off(STOPPED_BY_FILE)) : off("It is not stopped.")) });
@@ -162,7 +174,7 @@ export function serviceActions(s: ServiceView, ctx: { canDeploy: boolean; otherE
     list.push({ id: "restart", label: "Restart", ...(!stopped && s.version !== undefined ? { enabled: true } : off(stopped ? "It is stopped: start it." : "Nothing is deployed yet.")) });
   }
   list.push({ id: "deploy", label: "Deploy", ...(s.enabled ? { enabled: true, ...gate() } : off(STOPPED_BY_FILE)) });
-  list.push({ id: "rollback", label: "Roll back", ...(s.previous_version !== undefined ? { enabled: true, ...gate() } : off("There is no earlier version to go back to.")) });
+  list.push({ id: "rollback", label: "Roll back", ...(s.previous_version !== undefined ? { enabled: true } : off("There is no earlier version to go back to.")) });
   list.push({
     id: "promote",
     label: "Promote",

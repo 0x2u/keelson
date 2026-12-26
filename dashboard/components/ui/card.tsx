@@ -1,14 +1,14 @@
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-/** A surface on the canvas. `interactive` lifts on hover (a card that is a link). */
+/** A surface on the canvas, edged by a hairline. `interactive` is a card that is a link: its edge is stronger on hover. */
 export function Card({ className, interactive, ...props }: ComponentProps<"div"> & { interactive?: boolean }) {
   return (
     <div
       data-slot="card"
       className={cn(
-        "relative rounded-xl bg-surface shadow-card",
-        interactive && "transition-colors hover:bg-raised/50 hover:shadow-[0_0_0_1px_var(--line-strong)]",
+        "relative min-w-0 rounded-xl bg-surface shadow-card",
+        interactive && "transition-shadow hover:shadow-[0_0_0_1px_var(--line-strong)]",
         className,
       )}
       {...props}
@@ -33,9 +33,9 @@ export function CardHeader({
   id?: string;
 }) {
   return (
-    <div data-slot="card-header" className={cn("flex items-start gap-3 px-5 pt-4 pb-3", className)}>
+    <div data-slot="card-header" className={cn("flex items-start gap-3 px-4 pt-3 pb-2.5", className)}>
       <div className="min-w-0 flex-1">
-        <Title id={id} className="text-sm leading-6 font-semibold text-fg">
+        <Title id={id} className="text-[13px] leading-6 font-semibold text-fg">
           {title}
         </Title>
         {description && <div className="text-[13px] leading-5 text-muted">{description}</div>}
@@ -46,12 +46,12 @@ export function CardHeader({
 }
 
 export function CardBody({ className, ...props }: ComponentProps<"div">) {
-  return <div data-slot="card-body" className={cn("px-5 pb-5", className)} {...props} />;
+  return <div data-slot="card-body" className={cn("px-4 pb-4", className)} {...props} />;
 }
 
 /** The bottom bar of a card: a hint at the left, actions at the right. */
 export function CardFooter({ className, ...props }: ComponentProps<"div">) {
-  return <div data-slot="card-footer" className={cn("flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3", className)} {...props} />;
+  return <div data-slot="card-footer" className={cn("flex flex-wrap items-center justify-end gap-2 border-t px-4 py-2.5", className)} {...props} />;
 }
 
 /** Rows inside a card, separated by hairlines and flush with its edges. */
@@ -60,5 +60,5 @@ export function CardList({ className, ...props }: ComponentProps<"ul">) {
 }
 
 export function CardRow({ className, ...props }: ComponentProps<"li">) {
-  return <li data-slot="card-row" className={cn("flex items-center gap-3 px-5 py-3", className)} {...props} />;
+  return <li data-slot="card-row" className={cn("flex items-center gap-3 px-4 py-2.5", className)} {...props} />;
 }

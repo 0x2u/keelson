@@ -46,78 +46,85 @@ function staticFiles(): Plugin {
   }
 }
 
+const guides = [
+  { text: 'Getting started', link: '/getting-started' },
+  { text: 'Everyday tasks', link: '/everyday' },
+  { text: 'Concepts', link: '/concepts' },
+  { text: 'The dashboard', link: '/dashboard' },
+]
+
+const setup = [
+  { text: 'Hosting the dashboard', link: '/hosting' },
+  { text: 'Servers', link: '/reference/servers' },
+  { text: 'Accounts and single sign-on', link: '/accounts' },
+  { text: 'Notifications', link: '/reference/notifications' },
+  { text: 'Databases and backups', link: '/reference/databases' },
+  { text: 'Domains and proxy', link: '/reference/proxy' },
+]
+
+const deploy = [
+  { text: 'Templates', link: '/templates' },
+  { text: 'Builds', link: '/reference/builds' },
+  { text: 'Building on another server', link: '/build-on' },
+  { text: 'Previews', link: '/reference/previews' },
+  { text: 'GitHub Action', link: '/github-action' },
+  { text: 'MCP server', link: '/mcp' },
+]
+
+const reference = [
+  { text: 'Configuration files', link: '/reference/configuration' },
+  { text: 'Deployments', link: '/reference/deployments' },
+  { text: 'Variables and secrets', link: '/reference/environment' },
+  { text: 'Connections', link: '/reference/connections' },
+  { text: 'Scheduled jobs', link: '/reference/jobs' },
+  { text: 'Metrics', link: '/reference/metrics' },
+  { text: 'Delivery performance', link: '/reference/delivery' },
+  { text: 'Dashboard settings', link: '/reference/dashboard' },
+  { text: 'The agent', link: '/reference/agent' },
+  { text: 'Agents that connect out', link: '/reference/relay' },
+  { text: 'API', link: '/reference/api' },
+  { text: 'Schemas and examples', link: '/reference/schemas' },
+  { text: 'Security model', link: '/reference/security' },
+]
+
+const project = [
+  { text: 'Known limits', link: '/limitations' },
+  { text: 'Versions and compatibility', link: '/stability' },
+  { text: 'Roadmap', link: '/roadmap' },
+  { text: 'Architecture', link: '/architecture' },
+  { text: 'Development', link: '/development' },
+  { text: 'UI guidelines', link: '/design' },
+]
+
 const sidebar = [
-  {
-    text: 'Getting started',
-    items: [
-      { text: 'Getting started', link: '/getting-started' },
-      { text: 'Concepts', link: '/concepts' },
-    ],
-  },
-  {
-    text: 'Guides',
-    items: [
-      { text: 'The dashboard', link: '/dashboard' },
-      { text: 'Hosting the dashboard', link: '/hosting' },
-      { text: 'Templates', link: '/templates' },
-      { text: 'Builds', link: '/reference/builds' },
-      { text: 'Databases and backups', link: '/reference/databases' },
-      { text: 'Previews', link: '/reference/previews' },
-      { text: 'Notifications', link: '/reference/notifications' },
-      { text: 'GitHub Action', link: '/github-action' },
-      { text: 'MCP server', link: '/mcp' },
-      { text: 'Building on another server', link: '/build-on' },
-    ],
-  },
-  {
-    text: 'Reference',
-    items: [
-      { text: 'Configuration', link: '/reference/configuration' },
-      { text: 'Deployments', link: '/reference/deployments' },
-      { text: 'Environment and secrets', link: '/reference/environment' },
-      { text: 'Connections', link: '/reference/connections' },
-      { text: 'Reverse proxy', link: '/reference/proxy' },
-      { text: 'Scheduled jobs', link: '/reference/jobs' },
-      { text: 'Delivery performance', link: '/reference/delivery' },
-      { text: 'Metrics', link: '/reference/metrics' },
-      { text: 'The agent', link: '/reference/agent' },
-      { text: 'Agents that connect out', link: '/reference/relay' },
-      { text: 'Installing and connecting servers', link: '/reference/servers' },
-      { text: 'API', link: '/reference/api' },
-      { text: 'Security model', link: '/reference/security' },
-      { text: 'JSON Schemas and examples', link: '/reference/schemas' },
-    ],
-  },
-  {
-    text: 'Project',
-    items: [
-      { text: 'Architecture', link: '/architecture' },
-      { text: 'UI guidelines', link: '/design' },
-      { text: 'Known limits', link: '/limitations' },
-      { text: 'Roadmap', link: '/roadmap' },
-      { text: 'Development', link: '/development' },
-    ],
-  },
+  { text: 'Start here', items: guides },
+  { text: 'Set up', items: setup },
+  { text: 'Deploy', items: deploy },
+  { text: 'Reference', collapsed: false, items: reference },
+  { text: 'Project', collapsed: true, items: project },
 ]
 
 export default defineConfig({
   title: 'Keelson',
-  description: 'Deploy and run containers on your own servers from one dashboard.',
+  description: 'Deploy and run your apps on your own servers, from one console.',
   lang: 'en',
   base,
   cleanUrls: true,
+  // The screenshots are dark; a reader can still switch to light.
+  appearance: 'dark',
   lastUpdated: true,
   // README.md is the folder index on GitHub; the site's home page is index.md.
   srcExclude: ['README.md', 'brand/**', 'examples/**', 'node_modules/**'],
   // The pages are plain Markdown: a bare <name> in prose is text, not an HTML or Vue element.
   // reference/proxy.md links to the fail2ban folder itself, which has no page; the folder's files are listed in reference/schemas.md.
   ignoreDeadLinks: [/examples\/fail2ban-caddy\/index$/],
-  markdown: { html: false },
+  // The anchors are those of GitHub, so that one link works in both places.
+  markdown: { html: false, anchor: { slugify: (title: string) => title.trim().toLowerCase().replace(/[^\p{L}\p{N}_\- ]/gu, '').replaceAll(' ', '-') } },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}brand/keelson-icon.svg` }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:title', content: 'Keelson' }],
-    ['meta', { property: 'og:description', content: 'Deploy and run containers on your own servers from one dashboard.' }],
+    ['meta', { property: 'og:description', content: 'Deploy and run your apps on your own servers, from one console.' }],
     ['meta', { property: 'og:image', content: 'https://0x2u.github.io/keelson/brand/social-preview.png' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
   ],
@@ -125,40 +132,11 @@ export default defineConfig({
     logo: { light: '/brand/keelson-logo-light.svg', dark: '/brand/keelson-logo-dark.svg', alt: 'Keelson' },
     siteTitle: false,
     nav: [
-      { text: 'Getting started', link: '/getting-started', activeMatch: '^/(getting-started|concepts)' },
-      {
-        text: 'Guides',
-        activeMatch: '^/(dashboard|hosting|github-action|mcp|build-on|templates)',
-        items: [
-          { text: 'Concepts', link: '/concepts' },
-          { text: 'The dashboard', link: '/dashboard' },
-          { text: 'Hosting the dashboard', link: '/hosting' },
-          { text: 'Templates', link: '/templates' },
-          { text: 'Builds', link: '/reference/builds' },
-          { text: 'Databases and backups', link: '/reference/databases' },
-          { text: 'Previews', link: '/reference/previews' },
-          { text: 'Notifications', link: '/reference/notifications' },
-          { text: 'GitHub Action', link: '/github-action' },
-          { text: 'MCP server', link: '/mcp' },
-          { text: 'Building on another server', link: '/build-on' },
-        ],
-      },
-      {
-        text: 'Reference',
-        link: '/reference/configuration',
-        activeMatch: '^/reference/(?!builds|databases|previews|notifications)',
-      },
-      {
-        text: 'Project',
-        activeMatch: '^/(architecture|design|limitations|roadmap|development)',
-        items: [
-          { text: 'Architecture', link: '/architecture' },
-          { text: 'UI guidelines', link: '/design' },
-          { text: 'Known limits', link: '/limitations' },
-          { text: 'Roadmap', link: '/roadmap' },
-          { text: 'Development', link: '/development' },
-        ],
-      },
+      { text: 'Start', link: '/getting-started', activeMatch: '^/(getting-started|everyday|concepts|dashboard)' },
+      { text: 'Set up', items: setup, activeMatch: '^/(hosting|accounts|reference/(servers|notifications|databases|proxy)(?![a-z]))' },
+      { text: 'Deploy', items: deploy, activeMatch: '^/(templates|build-on|github-action|mcp|reference/(builds|previews))' },
+      { text: 'Reference', link: '/reference/configuration', activeMatch: '^/reference/(?!servers|notifications|databases|proxy|builds|previews)' },
+      { text: 'Project', items: project, activeMatch: '^/(architecture|design|limitations|stability|roadmap|development)' },
     ],
     sidebar,
     socialLinks: [{ icon: 'github', link: 'https://github.com/0x2u/keelson' }],
@@ -167,10 +145,10 @@ export default defineConfig({
       text: 'Edit this page on GitHub',
     },
     search: { provider: 'local' },
-    outline: { level: [2, 3] },
+    outline: { level: [2, 3], label: 'On this page' },
     lastUpdated: { text: 'Last updated' },
     footer: {
-      message: 'Released under the MIT license. Keelson is pre-1.0 and has one maintainer.',
+      message: 'Released under the MIT license.',
     },
   },
   vite: { plugins: [staticFiles()] },

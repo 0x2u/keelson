@@ -1,14 +1,15 @@
-import type { ConnectionView, DeploymentSummary, JobRun, ServiceView } from "@/contract/types";
+import type { ConnectionView, DeploymentSummary, JobRun, Ref, ServiceView } from "@/contract/types";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { signals } from "@/lib/health-core";
 import { deployEnding, deployNoun } from "@/lib/labels-core";
 import { canRunServices } from "@/lib/machine-core";
-import { deploymentHref, serverHref, serverTabHref, serviceHref } from "@/lib/nav-core";
+import { deploymentHref, projectTabHref, serverHref, serverTabHref, serviceHref } from "@/lib/nav-core";
+import { siteReason, type SiteCheck } from "@/lib/site-watch-core";
 import type { Tone } from "@/lib/status-core";
 
 // The one answer to "is everything fine, and if not, what and where": every rule that can say something is wrong, applied
 // to what the servers say (the fleet cache's snapshots). The home page, the server page's verdict and the sidebar's dots all
-// read this list, so they cannot disagree. The agent computes the state of each service; this decides which states, and
+// read this list (through lib/attention, which leaves out what was put aside), so they cannot disagree. The agent computes the state of each service; this decides which states, and
 // which other facts (a deployment that waits for a decision, a connection that lacks its secret), deserve a person's look.
 
 export type Severity = "critical" | "warning" | "info";
@@ -23,11 +24,14 @@ export type AttentionKind =
   | "host"
   | "service"
   | "deployment"
+  | "push"
   | "approval"
   | "connection"
   | "job"
   | "backup"
-  | "proxy";
+  | "proxy"
+  | "site"
+  | "certificate";
 
 export interface AttentionAction {
   label: string;
@@ -50,6 +54,9 @@ export interface AttentionItem {
 }
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 2, warning: 1, info: 0 };
+
+/** Higher is worse. */
+export const severityRank = (s: Severity): number => SEVERITY_RANK[s];
 
 /** "40 s", "12 min", "3 h", "2 d": one unit, for how long something has been so. */
 export function spanText(ms: number): string {
@@ -205,8 +212,90 @@ function runItems(s: ServerSnapshot, svc: ServiceView): AttentionItem[] {
   return out;
 }
 
+/** A push that was told to this dashboard and deployed nothing. */
+export interface RefusedPush {
+  serverId: string;
+  ref: Ref;
+  sha: string;
+  branch: string;
+  detail: string;
+  at: number;
+}
+
+/** How long that is worth a line: whoever pushed believes it is live. */
+const UNDEPLOYED_WINDOW_MS = 7 * 24 * 3600_000;
+
+/** The last build another server made for a service, when it came to nothing. */
+export interface FailedBuild {
+  id: string;
+  serverId: string;
+  ref: Ref;
+  sha: string;
+  builder: string;
+  builderDeploymentId?: string;
+  error: string;
+  at: number;
+}
+
+/** What only the dashboard knows, of the services of any server. */
+export interface DashboardFacts {
+  refused: readonly RefusedPush[];
+  builds: readonly FailedBuild[];
+  /** The sites, as visited from outside their server. */
+  sites: readonly SiteCheck[];
+}
+
+const NO_FACTS: DashboardFacts = { refused: [], builds: [], sites: [] };
+
+/** Sites visitors do not get. A service that is down says so itself, and its sites are not visited meanwhile. */
+function siteItems(s: ServerSnapshot, facts: DashboardFacts): AttentionItem[] {
+  return facts.sites
+    .filter((c) => c.serverId === s.server.id && c.down)
+    .flatMap((c): AttentionItem[] => {
+      const svc = c.service && s.projects.find((p) => p.name === c.service?.project)?.services.find((v) => v.service === c.service?.service && v.env === c.service.env);
+      if (svc && (!svc.enabled || svc.state === "stopped" || svc.state === "down")) return [];
+      return [
+        {
+          id: `${s.server.id}:site:${c.host}`,
+          severity: "critical",
+          kind: "site",
+          server: s.server,
+          subject: c.host,
+          message: `Visitors cannot reach ${c.host}: ${siteReason(c.outcome, c.status)}`,
+          since: c.failingSince === null ? null : new Date(c.failingSince).toISOString(),
+          actions: c.service ? [{ label: "Service", href: serviceHref(c.service) }, { label: "Routes", href: projectTabHref(c.service.project, "routes") }] : [{ label: "Proxy", href: serverTabHref(s.server.id, "proxy") }],
+        },
+      ];
+    });
+}
+
+/** What should have changed a service and did not: no deployment of its server says so, and what serves looks fine. Over as soon as something newer is deployed. */
+function undeployedItems(s: ServerSnapshot, facts: DashboardFacts, now: number): AttentionItem[] {
+  const out: AttentionItem[] = [];
+  const pending = (serverId: string, ref: Ref, at: number): ServiceView | undefined => {
+    if (serverId !== s.server.id || now - at > UNDEPLOYED_WINDOW_MS) return undefined;
+    const svc = s.projects.find((p) => p.name === ref.project)?.services.find((v) => v.service === ref.service && v.env === ref.env);
+    if (!svc?.enabled || svc.state === "stopped") return undefined;
+    const newer = [...s.deployments, ...(svc.last_deployment ? [svc.last_deployment] : [])].some((d) => d.project === ref.project && d.service === ref.service && d.env === ref.env && Date.parse(d.created_at) > at);
+    return newer ? undefined : svc;
+  };
+  for (const b of facts.builds) {
+    const svc = pending(b.serverId, b.ref, b.at);
+    if (!svc) continue;
+    const subject = nameOf(svc);
+    out.push({ id: `${s.server.id}:build:${subject}`, severity: "warning", kind: "deployment", server: s.server, subject, message: withCause(`${b.sha.slice(0, 7)} of ${subject} was not deployed`, b.error), since: new Date(b.at).toISOString(), actions: [{ label: "Deployment", href: deploymentHref(b.id) }, { label: "Service", href: serviceHref(svc) }] });
+  }
+  for (const r of facts.refused) {
+    const svc = pending(r.serverId, r.ref, r.at);
+    if (!svc) continue;
+    const subject = nameOf(svc);
+    out.push({ id: `${s.server.id}:push:${subject}`, severity: "warning", kind: "push", server: s.server, subject, message: withCause(`The push of ${r.sha.slice(0, 7)}${r.branch ? ` to ${r.branch}` : ""} did not deploy ${subject}`, r.detail), since: new Date(r.at).toISOString(), actions: [{ label: "Deploy it", href: `${serviceHref(svc)}&deploy=1` }, { label: "Service", href: serviceHref(svc) }] });
+  }
+  return out;
+}
+
 /** Services stopped on purpose (`enabled: false`, or the stop action) raise nothing, not even a failed deployment: they are meant to be down. */
-function serviceItems(s: ServerSnapshot, now: number): AttentionItem[] {
+function serviceItems(s: ServerSnapshot, facts: DashboardFacts, now: number): AttentionItem[] {
   const out: AttentionItem[] = [];
   for (const p of s.projects) {
     for (const svc of p.services) {
@@ -214,7 +303,9 @@ function serviceItems(s: ServerSnapshot, now: number): AttentionItem[] {
       // One line per service: a failed deployment usually is why it is degraded, and both lines link to both pages. The
       // deployment says more (which version, what failed); a service that is down is more urgent than how it got there.
       const state = stateItem(s, svc);
-      const deployment = svc.last_deployment ? deploymentItem(s, svc, svc.last_deployment, now) : [];
+      // A build made for another server is told where the service runs.
+      const elsewhere = svc.build_only && facts.builds.some((b) => b.builderDeploymentId === svc.last_deployment?.id);
+      const deployment = svc.last_deployment && !elsewhere ? deploymentItem(s, svc, svc.last_deployment, now) : [];
       out.push(...(deployment.length > 0 && state[0]?.severity !== "critical" ? deployment : state), ...runItems(s, svc));
     }
   }
@@ -253,7 +344,7 @@ function connectionItems(s: ServerSnapshot): AttentionItem[] {
 }
 
 function connectionItem(s: ServerSnapshot, c: ConnectionView): AttentionItem {
-  const subject = `${c.type}/${c.name}`;
+  const subject = c.name;
   const users = c.used_by.map(nameOf).join(", ");
   const why = !c.defined ? "it is not declared on this server" : `its ${c.missing.join(", ")} ${c.missing.length === 1 ? "is" : "are"} not set`;
   return {
@@ -275,7 +366,44 @@ function proxyItems(s: ServerSnapshot): AttentionItem[] {
   const base = { server: s.server, subject: p.type, kind: "proxy" as const, severity: "warning" as const, since: null, actions };
   if (p.live_error) return [{ ...base, id: `${s.server.id}:proxy`, message: withCause("The proxy's live configuration cannot be read", p.live_error) }];
   if (p.in_sync === false) return [{ ...base, id: `${s.server.id}:proxy`, message: "The proxy's live configuration differs from what Keelson generates" }];
-  return [];
+  // One per route: its path rules are several entries of the same hosts.
+  const closed = new Map(p.routes.flatMap((r) => (r.closed ? [[r.hosts.join(", "), r.closed] as const] : [])));
+  return [...closed].map(([hosts, why]) => ({ ...base, id: `${s.server.id}:proxy:${hosts}`, message: withCause(`${hosts} lets nobody in`, why) }));
+}
+
+/** How long before a certificate ends the fleet says so. */
+export const CERTIFICATE_WARNING_MS = 60 * 24 * 3600_000;
+
+/**
+ * Certificates of the connection between the dashboard and a server that end within 60 days: past the end they cannot talk
+ * any more. The agent renews its own well before this, so one listed here needs a person.
+ */
+function certificateItems(s: ServerSnapshot, now: number): AttentionItem[] {
+  // A machine that connects out is reached over the connection it opens: its own certificates are on no path of ours.
+  if (s.server.transport === "relay") return [];
+  const ends = [
+    { key: "server", what: "server certificate", end: Date.parse(s.info?.certificates?.server_not_after ?? ""), remedy: "the agent did not renew it" },
+    { key: "ca", what: "certificate authority", end: Date.parse(s.info?.certificates?.ca_not_after ?? ""), remedy: "nothing renews it: install the agent again" },
+    { key: "client", what: "dashboard's client certificate", end: s.server.clientCertExpires ?? Number.NaN, remedy: "rotate the server's credentials" },
+  ];
+  return ends.flatMap(({ key, what, end, remedy }) => {
+    const left = end - now;
+    // An unknown date (NaN) warns of nothing.
+    if (!(left <= CERTIFICATE_WARNING_MS)) return [];
+    const when = left > 0 ? `ends in ${spanText(left)}` : `ended ${spanText(-left)} ago`;
+    return [
+      {
+        id: `${s.server.id}:certificate:${key}`,
+        severity: left > 0 ? ("warning" as const) : ("critical" as const),
+        kind: "certificate" as const,
+        server: s.server,
+        subject: what,
+        message: `The ${what} of ${s.server.name} ${when}: ${remedy}`,
+        since: null,
+        actions: [{ label: "Settings", href: serverTabHref(s.server.id, "settings") }],
+      },
+    ];
+  });
 }
 
 function hostItems(s: ServerSnapshot): AttentionItem[] {
@@ -314,7 +442,7 @@ function hostCheckItems(s: ServerSnapshot): AttentionItem[] {
       subject: c.id,
       message: `${c.title}: ${c.detail}`,
       since: null,
-      actions: [{ label: "Health", href: serverTabHref(s.server.id, "system") }],
+      actions: [c.id === "images" ? { label: "Images", href: serverTabHref(s.server.id, "images") } : { label: "Health", href: serverTabHref(s.server.id, "system") }],
     });
   }
   return out;
@@ -334,18 +462,19 @@ function compare(a: AttentionItem, b: AttentionItem): number {
  * Everything that needs a look across the fleet, most urgent first. Empty means all good. A server that has not answered
  * yet says nothing (it is still loading); one that does not answer is an item of its own and hides nothing else because it
  * shows what it last said as unknown, not as fine. A machine that only builds and connects out is no part of the judgement:
- * a laptop that is closed is not an incident.
+ * a laptop that is closed is not an incident. `facts` is what the servers cannot say: what was asked of them and never reached them.
  */
-export function attentionItems(snapshots: readonly ServerSnapshot[], now: number = Date.now()): AttentionItem[] {
+export function attentionItems(snapshots: readonly ServerSnapshot[], now: number = Date.now(), facts: DashboardFacts = NO_FACTS): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const s of snapshots) {
     if (!canRunServices(s.server)) continue;
     if (s.reach === "loading") continue;
+    items.push(...certificateItems(s, now));
     if (s.reach === "down") {
       items.push(unreachableItem(s, now));
       continue;
     }
-    items.push(...hostItems(s), ...serviceItems(s, now), ...approvalItems(s), ...connectionItems(s), ...proxyItems(s));
+    items.push(...hostItems(s), ...serviceItems(s, facts, now), ...undeployedItems(s, facts, now), ...approvalItems(s), ...connectionItems(s), ...proxyItems(s), ...siteItems(s, facts));
   }
   return items.sort(compare);
 }

@@ -4,7 +4,7 @@ import { ArrowUpRightIcon, CheckIcon, LockIcon, RefreshCwIcon } from "lucide-rea
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { removeGithubAppAction } from "@/app/github-actions";
+import { moveGithubHookAction, removeGithubAppAction } from "@/app/github-actions";
 import { refreshInstallationsAction } from "@/app/github-connect-actions";
 import { GithubConnectForm } from "@/components/connections/GithubConnectForm";
 import { ExternalLink, GithubMark, IntegrationCard, Panel } from "@/components/connections/parts";
@@ -14,9 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Fact, Facts } from "@/components/ui/data";
 import { Dialog, DialogBody, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
-import { appSettingsUrl, installationSettingsUrl, installUrl } from "@/lib/github-connect-core";
+import { appSettingsUrl, installationSettingsUrl, installUrl, type StaleHook } from "@/lib/github-connect-core";
 import type { StatusView } from "@/lib/status-core";
 import { toastCopy } from "@/lib/toast-core";
+import { STEP, STEP_TONE } from "@/components/ui/steps";
 import { cn } from "@/lib/utils";
 
 export interface InstalledRepoView {
@@ -46,6 +47,8 @@ export interface GithubIntegrationCardProps {
   installations: InstallationsView | null;
   /** Why the installations could not be read (GitHub unreachable, credentials refused). */
   error: string | null;
+  /** Set when GitHub sends the App's deliveries to another address than this dashboard's. */
+  staleHook: StaleHook | null;
   /** Set when KEELSON_PUBLIC_URL is missing or not https: Connect GitHub is off and this says why. */
   publicUrlProblem: string | null;
   /** A webhook secret or an App already exists, so connecting replaces them. */
@@ -65,6 +68,39 @@ function RefreshButton() {
   );
 }
 
+/** The App calls another address than this dashboard's: pushes deploy nothing here, and GitHub is the only one to know. */
+function MoveHook({ hook }: { hook: StaleHook }) {
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [pending, startTransition] = useTransition();
+  function move() {
+    startTransition(async () => {
+      const result = await moveGithubHookAction();
+      setError(result.error);
+      if (result.ok) toast.success("GitHub now calls this dashboard");
+    });
+  }
+  return (
+    <Callout
+      tone="warning"
+      title="Pushes do not reach this dashboard"
+      actions={
+        <Button variant="primary" size="sm" loading={pending} onClick={move}>
+          Send them here
+        </Button>
+      }
+    >
+      GitHub sends this App&apos;s deliveries to <span className="font-mono break-all">{hook.held}</span>, and this dashboard is served at{" "}
+      <span className="font-mono break-all">{hook.expected}</span>. An App calls one address only: if another dashboard uses it, that one stops receiving them. Pushes made in the
+      meantime are not replayed: deploy the latest commit from the service&apos;s page.
+      {error && (
+        <span role="alert" className="mt-2 block text-danger-text">
+          {error}
+        </span>
+      )}
+    </Callout>
+  );
+}
+
 type StepState = "done" | "current" | "todo";
 
 /** The way to a first deployment from GitHub, and where this dashboard stands on it. */
@@ -76,16 +112,13 @@ function Progress({ steps }: { steps: { title: string; state: StepState }[] }) {
           key={s.title}
           aria-current={s.state === "current" ? "step" : undefined}
           className={cn(
-            "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] shadow-[inset_0_0_0_1px_var(--line)]",
-            s.state === "current" ? "bg-accent-soft font-medium text-fg shadow-[inset_0_0_0_1px_var(--accent)]" : s.state === "done" ? "bg-raised/50 text-muted" : "text-faint",
+            "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-[13px] shadow-[inset_0_0_0_1px_var(--line)]",
+            s.state === "current" ? "font-medium text-fg shadow-[inset_0_0_0_1px_var(--line-strong)]" : s.state === "done" ? "text-muted" : "text-faint",
           )}
         >
           <span
             aria-hidden
-            className={cn(
-              "flex size-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px]",
-              s.state === "done" ? "bg-success text-white" : s.state === "current" ? "bg-accent text-on-accent" : "bg-raised shadow-[inset_0_0_0_1px_var(--line-strong)]",
-            )}
+            className={cn(STEP, "size-5", STEP_TONE[s.state])}
           >
             {s.state === "done" ? <CheckIcon className="size-3" strokeWidth={3} /> : i + 1}
           </span>
@@ -103,7 +136,7 @@ function Progress({ steps }: { steps: { title: string; state: StepState }[] }) {
  * GitHub, in one card: Connect GitHub when nothing is set up, the way to install the App when it is not installed
  * anywhere yet, and the App with its repositories once it is. The manual credentials live under Advanced.
  */
-export function GithubIntegrationCard({ app, installations, error, publicUrlProblem, replacing }: GithubIntegrationCardProps) {
+export function GithubIntegrationCard({ app, installations, error, staleHook, publicUrlProblem, replacing }: GithubIntegrationCardProps) {
   const [confirming, setConfirming] = useState<"remove" | "replace" | null>(null);
   const [removing, startTransition] = useTransition();
 
@@ -119,7 +152,7 @@ export function GithubIntegrationCard({ app, installations, error, publicUrlProb
   const settings = app?.slug ? appSettingsUrl(app.slug, app.owner) : null;
   const install = app?.slug ? installUrl(app.slug) : null;
   const status: StatusView =
-    app === null ? { tone: "muted", label: "Not connected" } : installed ? { tone: "success", label: "Connected" } : error ? { tone: "warning", label: "Not checked" } : { tone: "warning", label: "Not installed yet" };
+    app === null ? { tone: "muted", label: "Not connected" } : installed && staleHook ? { tone: "warning", label: "Pushes not received" } : installed ? { tone: "success", label: "Connected" } : error ? { tone: "warning", label: "Not checked" } : { tone: "warning", label: "Not installed yet" };
   const steps: { title: string; state: StepState }[] = [
     { title: "Create the GitHub App", state: app === null ? "current" : "done" },
     { title: "Install it on repositories", state: app === null ? "todo" : installed ? "done" : "current" },
@@ -182,6 +215,8 @@ export function GithubIntegrationCard({ app, installations, error, publicUrlProb
             </Fact>
             <Fact label="On GitHub">{settings ? <ExternalLink href={settings}>Settings on GitHub</ExternalLink> : <span className="text-faint">Name not known</span>}</Fact>
           </Facts>
+
+          {staleHook && <MoveHook hook={staleHook} />}
 
           {error && (
             <Callout tone="danger" title="Could not ask GitHub about the installations">

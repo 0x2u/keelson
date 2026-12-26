@@ -37,7 +37,7 @@ export function HandoffNotice({ serverId, project, handoffId, notice, canDeploy 
                 </Button>
               )}
               {notice.cancelable && (
-                <GatedButton canDeploy={canDeploy} variant="danger-ghost" size="sm" onClick={() => setOpen(true)}>
+                <GatedButton needs="deploy" canDeploy={canDeploy} variant="danger-ghost" size="sm" onClick={() => setOpen(true)}>
                   Cancel build
                 </GatedButton>
               )}

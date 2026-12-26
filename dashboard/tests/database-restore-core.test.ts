@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Backup } from "@/contract/types";
-import { backupLabel, defaultRestoreTarget, defaultTestBackup, extractIdentity, keyInput, KEY_PROBLEM, OVERWRITE_HELP, overwriteConfirmation, restoreProblems, restoreRequest, TARGET_PATTERN, type RestoreDraft } from "@/lib/database-restore-core";
+import { backupLabel, defaultRestoreTarget, defaultTestBackup, extractIdentity, fileRestoreRequest, keyInput, KEY_PROBLEM, OVERWRITE_HELP, overwriteConfirmation, restoreProblems, restoreRequest, stopText, TARGET_PATTERN, type RestoreDraft } from "@/lib/database-restore-core";
 
 const KEY = `AGE-SECRET-KEY-1${"Q".repeat(58)}`;
 const backups: Backup[] = [{ key: "shop/shop-20260101T030000Z.dump.age", name: "shop-20260101T030000Z.dump.age", size_bytes: 10, created_at: "2026-01-01T03:00:00Z" }];
@@ -76,8 +76,22 @@ describe("restore request", () => {
     });
   });
 
+  it("sends no target for a restore over files, and confirms only with the database's reference", () => {
+    const name = "shop/data@production";
+    expect(fileRestoreRequest(draft({ overwrite: true, confirm: name }), name)).toEqual({ backup: backups[0].key, identity: KEY, overwrite: true, confirm: name });
+    expect(fileRestoreRequest(draft({ overwrite: true, confirm: "shop" }), name).confirm).toBe("");
+  });
+
   it("sends only the key, not the comments around it", () => {
     expect(restoreRequest(draft({ identity: `# comment\n${KEY}\n` }), "shop").identity).toBe(KEY);
+  });
+});
+
+describe("what a restore over files stops", () => {
+  it("names the services, or says that none is", () => {
+    expect(stopText(["app"])).toBe("app is stopped while they are replaced, then started again.");
+    expect(stopText(["app", "worker"])).toBe("app, worker are stopped while they are replaced, then started again.");
+    expect(stopText([])).toContain("nothing is stopped");
   });
 });
 

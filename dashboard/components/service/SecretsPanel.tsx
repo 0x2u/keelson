@@ -248,7 +248,7 @@ export function SecretsPanel({ serverId, project, panel, declared, baseHash, can
 
       <Card>
         <CardHeader title="Secrets" description="Declared in the project's file. A value is written, never read back." />
-        <div className="px-5 pb-4">
+        <div className="px-4 pb-4">
           <Precedence scopes={panel.scopes} />
         </div>
         {panel.rows.length === 0 ? (
@@ -289,7 +289,7 @@ export function SecretsPanel({ serverId, project, panel, declared, baseHash, can
             </TBody>
           </Table>
         )}
-        <div className="rounded-b-xl border-t bg-raised/40 px-5 py-4">
+        <div className="rounded-b-xl border-t bg-raised/40 px-4 py-4">
           <Declare {...common} baseHash={baseHash} />
         </div>
       </Card>
@@ -320,11 +320,11 @@ export function SecretsPanel({ serverId, project, panel, declared, baseHash, can
           actions={<SetButton {...common} label="Add a variable" name="" nameFixed={false} scopes={panel.buildScopes} />}
         />
         {panel.build.length === 0 ? (
-          <p className="border-t px-5 py-4 text-[13px] text-muted">None set.</p>
+          <p className="border-t px-4 py-4 text-[13px] text-muted">None set.</p>
         ) : (
           <ul className="divide-y border-t">
             {panel.build.map((b) => (
-              <li key={b.name} className="flex items-center gap-3 px-5 py-2.5">
+              <li key={b.name} className="flex items-center gap-3 px-4 py-2.5">
                 <span className="font-mono text-[12.5px] font-medium text-fg">{b.name}</span>
                 <RelativeTime at={b.updatedAt} className="text-xs text-faint" />
                 <span className="ml-auto flex items-center gap-1">

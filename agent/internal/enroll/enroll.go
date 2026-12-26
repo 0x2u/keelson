@@ -166,10 +166,11 @@ type Options struct {
 	Dir string
 	// CAPEM is the certificate authority that signs the client certificates.
 	CAPEM string
-	// Token and DeploySecret are the agent's own secrets, handed to the dashboard. DeploySecret may be empty.
-	Token, DeploySecret string
-	Ledger              Ledger
-	Log                 *slog.Logger
+	// Secrets gives the agent's own token and deploy secret as they are at the redemption (a rotation changes them), for
+	// the dashboard that redeems a code. The deploy secret may be empty.
+	Secrets func() (token, deploySecret string)
+	Ledger  Ledger
+	Log     *slog.Logger
 	// Now is replaceable in tests.
 	Now func() time.Time
 }
@@ -184,7 +185,7 @@ type Service struct {
 
 // New builds a Service.
 func New(o Options) (*Service, error) {
-	if o.Dir == "" || o.Ledger == nil || o.CAPEM == "" || o.Token == "" {
+	if o.Dir == "" || o.Ledger == nil || o.CAPEM == "" || o.Secrets == nil {
 		return nil, errors.New("enrolment needs a directory, a ledger, the CA certificate and the API token")
 	}
 	if o.Log == nil {
@@ -270,10 +271,28 @@ func (s *Service) Redeem(ctx context.Context, code string) (Result, error) {
 		return Result{}, s.fail(now, hash, ReasonUsed)
 	}
 	s.remove(path, hash)
+	token, deploySecret := s.o.Secrets()
 	return Result{ID: ID(hash), Credentials: Credentials{
 		CAPEM: s.o.CAPEM, ClientCertPEM: p.ClientCertPEM, ClientKeyPEM: p.ClientKeyPEM,
-		Token: s.o.Token, DeploySecret: s.o.DeploySecret,
+		Token: token, DeploySecret: deploySecret,
 	}}, nil
+}
+
+// Drop removes every code that waits to be redeemed: a rotation replaced what they would hand out, and whoever holds one
+// of them must not get the new credentials with it.
+func (s *Service) Drop() {
+	entries, err := os.ReadDir(s.o.Dir)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			s.o.Log.Error("drop the pending enrolments", "err", cause(err))
+		}
+		return
+	}
+	for _, e := range entries {
+		if err := os.Remove(filepath.Join(s.o.Dir, e.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+			s.o.Log.Error("delete a pending enrolment", "err", cause(err))
+		}
+	}
 }
 
 // equalHash compares two hashes in constant time.

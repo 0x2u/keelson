@@ -1,27 +1,32 @@
 import "server-only";
+import { ROLE_SCOPE, agentActorOf } from "@/lib/accounts-core";
 import { agentFor } from "@/lib/agent";
 import { audit } from "@/lib/auth/store";
 import { followOtherCopies } from "@/lib/builder-copies";
 import { handoffHost } from "@/lib/handoff";
+import { limitedAgent } from "@/lib/ops/limited-agent";
 import { sourceFor } from "@/lib/ops/source-for";
 import type { OpsContext } from "@/lib/ops/context";
 import { getCredentials } from "@/lib/servers";
-import { clientInfo } from "@/lib/session";
+import { clientInfo, currentAccount } from "@/lib/session";
 
 /**
- * The context of an operation made by the operator who is signed in: every scope (what the session may do is decided by the
- * step-up of the action that calls, not here), the audit line in the dashboard's log with the client's address, no actor
- * (the dashboard's own log says "the operator" for none). Undefined for a server that is not registered.
+ * The context of an operation made by whoever is signed in: the scope of the account's role, the agent told who asks, an
+ * agent client that writes only to the account's projects when it is held to some, and the audit line in the dashboard's log
+ * with the client's address. The owner is "dashboard" to the agents and no actor in the dashboard's own log, as before there
+ * were accounts. Undefined for a server that is not registered, or when nobody is signed in.
  */
 export async function sessionContext(serverId: string): Promise<OpsContext | undefined> {
-  const server = getCredentials(serverId);
-  if (!server) return undefined;
+  const [server, account] = [getCredentials(serverId), await currentAccount()];
+  if (!server || !account) return undefined;
+  const actor = agentActorOf(account);
+  const agent = agentFor(server, actor);
   const { ip } = await clientInfo();
   return {
-    agent: agentFor(server, "dashboard"),
+    agent: account.projects === null ? agent : limitedAgent(agent, account.projects),
     server: { id: server.id, name: server.name },
-    actor: "dashboard",
-    scope: "config",
+    actor,
+    scope: ROLE_SCOPE[account.role],
     audit: (e) => audit(e.event, e.detail, ip, e.actor === "dashboard" ? undefined : e.actor),
     sourceFor: sourceFor(serverId),
     handoff: handoffHost(),

@@ -34,6 +34,10 @@ export interface RouteRow {
   service?: ProxyRoute["service"];
   version?: string;
   running: StatusView;
+  /** A password is asked for. */
+  protected?: boolean;
+  /** Why a protected route lets nobody in. */
+  closed?: string;
 }
 
 /** One row per route, in the order of the proxy's configuration; the key is the host list and the target, which a route is identified by. */
@@ -45,12 +49,17 @@ export function routeRows(proxy: Pick<ProxyView, "routes">): RouteRow[] {
     target: r.target,
     ...(r.service ? { service: r.service } : {}),
     ...(r.version ? { version: r.version } : {}),
-    running: r.running ? PROXY_STATES.routeRunning : PROXY_STATES.routeDown,
+    ...(r.protected ? { protected: true } : {}),
+    ...(r.closed ? { closed: r.closed } : {}),
+    running: r.closed ? PROXY_STATES.routeClosed : r.running ? PROXY_STATES.routeRunning : PROXY_STATES.routeDown,
   }));
 }
 
 /** How many routes do not run: what the heading of the table says first. */
 export const routesDown = (proxy: Pick<ProxyView, "routes">): number => proxy.routes.filter((r) => !r.running).length;
+
+/** How many routes answer nobody because their password protection could not be set up. */
+export const routesClosed = (proxy: Pick<ProxyView, "routes">): number => proxy.routes.filter((r) => r.closed).length;
 
 /**
  * Where the platform stands on DNS records for routes. The registry names it as a reserved capability of the route family;

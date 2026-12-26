@@ -144,6 +144,36 @@ export const DOMAIN_CHECKS = {
   skipped: { tone: "muted", label: "Skipped" },
 } as const satisfies Record<string, StatusView>;
 
+/** How bad a known vulnerability is. */
+export const SEVERITIES = {
+  critical: { tone: "danger", label: "Critical" },
+  high: { tone: "warning", label: "High" },
+  medium: { tone: "info", label: "Medium" },
+  low: { tone: "muted", label: "Low" },
+  unknown: { tone: "muted", label: "Not rated" },
+} as const satisfies Record<string, StatusView>;
+
+/** Where the scan of an image stands, and what its result asks for. */
+export const IMAGE_SCANS = {
+  waiting: { tone: "info", label: "Waiting for its scan", live: true },
+  failed: { tone: "warning", label: "Scan failed" },
+  update: { tone: "warning", label: "Update it" },
+  unfixed: { tone: "info", label: "No fix yet" },
+  accepted: { tone: "success", label: "Accepted" },
+  ok: { tone: "success", label: "Nothing critical" },
+} as const satisfies Record<string, StatusView>;
+
+/** What the registry of an image offers. */
+export const IMAGE_UPDATES = {
+  newer: { tone: "warning", label: "Newer version" },
+  rebuilt: { tone: "warning", label: "New build" },
+  major: { tone: "info", label: "Next major version" },
+  failed: { tone: "warning", label: "Not checked" },
+  // Of an image listed only because a service takes its updates by itself.
+  current: { tone: "muted", label: "Up to date" },
+  unknown: { tone: "muted", label: "Not checked" },
+} as const satisfies Record<string, StatusView>;
+
 /** What an action's outcome reads as in the activity feed when it has no state of its own. */
 export const ACTION_OUTCOMES = {
   done: { tone: "muted", label: "Done" },
@@ -175,6 +205,7 @@ export const PROXY_STATES = {
   drift: { tone: "warning", label: "Out of sync" },
   routeRunning: { tone: "success", label: "Running" },
   routeDown: { tone: "danger", label: "Not running" },
+  routeClosed: { tone: "danger", label: "Closed" },
 } as const satisfies Record<string, StatusView>;
 
 /** A capability of the platform: implemented, or reserved for later. A reserved one is shown, never hidden, and never offered as active. */

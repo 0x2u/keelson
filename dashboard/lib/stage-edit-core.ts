@@ -1,5 +1,6 @@
 import type { Op, ServiceKind } from "@/contract/types";
 import { durationError } from "@/lib/duration-core";
+import { BALANCES, MAX_REPLICAS } from "@/lib/replicas-core";
 
 // The forms that edit a stage of a service's pipeline (what starts it, how it builds, how it rolls out, the steps around
 // them) instead of its YAML. A form starts from what the project's file says (the service as written, not the defaults:
@@ -34,6 +35,8 @@ export interface ServiceSource {
   databases: string[];
   /** A route serves the service: its roll out is blue/green unless the file says otherwise. */
   routed: boolean;
+  /** The server's agent can take the updates of an image by itself. */
+  imageUpdates?: boolean;
 }
 
 /**
@@ -123,7 +126,29 @@ export interface TriggerDraft {
   paths: string[];
   watch: boolean;
   gate: boolean;
+  /** With the gate: how many people must approve, and whether who asked may be one. */
+  approvals: string;
+  selfApproval: boolean;
+  /** `on.image_update`: "" for none. */
+  imagePolicy: "" | ImagePolicyName;
+  /** Its window: all empty for any time. */
+  windowDays: string[];
+  windowFrom: string;
+  windowTo: string;
+  timezone: string;
+  minAge: string;
 }
+
+export type ImagePolicyName = "digest" | "patch" | "minor";
+
+/** What `on.image_update.policy` may be, as a form offers it. */
+export const IMAGE_POLICIES: { value: ImagePolicyName; label: string }[] = [
+  { value: "digest", label: "New builds of the same tag" },
+  { value: "patch", label: "Patch versions and new builds" },
+  { value: "minor", label: "Minor and patch versions, and new builds" },
+];
+
+export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
 export interface TriggerForm {
   draft: TriggerDraft;
@@ -133,6 +158,8 @@ export interface TriggerForm {
   envGate: boolean;
   /** Only a static or a files service is published again when its folder changes. */
   canWatch: boolean;
+  /** Only a container run from an image of a registry takes its updates. */
+  canUpdate: boolean;
   /** The triggers the form does not edit, kept as written. */
   others: string[];
 }
@@ -146,8 +173,26 @@ function triggerBase(s: ServiceSource): { path: Path; on: Raw | undefined; scope
 export function triggerForm(s: ServiceSource): TriggerForm {
   const { on, scope } = triggerBase(s);
   const push = on?.push;
+  const update = isMap(on?.image_update) ? on.image_update : undefined;
+  const window = isMap(update?.window) ? update.window : undefined;
+  const policy = IMAGE_POLICIES.find((p) => p.value === update?.policy)?.value ?? "";
   return {
-    draft: { push: push !== undefined, branches: isMap(push) ? list(push.branches) : [], paths: isMap(push) ? list(push.paths) : [], watch: on?.watch === true, gate: s.raw.gate === "manual" },
+    draft: {
+      push: push !== undefined,
+      branches: isMap(push) ? list(push.branches) : [],
+      paths: isMap(push) ? list(push.paths) : [],
+      watch: on?.watch === true,
+      gate: s.raw.gate === "manual",
+      approvals: String(typeof s.raw.approvals === "number" ? s.raw.approvals : 1),
+      selfApproval: s.raw.self_approval !== false,
+      imagePolicy: policy,
+      windowDays: list(window?.days),
+      windowFrom: text(window?.from),
+      windowTo: text(window?.to),
+      timezone: text(window?.timezone),
+      minAge: text(update?.min_age),
+    },
+    canUpdate: s.kind === "container" && text(s.raw.image) !== "" && !s.raw.build && (s.imageUpdates === true || update !== undefined),
     scope,
     envGate: s.envRaw?.gate === "manual",
     canWatch: s.kind === "static" || s.kind === "files",
@@ -155,16 +200,61 @@ export function triggerForm(s: ServiceSource): TriggerForm {
   };
 }
 
+/** `on.image_update` as the draft says it; undefined for none. */
+function imageUpdateValue(d: TriggerDraft): Raw | undefined {
+  if (!d.imagePolicy) return undefined;
+  const window: Raw = {};
+  // In the order of the week, however they were ticked.
+  const days = WEEKDAYS.filter((day) => d.windowDays.includes(day));
+  if (days.length > 0) window.days = days;
+  if (d.windowFrom.trim()) window.from = d.windowFrom.trim();
+  if (d.windowTo.trim()) window.to = d.windowTo.trim();
+  if (d.timezone.trim()) window.timezone = d.timezone.trim();
+  return { policy: d.imagePolicy, ...(Object.keys(window).length > 0 ? { window } : {}), ...(d.minAge.trim() ? { min_age: d.minAge.trim() } : {}) };
+}
+
+export type TriggerErrors = Partial<Record<"approvals" | "window" | "timezone" | "minAge", string>>;
+
+/** What the agent would refuse, said at the field. */
+export function triggerErrors(d: TriggerDraft): TriggerErrors {
+  const errors: TriggerErrors = {};
+  if (d.gate && !/^([1-9]|10)$/.test(d.approvals.trim())) errors.approvals = "From 1 to 10 people.";
+  if (!d.imagePolicy) return errors;
+  const from = d.windowFrom.trim();
+  const to = d.windowTo.trim();
+  const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if ((from || to) && !(clock.test(from) && clock.test(to))) errors.window = "Give both times as HH:MM, or neither.";
+  else if (from && from === to) errors.window = "The two times are the same: leave both empty for the whole day.";
+  const zone = d.timezone.trim();
+  if (zone && !isTimeZone(zone)) errors.timezone = "Not a time zone, such as Europe/Paris.";
+  const age = durationError(d.minAge);
+  if (age) errors.minAge = age;
+  return errors;
+}
+
+function isTimeZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function triggerOps(s: ServiceSource, before: TriggerDraft, after: TriggerDraft): Op[] {
   const { path, on } = triggerBase(s);
   const ops: Op[] = [];
   const pushChanged = before.push !== after.push || !same(before.branches, after.branches) || !same(before.paths, after.paths);
-  if (pushChanged || before.watch !== after.watch) {
+  const updateChanged = !same(imageUpdateValue(before), imageUpdateValue(after));
+  if (pushChanged || updateChanged || before.watch !== after.watch) {
     const branches = listOrUndefined(after.branches);
     const paths = listOrUndefined(after.paths);
     const next: Raw = { ...on };
     delete next.push;
     delete next.watch;
+    delete next.image_update;
+    const update = updateChanged ? imageUpdateValue(after) : on?.image_update;
+    if (update !== undefined) next.image_update = update;
     if (after.push) next.push = pushChanged ? { ...(branches ? { branches } : {}), ...(paths ? { paths } : {}) } : on?.push;
     if (after.watch) next.watch = true;
     if (Object.keys(next).length === 0) {
@@ -173,10 +263,14 @@ export function triggerOps(s: ServiceSource, before: TriggerDraft, after: Trigge
     } else if (!on) {
       ops.push({ op: "set", path, value: next });
     } else {
-      ops.push(...keyOps(path, on, { push: next.push, watch: next.watch }));
+      ops.push(...keyOps(path, on, { push: next.push, watch: next.watch, image_update: next.image_update }));
     }
   }
-  if (before.gate !== after.gate) ops.push(...keyOps(servicePath(s), s.raw, { gate: after.gate ? "manual" : undefined }));
+  if (before.gate !== after.gate || before.approvals !== after.approvals || before.selfApproval !== after.selfApproval) {
+    // The two others mean nothing without the gate, and the file is refused with them.
+    const people = Number(after.approvals);
+    ops.push(...keyOps(servicePath(s), s.raw, { gate: after.gate ? "manual" : undefined, approvals: after.gate && people > 1 ? people : undefined, self_approval: after.gate && !after.selfApproval ? false : undefined }));
+  }
   return ops;
 }
 
@@ -363,12 +457,19 @@ export function buildOps(s: ServiceSource, form: BuildForm, before: BuildDraft, 
 
 // --- Roll out --------------------------------------------------------------------------------------------------------------
 
+export type Balance = (typeof BALANCES)[number]["value"];
+
 export interface RolloutDraft {
   strategy: "" | "switch" | "replace";
   order: "" | "start_first" | "stop_first";
   health: string;
   soak: string;
   drain: string;
+  /** How many containers a version runs (`replicas`), empty for one; how the visitors are shared (`run.balance`), "" for the default. */
+  replicas: string;
+  balance: "" | Balance;
+  /** `run.vulnerabilities.block`: the severity from which an image is refused. */
+  block: "" | "critical" | "high";
   steps: Partial<Record<StepList, StepDraft[]>>;
 }
 
@@ -386,6 +487,7 @@ const HEALTH_PROBES = ["http", "tcp", "exec", "docker", "none"];
 export function rolloutForm(s: ServiceSource): RolloutForm {
   const run = isMap(s.raw.run) ? s.raw.run : {};
   const health = isMap(run.health) ? run.health : undefined;
+  const block = isMap(run.vulnerabilities) ? run.vulnerabilities.block : undefined;
   const lists: StepList[] = ["before_activate", "after_activate"];
   return {
     draft: {
@@ -394,6 +496,9 @@ export function rolloutForm(s: ServiceSource): RolloutForm {
       health: text(health?.path),
       soak: text(run.soak),
       drain: text(run.drain),
+      replicas: text(s.raw.replicas),
+      balance: BALANCES.find((b) => b.value === run.balance)?.value ?? "",
+      block: block === "critical" || block === "high" ? block : "",
       steps: Object.fromEntries(lists.map((l) => [l, stepDrafts(s, l)])),
     },
     container: s.kind === "container",
@@ -402,11 +507,16 @@ export function rolloutForm(s: ServiceSource): RolloutForm {
   };
 }
 
-export type RolloutErrors = Partial<Record<"health" | "soak" | "drain", string>>;
+export type RolloutErrors = Partial<Record<"health" | "soak" | "drain" | "replicas", string>>;
+
+/** The draft asks for more than one container. */
+export const severalReplicas = (d: RolloutDraft): boolean => Number(d.replicas) > 1;
 
 export function rolloutErrors(d: RolloutDraft): RolloutErrors {
   const out: RolloutErrors = {};
   if (d.health.trim() && !d.health.trim().startsWith("/")) out.health = "A path on the container, starting with /.";
+  if (d.replicas.trim() && !(/^\d+$/.test(d.replicas.trim()) && Number(d.replicas) >= 1 && Number(d.replicas) <= MAX_REPLICAS)) out.replicas = `From 1 to ${MAX_REPLICAS}.`;
+  else if (severalReplicas(d) && d.order === "stop_first") out.replicas = "Not with an order that stops the old one first: two versions run side by side.";
   for (const key of ["soak", "drain"] as const) {
     const e = durationError(d[key]);
     if (e) out[key] = e;
@@ -418,8 +528,9 @@ export function rolloutOps(s: ServiceSource, form: RolloutForm, before: RolloutD
   const ops: Op[] = [];
   if (form.container) {
     const run = isMap(s.raw.run) ? s.raw.run : undefined;
+    if (before.replicas !== after.replicas) ops.push(...keyOps(servicePath(s), s.raw, { replicas: severalReplicas(after) ? Number(after.replicas) : undefined }));
     const next: Record<string, unknown> = {};
-    for (const key of ["strategy", "order", "soak", "drain"] as const) if (before[key] !== after[key]) next[key] = orUndefined(after[key]);
+    for (const key of ["strategy", "order", "soak", "drain", "balance"] as const) if (before[key] !== after[key]) next[key] = orUndefined(after[key]);
     ops.push(...keyOps([...servicePath(s), "run"], run, next));
     if (form.healthEditable && before.health !== after.health) {
       const health = isMap(run?.health) ? run.health : undefined;
@@ -427,6 +538,12 @@ export function rolloutOps(s: ServiceSource, form: RolloutForm, before: RolloutD
       // A health block that only held the path goes with it; its timings stay when it has some.
       if (!path && health && Object.keys(health).every((k) => k === "path")) ops.push({ op: "delete", path: [...servicePath(s), "run", "health"] });
       else ops.push(...keyOps([...servicePath(s), "run", "health"], health, { path }));
+    }
+    if (before.block !== after.block) {
+      const gate = isMap(run?.vulnerabilities) ? run.vulnerabilities : undefined;
+      // Without `block`, `on_error` says nothing: they go together. The accepted vulnerabilities stay.
+      if (!after.block && gate && Object.keys(gate).every((k) => k === "block" || k === "on_error")) ops.push({ op: "delete", path: [...servicePath(s), "run", "vulnerabilities"] });
+      else ops.push(...keyOps([...servicePath(s), "run", "vulnerabilities"], gate, { block: orUndefined(after.block) }));
     }
   }
   for (const l of form.lists) ops.push(...stepListOps(s, l, before.steps[l] ?? [], after.steps[l] ?? []));

@@ -73,7 +73,7 @@ func jsonName(f reflect.StructField) (name string, tagged bool) {
 // every endpoint of section 7 of the runtime contract, plus the ones the dashboard needs that the table does not name.
 var wanted = []string{
 	"GET /v2/info", "GET /v2/system", "GET /v2/system/disk", "GET /v2/capabilities", "GET /v2/metrics", "GET /v2/events", "POST /v2/enroll",
-	"GET /v2/projects", "GET /v2/projects/{project}", "GET /v2/projects/{project}/config", "PUT /v2/projects/{project}/config",
+	"GET /v2/projects", "GET /v2/projects/{project}", "GET /v2/projects/{project}/review", "GET /v2/projects/{project}/config", "PUT /v2/projects/{project}/config",
 	"PATCH /v2/projects/{project}/config", "POST /v2/projects/{project}/config/validate", "DELETE /v2/projects/{project}",
 	"GET /v2/projects/{project}/config/versions", "POST /v2/projects/{project}/config/versions/{id}/restore",
 	"GET /v2/server/config", "PUT /v2/server/config", "POST /v2/server/config/validate", "GET /v2/server/config/versions",
@@ -92,8 +92,8 @@ var wanted = []string{
 	"GET /v2/connections", "PUT /v2/connections/{type}/{name}", "DELETE /v2/connections/{type}/{name}",
 	"GET /v2/connections/{type}/{name}/fingerprint", "POST /v2/connections/{type}/{name}/test",
 	"GET /v2/server/proxy", "GET /v2/server/proxy/status", "POST /v2/server/proxy/enable", "GET /v2/projects/{project}/routes", "GET /v2/server/observed", "POST /v2/server/observed/{container}/adopt",
-	"GET /v2/notifications/history", "POST /v2/notifications/test", "GET /v2/audit", "GET /v2/delivery",
-	"POST /v2/artifacts/export", "PUT /v2/artifacts/import",
+	"GET /v2/notifications/history", "POST /v2/notifications/test", "POST /v2/notifications/server", "GET /v2/audit", "GET /v2/delivery",
+	"POST /v2/artifacts/export", "PUT /v2/artifacts/import", "PUT /v2/server/dashboard-backup",
 }
 
 func TestEndpointsCoverTheRuntimeTable(t *testing.T) {

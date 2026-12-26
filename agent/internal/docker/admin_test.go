@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -268,5 +269,63 @@ func TestExecRefusesWhatCannotRun(t *testing.T) {
 	}
 	if _, _, err := a.Exec(context.Background(), "web", nil); err == nil {
 		t.Error("an empty command must be refused")
+	}
+}
+
+func TestRemoveVolumeSaysWhatWentAndWhatIsUsed(t *testing.T) {
+	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] {
+		case "gone":
+			w.WriteHeader(404)
+		case "used":
+			w.WriteHeader(409)
+		default:
+			w.WriteHeader(204)
+		}
+	}}
+	a, ctx := newAdmin(t, f), context.Background()
+	if removed, err := a.RemoveVolume(ctx, "data"); !removed || err != nil {
+		t.Errorf("a volume: %v %v", removed, err)
+	}
+	if removed, err := a.RemoveVolume(ctx, "gone"); removed || err != nil {
+		t.Errorf("one that is not there: %v %v", removed, err)
+	}
+	if _, err := a.RemoveVolume(ctx, "used"); err == nil {
+		t.Error("a volume still in use counts as removed")
+	}
+	if _, err := a.RemoveVolume(ctx, "../containers/x"); err == nil {
+		t.Error("a name that is a path was sent")
+	}
+	if got, want := f.requests(), []string{"DELETE /volumes/data", "DELETE /volumes/gone", "DELETE /volumes/used"}; !slices.Equal(got, want) {
+		t.Errorf("asked %q", got)
+	}
+}
+
+func TestRemoveNetworkLetsGoOfTheContainersItIsGiven(t *testing.T) {
+	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "gone"), strings.HasSuffix(r.URL.Path, "/disconnect"):
+			w.WriteHeader(404) // no such network; and a container that is not on it, which is fine
+		case strings.Contains(r.URL.Path, "used") && r.Method == "DELETE":
+			w.WriteHeader(403)
+		case r.Method == "DELETE":
+			w.WriteHeader(204)
+		default:
+			io.WriteString(w, `{}`)
+		}
+	}}
+	a, ctx := newAdmin(t, f), context.Background()
+	if err := a.RemoveNetwork(ctx, "gone", "pg"); err != nil {
+		t.Errorf("a network that is not there: %v", err)
+	}
+	if err := a.RemoveNetwork(ctx, "net", "pg"); err != nil {
+		t.Error(err)
+	}
+	if err := a.RemoveNetwork(ctx, "used"); err == nil {
+		t.Error("a network still in use counts as removed")
+	}
+	want := []string{"GET /networks/gone", "GET /networks/net", "POST /networks/net/disconnect", "DELETE /networks/net", "GET /networks/used", "DELETE /networks/used"}
+	if got := f.requests(); !slices.Equal(got, want) {
+		t.Errorf("asked %q", got)
 	}
 }

@@ -81,7 +81,7 @@ func (c *containerActivator) containerSpec(r *Run, name string, hostPort int) (d
 		StopTimeout:   int(run.Stop().Seconds()),
 	}
 	if run != nil {
-		spec.Cmd, spec.Entrypoint, spec.NetworkMode = run.Command, run.Entrypoint, run.Network
+		spec.Cmd, spec.Entrypoint = run.Command, run.Entrypoint
 		spec.Binds = bindsOf(r.Ref, run.Volumes)
 		if rs := run.Resources; rs != nil {
 			if rs.Memory != nil {
@@ -94,9 +94,7 @@ func (c *containerActivator) containerSpec(r *Run, name string, hostPort int) (d
 	}
 	ls := run.LogSettings()
 	spec.LogDriver, spec.LogMaxSize, spec.LogMaxFile = ls.Driver, ls.MaxSize.DockerString(), ls.MaxFile
-	if network := c.databaseNetwork(r.Instance, false); network != "" && spec.NetworkMode != network {
-		spec.ExtraNetworks = []string{network}
-	}
+	spec.NetworkMode, spec.ExtraNetworks = c.e.networks(r.Instance)
 	if err := c.publishPorts(r, &spec); err != nil {
 		return spec, err
 	}

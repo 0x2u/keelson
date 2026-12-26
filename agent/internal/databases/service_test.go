@@ -25,6 +25,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/sqlitesnap"
 	"github.com/0x2u/keelson/agent/internal/store"
+	"github.com/0x2u/keelson/agent/internal/volumesnap"
 )
 
 const plainDump = "PGDMP plaintext of the database"
@@ -73,7 +74,8 @@ type fakeEngine struct {
 	restored []byte
 
 	dumpCode  int
-	dumpEmpty bool
+	dumpEmpty bool // pg_dump writes nothing
+	liveEmpty bool // the live database holds nothing: its dump lists no object
 	toc       []string
 	tocCode   int
 	probe     []string
@@ -102,6 +104,63 @@ type fakeEngine struct {
 	checkCode    int
 	sqliteBackup sqlitesnap.Summary
 	sqliteLive   sqlitesnap.Summary
+
+	// volumes are the directories that stand for the Docker volumes: the volume commands run on them for real. services are
+	// the containers of the server that are not throwaway ones, and stopped those that were stopped. swapCode and
+	// recoverCode are the exit codes of the restore commands and of their --recover.
+	volumes     map[string]string
+	services    []serviceContainer
+	stopped     map[string]bool
+	stopErr     map[string]error
+	startErr    map[string]error
+	swapCode    int
+	recoverCode int
+}
+
+// serviceContainer is a running container of the server with what it mounts.
+type serviceContainer struct {
+	docker.Container
+	mounts []docker.Mount
+}
+
+func (f *fakeEngine) VolumeExists(_ context.Context, name string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.volumes[name] != "", nil
+}
+
+func (f *fakeEngine) ListContainers(context.Context, bool) ([]docker.Container, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []docker.Container
+	for _, c := range f.services {
+		if !f.stopped[c.Name] {
+			out = append(out, c.Container)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeEngine) Inspect(_ context.Context, id string) (*docker.Detail, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.services {
+		if c.ID == id {
+			return &docker.Detail{ID: c.ID, Name: c.Name, Mounts: c.mounts}, nil
+		}
+	}
+	return nil, &docker.Error{Status: 404}
+}
+
+func (f *fakeEngine) Stop(_ context.Context, id string, timeout int) error {
+	f.rec.add("stop %s %d", id, timeout)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.stopErr[id]; err != nil {
+		return err
+	}
+	f.stopped[id] = true
+	return nil
 }
 
 type result struct {
@@ -112,6 +171,7 @@ type result struct {
 func newFakeEngine(rec *recorder) *fakeEngine {
 	return &fakeEngine{
 		rec: rec, present: map[string]bool{}, running: map[string]result{}, restoreOK: true, databases: map[string]bool{}, tables: map[string][]string{},
+		volumes: map[string]string{}, stopped: map[string]bool{}, stopErr: map[string]error{}, startErr: map[string]error{},
 		toc:    []string{"; Archive created at 2026-10-21", ";     dbname: shop", "1259; 16385 TABLE public users shop", "1259; 16390 TABLE public orders shop"},
 		probe:  []string{"160004|16.4 (Debian 16.4-1.pgdg120+1)|8421376"},
 		counts: []string{"orders|7|2", "users|42|2"},
@@ -153,8 +213,10 @@ func (f *fakeEngine) Create(_ context.Context, spec docker.ContainerSpec) (strin
 func kind(spec docker.ContainerSpec) string {
 	joined := strings.Join(spec.Cmd, " ")
 	switch {
-	case spec.Cmd[0] == "sqlite-snapshot":
-		return "sqlite-snapshot"
+	case strings.Contains(joined, "--recover"):
+		return "recover"
+	case spec.Cmd[0] == "sqlite-snapshot" || spec.Cmd[0] == "sqlite-restore" || strings.HasPrefix(spec.Cmd[0], "volume-"):
+		return spec.Cmd[0]
 	case spec.Cmd[0] == "sqlite-check" && strings.HasPrefix(spec.Cmd[len(spec.Cmd)-1], outMount+"/"):
 		return "sqlite-check backup"
 	case spec.Cmd[0] == "sqlite-check":
@@ -206,11 +268,12 @@ func bindDir(spec docker.ContainerSpec) string {
 	return strings.SplitN(spec.Binds[0], ":", 2)[0]
 }
 
-// bindOf returns what the container mounts at target.
+// bindOf returns what the container mounts at target, "/path" or "/path:ro".
 func bindOf(spec docker.ContainerSpec, target string) string {
 	for _, b := range spec.Binds {
-		if parts := strings.Split(b, ":"); len(parts) >= 2 && parts[1] == target {
-			return parts[0]
+		source, at, _ := strings.Cut(b, ":")
+		if at == target || at == target+":ro" && !strings.HasSuffix(target, ":ro") {
+			return source
 		}
 	}
 	return ""
@@ -232,10 +295,71 @@ func (f *fakeEngine) Start(_ context.Context, id string) error {
 	}
 	f.mu.Unlock()
 
+	if spec.Name == "" { // the container of a service
+		f.rec.add("start %s", id)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if err := f.startErr[id]; err != nil {
+			return err
+		}
+		delete(f.stopped, id)
+		return nil
+	}
+
 	k := kind(spec)
 	f.rec.add("run %s", k)
 	res := result{}
+	// The volume commands run for real on the directory that stands for the volume they mount.
+	volume := func() string {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if dir := f.volumes[bindOf(spec, dataMount)]; dir != "" {
+			return dir
+		}
+		return f.volumes[bindOf(spec, dataMount+":ro")]
+	}
+	printed := func(sum volumesnap.Summary, err error) result {
+		if err != nil {
+			return result{1, []string{"error: " + err.Error()}}
+		}
+		b, _ := json.Marshal(sum)
+		return result{0, []string{string(b)}}
+	}
 	switch k {
+	case "volume-snapshot":
+		out := bindOf(spec, outMount)
+		res = printed(volumesnap.Create(context.Background(), volume(), filepath.Join(out, "dump"), filepath.Join(out, "scratch"), ""))
+	case "volume-measure":
+		res = printed(volumesnap.Measure(context.Background(), volume()))
+	case "volume-restore":
+		if f.swapCode != 0 {
+			res = result{f.swapCode, []string{"error: write new/uploads/a: no space left on device"}}
+			break
+		}
+		res = printed(volumesnap.Restore(context.Background(), filepath.Join(bindOf(spec, outMount+":ro"), "dump"), volume()))
+	case "sqlite-restore":
+		if f.swapCode != 0 {
+			res = result{f.swapCode, []string{"error: no space left on device"}}
+			break
+		}
+		data, err := os.ReadFile(filepath.Join(bindOf(spec, outMount+":ro"), "dump"))
+		if err != nil {
+			return err
+		}
+		f.mu.Lock()
+		f.restored = data
+		f.mu.Unlock()
+		res = result{0, []string{summaryLine(f.sqliteBackup)}}
+	case "recover":
+		if f.recoverCode != 0 {
+			res = result{f.recoverCode, []string{"error: input/output error"}}
+			break
+		}
+		if spec.Cmd[0] == "volume-restore" {
+			if err := volumesnap.Recover(volume()); err != nil {
+				return err
+			}
+		}
 	case "sqlite-snapshot":
 		if f.snapCode != 0 {
 			res = result{f.snapCode, []string{"error: copy /src/b42.sqlite: database disk image is malformed (11)"}}
@@ -270,6 +394,9 @@ func (f *fakeEngine) Start(_ context.Context, id string) error {
 		if f.dumpEmpty {
 			content = ""
 		}
+		if f.liveEmpty {
+			content = emptyDump
+		}
 		if err := os.WriteFile(filepath.Join(bindDir(spec), "dump"), []byte(content), 0o600); err != nil {
 			return err
 		}
@@ -282,11 +409,15 @@ func (f *fakeEngine) Start(_ context.Context, id string) error {
 			res = result{f.readCode, []string{"pg_restore: error: unexpected end of file"}}
 		}
 	case "pg_restore --list":
-		if _, err := os.Stat(filepath.Join(bindDir(spec), "dump")); err != nil {
+		dump, err := os.ReadFile(filepath.Join(bindDir(spec), "dump"))
+		if err != nil {
 			res = result{1, []string{"pg_restore: error: could not open input file"}}
 			break
 		}
 		res = result{f.tocCode, f.toc}
+		if string(dump) == emptyDump {
+			res.lines = []string{"; Archive created at", ";     dbname: shop"}
+		}
 	case "pg_restore":
 		data, err := os.ReadFile(filepath.Join(bindDir(spec), "dump"))
 		if err != nil {
@@ -705,7 +836,10 @@ func TestBackupThatCannotBeVerifiedUploadsNothingAndLeavesNoStaging(t *testing.T
 		{"dump fails", func(h *harness) { h.eng.dumpCode = 1 }, "authentication failed", true},
 		{"dump is empty", func(h *harness) { h.eng.dumpEmpty = true }, "empty file", true},
 		{"pg_restore cannot read it", func(h *harness) { h.eng.tocCode = 1 }, "verify the dump", true},
-		{"nothing in it", func(h *harness) { h.eng.toc = []string{"; Archive created at", ";     dbname: shop"} }, "lists no object", true},
+		{"nothing in it any more", func(h *harness) {
+			h.seed(testNow.AddDate(0, 0, -1), h.id)
+			h.eng.liveEmpty = true
+		}, "empty although it has backups", true},
 		{"password is gone", func(h *harness) { h.conns.remove("postgres/main") }, "read the password", false},
 		{"server version cannot be found", func(h *harness) {
 			h.eng.probeCode = 2
@@ -719,7 +853,7 @@ func TestBackupThatCannotBeVerifiedUploadsNothingAndLeavesNoStaging(t *testing.T
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: want an error with %q, got %v", c.name, c.want, err)
 		}
-		if h.rec.has("put") || len(h.dest.objects) != 0 {
+		if h.rec.has("put") {
 			t.Errorf("%s: nothing may be uploaded: %v", c.name, h.rec.list())
 		}
 		if c.ranDmp != h.rec.has("run pg_dump") {
@@ -731,6 +865,24 @@ func TestBackupThatCannotBeVerifiedUploadsNothingAndLeavesNoStaging(t *testing.T
 		if len(h.eng.removed) != len(h.eng.specs) {
 			t.Errorf("%s: %d containers created, %d removed", c.name, len(h.eng.specs), len(h.eng.removed))
 		}
+	}
+}
+
+// emptyDump is the dump of a database with nothing in it.
+const emptyDump = "a dump of nothing"
+
+// A new database has nothing to save: the backup before its first migration must not stop the deployment.
+func TestAnEmptyDatabaseThatWasNeverBackedUpHasNothingToSave(t *testing.T) {
+	h := newHarness(t, "", "")
+	h.eng.liveEmpty = true
+	if err := h.svc.BackupBeforeDeploy(t.Context(), shopRef, func(string) {}); err != nil {
+		t.Errorf("before the first deployment: %v", err)
+	}
+	if output, err := h.backup(); err != nil || !strings.Contains(output, "nothing to save") {
+		t.Errorf("scheduled: %v\n%s", err, output)
+	}
+	if h.rec.has("put") || len(h.stagingLeft()) != 0 {
+		t.Errorf("an empty dump was stored, or left: %v", h.rec.list())
 	}
 }
 

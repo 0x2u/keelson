@@ -345,6 +345,8 @@ func (s *Store) Fingerprint(name string) (string, error) {
 	for n, e := range entries {
 		values[n] = e.value
 	}
+	s.rmu.RLock()
+	defer s.rmu.RUnlock()
 	return fingerprintOf(s.key, name, values), nil
 }
 

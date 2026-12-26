@@ -138,6 +138,7 @@ describe("a new service", () => {
     expect(newServiceValue({ ...d, kind: "build", builder: "preset", preset: "vite" })).toEqual({ kind: "container", build: { preset: "vite" } });
     expect(newServiceValue({ ...d, kind: "static", from: ["dist/**", " "] })).toEqual({ kind: "static", from: ["dist/**"] });
     expect(newServiceValue({ ...d, kind: "database" })).toEqual({ kind: "database", engine: "postgres", managed: true, backups: { schedule: "0 3 * * *" } });
+    expect(newServiceValue({ ...d, kind: "database" }, { recipients: ["age1abc"], destinations: [] })).toMatchObject({ backups: { schedule: "0 3 * * *", recipients: ["age1abc"] } });
     expect(newServiceValue({ ...d, kind: "database", engine: "postgres-external", host: "db.internal", database: "shop", user: "shop", nightly: false })).toEqual({ kind: "database", engine: "postgres", host: "db.internal", database: "shop", user: "shop" });
     const job = { ...d.job, schedule: "@daily", action: { ...d.job.action, url: "https://shop.example/api/cron" }, bearer: "secret" as const, bearerSecret: "CRON_TOKEN", attempts: "2" };
     expect(newServiceValue({ ...d, kind: "job", job })).toEqual({ kind: "job", schedule: "@daily", http: { url: "https://shop.example/api/cron", bearer: { secret: "CRON_TOKEN" } }, retry: { attempts: 2 } });

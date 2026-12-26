@@ -5,9 +5,9 @@ import { AlertDialog as AlertPrimitive, Dialog as DialogPrimitive } from "radix-
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const OVERLAY = "fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out";
+const OVERLAY = "fixed inset-0 z-50 bg-black/30 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out dark:bg-black/60";
 const CONTENT = cn(
-  "fixed top-[12vh] left-1/2 z-50 flex max-h-[80vh] w-[calc(100%-2rem)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-overlay shadow-pop outline-none",
+  "fixed top-[12vh] left-1/2 z-50 flex max-h-[80vh] w-[calc(100%-2rem)] -translate-x-1/2 flex-col overflow-hidden rounded-xl bg-overlay shadow-pop outline-none ",
   "data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out",
 );
 const WIDTH = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" } as const;
@@ -24,7 +24,7 @@ export function DialogContent({ className, children, size = "md", hideClose = fa
       <DialogPrimitive.Content className={cn(CONTENT, WIDTH[size], className)} {...props}>
         {children}
         {!hideClose && (
-          <DialogPrimitive.Close className="absolute top-4 right-4 flex size-7 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg" aria-label="Close">
+          <DialogPrimitive.Close className="absolute top-3.5 right-3.5 flex size-7 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-fg" aria-label="Close">
             <XIcon className="size-4" />
           </DialogPrimitive.Close>
         )}
@@ -35,7 +35,7 @@ export function DialogContent({ className, children, size = "md", hideClose = fa
 
 export function DialogHeader({ title, description, className }: { title: ReactNode; description?: ReactNode; className?: string }) {
   return (
-    <div className={cn("px-6 pt-5 pb-4 pr-12", className)}>
+    <div className={cn("px-4 pt-4 pb-3 pr-12", className)}>
       <div className="min-w-0">
         <DialogPrimitive.Title className="text-base leading-6 font-semibold text-fg">{title}</DialogPrimitive.Title>
         {description ? (
@@ -49,11 +49,11 @@ export function DialogHeader({ title, description, className }: { title: ReactNo
 }
 
 export function DialogBody({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-6 pb-5", className)} {...props} />;
+  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-4 pb-5", className)} {...props} />;
 }
 
 export function DialogFooter({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("flex flex-wrap items-center justify-end gap-2 border-t px-6 py-3.5", className)} {...props} />;
+  return <div className={cn("flex flex-wrap items-center justify-end gap-2 border-t px-4 py-3", className)} {...props} />;
 }
 
 // --- Alert dialogs: a decision that must be answered (confirmations). ------------------------------------------------------
@@ -76,7 +76,7 @@ export function AlertDialogContent({ className, children, size = "md", ...props 
 
 export function AlertDialogHeader({ title, description, tone = "default", className }: { title: ReactNode; description?: ReactNode; tone?: "default" | "danger"; className?: string }) {
   return (
-    <div className={cn("px-6 pt-5 pb-4", className)}>
+    <div className={cn("px-4 pt-4 pb-4", className)}>
       <AlertPrimitive.Title className={cn("text-base leading-6 font-semibold", tone === "danger" ? "text-danger-text" : "text-fg")}>{title}</AlertPrimitive.Title>
       <AlertPrimitive.Description asChild>
         <div className={cn("mt-1 text-[13px] leading-5 text-muted", description === undefined && "sr-only")}>{description ?? (typeof title === "string" ? title : "Confirm")}</div>

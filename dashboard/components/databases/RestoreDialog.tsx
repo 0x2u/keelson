@@ -4,7 +4,7 @@ import { DatabaseIcon, TriangleAlertIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
 import { restoreDatabaseAction } from "@/app/database-actions";
-import type { Backup, Ref } from "@/contract/types";
+import type { Backup, DatabaseInfo, Ref } from "@/contract/types";
 import { AgeKeyField } from "@/components/databases/AgeKeyField";
 import { ActionError, ConfirmDialog, GatedButton, showOutcomeToast } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
@@ -13,20 +13,32 @@ import { Callout } from "@/components/ui/feedback";
 import { ChoiceCards, SelectField, TextField } from "@/components/ui/form";
 import { ICONS } from "@/components/ui/icons";
 import { refKey } from "@/lib/agent-core";
-import { backupLabel, defaultRestoreTarget, OVERWRITE_HELP, overwriteConfirmation, restoreProblems, restoreRequest, type RestoreDraft } from "@/lib/database-restore-core";
-import { databaseRunToast } from "@/lib/database-view-core";
+import {
+  backupLabel,
+  defaultRestoreTarget,
+  fileOverwriteConfirmation,
+  filesLabel,
+  fileRestoreRequest,
+  OVERWRITE_HELP,
+  overwriteConfirmation,
+  restoreProblems,
+  restoreRequest,
+  stopText,
+  type RestoreDraft,
+} from "@/lib/database-restore-core";
+import { databaseRunToast, isFileEngine } from "@/lib/database-view-core";
 
 type Mode = "new" | "overwrite";
 
 /**
- * Restores a backup into a new database, or over the live one after typing its name. The age secret key lives in this
- * component's state only while the dialog is open: it is cleared once the request is sent, whatever the answer, and
- * whenever the dialog closes.
+ * Restores a backup into a new database, or over the live one after typing its name. A sqlite file or a volume is restored
+ * over its files only, and is named by its reference. The age secret key lives in this component's state only while the
+ * dialog is open: it is cleared once the request is sent, whatever the answer, and whenever the dialog closes.
  */
 export function RestoreDialog({
   serverId,
   service,
-  database,
+  info,
   backups,
   canDeploy,
   initialBackup,
@@ -35,8 +47,7 @@ export function RestoreDialog({
 }: {
   serverId: string;
   service: Ref;
-  /** The PostgreSQL database name: what an overwrite has to be confirmed with. */
-  database: string;
+  info: DatabaseInfo;
   /** Newest first. */
   backups: Backup[];
   canDeploy: boolean;
@@ -48,11 +59,17 @@ export function RestoreDialog({
   const router = useRouter();
   const base = useId();
   const name = refKey(service);
+  const files = isFileEngine(info.engine);
+  // What an overwrite is confirmed with: the PostgreSQL database's name, or the reference of a database of files.
+  const database = files ? name : (info.database ?? service.service);
+  const what = files ? filesLabel(info) : database;
+  const stops = info.services ?? [];
+  const confirmation = files ? fileOverwriteConfirmation(what, stops) : overwriteConfirmation(database);
   const fresh = (): RestoreDraft => ({
     backup: initialBackup ?? backups[0]?.key ?? "",
     identity: "",
     target: defaultRestoreTarget(database),
-    overwrite: false,
+    overwrite: files,
     confirm: "",
   });
   const [open, setOpen] = useState(false);
@@ -82,7 +99,7 @@ export function RestoreDialog({
     if (!ready || pending) return;
     setPending(true);
     setError(null);
-    const result = await restoreDatabaseAction(serverId, service, restoreRequest(checked, database));
+    const result = await restoreDatabaseAction(serverId, service, files ? fileRestoreRequest(checked, database) : restoreRequest(checked, database));
     setPending(false);
     // The key is spent: whatever the answer, it is not kept.
     set("identity", "");
@@ -144,20 +161,28 @@ export function RestoreDialog({
 
               <AgeKeyField id={id("identity")} value={draft.identity} onChange={(v) => set("identity", v)} problem={problems.identity} showError={tried} />
 
-              <ChoiceCards<Mode>
-                label="Where to restore"
-                value={mode}
-                onChange={(m) => setDraft((d) => ({ ...d, overwrite: m === "overwrite", confirm: "" }))}
-                options={[
-                  { value: "new", icon: <DatabaseIcon />, title: "Into a new database", description: "Created by the agent; it fails if the name exists, so nothing existing is touched." },
-                  { value: "overwrite", icon: <TriangleAlertIcon />, title: <>Over the live database</>, description: <>Replaces what is in <span className="font-mono">{database}</span>, after a safety backup.</> },
-                ]}
-              />
+              {!files && (
+                <ChoiceCards<Mode>
+                  label="Where to restore"
+                  value={mode}
+                  onChange={(m) => setDraft((d) => ({ ...d, overwrite: m === "overwrite", confirm: "" }))}
+                  options={[
+                    { value: "new", icon: <DatabaseIcon />, title: "Into a new database", description: "Created by the agent; it fails if the name exists, so nothing existing is touched." },
+                    { value: "overwrite", icon: <TriangleAlertIcon />, title: <>Over the live database</>, description: <>Replaces what is in <span className="font-mono">{database}</span>, after a safety backup.</> },
+                  ]}
+                />
+              )}
 
               {draft.overwrite ? (
-                <Callout tone="danger" title={`Everything in ${database} that is not in the backup is lost`}>
-                  Services connected to it will see the change. You are asked to type its name before anything is sent. {OVERWRITE_HELP}
-                </Callout>
+                files ? (
+                  <Callout tone="danger" title={`What is in ${what} now and not in the backup is lost`}>
+                    {stopText(stops)} A safety backup is taken first. You are asked to type {name} before anything is sent.
+                  </Callout>
+                ) : (
+                  <Callout tone="danger" title={`Everything in ${database} that is not in the backup is lost`}>
+                    Services connected to it will see the change. You are asked to type its name before anything is sent. {OVERWRITE_HELP}
+                  </Callout>
+                )
               ) : (
                 <TextField
                   id={id("target")}
@@ -190,7 +215,7 @@ export function RestoreDialog({
           setConfirming(next);
         }}
         title={`Overwrite ${database}?`}
-        description={overwriteConfirmation(database)}
+        description={confirmation}
         confirmLabel="Overwrite and restore"
         destructive
         typeToConfirm={database}

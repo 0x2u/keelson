@@ -32,13 +32,13 @@ export function StatsSkeleton({ count = 4 }: { count?: number }) {
 export function TableSkeleton({ rows = 4 }: { rows?: number }) {
   return (
     <Card className="overflow-hidden" aria-hidden>
-      <div className="flex h-9 items-center gap-8 border-b px-5">
+      <div className="flex h-9 items-center gap-8 border-b px-4">
         <Skeleton className="h-3 w-16" />
         <Skeleton className="h-3 w-12" />
         <Skeleton className="hidden h-3 w-20 md:block" />
       </div>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="flex h-16 items-center gap-6 border-b px-5 last:border-0">
+        <div key={i} className="flex h-16 items-center gap-6 border-b px-4 last:border-0">
           <div className="flex-1 space-y-2">
             <Skeleton className="h-3.5 w-48 max-w-full" />
             <Skeleton className="h-3 w-28" />
@@ -57,7 +57,7 @@ export function ListPageSkeleton({ label }: { label: string }) {
   return (
     <div role="status" aria-busy="true" aria-label={label}>
       <HeaderSkeleton />
-      <div className="space-y-10">
+      <div className="space-y-8">
         <StatsSkeleton />
         <div className="space-y-3">
           <Skeleton className="h-4 w-24" />
@@ -73,7 +73,7 @@ export function DetailPageSkeleton({ label, sections = 2 }: { label: string; sec
   return (
     <div role="status" aria-busy="true" aria-label={label}>
       <HeaderSkeleton crumbs />
-      <div className="space-y-10">
+      <div className="space-y-8">
         <StatsSkeleton />
         {Array.from({ length: sections }, (_, i) => (
           <div key={i} className="space-y-3">

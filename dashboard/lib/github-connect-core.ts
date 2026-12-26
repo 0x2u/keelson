@@ -75,6 +75,23 @@ export function buildManifest(origin: string, name: string): Record<string, unkn
   };
 }
 
+/** An App whose deliveries go to another address than this dashboard's. */
+export interface StaleHook {
+  held: string;
+  expected: string;
+}
+
+/**
+ * Whether GitHub holds another webhook address for the App (`held`) than the one this dashboard is served at: it keeps the
+ * address of the day the App was created. Null when they agree, when the webhook has no address (a repository's own webhook
+ * may do the work), and on a development machine: GitHub cannot call it.
+ */
+export function staleHook(held: string | null, origin: string): StaleHook | null {
+  if (held === null || !origin.startsWith("https://")) return null;
+  const expected = `${origin}${WEBHOOK_PATH}`;
+  return URL.canParse(held) && new URL(held).href === expected ? null : { held, expected };
+}
+
 /** The page the manifest is posted to, with the state: the operator's account, or an organization they own. */
 export function manifestFormAction(org: string | null, state: string): string {
   const base = org === null ? "https://github.com/settings/apps/new" : `https://github.com/organizations/${org}/settings/apps/new`;

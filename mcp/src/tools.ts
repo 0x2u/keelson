@@ -320,14 +320,44 @@ export const TOOLS: Tool[] = [
         tail: z.number().int().min(1).max(1000).default(200).describe("How many lines from the end, 1 to 1000 (default 200)."),
         stream: z.enum(["stdout", "stderr"]).optional().describe("One stream only; both when absent."),
         since: timestamp.optional().describe("Only the lines written at or after this time."),
+        replica: z.string().min(1).max(200).optional().describe("One container only of a service that runs several (its name, from `replicas` of keelson_get_service); all of them when absent, each line then says which."),
       })
       .strict(),
     run: async (a, client) => {
-      const body = await client.get(servicePath(a, "/logs"), { tail: a.tail, stream: a.stream, since: a.since });
+      const body = await client.get(servicePath(a, "/logs"), { tail: a.tail, stream: a.stream, since: a.since, replica: a.replica });
       const { lines, truncated } = isRecord(body) ? body : {};
       if (!Array.isArray(lines)) throw unexpected("no log lines");
       const text = lines.map((l) => sanitize(String(l))).join("\n");
       return shape({ service: `${a.project}/${a.service}@${a.env}`, line_count: lines.length, source_truncated: truncated === true, logs: text }, { maxString: 60_000 });
+    },
+  }),
+  defineTool({
+    name: "keelson_search_logs",
+    title: "Search logs",
+    description:
+      "Search every log of a service at once: the container that serves and the containers that deployments replaced, the newest lines that match, oldest first. Use it to find when an error began, or what a version that is gone wrote. Each line says its time, its level when it states one, and the past log it is in. `more` true means older lines may match." +
+      untrustedNote(),
+    input: z
+      .object({
+        ...serviceShape,
+        text: z.string().min(1).max(200).optional().describe("Only the lines that contain it, whatever the case."),
+        level: z.enum(["debug", "info", "warn", "error"]).optional().describe("Only the lines that say they are at least this serious. A line that does not state its level is left out."),
+        stream: z.enum(["stdout", "stderr"]).optional().describe("One stream only; both when absent."),
+        since: timestamp.optional().describe("Only the lines written at or after this time."),
+        until: timestamp.optional().describe("Only the lines written at or before this time."),
+        limit: z.number().int().min(1).max(1000).default(200).describe("How many lines at most, the newest, 1 to 1000 (default 200)."),
+      })
+      .strict(),
+    run: async (a, client) => {
+      const body = await client.get(servicePath(a, "/logs/search"), { q: a.text, level: a.level, stream: a.stream, since: a.since, until: a.until, limit: a.limit });
+      if (!isRecord(body) || !Array.isArray(body.lines)) throw unexpected("no log lines");
+      // Oldest first in the text, so that a cut keeps the newest.
+      const text = body.lines
+        .filter(isRecord)
+        .reverse()
+        .map((l) => sanitize(`${l.time} ${l.log ? `[past log ${l.log}] ` : ""}${l.replica ? `[${l.replica}] ` : ""}${l.level ? `${l.level} ` : ""}${l.line}`))
+        .join("\n");
+      return shape({ service: `${a.project}/${a.service}@${a.env}`, line_count: body.lines.length, logs_read: body.logs, logs_kept: body.of, more: body.more === true, logs: text }, { maxString: 60_000 });
     },
   }),
   defineTool({
@@ -399,6 +429,15 @@ export const TOOLS: Tool[] = [
       untrustedNote(),
     input: z.object({ server: serverId, project: projectName.optional().describe("The project whose file to read; absent: the server's file.") }).strict(),
     run: async (a, client) => shape(await client.get(configAt(a)), { maxString: 60_000 }),
+  }),
+  defineTool({
+    name: "keelson_review_project",
+    title: "Review a project's setup",
+    description:
+      "What is missing or risky in the way a project runs on a server, the warnings first: a database without backups or with backups on the same disk, a volume nothing saves, a port open to everyone, a container that reaches the host, no health check, no memory limit, no notification channel. Each item says what may happen and what to write in the file. An empty list means the review found nothing." +
+      untrustedNote(),
+    input: z.object({ server: serverId, project: projectName }).strict(),
+    run: async (a, client) => shape(await client.get(api(a.server, `/projects/${enc(a.project)}/review`))),
   }),
   defineTool({
     name: "keelson_delivery",

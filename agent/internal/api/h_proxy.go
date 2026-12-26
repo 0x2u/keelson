@@ -58,7 +58,8 @@ func (s *Server) proxyView(w http.ResponseWriter, r *http.Request) {
 	out := apitypes.ProxyView{Type: "caddy", Admin: v.Where, InSync: v.InSync, LiveError: v.LiveError, Generated: v.Generated,
 		Routes: make([]apitypes.ProxyRoute, 0, len(v.Routes)), Unrouted: make([]apitypes.Unrouted, 0, len(v.Unrouted))}
 	for _, rt := range v.Routes {
-		pr := apitypes.ProxyRoute{Kind: routeKindOf(rt.Kind), Hosts: nonNil(rt.Hosts), Target: rt.Target, Version: rt.Version, Running: rt.Running}
+		pr := apitypes.ProxyRoute{Kind: routeKindOf(rt.Kind), Hosts: nonNil(rt.Hosts), Target: rt.Target, Version: rt.Version, Running: rt.Running,
+			Protected: rt.Protected, Closed: rt.Closed}
 		if rt.Service != (model.Ref{}) && pr.Kind != apitypes.RouteRedirect && pr.Kind != apitypes.RouteUpstream {
 			ref := rt.Service
 			pr.Service = &ref

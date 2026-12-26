@@ -13,8 +13,8 @@ export default function Loading() {
       <Skeleton className="h-4 w-40" />
       <div className="overflow-hidden rounded-xl bg-surface shadow-card">
         {Array.from({ length: 8 }, (_, i) => (
-          <div key={i} className="flex items-center gap-3 border-b px-5 py-3 last:border-0">
-            <Skeleton className="size-7 rounded-full" />
+          <div key={i} className="flex items-center gap-3 border-b px-4 py-3 last:border-0">
+            <Skeleton className="size-4 rounded-sm" />
             <div className="flex-1 space-y-1.5">
               <Skeleton className="h-4 w-64 max-w-full" />
               <Skeleton className="h-3 w-40" />

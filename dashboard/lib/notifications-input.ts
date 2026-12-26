@@ -36,6 +36,8 @@ const thresholds = z
   })
   .strict();
 
+const links = z.object({ serverId: word, on: z.boolean(), baseHash: hash }).strict();
+
 const server = z.object({ serverId: word }).strict();
 
 function parse<T>(schema: z.ZodType<T>, raw: unknown): Parsed<T> {
@@ -45,4 +47,5 @@ function parse<T>(schema: z.ZodType<T>, raw: unknown): Parsed<T> {
 
 export const parseSetChannels = (raw: unknown): Parsed<SetChannelsInput & { serverId: string }> => parse(channels, raw);
 export const parseSetThresholds = (raw: unknown): Parsed<SetThresholdsInput & { serverId: string }> => parse(thresholds, raw);
+export const parseSetLinks = (raw: unknown): Parsed<{ serverId: string; on: boolean; baseHash: string }> => parse(links, raw);
 export const parseServer = (raw: unknown): Parsed<{ serverId: string }> => parse(server, raw);

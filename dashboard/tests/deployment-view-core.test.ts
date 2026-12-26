@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { Deployment, Event } from "@/contract/types";
+import type { Approval, Deployment, Event } from "@/contract/types";
 import { deploymentActions, deploymentFacts, deploymentLayout, mergeEvents, pendingExplanation, sectionsOf, servingAfter, stepRows, waitedSince, whenFact } from "@/lib/deployment-view-core";
 import { MIN, NOW, ago, deployment } from "./fixtures";
 
 const full = (over: Partial<Deployment> = {}): Deployment => ({ ...deployment(), steps: [], ...over });
 const ev = (seq: number, step?: Event["step"]): Event => ({ seq, time: ago(MIN), level: "info", message: `m${seq}`, ...(step ? { step } : {}) });
-const ctx = { canDeploy: true, latest: true, previousVersion: "v1", otherEnvironments: ["staging"] };
+const ctx = { canDeploy: true, me: "ana", latest: true, previousVersion: "v1", otherEnvironments: ["staging"] };
+const gate = { deployment_id: "d1", requested_at: ago(MIN), needed: 1, approvals: [], self_approval: true };
 const ids = (d: Deployment, c = ctx) => deploymentActions(d, c).filter((a) => a.enabled).map((a) => a.id);
 
 describe("the steps", () => {
@@ -38,9 +39,27 @@ describe("the actions", () => {
     expect(ids(full({ status: "running" }))).toEqual(["cancel"]);
   });
   it("lets a deployment waiting for approval be approved or rejected, until it is decided", () => {
-    const pending = full({ status: "pending", waiting_for: "approval", approval: { deployment_id: "d1", requested_at: ago(MIN) } });
+    const pending = full({ status: "pending", waiting_for: "approval", approval: { ...gate } });
     expect(ids(pending)).toEqual(["cancel", "approve", "reject"]);
-    expect(ids({ ...pending, approval: { deployment_id: "d1", requested_at: ago(MIN), decision: "approved" } })).toEqual(["cancel"]);
+    expect(ids({ ...pending, approval: { ...gate, decision: "approved" } })).toEqual(["cancel"]);
+  });
+  it("does not offer an approval the agent would refuse, and says why", () => {
+    const pending = (approval: Partial<Approval>) => full({ status: "pending", waiting_for: "approval", actor: "ana", approval: { ...gate, ...approval } });
+    const approve = (d: Deployment, me: string) => deploymentActions(d, { ...ctx, me }).find((a) => a.id === "approve");
+    expect(approve(pending({ self_approval: false }), "ana")).toMatchObject({ enabled: false, note: expect.stringContaining("somebody else") });
+    expect(approve(pending({ self_approval: false }), "bob")).toMatchObject({ enabled: true });
+    expect(approve(pending({ needed: 2, approvals: [{ by: "bob", at: ago(MIN) }] }), "bob")).toMatchObject({ enabled: false, note: expect.stringContaining("have approved") });
+    expect(approve(pending({ needed: 2, approvals: [{ by: "bob", at: ago(MIN) }] }), "ana")).toMatchObject({ enabled: true });
+    // What approving does: it goes out with the last one only.
+    expect(approve(pending({ needed: 3, approvals: [{ by: "bob", at: ago(MIN) }] }), "ana")?.note).toMatch(/one more person/);
+    expect(approve(pending({ needed: 2, approvals: [{ by: "bob", at: ago(MIN) }] }), "ana")?.note).toBeUndefined();
+    // Rejecting takes one, whoever they are.
+    expect(ids(pending({ self_approval: false }))).toEqual(["cancel", "reject"]);
+  });
+  it("reads an approval of an agent that knows nothing of several people", () => {
+    const old = { deployment_id: "d1", requested_at: ago(MIN) } as unknown as Approval;
+    expect(ids(full({ status: "pending", waiting_for: "approval", actor: "ana", approval: old }))).toEqual(["cancel", "approve", "reject"]);
+    expect(deploymentFacts(full({ approval: old }), NOW).approval).toMatchObject({ needed: 1, votes: [], selfApproval: true });
   });
   it("lets a failed deployment be retried", () => {
     expect(ids(full({ status: "failed" }))).toEqual(["retry"]);
@@ -76,8 +95,8 @@ describe("the page layout and the facts worth showing", () => {
     for (const status of ["failed", "rolled_back", "rollback_failed", "cancelled"] as const) expect(deploymentLayout(full({ status }))).toBe("over-bad");
     expect(deploymentLayout(full({ status: "running" }))).toBe("live");
     expect(deploymentLayout(full({ status: "pending", waiting_for: "slot" }))).toBe("live");
-    expect(deploymentLayout(full({ status: "pending", waiting_for: "approval", approval: { deployment_id: "d1", requested_at: ago(MIN) } }))).toBe("deciding");
-    expect(deploymentLayout(full({ status: "pending", waiting_for: "approval", approval: { deployment_id: "d1", requested_at: ago(MIN), decision: "approved" } }))).toBe("live");
+    expect(deploymentLayout(full({ status: "pending", waiting_for: "approval", approval: { ...gate } }))).toBe("deciding");
+    expect(deploymentLayout(full({ status: "pending", waiting_for: "approval", approval: { ...gate, decision: "approved" } }))).toBe("live");
   });
   it("leaves out what is already said", () => {
     const f = deploymentFacts(full({ version: "v2", previous_version: "v1", serving_version: "v2", created_at: ago(MIN), started_at: ago(MIN) }), NOW);

@@ -18,7 +18,7 @@ const after = (serverId: string, ref: Ref) => ({ refresh: [{ kind: "project", pr
 
 /** Backs the database up now, to all its destinations. It makes a copy and changes nothing: no unlock. */
 export async function backupDatabaseAction(serverId: string, ref: Ref): Promise<ActionOutcome<JobRun>> {
-  await requireSession();
+  await requireSession({ role: "deploy", project: ref.project });
   return runOp(serverId, (ctx) => backupDatabase(ctx, { ref }), after(serverId, ref));
 }
 

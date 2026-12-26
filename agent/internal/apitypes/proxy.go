@@ -54,6 +54,10 @@ type ProxyRoute struct {
 	// Running is false when the route is up but what it serves is not running.
 	Running   bool       `json:"running"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	// Protected is true when the route asks for a password (`access.basic_auth`).
+	Protected bool `json:"protected,omitempty"`
+	// Closed says why a protected route lets nobody in (a password without a value); absent when it serves.
+	Closed string `json:"closed,omitempty"`
 }
 
 // Unrouted is a service that is meant to be reached through the proxy and is not.

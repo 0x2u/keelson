@@ -27,8 +27,8 @@ let alphaId: string;
 let bravoId: string;
 let deadId: string;
 
-const mint = (over: Partial<{ name: string; scope: "read" | "deploy" | "config"; servers: string[] | null; days: number }> = {}, now = Date.now()) =>
-  tokens.createApiToken({ name: "ci", scope: "read", servers: null, days: 30, ...over }, now);
+const mint = (over: Partial<{ name: string; scope: "read" | "deploy" | "config"; servers: string[] | null; projects: string[] | null; days: number }> = {}, now = Date.now()) =>
+  tokens.createApiToken({ name: "ci", scope: "read", servers: null, projects: null, days: 30, ...over }, now);
 
 interface Options {
   body?: unknown;
@@ -271,6 +271,47 @@ describe("server limits", () => {
     const { token } = mint({ servers: [alphaId] });
     expect((await get(`servers/${alphaId}/system`, token)).status).toBe(200);
     expect((await get(`servers/${alphaId}`, token)).status).toBe(200);
+  });
+});
+
+describe("project limits", () => {
+  const OTHER = encodeURIComponent("other/web@production");
+
+  it("lets a token use its project and no other, and says so in the audit log", async () => {
+    const { token } = mint({ name: "shop-ci", scope: "deploy", projects: ["shop"] });
+    expect((await get(`servers/${alphaId}/services/${REF}`, token)).status).toBe(200);
+    expect((await call("POST", `servers/${alphaId}/services/${REF}/actions`, token, { body: { action: "restart" } })).status).toBe(200);
+    const before = alpha.requests.length;
+    expect((await get(`servers/${alphaId}/services/${OTHER}`, token)).status).toBe(403);
+    expect((await call("POST", `servers/${alphaId}/services/${OTHER}/deployments`, token, { body: { tag: "2" } })).status).toBe(403);
+    expect((await get(`servers/${alphaId}/projects/other/config`, token)).status).toBe(403);
+    expect(alpha.requests.length).toBe(before);
+    expect(store.recentAudit(1)[0]).toMatchObject({ event: "api_denied", actor: "token:shop-ci" });
+  });
+
+  it("does not show the server, its settings or its list of everything", async () => {
+    const { token } = mint({ scope: "deploy", projects: ["shop"] });
+    for (const path of ["system", "server/config", "server/proxy", "server/observed", "secrets", "connections", "audit", "projects"]) expect((await get(`servers/${alphaId}/${path}`, token)).status, path).toBe(403);
+    expect((await get("audit", token)).status).toBe(403);
+    const page = await json<Record<string, unknown> & { projects: { name: string }[] }>(await get(`servers/${alphaId}`, token));
+    expect(page.projects.map((p) => p.name)).toEqual(["shop"]);
+    for (const key of ["system", "proxy", "observed", "info"]) expect(page, key).not.toHaveProperty(key);
+  });
+
+  it("sees only its deployments, whichever way they are asked for", async () => {
+    const { token } = mint({ projects: ["blog"], name: "blog" });
+    const mine = await json<{ projects: { name: string }[] }>(await get("projects", token));
+    expect(mine.projects.every((p) => p.name === "blog")).toBe(true);
+    expect((await json<{ deployments: { project: string }[] }>(await get("deployments", token))).deployments.every((d) => d.project === "blog")).toBe(true);
+    // One project: the list of a server is narrowed to it. A deployment of another is unknown, not refused.
+    await get(`servers/${alphaId}/deployments`, token);
+    expect(new URL(alpha.requests.at(-1)!.uri, "http://x").searchParams.get("project")).toBe("blog");
+    expect((await get(`servers/${alphaId}/deployments?project=shop`, token)).status).toBe(403);
+    const all = await json<{ deployments: { id: string; project: string; server: { id: string } }[] }>(await get("deployments", mint({ name: "all" }).token));
+    const theirs = all.deployments.find((d) => d.project === "shop" && d.server.id === alphaId)!;
+    expect((await get(`servers/${alphaId}/deployments/${theirs.id}`, token)).status).toBe(404);
+    expect((await get(`servers/${alphaId}/deployments/${theirs.id}/events`, token)).status).toBe(404);
+    expect((await get(`servers/${alphaId}/deployments/${theirs.id}`, mint({ name: "shop", projects: ["shop"] }).token)).status).toBe(200);
   });
 });
 

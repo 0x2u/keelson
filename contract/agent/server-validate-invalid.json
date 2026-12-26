@@ -4,7 +4,7 @@
     {
       "code": "unknown_key",
       "file": "server.yaml",
-      "line": 20,
+      "line": 21,
       "message": "unknown key \"colour\" in the document",
       "path": "node-a.colour",
       "severity": "error"

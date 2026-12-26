@@ -1,10 +1,12 @@
 package traffic
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -70,6 +72,26 @@ type Recorder struct {
 
 	mu     sync.Mutex
 	status Status
+	totals map[totalKey]*HostTotals
+	// recent is what each service answered lately, by the second its requests began (recent.go).
+	recent map[model.Ref]map[int64]answered
+}
+
+// HostTotals is what one host served for one service since the agent started: numbers that only grow, which is what a
+// Prometheus counter is. The history is in the store.
+type HostTotals struct {
+	// Host is the host of the route; empty for the requests no route answers for.
+	Host string
+	// Ref is the service the host sent its visitors to; zero for none.
+	model.Ref
+	store.TrafficCounts
+	// DurationMs is how long the requests took, added up.
+	DurationMs float64
+}
+
+type totalKey struct {
+	host string
+	ref  model.Ref
 }
 
 type rowKey struct {
@@ -82,7 +104,7 @@ func New(o Options) *Recorder {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	return &Recorder{o: o, pending: map[rowKey]*store.TrafficRow{}}
+	return &Recorder{o: o, pending: map[rowKey]*store.TrafficRow{}, totals: map[totalKey]*HostTotals{}, recent: map[model.Ref]map[int64]answered{}}
 }
 
 // Status says whether the access log is being read, and why not.
@@ -90,6 +112,20 @@ func (r *Recorder) Status() Status {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.status
+}
+
+// Totals is what every host served since the agent started, by host then service.
+func (r *Recorder) Totals() []HostTotals {
+	r.mu.Lock()
+	out := make([]HostTotals, 0, len(r.totals))
+	for _, t := range r.totals {
+		out = append(out, *t)
+	}
+	r.mu.Unlock()
+	slices.SortFunc(out, func(a, b HostTotals) int {
+		return cmp.Or(strings.Compare(a.Host, b.Host), strings.Compare(a.Ref.String(), b.Ref.String()))
+	})
+	return out
 }
 
 // Run reads every Every until ctx ends, starting at once, and writes what was read one last time on the way out.
@@ -162,6 +198,8 @@ func (r *Recorder) Cycle(ctx context.Context) {
 	}
 	r.mu.Unlock()
 
+	r.forgetRecent(time.Now())
+
 	cur := r.tail.Cursor()
 	if len(r.pending) == 0 && len(r.errs) == 0 && cur == r.saved {
 		return
@@ -191,6 +229,7 @@ func (r *Recorder) add(e Entry) {
 		r.pending[k] = row
 	}
 	row.Add(e.Status, e.DurationMs, e.Size)
+	r.count(host, ref, e)
 	if e.Status >= 500 && e.Status <= 599 {
 		var rp *model.Ref
 		if ref != (model.Ref{}) {
@@ -201,6 +240,23 @@ func (r *Recorder) add(e Entry) {
 		if len(r.errs) > 4*errorsPerHost {
 			r.errs = latestPerHost(r.errs, errorsPerHost)
 		}
+	}
+}
+
+// count adds one request to the totals of its host.
+func (r *Recorder) count(host string, ref model.Ref, e Entry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k := totalKey{host, ref}
+	t := r.totals[k]
+	if t == nil {
+		t = &HostTotals{Host: host, Ref: ref}
+		r.totals[k] = t
+	}
+	t.Add(e.Status, e.DurationMs, e.Size)
+	t.DurationMs += max(e.DurationMs, 0)
+	if ref != (model.Ref{}) {
+		r.countRecent(ref, e)
 	}
 }
 

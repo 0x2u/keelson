@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"net"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -113,6 +114,93 @@ func (v *val) route(r Route, sc *scope, keys []any) {
 				v.fail(CodeBadValue, at("access", "allow", i), "%q is not an IP address or a CIDR range", cidr)
 			}
 		}
+		if a.BasicAuth != nil {
+			v.basicAuth(a.BasicAuth, sc, at("access", "basic_auth"))
+		}
+	}
+	if r.Proxy != nil {
+		v.routeProxy(r, sc, at("proxy"))
+	}
+}
+
+var (
+	// A user name has no colon (it ends the name in the header) and nothing the proxy would read as a placeholder.
+	basicUserPattern = regexp.MustCompile(`^[A-Za-z0-9._@+-]{1,64}$`)
+	// A realm is sent between quotes in a header: printable ASCII without a quote, a backslash or braces.
+	realmPattern = regexp.MustCompile(`^[ !#-\[\]-z|~]{0,128}$`)
+	// An open prefix is compared with the path exactly as the client sent it, so it holds only what a path carries
+	// unencoded. No ';' (path parameters), '*' or '%'.
+	exceptPattern = regexp.MustCompile(`^(/[A-Za-z0-9._~!$&'()+,=:@-]+)+$`)
+)
+
+func (v *val) basicAuth(b *BasicAuth, sc *scope, keys []any) {
+	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
+	if !realmPattern.MatchString(b.Realm) {
+		v.fail(CodeBadValue, at("realm"), "a realm is at most 128 printable characters, without quotes, backslashes or braces")
+	}
+	if len(b.Users) == 0 {
+		v.fail(CodeRequired, at("users"), "basic_auth needs at least one user: `users: {alice: ALICE_PASSWORD}`")
+	}
+	for _, user := range sortedKeys(b.Users) {
+		secret := b.Users[user]
+		if !basicUserPattern.MatchString(user) {
+			v.fail(CodeBadValue, at("users", user), "%q is not a user name: letters, digits and . _ @ + - (at most 64)", user)
+		}
+		switch {
+		case !envNamePattern.MatchString(secret):
+			// The value is not repeated: somebody may have written the password itself here.
+			v.fail(CodeBadValue, at("users", user), "the value of user %q is the name of a secret, such as STAGING_PASSWORD: never the password itself", user)
+		case !sc.secrets[secret]:
+			v.fail(CodeReference, at("users", user), "secret %q is not declared: add it to the project's `secrets:`", secret)
+		}
+	}
+	for i, p := range b.Except {
+		base := strings.TrimRight(strings.TrimSuffix(p, "/*"), "/")
+		switch {
+		case base == "" && strings.HasPrefix(p, "/"):
+			v.fail(CodeBadValue, at("except", i), "excepting %q would leave the whole route open: remove basic_auth instead", p)
+		case !exceptPattern.MatchString(base) || hasDotSegment(base):
+			v.fail(CodeBadValue, at("except", i), "%q is not a path prefix: it starts with /, has no . or .. segment and no *, %%, ;, ? or #", p)
+		}
+	}
+}
+
+func hasDotSegment(path string) bool {
+	for s := range strings.SplitSeq(path, "/") {
+		if s == "." || s == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func (v *val) routeProxy(r Route, sc *scope, keys []any) {
+	at := func(more ...any) []any { return append(slices.Clone(keys), more...) }
+	proxies := r.Upstream != ""
+	for _, t := range routeTargets(r) {
+		s, ok := sc.services[t]
+		proxies = proxies || !ok || s.Kind == "container" // an unknown name is already reported
+	}
+	if !proxies {
+		v.fail(CodeConflict, keys, "`proxy` tunes a route that reaches a container service or an upstream: this one proxies nothing")
+		return
+	}
+	p := r.Proxy
+	for _, t := range []struct {
+		key string
+		d   *Duration
+	}{{"dial_timeout", p.DialTimeout}, {"read_timeout", p.ReadTimeout}, {"write_timeout", p.WriteTimeout}} {
+		if t.d != nil && t.d.Std() <= 0 {
+			v.fail(CodeBadValue, at(t.key), "%s must be more than 0: leave it out for the default", t.key)
+		}
+	}
+	if f := p.FlushInterval; f != "" && f != FlushImmediate {
+		if d, err := ParseDuration(f); err != nil || d <= 0 {
+			v.fail(CodeBadValue, at("flush_interval"), "flush_interval is a duration such as 100ms, or %q", FlushImmediate)
+		}
+	}
+	if p.MaxBody != nil && p.MaxBody.Bytes() <= 0 {
+		v.fail(CodeBadValue, at("max_body"), "max_body must be more than 0: leave it out to accept any size")
 	}
 }
 
@@ -177,13 +265,16 @@ type Env struct {
 	PullRequest int
 	Enabled     bool
 	Gate        string
-	On          *Triggers
-	TTL         *Duration
-	Max         *int
-	Services    map[string]*Service
-	Routes      []Route
-	Uses        []Use
-	Secrets     []string
+	// Approvals and SelfApproval are the environment's own (see ApprovalsOf for what holds for a service).
+	Approvals    *int
+	SelfApproval *bool
+	On           *Triggers
+	TTL          *Duration
+	Max          *int
+	Services     map[string]*Service
+	Routes       []Route
+	Uses         []Use
+	Secrets      []string
 }
 
 // EnvNames lists the environments of the project, "production" alone when none is declared.
@@ -217,6 +308,7 @@ func (v *val) environments(p *Project, sc *scope) {
 		if e.Gate != "" && e.Gate != "manual" {
 			v.fail(CodeBadValue, at("gate"), "gate must be \"manual\"")
 		}
+		v.approvals(e.Gate, e.Approvals, e.SelfApproval, at())
 		switch e.Per {
 		case "", PerPullRequest:
 		default:
@@ -267,7 +359,7 @@ const (
 // checkEnv validates an environment once its patches are applied: the routes against the services it really has, and
 // every patched service.
 func (v *val) checkEnv(p *Project, env *Env, sc *scope, at func(...any) []any) {
-	esc := &scope{p: p, services: env.Services, routed: map[string]bool{}, secrets: sc.secrets, volumes: sc.volumes}
+	esc := &scope{p: p, services: env.Services, routed: map[string]bool{}, secrets: sc.secrets, volumes: sc.volumes, previews: env.Generated}
 	for _, r := range env.Routes {
 		for _, t := range routeTargets(r) {
 			esc.routed[t] = true
@@ -381,9 +473,13 @@ func (p *Project) resolve(name string, visiting map[string]bool) (*Env, Issues) 
 		env = &cp
 		env.Name = name
 		if e.Per != "" {
+			shared := env.Uses
+			if e.Uses != nil { // the template says itself what its services use
+				shared = nil
+			}
 			env.Routes, env.Uses, env.Secrets = nil, nil, nil
-			for n, s := range env.Services {
-				bare, err := bareService(s)
+			for n, s := range base.Services {
+				bare, err := previewService(s, shared, e.patches[n], base.Services)
 				if err != nil {
 					issues = append(issues, issuesFromYAML(err, joinPath(p.Name, "environments."+name+".services."+n))...)
 					continue
@@ -408,7 +504,7 @@ func (p *Project) resolve(name string, visiting map[string]bool) (*Env, Issues) 
 		env.Enabled = *e.Enabled && p.IsEnabled()
 	}
 	if e.Gate != "" {
-		env.Gate = e.Gate
+		env.Gate, env.Approvals, env.SelfApproval = e.Gate, e.Approvals, e.SelfApproval
 	}
 	if e.On != nil {
 		env.On = e.On

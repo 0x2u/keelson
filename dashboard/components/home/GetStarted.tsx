@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Meter } from "@/components/ui/data";
+import { STEP, STEP_TONE } from "@/components/ui/steps";
 import type { StartedStep } from "@/lib/get-started-core";
 import { cn } from "@/lib/utils";
 
@@ -24,32 +25,27 @@ export function GetStarted({ steps }: { steps: StartedStep[] }) {
           </span>
         }
       />
-      <div className="px-5 pb-4">
+      <div className="px-4 pb-4">
         <Meter value={done} max={steps.length} tone="success" size="sm" label={`${done} of ${steps.length} steps done`} />
       </div>
       <ol className="divide-y border-t">
         {steps.map((step, i) => (
-          <li key={step.id} data-step={step.id} className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4", step.current && "bg-accent-soft/40")}>
+          <li key={step.id} data-step={step.id} className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4", step.current && "bg-sunken")}>
             <span
               aria-hidden
-              className={cn(
-                "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-                step.done && "bg-success-soft text-success-text",
-                step.current && "bg-accent text-on-accent",
-                !step.done && !step.current && "bg-raised text-muted shadow-[inset_0_0_0_1px_var(--line-strong)]",
-              )}
+              className={cn(STEP, STEP_TONE[step.done ? "done" : step.current ? "current" : "todo"])}
             >
-              {step.done ? <CheckIcon className="size-4" /> : i + 1}
+              {step.done ? <CheckIcon className="size-3.5" /> : i + 1}
             </span>
             <div className="min-w-0 flex-1 basis-56">
               <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-fg">
-                <span className={cn(step.done && "text-muted line-through decoration-faint")}>{step.title}</span>
+                <span className={cn(step.done && "text-muted")}>{step.title}</span>
                 {step.optional && !step.done && <Badge tone="outline">Optional</Badge>}
               </p>
               {!step.done && <p className="mt-0.5 text-[13px] text-muted">{step.detail}</p>}
             </div>
             {step.done ? (
-              <span className="text-[13px] text-success-text">Done</span>
+              <span className="text-[13px] text-faint">Done</span>
             ) : step.waiting ? (
               <span className="text-[13px] text-faint">{step.waiting}</span>
             ) : (

@@ -9,6 +9,7 @@ import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { CopyField } from "@/components/ui/code";
 import { Callout } from "@/components/ui/feedback";
 import type { InstallStage } from "@/lib/ssh-install";
+import { STEP, STEP_TONE } from "@/components/ui/steps";
 import { cn } from "@/lib/utils";
 
 // The pieces every way of adding (or updating) an agent shares: the outcome cards, what the install changes on the server,
@@ -148,17 +149,12 @@ export function Stepper<T extends string>({ steps, current }: { steps: readonly 
       {steps.map((s, i) => (
         <li key={s.id} aria-current={i === at ? "step" : undefined} className="flex items-center gap-2">
           <span
-            className={cn(
-              "flex size-6 items-center justify-center rounded-full text-xs font-semibold tabular",
-              i < at && "bg-success-soft text-success-text",
-              i === at && "bg-accent text-on-accent",
-              i > at && "bg-raised text-faint shadow-[inset_0_0_0_1px_var(--line-strong)]",
-            )}
+            className={cn(STEP, STEP_TONE[i < at ? "done" : i === at ? "current" : "todo"])}
           >
             {i < at ? <CheckIcon aria-hidden className="size-3.5" strokeWidth={3} /> : i + 1}
           </span>
           <span className={cn(i === at ? "font-medium text-fg" : "text-muted")}>{s.label}</span>
-          {i < steps.length - 1 && <span aria-hidden className={cn("mx-1 hidden h-px w-8 sm:block", i < at ? "bg-success/50" : "bg-line-strong")} />}
+          {i < steps.length - 1 && <span aria-hidden className="mx-1 hidden h-px w-8 bg-line-strong sm:block" />}
         </li>
       ))}
     </ol>
@@ -169,7 +165,7 @@ export function Stepper<T extends string>({ steps, current }: { steps: readonly 
 export function WizardCard({ stepper, title, description, children, footer }: { stepper?: ReactNode; title: ReactNode; description?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
     <Card>
-      {stepper && <div className="border-b px-5 py-3.5">{stepper}</div>}
+      {stepper && <div className="border-b px-4 py-3.5">{stepper}</div>}
       <CardHeader title={title} description={description} className="pt-5" />
       <CardBody className="grid gap-6">{children}</CardBody>
       {footer && <CardFooter>{footer}</CardFooter>}

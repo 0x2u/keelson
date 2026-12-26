@@ -69,7 +69,7 @@ var registry = func() map[Family]map[string]Capability {
 		[2]string{"static", "a folder of files served by the proxy, versioned behind a current link"},
 		[2]string{"files", "versioned files built and published: an extension, a release, a package"},
 		[2]string{"job", "a scheduled or on-demand run: an HTTP call, a container, a host command, a backup"},
-		[2]string{"database", "a data store with backups: PostgreSQL, SQLite"},
+		[2]string{"database", "a data store with backups: PostgreSQL, SQLite, the files of a volume"},
 	))
 	add(capEntries(FamKind, Reserved, [2]string{"process", "a systemd unit or a process started by hand"}))
 
@@ -88,6 +88,7 @@ var registry = func() map[Family]map[string]Capability {
 		[2]string{"pull_request", "a pull request creates a preview environment"},
 		[2]string{"workflow", "deploy when a CI workflow succeeds"},
 		[2]string{"watch", "publish again when the files change in the project's source directory"},
+		[2]string{"image_update", "deploy a newer image of the registry by itself: the same tag rebuilt, a patch or a minor version"},
 	))
 	add(capEntries(FamTrigger, Reserved,
 		[2]string{"schedule", "a cron schedule starts a pipeline"},
@@ -137,6 +138,7 @@ var registry = func() map[Family]map[string]Capability {
 	add(capEntries(FamEngine, Implemented,
 		[2]string{"postgres", "PostgreSQL, managed on the platform or external"},
 		[2]string{"sqlite", "a SQLite file on a volume or on the server, backed up consistently"},
+		[2]string{"volume", "the files of a named volume of the project, as a compressed tar"},
 	))
 	add(capEntries(FamEngine, Reserved,
 		[2]string{"mysql", "MySQL"}, [2]string{"mariadb", "MariaDB"}, [2]string{"mongodb", "MongoDB"},
@@ -150,14 +152,19 @@ var registry = func() map[Family]map[string]Capability {
 		[2]string{"headers", "response headers"},
 		[2]string{"tls", "serve a certificate from platform.proxy.certificates"},
 		[2]string{"access.allow", "restrict a route to IP ranges"},
+		[2]string{"access.basic_auth", "HTTP basic authentication on a route"},
+		[2]string{"proxy", "proxy tuning: timeouts, flush interval, largest request body"},
 	))
 
-	add(capEntries(FamRuntime, Implemented, [2]string{"docker", "a Docker engine on the server"}))
+	add(capEntries(FamRuntime, Implemented,
+		[2]string{"docker", "a Docker engine on the server"},
+		[2]string{"private_network", "a network of its own for each project that asks for one"},
+		[2]string{"migration_rehearsal", "a migration is tried on a copy of the database first"},
+	))
 	add(capEntries(FamRuntime, Reserved, [2]string{"kubernetes", "a Kubernetes cluster as the target"}, [2]string{"nomad", "a Nomad cluster as the target"}))
 
 	add(capEntries(FamField, Reserved,
 		[2]string{"service.needs", "order between services of one change"},
-		[2]string{"service.replicas", "several instances of one service"},
 		[2]string{"service.extends", "a template a service inherits from"},
 		[2]string{"pipeline.matrix", "run a pipeline over a matrix of values"},
 		[2]string{"pipeline.cache", "cache directories between runs"},
@@ -171,8 +178,6 @@ var registry = func() map[Family]map[string]Capability {
 		[2]string{"step.parallel", "run steps in parallel"},
 		[2]string{"route.dns", "manage the DNS record of a route"},
 		[2]string{"route.tcp", "layer 4 routing for raw TCP"},
-		[2]string{"route.proxy", "proxy tuning: timeouts, flush interval"},
-		[2]string{"access.basic_auth", "HTTP basic authentication on a route"},
 		[2]string{"access.oidc", "OpenID Connect in front of a route"},
 		[2]string{"resources.gpu", "a GPU for a container or a job"},
 		[2]string{"project.owner", "the owner of a project, for access control"},

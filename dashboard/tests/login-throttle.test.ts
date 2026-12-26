@@ -14,18 +14,19 @@ vi.mock("@/lib/session", async () => {
   const store = await import("@/lib/auth/store");
   return {
     clientInfo: async () => ({ ip: browser.ip }),
-    pendingLoginId: async () => (browser.pid !== null && store.pendingLoginOpen(browser.pid) ? browser.pid : null),
+    pendingLogin: async () => (browser.pid !== null && store.pendingLoginAccount(browser.pid) ? { id: browser.pid, account: { id: "owner", login: "owner" } } : null),
     finishPendingLogin: async (pid: string) => {
       store.endPendingLogin(pid);
       browser.pid = null;
     },
     startPendingLogin: async () => {
-      browser.pid = store.createPendingLogin(5 * 60 * 1000);
+      browser.pid = store.createPendingLogin("owner", 5 * 60 * 1000);
     },
-    createSession: async (method: string) => {
+    createSession: async (_account: unknown, method: string) => {
       browser.sessions.push(method);
       return "session-id";
     },
+    takeAskedPage: async () => "/",
     destroySession: async () => {},
     requireSession: async () => {},
   };
@@ -47,11 +48,11 @@ let secret = "";
 beforeEach(() => {
   for (const table of ["sessions", "login_failures", "audit_log", "recovery_codes", "pending_logins"]) db().exec(`DELETE FROM ${table}`);
   // One operator, one factor row: start every test unenrolled, then enrol and confirm with the current code.
-  db().exec("UPDATE auth_factor SET totp_secret_enc = NULL, totp_confirmed_at = NULL, totp_last_step = -1 WHERE id = 1");
-  secret = store.beginTotpSetup();
-  store.confirmTotp(totpCode(secret));
+  db().exec("DELETE FROM account_factors");
+  secret = store.beginTotpSetup("owner");
+  store.confirmTotp("owner", totpCode(secret));
   // Confirming used the current step: a login may use it again here.
-  db().exec("UPDATE auth_factor SET totp_last_step = -1 WHERE id = 1");
+  db().exec("UPDATE account_factors SET totp_last_step = -1");
   browser.pid = null;
   browser.ip = "203.0.113.7";
   browser.sessions.length = 0;
@@ -85,7 +86,7 @@ async function verify(code: string): Promise<{ error?: string } | { to: string }
 }
 
 const startLogin = () => {
-  browser.pid = store.createPendingLogin(5 * 60 * 1000);
+  browser.pid = store.createPendingLogin("owner", 5 * 60 * 1000);
 };
 
 describe("the address a throttle counts", () => {
@@ -142,18 +143,18 @@ describe("the sign-in throttle", () => {
 
 describe("the attempts of a pending login", () => {
   it("allows five tries, in one statement each, and none after: the same cookie cannot be sent again for more", () => {
-    const pid = store.createPendingLogin(60_000);
+    const pid = store.createPendingLogin("owner", 60_000);
     const taken = Array.from({ length: 8 }, () => store.takePendingAttempt(pid));
     expect(taken).toEqual([1, 2, 3, 4, 5, null, null, null]);
-    expect(store.pendingLoginOpen(pid)).toBe(false);
+    expect(store.pendingLoginAccount(pid)).toBeNull();
   });
 
   it("is gone when it expired, was ended, or never existed", () => {
     const now = Date.now();
-    const old = store.createPendingLogin(1000, now - 5000);
-    expect(store.pendingLoginOpen(old)).toBe(false);
+    const old = store.createPendingLogin("owner", 1000, now - 5000);
+    expect(store.pendingLoginAccount(old)).toBeNull();
     expect(store.takePendingAttempt(old)).toBeNull();
-    const pid = store.createPendingLogin(60_000);
+    const pid = store.createPendingLogin("owner", 60_000);
     store.endPendingLogin(pid);
     expect(store.takePendingAttempt(pid)).toBeNull();
     expect(store.takePendingAttempt("made-up")).toBeNull();
@@ -220,13 +221,13 @@ describe("the second factor of a sign-in", () => {
       browser.ip = `198.51.${i}.1`;
       expect(await verify(wrongCode()), `wrong code ${i}`).toEqual({ error: "That code is not valid." });
     }
-    expect(store.secondFactorWaitMs()).toBe(store.SECOND_FACTOR_SLOWDOWN_MS);
+    expect(store.secondFactorWaitMs("owner")).toBe(store.SECOND_FACTOR_SLOWDOWN_MS);
     startLogin();
     browser.ip = "192.0.2.50"; // the operator, who never failed
     const slowed = await verify(totpCode(secret));
     expect(slowed).toMatchObject({ error: expect.stringMatching(/Try again in 30 seconds/) });
     expect(browser.sessions).toEqual([]);
-    expect(store.pendingLoginOpen(browser.pid!)).toBe(true); // a refusal costs the pending login nothing
+    expect(store.pendingLoginAccount(browser.pid!)).toBe("owner"); // a refusal costs the pending login nothing
 
     vi.setSystemTime(new Date(Date.now() + store.SECOND_FACTOR_SLOWDOWN_MS + 1000));
     expect(await verify(totpCode(secret))).toEqual({ to: "/" });
@@ -234,10 +235,10 @@ describe("the second factor of a sign-in", () => {
   });
 
   it("does not count a right code, and does not slow anyone below the ceiling", async () => {
-    for (let i = 0; i < 29; i++) store.recordSecondFactorFailure();
-    expect(store.secondFactorWaitMs()).toBe(0);
+    for (let i = 0; i < 29; i++) store.recordSecondFactorFailure("owner");
+    expect(store.secondFactorWaitMs("owner")).toBe(0);
     startLogin();
     expect(await verify(totpCode(secret))).toEqual({ to: "/" });
-    expect(store.secondFactorWaitMs()).toBe(0);
+    expect(store.secondFactorWaitMs("owner")).toBe(0);
   });
 });

@@ -48,6 +48,8 @@ export interface FormField {
   env?: string;
   /** Whether the value spans lines (a PEM key): entered in a text area, never a single-line input that would drop the newlines. */
   multiline?: boolean;
+  /** A line under the field, for what its name does not say. */
+  hint?: string;
 }
 
 /** What a form for one type is made of. `free` types take the operator's own variables: their fields are not in the registry. */
@@ -71,7 +73,17 @@ const INPUT: Record<FieldKind, InputKind> = { string: "text", url: "url", int: "
 /** The fields whose value is a PEM document. */
 const MULTILINE_FIELDS: Record<string, true> = { private_key: true };
 
-function formField(f: ConnField): FormField {
+/** What a field's name does not say, by "<type>.<field>". A type not listed here has its form all the same. */
+const FIELD_HINTS: Record<string, string> = {
+  "telegram.thread_id": "The number of a topic of a forum group; empty writes to the group itself.",
+  "slack_webhook.url": "The incoming webhook's address, from your Slack app's Incoming Webhooks page. Anyone who has it can write to the channel.",
+  "smtp.port": "587 by default. 465 is encrypted from the start; the others use STARTTLS.",
+  "smtp.from": "The sender's address. The username when it is one.",
+  "smtp.to": "Who receives the alerts, separated by commas. Needed to use it as a notification channel.",
+};
+
+function formField(type: string, f: ConnField): FormField {
+  const hint = FIELD_HINTS[`${type}.${f.name}`];
   return {
     name: f.name,
     label: labelOf(f.name),
@@ -82,6 +94,7 @@ function formField(f: ConnField): FormField {
     ...(f.pattern ? { pattern: f.pattern } : {}),
     ...(f.env ? { env: f.env } : {}),
     ...(Object.hasOwn(MULTILINE_FIELDS, f.name) ? { multiline: true } : {}),
+    ...(hint ? { hint } : {}),
   };
 }
 
@@ -135,7 +148,7 @@ export function formModel(type: ConnectionType): FormModel {
   const base = { type: type.name, summary: type.summary, scope: type.scope };
   if (type.free && type.name === "token") return { ...base, free: "token", fields: [{ name: TOKEN_FIELD, label: "Value", secret: true, required: true, kind: "string", input: "secret" }] };
   if (type.free) return { ...base, free: "variables", fields: [] };
-  const fields = type.fields.map(formField);
+  const fields = type.fields.map((f) => formField(type.name, f));
   return { ...base, free: null, fields: [...fields.filter((f) => !f.secret), ...fields.filter((f) => f.secret)] };
 }
 
@@ -397,8 +410,8 @@ export interface ConnectionRow {
   updatedAt: number;
 }
 
-/** The types the dashboard tests itself: the registry's `probe` flag says what the agent probes, which is not the same question. */
-export const TESTABLE_TYPES: readonly string[] = ["telegram", "webhook"];
+/** The types the dashboard can test: the registry's `probe` flag says what the agent probes, which is not the same question. */
+export const TESTABLE_TYPES: readonly string[] = ["telegram", "slack_webhook", "webhook", "smtp"];
 
 /**
  * The rows of the Connections page: one per connection of the library, with its state on each server it is assigned to and

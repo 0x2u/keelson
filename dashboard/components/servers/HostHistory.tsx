@@ -6,7 +6,8 @@ import { Callout, EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
 import { Section } from "@/components/ui/page";
 import type { Loaded } from "@/lib/data";
-import { coverage, niceMax, rangeSeconds, withValue, type Range } from "@/lib/history-core";
+import { formatBytes } from "@/lib/format";
+import { coverage, forecastTitle, forecastTone, niceMax, rangeSeconds, withValue, type Range } from "@/lib/history-core";
 import { serverTabHref } from "@/lib/nav-core";
 
 const percent = (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v)}%`;
@@ -40,7 +41,7 @@ export async function HostHistory({ serverId, range, history }: { serverId: stri
       </Card>
     );
   } else {
-    const { points, step_seconds: step, cpus } = result.data;
+    const { points, step_seconds: step, cpus, disk_forecast: forecast } = result.data;
     const shared = { from, to, gap: step * 3 * 1000, range };
     const load = withValue(points, "load");
     const mem = withValue(points, "mem_percent");
@@ -49,6 +50,11 @@ export async function HostHistory({ serverId, range, history }: { serverId: stri
     body = (
       <>
         <CoverageNote coverage={coverage(points, from, to, step)} />
+        {forecast && forecastTone(forecast, to) !== undefined && (
+          <Callout tone={forecastTone(forecast, to)} title={forecastTitle(forecast, to)} className="mb-4">
+            It fills by {formatBytes(forecast.bytes_per_day)} a day, and {formatBytes(forecast.free)} are free.
+          </Callout>
+        )}
         <div className="grid gap-4 lg:grid-cols-3">
           {load.length > 0 ? (
             <Chart title="Load per CPU" points={load} pick={(p) => ({ avg: (p.load ?? 0) / cpus, peak: (p.load_max ?? p.load ?? 0) / cpus })} max={niceMax(peakLoad, 1)} format={(v) => v.toFixed(2)} {...shared} />

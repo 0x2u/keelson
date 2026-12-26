@@ -1,6 +1,18 @@
 "use server";
 
-import { parseBare, parseCreate, parseRemoval, parseRotate, parseServers, parseUnassign, parseUpdate, type Parsed } from "@/lib/connections-input";
+import {
+  parseBare,
+  parseCreate,
+  parseRemoval,
+  parseRotate,
+  parseServers,
+  parseTelegramChoice,
+  parseTelegramSetup,
+  parseTelegramToken,
+  parseUnassign,
+  parseUpdate,
+  type Parsed,
+} from "@/lib/connections-input";
 import {
   assignConnection,
   createConnection,
@@ -14,10 +26,12 @@ import {
   type TestOutcome,
 } from "@/lib/ops/connections";
 import { runLibraryOp } from "@/lib/ops/library-action";
-import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
+import { outcome, refusal, type ActionOutcome } from "@/lib/ops/outcome";
+import { connectTelegram, startTelegram, telegramChats, type TelegramSetup } from "@/lib/ops/telegram";
 import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
+import type { TelegramChat } from "@/lib/telegram-core";
 
 // The actions of the Connections page and of the picker: thin wrappers over lib/ops/connections, which the operator API and
 // the MCP call too. Every one that writes a secret or changes where a credential goes needs the unlock (lib/step-up-core.ts).
@@ -93,4 +107,30 @@ export async function testConnectionAction(raw: unknown): Promise<ActionOutcome<
   const input = parseBare(raw);
   if (!input.ok) return malformed(input);
   return runLibraryOp((ctx) => testConnection(ctx, input.value));
+}
+
+// The simple setup of a Telegram bot. The token is sent once, checked and kept on this side; the first two steps only ask
+// Telegram, the last one writes and asks for the unlock like any new connection.
+
+export async function startTelegramAction(raw: unknown): Promise<ActionOutcome<TelegramSetup>> {
+  await requireSession();
+  const input = parseTelegramToken(raw);
+  if (!input.ok) return malformed(input);
+  return outcome(await startTelegram({}, input.value.token.trim()));
+}
+
+export async function telegramChatsAction(raw: unknown): Promise<ActionOutcome<{ chats: TelegramChat[] }>> {
+  await requireSession();
+  const input = parseTelegramSetup(raw);
+  if (!input.ok) return malformed(input);
+  return outcome(await telegramChats({}, input.value.id));
+}
+
+export async function connectTelegramAction(raw: unknown): Promise<ActionOutcome<ConnectionOutcome>> {
+  await requireSession();
+  const input = parseTelegramChoice(raw);
+  if (!input.ok) return malformed(input);
+  const locked = await stepUpError(stepUp.connectionChange("telegram", input.value.name, "write"), `create telegram/${input.value.name}`);
+  if (locked) return refusal(locked);
+  return runLibraryOp((ctx) => connectTelegram(ctx, input.value));
 }

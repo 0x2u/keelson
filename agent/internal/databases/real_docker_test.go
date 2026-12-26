@@ -320,7 +320,7 @@ services:
 	svc.Reload((&model.Config{Projects: projects}).Instances(), nil)
 	defer svc.Shutdown(time.Minute)
 	ctx := context.Background()
-	if err := svc.ensureImage(ctx, sqliteImage, nil); err != nil {
+	if err := svc.ensureImage(ctx, agentImage, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := danglingVolumes(t)
@@ -384,5 +384,117 @@ services:
 	}
 	if left := dockerOut(t, "ps", "-a", "-q", "--filter", "label=keelson.job=true"); left != "" {
 		t.Errorf("throwaway containers left: %s", left)
+	}
+}
+
+// TestRealDockerVolumeBackupAndRestore writes files of several owners and kinds in a volume that a running service mounts,
+// backs them up through a real engine and the real agent binary, changes them, restores, and compares what the volume holds.
+// The service must have been stopped for the swap and be running again. It needs Docker with postgres:17-alpine and only
+// runs when KEELSON_DOCKER_TEST is set.
+func TestRealDockerVolumeBackupAndRestore(t *testing.T) {
+	if os.Getenv("KEELSON_DOCKER_TEST") == "" {
+		t.Skip("set KEELSON_DOCKER_TEST=1 to run against a real Docker engine")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "keelson-agent")
+	build := exec.Command("go", "build", "-o", bin, "../../cmd/keelson-agent")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build the agent: %v\n%s", err, out)
+	}
+
+	project := fmt.Sprintf("kvvol%d", os.Getpid())
+	ref, app := model.Of(project, "db", "production"), model.Of(project, "app", "production")
+	volume, container := ref.Volume("data"), "kv-vol-app-"+project
+	in := func(script string) string {
+		return dockerOut(t, "run", "--rm", "--network", "none", "-v", volume+":/d", "-w", "/d", agentImage, "sh", "-euc", script)
+	}
+	dockerOut(t, "volume", "create", volume)
+	t.Cleanup(func() { exec.Command("docker", "volume", "rm", "-f", volume).Run() })
+	in(`mkdir -p uploads/2025 empty; echo first > notes.txt; head -c 100000 /dev/urandom > uploads/2025/photo
+		ln notes.txt notes.link; ln -s uploads/2025/photo latest; chown -R 1234:2345 uploads; chmod 2750 uploads; chmod 600 notes.txt; chown 999:999 .`)
+	args := []string{"run", "-d", "--name", container, "-v", volume + ":/data"}
+	for k, v := range app.Labels("app") {
+		args = append(args, "--label", k+"="+v)
+	}
+	dockerOut(t, append(args, agentImage, "sleep", "600")...)
+	t.Cleanup(func() { exec.Command("docker", "rm", "-f", "-v", container).Run() })
+	listing := func() string {
+		return in(`stat -c '%a %u:%g' .; find . -mindepth 1 -exec stat -c '%n %F %a %u:%g %Y' {} + | sort; find . -type f -exec sha256sum {} + | sort -k2; readlink latest; stat -c %h notes.txt`)
+	}
+	saved := listing()
+
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects, issues := model.ParseProjects([]byte(fmt.Sprintf(`schema: 2
+project: %s
+resources: {volumes: {data: {}}}
+services:
+  db:
+    kind: database
+    engine: volume
+    volume: data
+    backups:
+      schedule: "0 3 * * *"
+      recipients: ["%s"]
+      destinations: [{local: %s}]
+  app:
+    kind: container
+    image: postgres:17-alpine
+    run: {volumes: ["data:/data"], stop_timeout: 1s}
+`, project, id.Recipient(), filepath.Join(dir, "backups"))), "project.yaml")
+	if projects == nil {
+		t.Fatalf("project: %+v", issues)
+	}
+	st, err := store.Open(filepath.Join(dir, "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := New(Options{Store: st, Engine: docker.NewAdmin("/var/run/docker.sock"), DataDir: filepath.Join(dir, "data"), Log: slog.New(slog.NewTextHandler(io.Discard, nil)), AgentBinary: bin})
+	svc.Reload((&model.Config{Projects: projects}).Instances(), nil)
+	services := &fakeServices{}
+	svc.SetServices(services)
+	defer svc.Shutdown(time.Minute)
+	ctx := context.Background()
+
+	var out []string
+	if err := svc.Backup(ctx, ref, func(l string) { out = append(out, l) }); err != nil {
+		t.Fatalf("%v\n%s", err, strings.Join(out, "\n"))
+	}
+	list, err := svc.Backups(ctx, ref)
+	if err != nil || len(list) != 1 || !strings.HasSuffix(list[0].Key, ".tar.gz.age") {
+		t.Fatalf("backups: %+v %v", list, err)
+	}
+	in(`echo second > notes.txt; rm -rf uploads latest; echo later > new.txt; chown 1:1 .`)
+
+	svc.now = func() time.Time { return time.Now().Add(time.Hour) }
+	before := danglingVolumes(t)
+	started, err := svc.Restore(ctx, RestoreRequest{Database: ref, Backup: list[0].Key, Identity: id.String(), Overwrite: true, Confirm: ref.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.wg.Wait()
+	run, err := st.GetJobRun(ctx, started.RunID)
+	if err != nil || run.Status != store.JobSucceeded {
+		t.Fatalf("%v %s\n%s", err, run.Detail, run.Output)
+	}
+	t.Log(run.Output)
+	if got := listing(); got != saved {
+		t.Errorf("restored:\n%s\nwant:\n%s", got, saved)
+	}
+	if running := dockerOut(t, "inspect", "-f", "{{.State.Running}}", container); running != "true" || !strings.Contains(run.Output, "stopping "+container) {
+		t.Errorf("the service is stopped for the swap and started again: running=%s\n%s", running, run.Output)
+	}
+	if services.releases != 1 {
+		t.Errorf("released %d", services.releases)
+	}
+	if got := newVolumes(before, danglingVolumes(t)); len(got) != 0 {
+		t.Errorf("volumes leaked: %v", got)
 	}
 }

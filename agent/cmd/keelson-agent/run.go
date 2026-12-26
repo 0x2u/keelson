@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,11 +16,14 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/api"
+	"github.com/0x2u/keelson/agent/internal/apitypes"
+	"github.com/0x2u/keelson/agent/internal/credentials"
 	"github.com/0x2u/keelson/agent/internal/enroll"
 	"github.com/0x2u/keelson/agent/internal/install"
 	"github.com/0x2u/keelson/agent/internal/notify"
 	"github.com/0x2u/keelson/agent/internal/relay"
 	"github.com/0x2u/keelson/agent/internal/selfupdate"
+	"github.com/0x2u/keelson/agent/internal/store"
 )
 
 // run is the agent: it starts what the configuration describes and serves the API on a listener, over a connection it
@@ -75,15 +80,21 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 
+	// What a rotation replaced wins over the files.
+	creds, err := credentials.Open(*dataDir, credentials.Set{Token: token, DeploySecret: secret, RelayCredential: dash.Credential}, nil)
+	if err != nil {
+		return err
+	}
+	cur := creds.Current()
 	// Before anything starts: a credential the API would refuse must not be found out once the engine runs.
-	if err := api.CheckCredentials(token, secret); err != nil {
+	if err := api.CheckCredentials(cur.Token, cur.DeploySecret); err != nil {
 		return err
 	}
 
 	// The background work ends with the context; it is cancelled before the state is closed, so that nothing of it runs on a
 	// closed database.
 	ctx, cancel := context.WithCancel(ctx)
-	stk, err := startStack(ctx, stackConfig{socket: *socket, configDir: *configDir, dataDir: *dataDir, secret: secret, version: version, log: log})
+	stk, err := startStack(ctx, stackConfig{socket: *socket, configDir: *configDir, dataDir: *dataDir, secret: cur.DeploySecret, version: version, log: log})
 	if err != nil {
 		cancel()
 		return err
@@ -93,8 +104,16 @@ func run(ctx context.Context, args []string) error {
 	stk.background(func() { snapshotLoop(ctx, stk.st, filepath.Join(*dataDir, "snapshots"), log) })
 
 	deps := stk.apiDeps()
-	deps.Token = token
+	deps.Credentials = creds
 	deps.UpdateUnit = *updateUnit
+	var enrolment *enroll.Service
+	deps.OnRotated = func() {
+		stk.sec.SetDeploySecret([]byte(creds.Current().DeploySecret))
+		if enrolment != nil {
+			// A code made before would hand out the credentials the rotation just made.
+			enrolment.Drop()
+		}
+	}
 
 	// The client CA is read once: it verifies client certificates and is what a redeemed enrolment code hands out.
 	var clientCAPEM []byte
@@ -104,16 +123,40 @@ func run(ctx context.Context, args []string) error {
 		}
 		deps.RequireClientCert = true
 		if *enrollDir != "" {
-			svc, err := enroll.New(enroll.Options{
-				Dir: *enrollDir, CAPEM: string(clientCAPEM), Token: token, DeploySecret: secret, Ledger: stk.st, Log: log,
+			enrolment, err = enroll.New(enroll.Options{
+				Dir: *enrollDir, CAPEM: string(clientCAPEM), Ledger: stk.st, Log: log,
+				Secrets: func() (string, string) {
+					c := creds.Current()
+					return c.Token, c.DeploySecret
+				},
 			})
 			if err != nil {
 				return err
 			}
-			deps.Enroller = svc
-			go svc.Run(ctx, time.Minute)
+			deps.Enroller = enrolment
+			go enrolment.Run(ctx, time.Minute)
 			log.Info("enrolment is on: codes are read from", "dir", *enrollDir)
 		}
+	}
+	var served *serverCert
+	if *listen != "" && useTLS {
+		if served, err = loadServerCert(*certFile, *keyFile); err != nil {
+			return err
+		}
+		served.failed = func(err error) {
+			log.Warn("the TLS certificate changed and cannot be read: the previous one is still served", "err", err)
+		}
+		served.renewed = func(c *x509.Certificate) {
+			ends := c.NotAfter.UTC().Format("2006-01-02")
+			log.Info("serving a new TLS certificate", "ends", ends)
+			if err := stk.st.AddAudit(context.WithoutCancel(ctx), store.AuditEntry{
+				At: time.Now().UTC(), Actor: "agent", Method: "-", Path: "/v2/server", Action: "certificates.renew", Status: http.StatusOK,
+				Detail: "the server certificate was renewed, it ends " + ends,
+			}); err != nil {
+				log.Error("record audit entry", "err", err)
+			}
+		}
+		deps.Certificates = certificateExpiry(served, clientCAPEM)
 	}
 
 	handler, err := api.New(deps)
@@ -139,10 +182,11 @@ func run(ctx context.Context, args []string) error {
 			if *clientCA != "" {
 				// With enrolment the handshake accepts a client without a certificate so that it can redeem a code;
 				// the API refuses it everywhere else.
-				if srv.TLSConfig, err = api.ServerTLSConfig(clientCAPEM, deps.Enroller != nil); err != nil {
+				if srv.TLSConfig, err = api.ServerTLSConfig(clientCAPEM, deps.Enroller != nil, creds.ClientRoots); err != nil {
 					return fmt.Errorf("%s: %w", *clientCA, err)
 				}
 			}
+			srv.TLSConfig.GetCertificate = served.get
 		}
 
 		ln, err := net.Listen("tcp", *listen)
@@ -157,7 +201,7 @@ func run(ctx context.Context, args []string) error {
 		log.Info("keelson-agent listening", "addr", ln.Addr().String(), "tls", useTLS, "mtls", *clientCA != "", "enrolment", deps.Enroller != nil, "version", version)
 		go func() {
 			if useTLS {
-				errc <- srv.ServeTLS(ln, *certFile, *keyFile)
+				errc <- srv.ServeTLS(ln, "", "")
 			} else {
 				errc <- srv.Serve(ln)
 			}
@@ -177,7 +221,7 @@ func run(ctx context.Context, args []string) error {
 		go func() {
 			defer close(relayDone)
 			err := relay.Run(relayCtx, relay.Options{
-				Dashboard: dash.Dashboard, Credential: dash.Credential, Name: dash.Name, Handler: handler,
+				Dashboard: dash.Dashboard, Candidates: creds.RelayCandidates, Accepted: creds.RelayAccepted, Name: dash.Name, Handler: handler,
 				Logf:   func(format string, a ...any) { log.Info(fmt.Sprintf(format, a...), "relay", dash.Dashboard) },
 				OnUp:   link.Connected,
 				OnDown: link.Disconnected,
@@ -218,6 +262,20 @@ func relayStopped(err error) error {
 		err = fmt.Errorf("%w. A server installed with `install --connect` is removed with `keelson-agent uninstall` and connected again with a new code", err)
 	}
 	return &exitError{install.ExitStopRestarting, err}
+}
+
+// certificateExpiry tells /v2/info when the certificate served now, and the authority the clients are checked against (the
+// server's own), end.
+func certificateExpiry(served *serverCert, caPEM []byte) func() *apitypes.CertificateExpiry {
+	var caEnds *time.Time
+	if block, _ := pem.Decode(caPEM); block != nil {
+		if ca, err := x509.ParseCertificate(block.Bytes); err == nil {
+			caEnds = &ca.NotAfter
+		}
+	}
+	return func() *apitypes.CertificateExpiry {
+		return &apitypes.CertificateExpiry{ServerNotAfter: &served.current().Leaf.NotAfter, CANotAfter: caEnds}
+	}
 }
 
 // loadSecret reads a secret from a file, or from an environment variable. A file is preferred: environment variables

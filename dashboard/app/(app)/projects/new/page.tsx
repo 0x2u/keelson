@@ -13,10 +13,14 @@ import { loadCapabilities } from "@/lib/capabilities";
 import { publicUrl } from "@/lib/env";
 import type { PickerData } from "@/lib/connections-core";
 import { loadPickerData } from "@/lib/connections";
+import { fleetSnapshots } from "@/lib/fleet-cache";
 import { githubAppSummary, githubConnection } from "@/lib/integrations";
 import { loadRepos, loadWizardServers } from "@/lib/new-project";
 import { optionsOf, WRITTEN_PROVIDERS, WRITTEN_TRIGGERS, wizardHref } from "@/lib/new-project-wizard-core";
 import { templateHref, viewOf } from "@/lib/templates-core";
+import type { BackupTarget } from "@/lib/service-edit-core";
+import { requireSession } from "@/lib/session";
+import { knownTarget, volumeBackupSupport } from "@/lib/volume-backup-data";
 
 export const metadata: Metadata = { title: "New project" };
 export const dynamic = "force-dynamic";
@@ -35,6 +39,7 @@ const TEMPLATE_TEXT = "A well-known app that runs from one pinned image, its dat
 const TEMPLATE_REVIEW_TEXT = "The project file the template writes. Name it, choose the server, give it a domain, then read the file: nothing is written before you create it.";
 
 export default async function NewProjectPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireSession();
   const query = await searchParams;
   const server = one(query.server);
   const caps = await loadCapabilities();
@@ -127,10 +132,19 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
   }
 
   if (view.kind === "template") {
+    // Where each server's backups go and who reads them, so that an app with data is created with its own.
+    const snapshots = view.template.data === undefined ? [] : await fleetSnapshots();
+    const backups = Object.fromEntries(
+      await Promise.all(
+        snapshots
+          .filter((s) => servers.some((w) => w.id === s.server.id && w.unusable === undefined))
+          .map(async (s) => [s.server.id, await volumeBackupSupport(s.server.id, s.projects)] as const),
+      ),
+    );
     return (
       <>
         {header}
-        <TemplateWizard template={view.template} servers={servers} {...(server ? { initialServerId: server } : {})} publicUrl={publicUrl()?.href ?? null} />
+        <TemplateWizard template={view.template} servers={servers} {...(server ? { initialServerId: server } : {})} publicUrl={publicUrl()?.href ?? null} backups={backups} />
       </>
     );
   }
@@ -139,6 +153,12 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
   const usable = servers.filter((s) => s.unusable === undefined);
   const pickers: Record<string, PickerData> = Object.fromEntries(await Promise.all(usable.map(async (s) => [s.id, await loadPickerData("service", s.id)] as const)));
   const repos = view.door === "repository" ? await loadRepos() : [];
+  // A repository with a database is proposed with its backups: what each server already encrypts them to.
+  const backups: Record<string, BackupTarget> = {};
+  if (view.door === "repository") {
+    const snapshots = (await fleetSnapshots()).filter((s) => usable.some((w) => w.id === s.server.id));
+    for (const [id, target] of await Promise.all(snapshots.map(async (s) => [s.server.id, await knownTarget(s.server.id, s.projects)] as const))) if (target) backups[id] = target;
+  }
 
   return (
     <>
@@ -154,6 +174,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: P
         {...(one(query.repo) ? { initialRepo: one(query.repo) } : {})}
         {...(server ? { initialServerId: server } : {})}
         publicUrl={publicUrl()?.href ?? null}
+        backups={backups}
       />
     </>
   );

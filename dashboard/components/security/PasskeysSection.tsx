@@ -112,7 +112,7 @@ export function PasskeysSection({ available, passkeys }: { available: boolean; p
               </CardRow>
             ))}
           </CardList>
-          <div className="flex justify-end border-t px-5 py-3">
+          <div className="flex justify-end border-t px-4 py-3">
             <AddPasskey />
           </div>
         </>

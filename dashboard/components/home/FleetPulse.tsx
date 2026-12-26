@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { HourBars, TrendLine } from "@/components/home/charts";
 import type { OverviewStats } from "@/components/home/overview-core";
+import { STAT_GROUP } from "@/components/ui/data";
 import { Skeleton } from "@/components/ui/feedback";
 import { fleetTraffic, type FleetTraffic, type ServerTraffic } from "@/lib/home-overview-core";
 import { serverTabHref } from "@/lib/nav-core";
@@ -9,19 +10,19 @@ import type { Tone } from "@/lib/status-core";
 import { compactCount, formatMs, formatPercent } from "@/lib/traffic-core";
 import { cn } from "@/lib/utils";
 
-const TEXT: Record<Tone, string> = { success: "text-fg", warning: "text-warning-text", danger: "text-danger-text", info: "text-fg", muted: "text-fg" };
+const TEXT: Record<Tone, string> = { success: "text-faint", warning: "text-warning-text", danger: "text-danger-text", info: "text-faint", muted: "text-faint" };
 const hourTitle = (from: number, what: string) => `${new Date(from).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ${what}`;
 
 function Cell({ label, value, unit, hint, tone, chart }: { label: string; value: ReactNode; unit?: ReactNode; hint: ReactNode; tone?: Tone; chart: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col justify-between gap-4 bg-surface px-5 pt-4 pb-4">
+    <div className="flex min-w-0 flex-col justify-between gap-3 px-4 py-3.5">
       <div className="min-w-0">
         <div className="text-xs text-muted">{label}</div>
         <div className="mt-1 flex items-baseline gap-1.5">
-          <span className={cn("tabular text-[26px] leading-8 font-semibold tracking-tight", TEXT[tone ?? "muted"])}>{value}</span>
+          <span className="tabular text-[22px] leading-7 font-semibold tracking-tight text-fg">{value}</span>
           {unit && <span className="text-[13px] text-muted">{unit}</span>}
         </div>
-        <div className="mt-0.5 truncate text-xs text-faint">{hint}</div>
+        <div className={cn("mt-0.5 truncate text-xs", TEXT[tone ?? "muted"])}>{hint}</div>
       </div>
       <div className="h-8">{chart}</div>
     </div>
@@ -49,9 +50,9 @@ export function FleetPulseView({ stats, fleet }: { stats: OverviewStats; fleet: 
   const servicesTone: Tone = services.down > 0 ? "danger" : services.trouble > 0 ? "warning" : "success";
 
   return (
-    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-line shadow-card md:grid-cols-3 xl:grid-cols-5" data-testid="stats">
+    <div className={cn(STAT_GROUP, "sm:grid-cols-2 lg:grid-cols-5 [&>*:last-child]:max-lg:col-span-2")} data-testid="stats">
       <Cell
-        label="Requests, 24 h"
+        label="Requests"
         value={fleet && !noLog ? compactCount(fleet.requests) : "–"}
         hint={fleet && !noLog ? (fleet.silent.length > 0 ? silentHint : `${compactCount(fleet.requests / (24 * 60))} a minute on average`) : fleet === undefined ? " " : silentHint}
         chart={fleet === undefined ? loading : fleet && !noLog && <HourBars values={fleet.hours.map((h) => h.requests)} titles={fleet.hours.map((h) => hourTitle(h.from, `${h.requests} requests`))} label="Requests per hour, last 24 hours" />}
@@ -74,7 +75,7 @@ export function FleetPulseView({ stats, fleet }: { stats: OverviewStats; fleet: 
         chart={fleet === undefined ? loading : fleet && !noLog && <TrendLine values={fleet.hours.map((h) => h.p95)} height={32} label="p95 response time per hour, last 24 hours" />}
       />
       <Cell
-        label="Deployments, 24 h"
+        label="Deployments"
         value={stats.deployments.total}
         tone={stats.deployments.failed > 0 ? "danger" : undefined}
         hint={stats.deployments.failed > 0 ? `${stats.deployments.failed} did not go out` : stats.deployments.total === 0 ? "Nothing shipped today" : "All went out"}

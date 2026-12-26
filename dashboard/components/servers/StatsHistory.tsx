@@ -4,6 +4,7 @@ import { Card } from "@/components/ui/card";
 import { Callout, EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
 import { Section } from "@/components/ui/page";
+import { SEGMENT, SEGMENTS, segmentTone } from "@/components/ui/segments";
 import { RelativeTime } from "@/components/ui/time";
 import type { Loaded } from "@/lib/data";
 import { formatBytes } from "@/lib/format";
@@ -81,17 +82,14 @@ export function Chart<P extends { time: string }>({
 /** The switch between ranges (24h / 7d / 30d by default): links, so the range lives in the address and the page keeps its scroll. */
 export function RangeNav<R extends string = Range>({ label, href, range, ranges = RANGES as unknown as readonly R[] }: { label: string; href: (r: R) => string; range: R; ranges?: readonly R[] }) {
   return (
-    <nav aria-label={label} className="inline-flex items-center gap-0.5 rounded-lg bg-sunken p-0.5 shadow-[inset_0_0_0_1px_var(--line)]">
+    <nav aria-label={label} className={SEGMENTS}>
       {ranges.map((r) => (
         <Link
           key={r}
           href={href(r)}
           scroll={false}
           aria-current={r === range ? "true" : undefined}
-          className={cn(
-            "inline-flex h-7 items-center rounded-md px-2.5 text-[13px] font-medium tabular transition-all outline-none focus-visible:ring-2 focus-visible:ring-accent",
-            r === range ? "bg-surface text-fg shadow-[0_1px_2px_rgb(0_0_0/0.2),0_0_0_1px_var(--line-strong)]" : "text-muted hover:text-fg",
-          )}
+          className={cn(SEGMENT, "tabular", segmentTone(r === range))}
         >
           {r}
         </Link>

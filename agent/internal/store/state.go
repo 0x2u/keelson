@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/model"
@@ -20,19 +21,45 @@ type ServiceState struct {
 	// Container and HostPort say where a container service listens; empty and zero for the other kinds.
 	Container string `json:"container,omitempty"`
 	HostPort  int    `json:"host_port,omitempty"`
+	// Others are the other copies of a container service that has several; Container and HostPort are the first.
+	Others []Replica `json:"others,omitempty"`
 	// Detail is JSON typed by Kind.
 	Detail    json.RawMessage `json:"detail,omitempty"`
 	UpdatedAt time.Time       `json:"updated_at"`
 }
 
-const stateColumns = `project, service, env, kind, version, container, host_port, detail, updated_at`
+// Replica is one of the containers that serve a service, and where it listens on the host.
+type Replica struct {
+	Container string `json:"container"`
+	HostPort  int    `json:"host_port,omitempty"`
+}
+
+// Replicas are the containers that serve a container service, the first one first; none for the other kinds.
+func (st ServiceState) Replicas() []Replica {
+	if st.Container == "" {
+		return nil
+	}
+	return append([]Replica{{Container: st.Container, HostPort: st.HostPort}}, st.Others...)
+}
+
+// Runs says whether the container of that name is one of those that serve the service.
+func (st ServiceState) Runs(container string) bool {
+	return slices.ContainsFunc(st.Replicas(), func(r Replica) bool { return r.Container == container })
+}
+
+const stateColumns = `project, service, env, kind, version, container, host_port, others, detail, updated_at`
 
 func scanServiceState(r scanner) (ServiceState, error) {
 	var st ServiceState
-	var detail string
+	var others, detail string
 	var updated int64
-	if err := r.Scan(&st.Project, &st.Service, &st.Env, &st.Kind, &st.Version, &st.Container, &st.HostPort, &detail, &updated); err != nil {
+	if err := r.Scan(&st.Project, &st.Service, &st.Env, &st.Kind, &st.Version, &st.Container, &st.HostPort, &others, &detail, &updated); err != nil {
 		return ServiceState{}, err
+	}
+	if others != "" {
+		if err := json.Unmarshal([]byte(others), &st.Others); err != nil {
+			return ServiceState{}, fmt.Errorf("service state %s: its replicas: %w", st.Ref, err)
+		}
 	}
 	if detail != "" {
 		st.Detail = json.RawMessage(detail)
@@ -49,11 +76,19 @@ func (s *Store) SetServiceState(ctx context.Context, st ServiceState, at time.Ti
 	if len(st.Detail) > 0 && !json.Valid(st.Detail) {
 		return fmt.Errorf("service state %s: detail is not JSON", st.Ref)
 	}
+	others := ""
+	if len(st.Others) > 0 {
+		raw, err := json.Marshal(st.Others)
+		if err != nil {
+			return err
+		}
+		others = string(raw)
+	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO service_state (`+stateColumns+`) VALUES (?,?,?,?,?,?,?,?,?)
+		`INSERT INTO service_state (`+stateColumns+`) VALUES (?,?,?,?,?,?,?,?,?,?)
 		 ON CONFLICT(project, service, env) DO UPDATE SET kind = excluded.kind, version = excluded.version,
-		   container = excluded.container, host_port = excluded.host_port, detail = excluded.detail, updated_at = excluded.updated_at`,
-		st.Project, st.Service, st.Env, st.Kind, st.Version, st.Container, st.HostPort, string(st.Detail), ms(at))
+		   container = excluded.container, host_port = excluded.host_port, others = excluded.others, detail = excluded.detail, updated_at = excluded.updated_at`,
+		st.Project, st.Service, st.Env, st.Kind, st.Version, st.Container, st.HostPort, others, string(st.Detail), ms(at))
 	return err
 }
 

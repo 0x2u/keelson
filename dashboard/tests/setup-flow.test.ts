@@ -28,14 +28,15 @@ vi.mock("@/lib/session", async () => {
   const store = await import("@/lib/auth/store");
   return {
     clientInfo: async () => ({ ip }),
-    createSession: async (method: "password") => {
-      const record = store.createSessionRecord({ ip, userAgent: "test", method });
+    createSession: async (account: { id: string }, method: "password") => {
+      const record = store.createSessionRecord({ account: account.id, ip, userAgent: "test", method });
       store.audit("login", method, ip);
       current = record.id;
       sessionsOpened.push(method);
       return record.id;
     },
     currentSession: async () => (current ? store.liveSession(current) : null),
+    signedIn: async () => current !== null && store.liveSession(current) !== null,
   };
 });
 
@@ -342,7 +343,7 @@ describe("the recovery step and file", () => {
 
   it("is not for another session, and not for the setup session once the step is closed", async () => {
     const { t, session } = await setUp();
-    const other = t.store.createSessionRecord({ ip, userAgent: "test", method: "password" }).id;
+    const other = t.store.createSessionRecord({ account: "owner", ip, userAgent: "test", method: "password" }).id;
     current = other;
     expect((await t.route.POST()).status).toBe(404);
     expect(await redirectOf(t.actions.finishRecoveryAction({}, form({ saved: "on" })))).toBe("/");

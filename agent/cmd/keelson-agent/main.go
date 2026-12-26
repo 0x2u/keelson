@@ -64,6 +64,8 @@ Usage:
   keelson-agent install --host HOST      set the agent up on this server for a dashboard that reaches it (systemd, TLS, secrets); prints the bundle
   keelson-agent apply-update             (root, started by the keelson-agent-update systemd unit) install the binary the agent
                                          received from the dashboard, with a return to the previous version if it fails
+  keelson-agent sync-host                (root, started by systemd) write the credentials a rotation changed into
+                                         /etc/keelson and renew the server certificate when it is near its end
   keelson-agent enroll-code [--ttl 15m]  (root) print a one-time enrolment string to paste into the dashboard's Add server
   keelson-agent uninstall [--purge [--purge-operator-files]] [--dry-run]   remove the agent from this server (the services keep running)
   keelson-agent version
@@ -105,17 +107,28 @@ func main() {
 		err = installCmd(ctx, args)
 	case "apply-update":
 		err = applyUpdateCmd(ctx, args)
+	case "sync-host":
+		err = syncHostCmd(args)
 	case "enroll-code":
 		err = enrollCodeCmd(ctx, args)
 	case "uninstall":
 		err = uninstallCmd(ctx, args)
-	// Hidden: what the backups of a sqlite database, and the database explorer, run in their throwaway container.
+	// Hidden: what the backups and restores of a sqlite or volume database, and the database explorer, run in their
+	// throwaway container.
 	case "sqlite-snapshot":
 		err = sqliteSnapshotCmd(ctx, args, os.Stdout)
 	case "sqlite-check":
 		err = sqliteCheckCmd(ctx, args, os.Stdout)
 	case "sqlite-explore":
 		err = sqliteExploreCmd(ctx, args, os.Stdout)
+	case "sqlite-restore":
+		err = sqliteRestoreCmd(ctx, args, os.Stdout)
+	case "volume-snapshot":
+		err = volumeSnapshotCmd(ctx, args, os.Stdout)
+	case "volume-measure":
+		err = volumeMeasureCmd(ctx, args, os.Stdout)
+	case "volume-restore":
+		err = volumeRestoreCmd(ctx, args, os.Stdout)
 	case "version":
 		fmt.Println(version)
 	case "-h", "--help", "help":

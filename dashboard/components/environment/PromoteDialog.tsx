@@ -98,7 +98,7 @@ export function PromoteButton({ serverId, source, version, target, canDeploy }: 
   const [open, setOpen] = useState(false);
   return (
     <>
-      <GatedButton canDeploy={canDeploy} variant="link" size="sm" className="h-auto" onClick={() => setOpen(true)}>
+      <GatedButton needs="deploy" canDeploy={canDeploy} variant="link" size="sm" className="h-auto" onClick={() => setOpen(true)}>
         Promote {source.env} to {target.env}
       </GatedButton>
       {open && <PromoteDialog serverId={serverId} source={source} version={version} targets={[target]} open={open} onOpenChange={setOpen} />}

@@ -1,5 +1,6 @@
 "use client";
 
+import { Allowed } from "@/components/kit/access";
 import { ConfigEditor } from "@/components/config/ConfigEditor";
 import { ConfigVersions } from "@/components/config/ConfigVersions";
 import { DeleteProjectButton } from "@/components/config/DeleteProjectButton";
@@ -61,12 +62,14 @@ export function ProjectConfigPanel({ serverId, project, doc, versions, volumes, 
               baseHash={doc.hash}
               canEdit={canEdit}
             />
-            <Card className="shadow-[0_0_0_1px_color-mix(in_oklab,var(--danger)_28%,transparent)]">
-              <CardHeader title="Delete the project" titleAs="h3" description={`Stops and removes every service of ${project}, and deletes its file. Its volumes are kept or deleted as you choose.`} />
-              <CardBody>
-                <DeleteProjectButton serverId={serverId} project={project} volumes={volumes} canDeploy={canEdit} />
-              </CardBody>
-            </Card>
+            <Allowed role="admin">
+              <Card className="shadow-[0_0_0_1px_color-mix(in_oklab,var(--danger)_28%,transparent)]">
+                <CardHeader title="Delete the project" titleAs="h3" description={`Stops and removes every service of ${project}, and deletes its file. Its volumes are kept or deleted as you choose.`} />
+                <CardBody>
+                  <DeleteProjectButton serverId={serverId} project={project} volumes={volumes} canDeploy={canEdit} />
+                </CardBody>
+              </Card>
+            </Allowed>
           </>
         }
       />

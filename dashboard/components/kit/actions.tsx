@@ -2,12 +2,14 @@
 
 import { LockOpenIcon, TriangleAlertIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useId, useMemo, useState, useTransition, type ComponentProps, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useId, useMemo, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 import { toast } from "sonner";
+import { useCan } from "@/components/kit/access";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogHeader, AlertDialogTrigger } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/form";
 import { Tooltip } from "@/components/ui/overlay";
+import type { Role } from "@/lib/accounts-core";
 import { confirmEnabled } from "@/lib/confirm-core";
 import { gateOf, isStepUpError, READ_ONLY_REASON, UNLOCK_EVENT, type Gate } from "@/lib/gate-core";
 import type { ActionOutcome } from "@/lib/ops/outcome";
@@ -74,9 +76,13 @@ export function useGate({ canDeploy, stepUp = false }: { canDeploy: boolean; ste
   return useMemo(() => gateOf({ canDeploy, stepUp }), [canDeploy, stepUp]);
 }
 
-/** The button of every action that changes a server: read-only server = disabled with "Read-only server". */
-export function GatedButton({ canDeploy, stepUp = false, ...props }: ComponentProps<typeof Button> & { canDeploy: boolean; stepUp?: boolean }) {
+/**
+ * The button of every action that changes a server: read-only server = disabled with "Read-only server", an account that may
+ * not do it = no button. `needs` is the role of the action, admin unless said otherwise.
+ */
+export function GatedButton({ canDeploy, stepUp = false, needs = "admin", ...props }: ComponentProps<typeof Button> & { canDeploy: boolean; stepUp?: boolean; needs?: Role }) {
   const gate = useGate({ canDeploy, stepUp });
+  if (!useCan(needs)) return null;
   if (gate.state === "read-only") {
     return (
       <DisabledWithReason reason={READ_ONLY_REASON}>
@@ -170,7 +176,8 @@ export function ConfirmBody({ title, description, confirmLabel, destructive, typ
       <div className="flex flex-wrap items-center justify-end gap-2 border-t px-6 py-3.5">
         <AlertDialogCancel asChild>
           <Button type="button" variant="ghost" disabled={pending}>
-            Cancel
+            {/* Beside "Cancel deployment", a "Cancel" could be either. */}
+            {typeof confirmLabel === "string" && confirmLabel.startsWith("Cancel") ? "Keep it going" : "Cancel"}
           </Button>
         </AlertDialogCancel>
         <Button type="submit" variant={destructive ? "danger" : "primary"} loading={pending} disabled={!enabled}>
@@ -219,14 +226,22 @@ export function showOutcomeToast(spec: OutcomeToast, push: (href: string) => voi
   toast.success(spec.title, { description: spec.description, duration: spec.duration, action: { label: spec.action.label, onClick: () => push(spec.action.href) } });
 }
 
-/** Shows the toast and opens what it links to: a deployment goes to its page at once, the toast stays to link back. */
+const Stay = createContext(false);
+
+/** Around a page that shows by itself what an action started (the console): nothing in it opens another page. */
+export function StayHere({ children }: { children: ReactNode }) {
+  return <Stay.Provider value>{children}</Stay.Provider>;
+}
+
+/** Shows the toast and opens what it links to: a deployment goes to its page at once, the toast stays to link back. Under `StayHere`, the toast alone. */
 export function useOpenOutcome(): (spec: OutcomeToast) => void {
   const router = useRouter();
+  const stay = useContext(Stay);
   return useCallback(
     (spec) => {
       showOutcomeToast(spec, (href) => router.push(href));
-      router.push(spec.action.href);
+      if (!stay) router.push(spec.action.href);
     },
-    [router],
+    [router, stay],
   );
 }

@@ -48,6 +48,13 @@ func (s *Server) validate() Issues {
 			v.fail(CodeBadValue, k("registries", i), "%q is a %s connection, not a registry", r, c.Type)
 		}
 	}
+	if b := s.BackupPlan(); b.Server != nil {
+		for i, d := range b.Destinations {
+			if d.Connection != "" && conns[d.Connection] == nil {
+				v.fail(CodeReference, k("platform", "backups", "destinations", i, "connection"), "connection %q is not defined in this file", d.Connection)
+			}
+		}
+	}
 	if n := s.Notifications; n != nil {
 		for i, ch := range n.Channels {
 			c, ok := conns[ch]
@@ -79,6 +86,9 @@ func (s *Server) validate() Issues {
 		}
 		if n.Cooldown != nil && n.Cooldown.Std() < 0 {
 			v.fail(CodeBadValue, k("notifications", "cooldown"), "cooldown must not be negative")
+		}
+		if n.DashboardURL != "" && !validBaseURL(n.DashboardURL) {
+			v.fail(CodeBadValue, k("notifications", "dashboard_url"), "%q is not the address of a dashboard, such as https://keelson.example.com", n.DashboardURL)
 		}
 		if len(n.Channels) == 0 {
 			v.warn(CodeRequired, k("notifications"), "no channel: events are only logged")
@@ -174,6 +184,26 @@ func (v *val) platform(p *Platform) {
 			if d.val != nil && d.val.Std() < time.Hour {
 				v.fail(CodeBadValue, k("platform", "retention", d.name), "%s must be at least 1h: nothing is kept forever, but nothing is dropped at once either", d.name)
 			}
+		}
+		if r.BuildCache != nil && *r.BuildCache <= 0 {
+			v.fail(CodeBadValue, k("platform", "retention", "build_cache"), "build_cache must be larger than 0: leave it out to keep all of it")
+		}
+	}
+	if sc := p.ImageScan; sc != nil && sc.Every != nil && sc.Every.Std() < time.Hour {
+		v.fail(CodeBadValue, k("platform", "image_scan", "every"), "every must be at least 1h")
+	}
+	if up := p.ImageUpdates; up != nil && up.Every != nil && up.Every.Std() < time.Hour {
+		v.fail(CodeBadValue, k("platform", "image_updates", "every"), "every must be at least 1h")
+	}
+	if b := p.Backups; b != nil {
+		for i, r := range b.Recipients {
+			if err := recipientError(r); err != nil {
+				v.fail(CodeBadValue, k("platform", "backups", "recipients", i), "%v", err)
+			}
+		}
+		v.destinations(b.Destinations, k("platform", "backups", "destinations"))
+		if b.Server != nil {
+			v.serverBackups(b)
 		}
 	}
 	if pg := p.Postgres; pg != nil {
@@ -442,7 +472,13 @@ func (c *Config) checkService(p *Project, env *Env, s *Service, srv *Server, all
 			add(SeverityError, CodePrivilege, s.Name, "this job runs a command on the host: the server must grant it with platform.allow: [host_steps]")
 		}
 	case *Database:
-		if b := sp.Backups; b != nil {
+		if b := c.withBackupDefaults(s).Spec.(*Database).Backups; b != nil {
+			if len(b.Recipients) == 0 {
+				add(SeverityWarning, CodeRequired, s.Name, "%s", NoBackupKey)
+			}
+			if len(b.Destinations) == 0 {
+				add(SeverityWarning, CodeRequired, s.Name, "backups without a destination are kept in the agent's default directory, on this server")
+			}
 			for _, d := range b.Destinations {
 				if d.Connection != "" {
 					blocked(d.Connection)

@@ -1,3 +1,4 @@
+import { gateWords } from "@/lib/approval-core";
 import type { RolloutPlan, RouteView, ServicePlan, ServiceView, SourceView, StepPlan, TriggerSummary } from "@/contract/types";
 import type { JobKey, Pipeline } from "@/lib/pipeline-core";
 import { serviceStatus, type StatusView } from "@/lib/status-core";
@@ -61,6 +62,7 @@ export function triggerFacts(t: TriggerSummary, source: SourceView | undefined):
   if (t.workflow) out.push(`After the ${t.workflow} workflow`);
   if (t.watch) out.push(source?.dir ? `Files change in ${source.dir}` : "Files change in the source folder");
   if (t.pull_request) out.push("A pull request opens a preview");
+  if (t.image_update) out.push(t.image_update === "digest" ? "A new build of its image" : `A new ${t.image_update} version of its image`);
   if (out.length === 0) out.push("On demand");
   return out;
 }
@@ -87,12 +89,13 @@ function buildStage(plan: ServicePlan, kind: ServiceView["kind"], server: string
   return stage("build", "Build", { where: server, before: steps, facts: steps.length === 0 ? ["The source folder as it is"] : [] });
 }
 
-function rolloutFacts(r: RolloutPlan | undefined, plan: ServicePlan, kind: ServiceView["kind"], gate: string | undefined): string[] {
-  const out: string[] = gate === "manual" ? ["Waits for an approval"] : [];
+function rolloutFacts(r: RolloutPlan | undefined, plan: ServicePlan, kind: ServiceView["kind"], gate: Pick<ServiceView, "gate" | "approvals" | "no_self_approval">): string[] {
+  const out: string[] = gate.gate === "manual" ? [`Waits for ${gateWords(gate)}`] : [];
   if (r) {
     const port = r.port ? ` on ${r.port}` : "";
     out.push(r.strategy === "switch" ? `Blue/green${port}` : `Replace${r.order === "stop_first" ? ", stop first" : ""}${port}`);
     out.push(r.health ? `Health ${r.health}` : "Health: the container runs");
+    if (r.replicas) out.push(`${r.replicas} replicas`);
     if (r.canary.length > 0) out.push(`Canary ${r.canary.join(" → ")} %`);
     if (r.soak && r.soak !== "0s") out.push(`Watched ${r.soak}`);
     if (r.verify.length > 0) out.push(`Checks ${r.verify.join(", ")}`);
@@ -168,7 +171,7 @@ export function servicePipeline(s: ServiceView, ctx: { server: string; source?: 
       where: ctx.server,
       before: plan.before_activate,
       after: plan.after_activate,
-      facts: rolloutFacts(plan.rollout, plan, s.kind, s.gate),
+      facts: rolloutFacts(plan.rollout, plan, s.kind, s),
       ...(ran("rollout") ? { last: ran("rollout") } : {}),
     }),
   );

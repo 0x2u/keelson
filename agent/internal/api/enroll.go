@@ -34,14 +34,34 @@ type Enroller interface {
 // is how a dashboard that was not given one yet reaches POST /v2/enroll; the handler chain then refuses it everywhere
 // else (see frontGate), so the certificate remains mandatory for every other request. A certificate that is presented
 // but not signed by that CA fails the handshake in both modes.
-func ServerTLSConfig(clientCAPEM []byte, withEnrolment bool) (*tls.Config, error) {
+//
+// roots, when not nil, adds authorities that can change while the agent runs: the ones of the client certificates a
+// rotation pinned (credentials.Manager.ClientRoots). The connections that need them get a clone of the returned config,
+// so the server's certificate must be set on it (Certificates or GetCertificate), not only passed to ServeTLS.
+func ServerTLSConfig(clientCAPEM []byte, withEnrolment bool, roots func() []*x509.Certificate) (*tls.Config, error) {
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(clientCAPEM) {
 		return nil, errors.New("no certificate in the client CA")
 	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS13, ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS13, ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert, NextProtos: []string{"h2", "http/1.1"}}
 	if withEnrolment {
 		cfg.ClientAuth = tls.VerifyClientCertIfGiven
+	}
+	if roots != nil {
+		cfg.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+			extra := roots()
+			if len(extra) == 0 {
+				return nil, nil
+			}
+			// Cloned from cfg at this point, so that what the server set on it since (the certificate, ALPN) is kept.
+			c := cfg.Clone()
+			c.GetConfigForClient = nil
+			c.ClientCAs = pool.Clone()
+			for _, ca := range extra {
+				c.ClientCAs.AddCert(ca)
+			}
+			return c, nil
+		}
 	}
 	return cfg, nil
 }
@@ -64,6 +84,10 @@ func (s *Server) frontGate(next http.Handler) http.Handler {
 		}
 		if s.d.RequireClientCert && !verifiedClient(r) {
 			writeError(w, apitypes.CodeUnauthorized, "client certificate required")
+			return
+		}
+		if s.d.RequireClientCert && !s.creds.ClientAllowed(r.TLS.VerifiedChains[0][0]) {
+			writeError(w, apitypes.CodeUnauthorized, "this client certificate was replaced by a rotation of the credentials")
 			return
 		}
 		if isEnrol {

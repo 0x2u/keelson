@@ -8,11 +8,25 @@ export interface ImageRefParts {
 
 const DIGEST = "@sha256:";
 
+/** A version that is only the moment a folder was read: "20261224T195710Z-local". */
+const STAMP = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})\d{2}Z(?:-|$)/;
+export const isStamp = (version: string): boolean => STAMP.test(version);
+
+/** A version as people read it: a moment as a date, everything else as it is. */
+export function versionText(version: string): string {
+  const at = STAMP.exec(version);
+  if (!at) return version;
+  const [, year, month, day, hour, minute] = at;
+  return `${Number(day)} ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[Number(month) - 1] ?? month} ${year}, ${hour}:${minute} UTC`;
+}
+
 /**
  * Splits "ghcr.io/me/web:v1.4.2", "web@sha256:..." or "localhost:5000/web" into repository and version. A colon
  * followed by a slash is a registry port, not a tag.
  */
 export function splitRef(ref: string): ImageRefParts {
+  // Files have a version and no repository: the moment they were read, or their commit.
+  if (isStamp(ref) || /^[0-9a-f]{40}$/.test(ref)) return { repository: "", tag: isStamp(ref) ? ref : ref.slice(0, 12) };
   let rest = ref;
   let digest: string | undefined;
   const at = rest.indexOf(DIGEST);
@@ -35,6 +49,9 @@ export function versionOf(ref: string): string {
   const { tag, digest } = splitRef(ref);
   return tag ?? digest ?? "latest";
 }
+
+/** The commit a deployment put in service: the one it says, else the one its image is named by (a build handed over from another server says only that). */
+export const commitOf = (d: { commit_sha?: string; version?: string }): string | undefined => d.commit_sha ?? /(?:^|:)([0-9a-f]{40})(?:@|$)/.exec(d.version ?? "")?.[1];
 
 /**
  * Shortens a repository in the middle so that its start (the registry or owner) and its end (the image name) both

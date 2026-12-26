@@ -2,13 +2,12 @@ package deploy
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"sort"
-	"strconv"
 
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/proxy"
+	"github.com/0x2u/keelson/agent/internal/steps"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -83,7 +82,10 @@ type desiredInput struct {
 	groups   []envGroup
 	states   map[model.Ref]store.ServiceState
 	canaries map[model.Ref]proxy.Canary
+	previous map[model.Ref]string
 	dataDir  string
+	// auth is the password protection of the routes that ask for one, by vhost (see Engine.routeAuth).
+	auth map[string]*proxy.Auth
 }
 
 // ruleRefs says, for each rule of a vhost in order, the service it sends visitors to (the zero Ref for a redirect or a
@@ -98,12 +100,17 @@ func buildDesired(in desiredInput) (proxy.Desired, ruleRefs) {
 	refs := ruleRefs{}
 	for _, g := range in.groups {
 		for i, route := range g.env.Routes {
-			v := proxy.Vhost{ID: fmt.Sprintf("%s@%s#%d", g.project.Name, g.env.Name, i), Hosts: route.AllHosts(), Headers: route.Headers}
+			v := proxy.Vhost{ID: vhostID(g.project.Name, g.env.Name, i), Hosts: route.AllHosts(), Headers: route.Headers, Tuning: tuningOf(route.Proxy)}
 			if route.TLS != nil {
 				v.Certificate = route.TLS.Certificate
 			}
 			if route.Access != nil {
 				v.Allow = route.Access.Allow
+				if route.Access.BasicAuth != nil {
+					if v.Auth = in.auth[v.ID]; v.Auth == nil {
+						v.Auth = &proxy.Auth{Closed: "its passwords were not read"}
+					}
+				}
 			}
 			var rules []proxy.Rule
 			var targets []model.Ref
@@ -163,21 +170,28 @@ func (in desiredInput) handler(g envGroup, to []string) (proxy.Handler, model.Re
 			st, deployed := in.states[inst.Ref]
 			switch {
 			case deployed && st.HostPort != 0:
-				up := proxy.Upstream{Address: "127.0.0.1:" + strconv.Itoa(st.HostPort)}
+				up := proxy.Upstream{Address: loopback(st.HostPort)}
+				for _, r := range st.Others {
+					up.More = append(up.More, loopback(r.HostPort))
+				}
+				if len(up.More) > 0 {
+					up.Balance = sp.Run.BalancePolicy()
+				}
 				if c, ok := in.canaries[inst.Ref]; ok {
 					up.Canary = &c
 				}
+				up.Previous = in.previous[inst.Ref]
 				return up, inst.Ref, true
 			case len(hostPortsOf(sp.Run)) > 0:
 				// Not deployed yet: the container the service ran as before it was managed (docker compose, on that very
 				// port) keeps serving through the proxy until the first deployment takes it over, with no gap at the moment
 				// the service is declared. While nothing listens there the answer is 502.
-				return proxy.Upstream{Address: "127.0.0.1:" + strconv.Itoa(sp.Run.Port.Host[0])}, inst.Ref, true
+				return proxy.Upstream{Address: loopback(sp.Run.Port.Host[0])}, inst.Ref, true
 			}
 			return nil, inst.Ref, false
 		case *model.Static:
 			if _, ok := in.states[inst.Ref]; ok {
-				src := proxy.FileSource{Root: SiteRoot(in.dataDir, inst.Ref)}
+				src := proxy.FileSource{Root: SiteRoot(in.dataDir, inst.Ref), Older: steps.OlderLinks(sitesDir(in.dataDir, inst.Ref))}
 				if s := sp.Serve; s != nil {
 					src.Index, src.NotFound, src.TryFiles, src.Immutable = s.Index, s.NotFound, s.TryFiles, s.Immutable
 				}

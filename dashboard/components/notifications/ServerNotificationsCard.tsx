@@ -3,10 +3,12 @@
 import { PencilIcon, SlidersHorizontalIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { Disclosure } from "@/components/connections/parts";
+import { Disclosure } from "@/components/ui/disclosure";
 import { GatedButton } from "@/components/kit/actions";
 import { ServerStatusBadge } from "@/components/kit/status";
+import { AlertLinks } from "@/components/notifications/AlertLinks";
 import { ChannelChips } from "@/components/notifications/ChannelChips";
+import { MissingAlerts } from "@/components/notifications/MissingAlerts";
 import { NotificationHistory } from "@/components/notifications/NotificationHistory";
 import { RulesDialog } from "@/components/notifications/RulesDialog";
 import { SlotEditor } from "@/components/notifications/SlotEditor";
@@ -78,7 +80,7 @@ export function ServerNotificationsCard({ card }: { card: ServerCard }) {
 
   return (
     <Card data-server={card.serverId} data-reach={card.reach} className="overflow-hidden">
-      <div className="flex flex-wrap items-start gap-3 px-5 pt-4 pb-4">
+      <div className="flex flex-wrap items-start gap-3 px-4 pt-4 pb-4">
         <div className="min-w-0 flex-1 basis-48">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h2 className="text-[15px] leading-6 font-semibold">
@@ -115,7 +117,7 @@ export function ServerNotificationsCard({ card }: { card: ServerCard }) {
         )}
       </div>
 
-      <div className="grid gap-6 border-t px-5 py-5">
+      <div className="grid gap-6 border-t px-4 py-5">
         {card.reach === "loading" && <Callout tone="info">This server has not answered yet. Its settings appear when it does.</Callout>}
         {card.reach === "down" && (
           <Callout tone="warning" title="This server does not answer">
@@ -138,6 +140,7 @@ export function ServerNotificationsCard({ card }: { card: ServerCard }) {
         {result !== null && <TestResults result={result} onDismiss={() => setResult(null)} />}
         {config && (
           <>
+            {card.channels.length > 0 && <MissingAlerts serverId={card.serverId} hash={config.hash} events={config.block.events ?? []} missing={card.missing} writable={card.writable} />}
             <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-10">
               <div className="min-w-0">
                 <Heading>Channels</Heading>
@@ -153,6 +156,12 @@ export function ServerNotificationsCard({ card }: { card: ServerCard }) {
                 <Rules block={config.block} />
               </div>
             </div>
+            {card.channels.length > 0 && (
+              <div>
+                <Heading>Links</Heading>
+                <AlertLinks serverId={card.serverId} hash={config.hash} current={config.block.dashboardUrl} own={card.dashboardUrl} writable={card.writable} />
+              </div>
+            )}
             <div>
               <Heading>Latest notifications</Heading>
               <NotificationHistory records={card.history} />

@@ -9,6 +9,8 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/sitecheck"
 )
 
 // Entry is one request of the access log, with what the counts need.
@@ -32,6 +34,10 @@ type accessLine struct {
 		Method string `json:"method"`
 		Host   string `json:"host"`
 		URI    string `json:"uri"`
+		// Headers is read for the user agent alone.
+		Headers struct {
+			UserAgent []string `json:"User-Agent"`
+		} `json:"headers"`
 	} `json:"request"`
 	Duration float64 `json:"duration"`
 	Size     int64   `json:"size"`
@@ -39,10 +45,13 @@ type accessLine struct {
 }
 
 // Parse reads one line of the access log. ok is false for a line that is not an access entry (a fragment, another
-// logger's entry): it is skipped.
+// logger's entry) and for a visit of Keelson's own check of the site, once a minute: it is skipped.
 func Parse(line []byte) (e Entry, ok bool) {
 	var l accessLine
 	if err := json.Unmarshal(line, &l); err != nil || l.TS <= 0 || l.Request.Method == "" {
+		return Entry{}, false
+	}
+	if ua := l.Request.Headers.UserAgent; len(ua) == 1 && ua[0] == sitecheck.UserAgent {
 		return Entry{}, false
 	}
 	sec, frac := math.Modf(l.TS)

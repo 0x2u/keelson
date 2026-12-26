@@ -80,6 +80,13 @@ export const endpoints = {
     stream: false,
     summary: 'What the agent can see of the machine\'s own condition: disk, memory, pending operating system updates, reboot, SSH and firewall settings. Read only.',
   },
+  'POST /v2/system/cleanup': {
+    method: 'POST',
+    path: '/v2/system/cleanup',
+    auth: 'signed',
+    stream: false,
+    summary: 'Remove the images Keelson built that nothing needs, among those named, and the engine\'s build cache. Never a volume. Refused while a build runs.',
+  },
   'GET /v2/system/history': {
     method: 'GET',
     path: '/v2/system/history',
@@ -87,12 +94,41 @@ export const endpoints = {
     stream: false,
     summary: 'The host\'s load, memory and disk over time.',
   },
+  'GET /v2/system/image-updates': {
+    method: 'GET',
+    path: '/v2/system/image-updates',
+    auth: 'read',
+    stream: false,
+    summary: 'The images that run here, what their registries have now (when the server file asks for it) and what the services\' update policies do with it.',
+  },
+  'GET /v2/system/images': {
+    method: 'GET',
+    path: '/v2/system/images',
+    auth: 'read',
+    stream: false,
+    summary: 'The images that run here and how many known vulnerabilities each has, when the server file asks for the scan.',
+  },
+  'GET /v2/system/images/{id}': {
+    method: 'GET',
+    path: '/v2/system/images/{id}',
+    auth: 'read',
+    stream: false,
+    summary: 'The known vulnerabilities of one image in use, the most severe first.',
+  },
   'GET /v2/capabilities': {
     method: 'GET',
     path: '/v2/capabilities',
     auth: 'read',
     stream: false,
     summary: 'The registry of capabilities (implemented and reserved) and the connection types.',
+  },
+  'PUT /v2/server/dashboard-backup': {
+    method: 'PUT',
+    path: '/v2/server/dashboard-backup',
+    auth: 'signed',
+    stream: false,
+    rawRequest: 'application/octet-stream',
+    summary: 'Keep a copy of a dashboard\'s own data: the gzipped database in the body is checked against its sha256, encrypted to the keys of platform.backups and stored in its destinations.',
   },
   'GET /v2/server/update': {
     method: 'GET',
@@ -108,6 +144,69 @@ export const endpoints = {
     stream: false,
     rawRequest: 'application/octet-stream',
     summary: 'Replace the agent with the binary in the body: it is kept, checked against its sha256 and installed by the host\'s updater, with a return to the previous version when the new one does not come up.',
+  },
+  'GET /v2/server/backups': {
+    method: 'GET',
+    path: '/v2/server/backups',
+    auth: 'read',
+    stream: false,
+    summary: 'The backups of the server itself (its file, its projects, its secrets): the schedule, how the last one went, what the destinations hold.',
+  },
+  'POST /v2/server/backups': {
+    method: 'POST',
+    path: '/v2/server/backups',
+    auth: 'signed',
+    stream: false,
+    summary: 'Back the server up now: its file, its projects and its secrets, encrypted to the keys of platform.backups.',
+  },
+  'POST /v2/server/backups/restore': {
+    method: 'POST',
+    path: '/v2/server/backups/restore',
+    auth: 'signed',
+    stream: false,
+    summary: 'Read a backup of a server and say what restoring it here changes; with apply, write its configuration and its secrets. Nothing is deployed and no data is touched.',
+  },
+  'GET /v2/server/recovery-drill': {
+    method: 'GET',
+    path: '/v2/server/recovery-drill',
+    auth: 'read',
+    stream: false,
+    summary: 'The recovery drill that runs, else how the last one went: what would come back if this machine was lost.',
+  },
+  'POST /v2/server/recovery-drill': {
+    method: 'POST',
+    path: '/v2/server/recovery-drill',
+    auth: 'signed',
+    stream: false,
+    summary: 'Try to bring back, in throwaway places and from the copies that are not on this machine, what it would take with it: its configuration, its databases and volumes, the images it runs. Nothing in place is touched.',
+  },
+  'GET /v2/server/credentials': {
+    method: 'GET',
+    path: '/v2/server/credentials',
+    auth: 'read',
+    stream: false,
+    summary: 'Whether a rotation waits for its confirmation and what one can replace. Never a secret.',
+  },
+  'POST /v2/server/credentials/rotation': {
+    method: 'POST',
+    path: '/v2/server/credentials/rotation',
+    auth: 'signed',
+    stream: false,
+    summary: 'Take new credentials, valid next to the current ones until confirmed; unconfirmed, they expire after 30 minutes.',
+  },
+  'POST /v2/server/credentials/rotation/{id}/confirm': {
+    method: 'POST',
+    path: '/v2/server/credentials/rotation/{id}/confirm',
+    auth: 'signed',
+    stream: false,
+    summary: 'Make the new credentials the only ones. Signed with the new deploy secret, over the new client certificate and relay credential when there are any.',
+  },
+  'DELETE /v2/server/credentials/rotation/{id}': {
+    method: 'DELETE',
+    path: '/v2/server/credentials/rotation/{id}',
+    auth: 'signed',
+    stream: false,
+    summary: 'Drop the new credentials that wait for their confirmation.',
   },
   'GET /v2/metrics': {
     method: 'GET',
@@ -144,6 +243,13 @@ export const endpoints = {
     auth: 'read',
     stream: false,
     summary: 'One project: source, environments, services, routes, notifications, issues.',
+  },
+  'GET /v2/projects/{project}/review': {
+    method: 'GET',
+    path: '/v2/projects/{project}/review',
+    auth: 'read',
+    stream: false,
+    summary: 'What is missing or risky in the way the project runs: no backup, no health check, a port open to everyone.',
   },
   'GET /v2/projects/{project}/config': {
     method: 'GET',
@@ -269,7 +375,28 @@ export const endpoints = {
     path: '/v2/services/{ref}/logs',
     auth: 'read',
     stream: true,
-    summary: 'The container\'s log: the tail, then the new lines.',
+    summary: 'The container\'s log, or that of all the replicas in the order they were written: the tail, then the new lines.',
+  },
+  'GET /v2/services/{ref}/logs/search': {
+    method: 'GET',
+    path: '/v2/services/{ref}/logs/search',
+    auth: 'read',
+    stream: false,
+    summary: 'Lines of the current log and of every past one, searched together, newest first.',
+  },
+  'GET /v2/services/{ref}/logs/past': {
+    method: 'GET',
+    path: '/v2/services/{ref}/logs/past',
+    auth: 'read',
+    stream: false,
+    summary: 'The logs of the containers that deployments replaced, newest first.',
+  },
+  'GET /v2/services/{ref}/logs/past/{id}': {
+    method: 'GET',
+    path: '/v2/services/{ref}/logs/past/{id}',
+    auth: 'read',
+    stream: false,
+    summary: 'Lines of one past log, searched.',
   },
   'GET /v2/services/{ref}/stats': {
     method: 'GET',
@@ -283,7 +410,7 @@ export const endpoints = {
     path: '/v2/services/{ref}/stats/stream',
     auth: 'read',
     stream: true,
-    summary: 'Live resource readings of the service\'s container.',
+    summary: 'Live resource readings of the service\'s container, or of all its replicas together.',
   },
   'GET /v2/services/{ref}/availability': {
     method: 'GET',
@@ -549,7 +676,7 @@ export const endpoints = {
     path: '/v2/connections/{type}/{name}/test',
     auth: 'signed',
     stream: false,
-    summary: 'Probe the connection (a Telegram getMe, for one) without changing anything.',
+    summary: 'Test the connection: a telegram, slack_webhook or smtp one sends the test message.',
   },
   'GET /v2/server/proxy/status': {
     method: 'GET',
@@ -607,6 +734,27 @@ export const endpoints = {
     stream: false,
     summary: 'The notifications raised, with how their delivery ended, newest first.',
   },
+  'POST /v2/notifications/server': {
+    method: 'POST',
+    path: '/v2/notifications/server',
+    auth: 'signed',
+    stream: false,
+    summary: 'Tell this server\'s channels that another server stopped answering, or answers again.',
+  },
+  'POST /v2/notifications/site': {
+    method: 'POST',
+    path: '/v2/notifications/site',
+    auth: 'signed',
+    stream: false,
+    summary: 'Tell this server\'s channels that a site cannot be visited from the internet, or can again.',
+  },
+  'POST /v2/sites/visit': {
+    method: 'POST',
+    path: '/v2/sites/visit',
+    auth: 'signed',
+    stream: false,
+    summary: 'Visit sites over HTTPS from this server, as a visitor from the internet would. Public addresses only.',
+  },
   'POST /v2/notifications/test': {
     method: 'POST',
     path: '/v2/notifications/test',
@@ -653,15 +801,30 @@ export interface EndpointTypes {
   'GET /v2/system': { query: undefined; request: undefined; response: T.System };
   'GET /v2/system/disk': { query: undefined; request: undefined; response: T.DiskUsage };
   'GET /v2/system/health': { query: undefined; request: undefined; response: T.HostHealth };
+  'POST /v2/system/cleanup': { query: undefined; request: T.CleanupRequest; response: T.CleanupResult };
   'GET /v2/system/history': { query: T.HostHistoryQuery; request: undefined; response: T.HostHistory };
+  'GET /v2/system/image-updates': { query: undefined; request: undefined; response: T.ImageUpdates };
+  'GET /v2/system/images': { query: undefined; request: undefined; response: T.ImageScans };
+  'GET /v2/system/images/{id}': { query: undefined; request: undefined; response: T.ImageVulnerabilities };
   'GET /v2/capabilities': { query: undefined; request: undefined; response: T.Capabilities };
+  'PUT /v2/server/dashboard-backup': { query: T.DashboardBackupParams; request: Raw; response: T.DashboardBackup };
   'GET /v2/server/update': { query: undefined; request: undefined; response: T.AgentUpdate };
   'PUT /v2/server/update': { query: T.AgentUpdateParams; request: Raw; response: T.AgentUpdate };
+  'GET /v2/server/backups': { query: undefined; request: undefined; response: T.ServerBackups };
+  'POST /v2/server/backups': { query: undefined; request: undefined; response: T.ServerBackupRun };
+  'POST /v2/server/backups/restore': { query: undefined; request: T.ServerRestoreRequest; response: T.ServerRestore };
+  'GET /v2/server/recovery-drill': { query: undefined; request: undefined; response: T.RecoveryDrill };
+  'POST /v2/server/recovery-drill': { query: undefined; request: T.RecoveryDrillRequest; response: T.RecoveryDrill };
+  'GET /v2/server/credentials': { query: undefined; request: undefined; response: T.ServerCredentials };
+  'POST /v2/server/credentials/rotation': { query: undefined; request: T.RotationRequest; response: T.ServerCredentials };
+  'POST /v2/server/credentials/rotation/{id}/confirm': { query: undefined; request: undefined; response: T.ServerCredentials };
+  'DELETE /v2/server/credentials/rotation/{id}': { query: undefined; request: undefined; response: T.ServerCredentials };
   'GET /v2/metrics': { query: undefined; request: undefined; response: Raw };
   'GET /v2/events': { query: T.EventsQuery; request: undefined; response: T.ServerEvent };
   'POST /v2/enroll': { query: undefined; request: T.EnrollRequest; response: T.EnrollResponse };
   'GET /v2/projects': { query: T.PageQuery; request: undefined; response: T.Page<T.ProjectSummary> };
   'GET /v2/projects/{project}': { query: undefined; request: undefined; response: T.ProjectView };
+  'GET /v2/projects/{project}/review': { query: undefined; request: undefined; response: T.ProjectReview };
   'GET /v2/projects/{project}/config': { query: undefined; request: undefined; response: T.ConfigDocument };
   'PUT /v2/projects/{project}/config': { query: undefined; request: T.ConfigPutRequest; response: T.ConfigOutcome };
   'PATCH /v2/projects/{project}/config': { query: undefined; request: T.ConfigPatchRequest; response: T.ConfigOutcome };
@@ -680,8 +843,11 @@ export interface EndpointTypes {
   'GET /v2/projects/{project}/services': { query: T.ServicesQuery; request: undefined; response: T.Page<T.ServiceView> };
   'GET /v2/services/{ref}': { query: undefined; request: undefined; response: T.ServiceView };
   'GET /v2/services/{ref}/logs': { query: T.LogsQuery; request: undefined; response: T.LogLine };
+  'GET /v2/services/{ref}/logs/search': { query: T.LogSearchQuery; request: undefined; response: T.LogSearch };
+  'GET /v2/services/{ref}/logs/past': { query: undefined; request: undefined; response: T.PastLogs };
+  'GET /v2/services/{ref}/logs/past/{id}': { query: T.PastLogQuery; request: undefined; response: T.PastLogLines };
   'GET /v2/services/{ref}/stats': { query: T.StatsQuery; request: undefined; response: T.StatsHistory };
-  'GET /v2/services/{ref}/stats/stream': { query: undefined; request: undefined; response: T.StatsSample };
+  'GET /v2/services/{ref}/stats/stream': { query: T.StatsStreamQuery; request: undefined; response: T.StatsSample };
   'GET /v2/services/{ref}/availability': { query: T.AvailabilityQuery; request: undefined; response: T.Availability };
   'POST /v2/services/{ref}/actions': { query: undefined; request: T.ActionRequest; response: T.ServiceView };
   'GET /v2/deployments': { query: T.DeploymentsQuery; request: undefined; response: T.Page<T.DeploymentSummary> };
@@ -728,6 +894,9 @@ export interface EndpointTypes {
   'GET /v2/server/observed': { query: T.PageQuery; request: undefined; response: T.Page<T.Observed> };
   'POST /v2/server/observed/{container}/adopt': { query: undefined; request: T.AdoptRequest; response: T.AdoptResult };
   'GET /v2/notifications/history': { query: T.PageQuery; request: undefined; response: T.Page<T.NotificationRecord> };
+  'POST /v2/notifications/server': { query: undefined; request: T.ServerReport; response: T.ServerReportResult };
+  'POST /v2/notifications/site': { query: undefined; request: T.SiteReport; response: T.ServerReportResult };
+  'POST /v2/sites/visit': { query: undefined; request: T.SiteVisitRequest; response: T.SiteVisits };
   'POST /v2/notifications/test': { query: undefined; request: undefined; response: T.TestResult };
   'GET /v2/audit': { query: T.AuditQuery; request: undefined; response: T.Page<T.AuditEntry> };
   'GET /v2/delivery': { query: T.DeliveryQuery; request: undefined; response: T.Delivery };

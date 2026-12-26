@@ -1,11 +1,12 @@
 import { ChevronRightIcon, CircleAlertIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
-import Link from "next/link";
+import type { ReactNode } from "react";
+import { PutAside, PutBack } from "@/components/home/AsideControls";
 import { WithCode } from "@/components/kit/inline-code";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { RowLink } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/time";
+import type { Attention } from "@/lib/attention-aside-core";
 import type { AttentionItem, Severity } from "@/lib/attention-core";
-import { serverHref } from "@/lib/nav-core";
 import { cn } from "@/lib/utils";
 
 const SEVERITY: Record<Severity, { label: string; Icon: typeof InfoIcon; text: string }> = {
@@ -27,87 +28,100 @@ export function splitMessage(message: string): { what: string; why?: string } {
 }
 
 /**
- * Everything that needs a look, most urgent first (lib/attention-core): the severity, what is wrong, why in one line, where
- * and since when, and the pages to act from. Nothing to show says so plainly.
+ * What needs a look, most urgent first (lib/attention-core): one line each, what is wrong and why, which opens the page to act
+ * from, and can be put aside. What was put aside is one fold away.
  */
-export function NeedsAttention({ items }: { items: AttentionItem[] }) {
-  if (items.length === 0) {
-    return (
-      <Card className="flex items-center gap-3 px-5 py-4" data-testid="attention">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-fg">Nothing needs you</p>
-          <p className="text-[13px] text-muted">Every service serves, no decision is owed and every server answers.</p>
-        </div>
-      </Card>
-    );
-  }
+export function NeedsAttention({ items, aside }: Attention) {
   const first = items.slice(0, SHOWN);
   const rest = items.slice(SHOWN);
   return (
     <Card className="overflow-hidden" data-testid="attention">
       <ul className="divide-y">
         {first.map((item) => (
-          <Row key={item.id} item={item} />
+          <Row key={item.id} item={item} control={<PutAside id={item.id} name={item.message} />} />
         ))}
       </ul>
       {rest.length > 0 && (
-        <details className="group border-t">
-          <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 text-[13px] font-medium text-muted outline-none select-none hover:bg-raised/50 hover:text-fg focus-visible:bg-raised/60 [&::-webkit-details-marker]:hidden">
-            <ChevronRightIcon className="size-4 transition-transform group-open:rotate-90" aria-hidden />
-            <span className="group-open:hidden">Show {rest.length} more</span>
-            <span className="hidden group-open:inline">Show fewer</span>
-          </summary>
-          <ul className="divide-y border-t">
-            {rest.map((item) => (
-              <Row key={item.id} item={item} />
-            ))}
-          </ul>
-        </details>
+        <Fold closed={`Show ${rest.length} more`} open="Show fewer">
+          {rest.map((item) => (
+            <Row key={item.id} item={item} control={<PutAside id={item.id} name={item.message} />} />
+          ))}
+        </Fold>
       )}
+      {aside.length > 0 && <AsideFold aside={aside} />}
     </Card>
   );
 }
 
 /** The most urgent are shown; the rest open on demand, so a bad day does not push the projects off the page. */
-const SHOWN = 6;
+const SHOWN = 3;
 
-function Row({ item }: { item: AttentionItem }) {
+/** What was put aside, when nothing else needs a look: one closed line, so that it is not forgotten. */
+export function AsideOnly({ aside }: Pick<Attention, "aside">) {
+  return (
+    <Card className="overflow-hidden">
+      <AsideFold aside={aside} />
+    </Card>
+  );
+}
+
+function AsideFold({ aside }: Pick<Attention, "aside">) {
+  return (
+    <Fold closed={`${aside.length} put aside`} open={`${aside.length} put aside`}>
+      {aside.map(({ item, until }) => (
+        <Row key={item.id} item={item} note={until === null ? "until it changes" : <>back <RelativeTime future at={until} /></>} control={<PutBack id={item.id} name={item.message} />} />
+      ))}
+    </Fold>
+  );
+}
+
+function Fold({ closed, open, children }: { closed: string; open: string; children: ReactNode }) {
+  return (
+    <details className="group [&:not(:first-child)]:border-t">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[13px] font-medium text-muted outline-none select-none hover:bg-sunken hover:text-fg focus-visible:bg-raised/60 [&::-webkit-details-marker]:hidden">
+        <ChevronRightIcon className="size-4 transition-transform group-open:rotate-90" aria-hidden />
+        <span className="group-open:hidden">{closed}</span>
+        <span className="hidden group-open:inline">{open}</span>
+      </summary>
+      <ul className="divide-y border-t">{children}</ul>
+    </details>
+  );
+}
+
+function Row({ item, control, note }: { item: AttentionItem; control: ReactNode; note?: ReactNode }) {
   const s = SEVERITY[item.severity];
   const { what, why } = splitMessage(item.message);
   return (
-    <li data-severity={item.severity} data-kind={item.kind} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-5 py-3.5 sm:flex-nowrap">
-      <span className={cn("mt-0.5 shrink-0", s.text)}>
+    <li data-severity={item.severity} data-kind={item.kind} className="relative flex items-center gap-3.5 px-4 py-3 transition-colors hover:bg-sunken">
+      <span className={cn("shrink-0", s.text)}>
         <s.Icon className="size-4" aria-hidden />
         <span className="sr-only">{s.label}</span>
       </span>
-      <div className="min-w-0 flex-1 basis-60">
-        <p className="text-sm font-medium text-fg [overflow-wrap:anywhere]">{what}</p>
+      <div className="min-w-0 flex-1">
+        <RowLink href={item.actions[0].href} className="text-sm [overflow-wrap:anywhere]">
+          {what}
+        </RowLink>
         {why && (
-          <p className="mt-0.5 line-clamp-2 text-[13px] text-muted" title={why}>
+          <p className="truncate text-[13px] text-muted" title={why}>
             <WithCode text={why} />
           </p>
         )}
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-faint">
-          <Link href={serverHref(item.server.id)} className="rounded-sm hover:text-fg hover:underline">
-            {item.server.name}
-          </Link>
-          {item.since && (
-            <>
-              <span aria-hidden>·</span>
-              <span>
-                since <RelativeTime at={item.since} />
-              </span>
-            </>
-          )}
-        </p>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5 pl-11 sm:pl-0">
-        {item.actions.map((a, i) => (
-          <Button key={a.href + a.label} asChild size="xs" variant={i === 0 ? "secondary" : "ghost"}>
-            <Link href={a.href}>{a.label}</Link>
-          </Button>
-        ))}
-      </div>
+      <p className="shrink-0 text-right text-xs text-faint">
+        {item.server.name}
+        {note ? (
+          <span className="max-sm:hidden"> · {note}</span>
+        ) : (
+          item.since && (
+            <span className="max-sm:hidden">
+              {" · "}
+              <RelativeTime at={item.since} />
+            </span>
+          )
+        )}
+      </p>
+      {/* Above the row's link, which covers the whole line. */}
+      <span className="relative z-10 -mr-1.5 shrink-0">{control}</span>
     </li>
   );
 }

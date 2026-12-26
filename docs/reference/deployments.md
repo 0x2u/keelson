@@ -1,273 +1,371 @@
 # Deployments
 
-A deployment is one attempt to put a version of a service into service. It has a version, a status, steps and a log. The new version only takes over if it is healthy: otherwise the previous one keeps serving or is restored.
+A deployment puts a version of a service in place. The new version takes over only if it is healthy. Otherwise the previous one keeps serving.
 
-## Starting one
+To deploy from the dashboard, see [Everyday tasks](../everyday.md). This page has every setting.
 
-| What starts it | Trigger recorded |
+## What starts one
+
+| What | Recorded as |
 |---|---|
-| A push, a tag, a pull request or a CI workflow matching the service's `on:` (see [Triggers](./configuration.md#triggers)), received by the dashboard's GitHub App | `push`, `tag`, `pull_request`, `workflow` |
-| A change of the files of a `static` or `files` service in the project's `source.dir`, with `on: {watch: true}`; the actor is the directory | `watch` |
-| The dashboard, the API (`POST /v2/services/{ref}/deployments`), the CLI of CI, the [GitHub Action](../github-action.md) or the [MCP server](../mcp.md) | `api`, `cli` |
-| Rollback (`POST /v2/services/{ref}/rollback`) | `rollback` |
-| Promotion (`POST /v2/services/{ref}/promote`) | `promotion` |
-| Retry of a deployment (`POST /v2/deployments/{id}/retry`) | `retry` |
+| A push, a tag, a pull request or a CI workflow on GitHub ([triggers](./configuration.md#triggers)) | `push`, `tag`, `pull_request`, `workflow` |
+| A changed file on the server, with `on: {watch: true}` | `watch` |
+| The dashboard, the API, the [GitHub Action](../github-action.md) or the [MCP server](../mcp.md) | `api`, `cli` |
+| A newer image, with [`on.image_update`](#automatic-image-updates) | `image_update` |
+| A rollback, a promotion, a retry | `rollback`, `promotion`, `retry` |
 
-A request chooses the version: exactly one of `version`, `tag`, `digest` or `sha` (a commit of the project's repository to build and deploy). With none, the service's own: the tag of its `image`, or the head of the branch. It never chooses the repository, so an API caller cannot make the agent run an arbitrary image: a `source` is accepted only when it is an https archive of the repository the project's file names (`source.repo`), and it goes with the commit it holds. A digest is asked for, never written in a file. One push that touches several services starts one deployment per service, grouped by a `change_id`.
+A request names one version at most: `version`, `tag`, `digest` or `sha` (a commit). With none, the agent takes the tag in the file, or the last commit of the branch.
 
-A service that is stopped (`enabled: false`) refuses a deployment.
+A request never chooses the repository or the image's name: those come from the project's file.
 
 ## Statuses
 
 | Status | Meaning |
 |---|---|
-| `pending` | Created, not started. `waiting_for` says what it waits for: `approval` (a manual gate) or `slot` (another deployment of the same service and environment runs). |
-| `running` | In flight. |
+| `pending` | Waits for an approval, or for another deployment of the same service. |
+| `running` | In progress. |
 | `succeeded` | The new version serves. |
-| `failed` | It failed before what served was touched, or there was no previous version to go back to. |
-| `rolled_back` | It failed, and the previous version was restored and is healthy. |
-| `rollback_failed` | It failed, and the previous version could not be restored. |
-| `cancelled` | Stopped on request, or rejected at its gate. |
-| `blocked` | Something it needs is missing: a connection not defined or without its secret, a database that cannot give its URL. Nothing was touched. |
+| `failed` | It failed before anything changed, or there was no previous version. |
+| `rolled_back` | It failed, and the previous version is back and healthy. |
+| `rollback_failed` | It failed, and the previous version could not come back. Look at it now. |
+| `cancelled` | Stopped or refused by somebody. |
+| `blocked` | A connection, a secret or a database is missing. Nothing was touched. |
 
 ## Steps
 
-A deployment records the steps it planned, reached or deliberately skipped, in this order:
-
-| Step | What it is |
+| Step | What happens |
 |---|---|
-| `source` | Downloading the source archive of the commit (a build only). |
-| `before_build` | The recipe's `before_build` steps: tests, for one. |
-| `build` | Building the image, or the files of a version. |
-| `before_activate` | The recipe's `before_activate` steps: a backup, a migration. Nothing serving has been touched. |
-| `activate` | Starting the new version and moving the traffic. |
-| `verify` | The health gate and the soak. |
-| `after_activate` | The recipe's `after_activate` steps. The previous version has not been released yet, so a failure still goes back. |
-| `live` | The old version is released. |
+| `source` | Downloads the commit. Builds only. |
+| `before_build` | Your steps, such as tests. |
+| `build` | Builds the image or the files. |
+| `scan` | Looks for vulnerabilities, if [you ask for it](./security.md#refusing-vulnerable-images). |
+| `before_activate` | Your steps, such as a backup and a migration. |
+| `activate` | Starts the new version and moves the traffic. |
+| `verify` | Checks it, then watches it. |
+| `after_activate` | Your steps. A failure still goes back. |
+| `live` | The previous version is removed. |
 
-`GET /v2/deployments/{id}` returns them with their status (`pending`, `running`, `done`, `failed`, `skipped`), times and detail. The log is a series of events with a level (`info`, `warn`, `error`) and, for the last lines of a failed container, `output`. `GET /v2/deployments/{id}/events` replays the log and follows it until the deployment is over.
+Nothing that serves is touched before `activate`.
 
-### Recipe steps
-
-`before_build`, `before_activate` and `after_activate` (and `steps` of a `files` service) hold steps with one action each. See [Steps](./configuration.md#steps) for the keys.
+### Your own steps
 
 ```yaml
-schema: 2
-project: shop
 services:
   web:
     kind: container
     image: ghcr.io/example/shop
     run: {port: 3000, health: {path: /api/health}}
     before_activate:
-      - {name: backup, backup: db, timeout: 20m}      # fails the deployment if the backup cannot be taken and checked
+      - {name: backup, backup: db, timeout: 20m}
       - name: migrate
+        rehearse: true
         run: {command: [node, migrate.js]}
         timeout: 10m
         secrets: [DATABASE_PASSWORD]
-  db:
-    kind: database
-    engine: postgres
-    managed: true
-    backups:
-      schedule: "0 3 * * *"
-      destinations: [{local: /var/backups/shop}]
-secrets: [DATABASE_PASSWORD]
 ```
 
-- **`run`** starts a throwaway container created from the image being deployed (or from `run.image`, or an image an earlier step built with `{build: Dockerfile}` and `run.use`), with the service's environment. The workspace is mounted at `/workspace`, the working directory (or `dir` under it). `command` is an argument list: no shell. The environment holds the step's `env`, the secrets it lists, `CI=true`, `HOME=/tmp` and `KEELSON_PROJECT`, `KEELSON_SERVICE`, `KEELSON_ENV`, `KEELSON_DEPLOYMENT`, `KEELSON_VERSION`, `KEELSON_STEP`. The container is capped (`memory` 2g, `cpus` 2 by default) and always removed, also after a failure or a timeout.
-- **`host`** runs an argument list on the server as the agent's user, with no shell. It needs `platform.allow: [host_steps]` in `server.yaml`. It gets the same `KEELSON_*` identity variables; every other `KEELSON_*` variable of the agent is removed from its environment. It runs in its own process group: when its timeout ends or the deployment is cancelled the whole group is killed.
-- **`http`** makes an HTTP call and checks the status (`expect_status`).
-- **`backup`** takes the same backup as the database's schedule: the dump, a read-back, encryption, the stored copy hashed again. A failed or refused backup fails the step; a backup already running for that database makes the step fail with that reason.
-- A step receives only the secrets it lists. What it prints is scrubbed of the values of the secrets it was given (6 characters or more) before the line is stored.
-- Steps run in order and stop at the first failure unless the step has `continue_on_failure`. The default timeout is 10 minutes, at most 1 hour. `retry` repeats a failed step.
-- A **rollback** skips `before_activate` and `after_activate` steps unless they have `on_rollback: true`, because running migrations from an older image is not what a rollback is for. A migration that fails halfway may have changed the schema, and a rollback restores the previous image, not the previous schema: the `backup` step is your protection.
+| Action | What it does |
+|---|---|
+| `run` | A command in a temporary container, made from the image being deployed (or `run.image`). Limited to 2 GB and 2 CPUs by default. |
+| `host` | A command on the server itself. Needs `platform.allow: [host_steps]`. |
+| `http` | Calls a URL and checks the status. |
+| `backup` | Backs up a database of the project, and checks the copy. |
+
+- Steps run in order and stop at the first failure, unless `continue_on_failure` is set.
+- A step lasts 10 minutes by default, 1 hour at most. `retry` repeats it.
+- A step gets only the secrets it lists, and their values are hidden from its log.
+- Commands are lists of arguments: there is no shell.
+- **A rollback skips these steps**, unless they have `on_rollback: true`.
+
+**A rollback does not undo a migration.** It restores the previous image, not the previous database. That is what the `backup` step is for.
+
+### Trying a migration first
+
+With `rehearse: true`, a step of `before_activate` runs twice: once on a copy of the database, then for real. A migration that fails on your data stops the deployment while the database is still as it was, and the version in service keeps running.
+
+1. The agent copies each [managed PostgreSQL](./databases.md#managed-postgresql) the service uses, beside the original.
+2. The steps that have the key run there. Every variable that held the address of the database, even one that comes from a secret, holds that of the copy.
+3. The copy is dropped, whatever happened. Then all the steps run for real, the `backup` step included.
+
+The log of the deployment says how long the rehearsal took, a fair idea of how long the migration will.
+
+- New projects have it: the dashboard writes the key for the migrations it finds. For an older one, the [review](../dashboard.md#the-review-of-a-project) of the project has a button. `rehearse: false` ends the advice.
+- What the command does outside the database (an email, a call to an API) happens twice.
+- With no room on the disk for the copy, which takes about twice the size of the database for a moment, the deployment goes on without a rehearsal and says so.
+- A rollback rehearses nothing. An external database, MySQL and SQLite are not copied.
+- The copy is of a moment: people keep writing to the real database, so a rehearsal cannot foresee a lock that waits for them.
+
+All keys: [Steps](./configuration.md#steps). A `run` step finds the project's files in `/workspace`, and `KEELSON_PROJECT`, `KEELSON_SERVICE`, `KEELSON_ENV`, `KEELSON_DEPLOYMENT`, `KEELSON_VERSION` and `KEELSON_STEP` in its environment.
 
 ## Container services
 
-The strategy is `run.strategy`, or inferred: `switch` when a route targets the service, otherwise `replace`.
+A service with a route uses `switch`. Any other uses `replace`. Set `run.strategy` to choose.
 
-### Switch (blue/green)
+### Switch: no interruption
 
-Used for a routed service. In order:
+1. The new container starts next to the old one.
+2. The agent waits until it is healthy.
+3. The proxy moves the traffic to it.
+4. The agent keeps watching (the [soak](#the-soak)), then removes the old one.
 
-1. Read the environment and fetch the image: pull the tag or digest, or build it. Any failure here leaves everything untouched.
-2. Run `before_activate`.
-3. Start the new container under the name `<project>-<service>-<deployment id>` (`<project>-<service>-<environment>-<id>` outside production) next to the old one, its port published on a random port of `127.0.0.1`, so two versions never compete for a host port.
-4. Wait until it is healthy (see [Health](#health)), while the old one keeps serving.
-5. Tell Caddy to route the hosts to the new container, then record it as the serving one. Caddy applies the change gracefully, so in-flight requests finish.
-6. Drain: the old container keeps running for `run.drain` (default 5s) so in-flight requests finish, while the new one is watched for `run.soak` (default 30s): see [The soak](#the-soak).
-7. Run `after_activate`, then stop and remove the old container.
+A failure before step 3 changes nothing (`failed`). A failure after it moves the traffic back (`rolled_back`).
 
-Any failure before step 5 removes the new container and leaves the old version serving: the deployment ends `failed`. A failure during the soak switches the traffic back (`rolled_back`).
+Visitors see nothing:
 
-Docker can give a restarted container another random host port. The agent compares the routes with what the engine reports every few seconds and pushes a correction. At startup it also removes blue/green containers that a crashed deployment left behind and resolves the interrupted deployment: `succeeded` if the traffic had already switched, `failed` otherwise.
+- Requests in progress finish on the old container, which stays for `run.drain` (5 seconds by default).
+- A page opened just before the switch still gets its scripts and styles from the old version while that one runs.
+- WebSockets of this service close when the old container stops, and the browser connects again.
 
-### Replace (in place)
+A client that sends many `POST` requests over one HTTP/1.1 connection can, rarely, see it close at the switch. Browsers use HTTP/2 or 3 and are not affected.
 
-Used for a service with no route, or when `run.strategy: replace` is set (required for fixed host ports, `run.publish` or `run.port.host`). With `run.order: start_first` (the default without fixed ports) the new container starts beside the old one; with `stop_first` (the default with fixed ports) the old container is stopped and renamed `<name>.prev` before the new one starts under the service's name. The new one is waited on until healthy. Success removes the previous one; failure removes the new one and puts the previous one back (`rolled_back`). `stop_first` has a short outage during the swap.
+### Replace: same place
 
-If the agent dies mid-swap, the next start restores the previous container and marks the deployment `rolled_back`.
+For a service with no route, or with fixed ports on the server.
+
+- **`run.order: start_first`** starts the new container, then removes the old one. This is the default without fixed ports.
+- **`stop_first`** stops the old one first, because two containers cannot hold the same port. Nothing runs for a moment. Requests that come through the proxy wait, 10 seconds at most.
+
+If the new container fails, the old one is put back.
 
 ### Health
 
-The probe is one of `path`/`http`, `tcp`, `exec`, `docker` or `none`, with `timeout` (how long the new container has to become healthy, default `90s`), `stable_after` (how long it must stay up or healthy before the traffic moves, default `10s`) and `interval` (default `1s`). Without a probe the image's `HEALTHCHECK` is used when it has one, else the container must keep running for `stable_after`. A container that exits, restarts or turns unhealthy fails at once.
+**Always set an HTTP check:** `health: {path: /healthz}`.
 
-Set an HTTP probe. An image `HEALTHCHECK` that hardcodes a port probes the other instance during a switch, so Docker calls a broken new container healthy; an HTTP probe asks the port the container really listens on.
+| Key | Default | Meaning |
+|---|---|---|
+| `path`, `http`, `tcp`, `exec`, `docker` or `none` | the image's own check | What to ask. |
+| `timeout` | `90s` | How long the container has to become healthy. |
+| `stable_after` | `10s` | How long it must stay healthy before the traffic moves. |
+| `interval` | `1s` | Time between two checks. |
+
+With no check at all, the container only has to keep running for `stable_after`. One that stops, restarts or becomes unhealthy fails at once.
+
+An image's own `HEALTHCHECK` with a fixed port can check the wrong container during a switch. An HTTP check cannot.
 
 ### The soak
 
-The health gate checks the new container before traffic reaches it. The soak keeps watching it after the switch, to catch a version that answers its health path and then crashes or serves 500 on real pages. For `run.soak` the new container is watched every few seconds: it is running, not restarting, not Docker-`unhealthy`; its HTTP probe path and each `verify` page answer. A request that fails is asked once more at once before it counts. If a check fails, the traffic is switched back to the previous container, the new one is removed (its last output kept in the log) and the deployment ends `rolled_back`.
+Some versions start well, then break on real pages. After the switch, the agent keeps checking the container, its health path and the pages in `verify`. If one fails twice, the traffic goes back.
 
 ```yaml
-schema: 2
-project: shop
-services:
-  web:
-    kind: container
-    image: ghcr.io/example/shop
-    run:
-      port: 3000
-      health: {path: /api/health}
-      drain: 10s
-      soak: 60s
-      verify:
-        - {path: /}                        # any 2xx
-        - {path: /products/1}
-        - {path: /legacy, status: 301}     # a redirect is an answer, not followed: say which one
-routes:
-  - {host: shop.example.com, to: web}
+run:
+  port: 3000
+  health: {path: /api/health}
+  drain: 10s
+  soak: 60s                          # 30s by default, 10m at most, 0s to turn off
+  verify:                            # 10 pages at most
+    - {path: /}                      # any 2xx
+    - {path: /legacy, status: 301}   # a redirect must be named
 ```
 
-The soak sees what `127.0.0.1` sees: the service itself, not Cloudflare, the proxy or DNS, and not a bug that needs a logged-in visitor. `verify` takes at most 10 pages. `soak: 0s` turns it off; the maximum is 10 minutes. `drain`, `soak` and `canary` need the `switch` strategy. A crash of the agent during a soak leaves the new version serving and the old container, now an orphan, removed after the restart.
+It asks the service directly, so it does not see a problem with DNS or a CDN.
 
-### Metric gates
+**Your visitors count too.** With the proxy's [access log](./proxy.md#platformproxy), the agent also reads what they are answered, in the soak and at each step of a canary. The traffic goes back when all of this is true, with nothing to set:
 
-A page that answers 200 says the service is up, not that it is right. If you run Prometheus (or Mimir, VictoriaMetrics, Thanos), `run.analysis` gives the soak the numbers that decide: each metric's query is asked every `interval` (an `analysis` setting, not a per-metric one), and a value out of bounds `failure_limit` times in a row sends the traffic back to the previous version.
+- at least 5 requests got a server error (`5xx`) since they go to the new version;
+- they are 10 % of the requests or more;
+- it is at least twice the share of the hour before, so a site that always had some errors can still be deployed.
 
-```yaml
-schema: 2
-project: shop
-services:
-  web:
-    kind: container
-    image: ghcr.io/example/shop
-    run:
-      port: 3000
-      health: {path: /api/health}
-      soak: 2m
-      analysis:
-        address: http://127.0.0.1:9090        # the default
-        interval: 15s                         # how often every metric is asked; default 10s, at least 1s
-        failure_limit: 3                      # bad evaluations in a row that roll back (default 3)
-        no_data: pass                         # what an empty answer counts as: pass (default), fail or ignore
-        metrics:
-          - name: error-rate
-            query: |
-              sum(rate(http_requests_total{service="{{service}}",code=~"5.."}[1m]))
-              / sum(rate(http_requests_total{service="{{service}}"}[1m]))
-            max: 0.02                         # at most 2% of the requests
-          - name: memory
-            query: container_memory_working_set_bytes{name="{{container}}"}
-            max: 400e6
-routes:
-  - {host: shop.example.com, to: web}
-```
+A quiet site needs a longer `soak` to see enough requests. A rollback you ask for is never undone this way.
 
-- **What it judges.** The query must answer a number (a scalar or an instant vector; every sample of a vector is judged, so `max` holds for the worst series). `max` is the highest value that is fine, `min` the lowest; set one or both. A `NaN` is no data.
-- **What counts as bad.** A value outside the bounds, and a query that fails (Prometheus down, a timeout of 10s, a syntax error): a gate that cannot be asked cannot vouch for the version. No data passes by default, since a service nobody has called has no error rate; `no_data: fail` (an `analysis` setting) makes it bad, `ignore` skips the evaluation. A good evaluation resets the run.
-- **Variables.** `{{service}}`, `{{container}}` (the new container's name) and `{{version}}` (the image reference being deployed) are replaced in the query, escaped for a PromQL string. Use them to tell the new version from the previous one, which still serves part of the soak.
-- **What it needs.** Prometheus must be reachable from the agent. The address has no credentials: put a local proxy that adds them in front. It applies to the `switch` strategy with a soak above `0s` or a canary; with `soak: 0s` the validator warns that it never runs.
-
-`keelson-agent config validate` checks the structure. It does not ask Prometheus: try each query in its UI first.
+`drain`, `soak` and `canary` need the `switch` strategy.
 
 ### Canary
 
-A switch gives the new version every visitor at once and relies on the soak to take them back. A canary gives it a few visitors first: it receives a share, is watched, receives more, and takes everything only after the last step held. A step that fails sends every visitor back to the previous version, which never stopped.
+Give the new version a few visitors first.
 
 ```yaml
-schema: 2
-project: shop
+run:
+  canary:
+    steps: [10, 50]     # 10 % of visitors, then 50 %, then everyone
+    hold: 2m            # how long each step is watched (1m by default)
+```
+
+- Each step is watched like the soak. If one fails, everyone goes back to the previous version. The errors are counted over all the visitors, so a small first step only sees a version that fails often.
+- A visitor keeps the same version during a step, with a cookie (`keelson_canary`).
+- The first deployment of a service has no canary.
+- Two copies run for the whole time: the server needs the memory for both.
+
+### Metric gates
+
+If you run Prometheus, let your own numbers decide. They are checked during the soak and the canary.
+
+```yaml
+run:
+  soak: 2m
+  analysis:
+    address: http://127.0.0.1:9090     # the default
+    interval: 15s                      # 10s by default
+    failure_limit: 3                   # bad answers in a row before going back
+    no_data: pass                      # or fail, or ignore
+    metrics:
+      - name: error-rate
+        query: |
+          sum(rate(http_requests_total{service="{{service}}",code=~"5.."}[1m]))
+          / sum(rate(http_requests_total{service="{{service}}"}[1m]))
+        max: 0.02                      # 2 % at most
+      - name: memory
+        query: container_memory_working_set_bytes{name="{{container}}"}
+        max: 400e6
+```
+
+- Set `max`, `min` or both. With several results, all must fit.
+- `{{service}}`, `{{container}}` and `{{version}}` are replaced in the query.
+- A query that fails counts as bad. No data counts as good, unless you set `no_data: fail`.
+- Mimir, VictoriaMetrics and Thanos work too. The address takes no password.
+- `config validate` checks the file, not the queries. Try them in Prometheus first.
+
+### Replicas
+
+`replicas: 3` runs three containers of the service on the same server, and shares the visitors between them. If one crashes, the others serve.
+
+```yaml
 services:
   web:
     kind: container
     image: ghcr.io/example/shop
+    replicas: 3
     run:
       port: 3000
-      health: {path: /api/health}
-      soak: 30s
-      canary:
-        steps: [10, 50]        # percent of the visitors: 10%, then 50%, then everyone
-        hold: 2m               # how long each step is watched (default 1m)
-      verify: [{path: /}]
-routes:
-  - {host: shop.example.com, to: web}
+      balance: least_conn
+      health: {path: /healthz}
 ```
 
-- **A step** tells the proxy to send `steps[i]` percent of the visitors to the new container and the rest to the previous one, then watches the new version for `hold` exactly like a soak: its container, its probe path, each `verify` page and each metric of `analysis`. Each step is judged afresh. After the last step the proxy switches to the new version alone, the drain runs, and the usual soak follows.
-- **A visitor stays on one version.** The share is of visitors, not of requests. Caddy gives a browser a version the first time it comes in a step and keeps it with a cookie (`keelson_canary`), so a page and the hashed assets it points to come from the same version. A client that sends no cookie is drawn at every request.
-- **Rules.** `steps` are rising percentages from 1 to 99 (100 is the end of the rollout and needs no step). The first deployment of a service has nothing to share with and goes live at once. Two copies of the service run for `steps × hold`, plus the soak: size `hold` for the memory of the server.
-- **If the agent stops** mid-rollout, it comes back with the state that names the version that served and puts every visitor back on it; the new container, now an orphan, is removed.
+| `run.balance` | Who gets the next visitor |
+|---|---|
+| `least_conn` | The least busy one. The default. |
+| `round_robin` | Each in turn. |
+| `sticky` | The same one as before, with a cookie. For applications that keep sessions in memory. |
+
+- **Deploying:** all the new ones must be healthy before the traffic moves. If one fails, the previous version stays, whole. Both versions run meanwhile, so plan twice the memory.
+- **When one dies:** the proxy stops using it at once and the service becomes `degraded`, not `down`. It comes back when it answers again. Requests it was handling are lost.
+- **Restarting:** a quarter at a time, one at least.
+- **Changing the number** takes effect at the next deployment.
+
+Before you raise it:
+
+- **All replicas share the same volumes.** Keep one with SQLite or a lock file.
+- Work that the application starts itself, such as an internal cron, runs in each one.
+- `run.resources` applies to each container.
+- It does not work with `run.publish`, the host network or `stop_first`. A preview always runs one.
+
+### A network of its own
+
+With `network: private` in the project file, the containers of the project are on a Docker network that no other project is on. Someone who takes over one project cannot reach the containers of the others.
+
+- **Projects created in the dashboard have it.** An older project keeps the network every container of the server shares, until you say otherwise: the *Review* of its *Configuration* tab has the button. Nothing restarts. Each service moves at its next deployment.
+- The network is named `keelson-net-<project>`. All the environments of the project share it, with its steps and its jobs.
+- Routes work as before, and so does the [managed PostgreSQL](./databases.md#managed-postgresql).
+- `run.network` on a service wins over it.
+- `network: shared` keeps the shared network and ends the warning. Use it when a container of another project must reach this one by its address.
+- A service that reaches a program of the server itself now comes from another address range. If that program or a firewall only lets `172.17.0.0/16` in, let the new range in first: `docker network inspect keelson-net-<project>` gives it.
+- Docker has room for about 30 networks. Past that, the deployment stops before it changes anything and says what to do.
+- Deleting the project removes its network.
 
 ### Stopping a service
 
-`enabled: false` stops a service without deleting it: its containers are stopped (at once when the file is applied, and again at every reconcile, so a container started by hand is stopped again within seconds), and nothing is removed. Its routes answer `503`. It is not an incident: no `service.down` is raised and it does not count as an outage. A deployment, a rollback or a build of it is refused. An action cannot start it while the file stops it: remove the key (or set `true`), then start it (`POST /v2/services/{ref}/actions` with `{"action": "start"}`; the dashboard does both).
+`enabled: false` stops it and keeps everything: settings, data and history. Its address answers `503`. It is not an incident, so no alert is sent, and it cannot be deployed until you start it again.
 
 ### Adopting a running container
 
-A container already on the server that Keelson does not manage appears under `observed` ([Servers](./servers.md)). `POST /v2/server/observed/{container}/adopt` writes a container service from its real state into a project file, in the production environment (creating the project when it does not exist). The suggestion keeps the image, the names of the variables (declared as secrets, without their values), the fixed published ports (with `strategy: replace` and `order: stop_first`, since one host port cannot be held by two containers), the volumes, the restart policy and the command. A named volume is bound by its location on the disk (`/var/lib/docker/volumes/<name>/_data`), so the service keeps its data; a project volume of the same name would be a new, empty one.
+Already have a container on the server? Adopt it from the server's *Observed* page.
 
-Keelson then manages the running container as it is, under its own name: nothing is stopped, recreated or renamed. The service's state names the container (and keeps its id), so its status, logs and statistics, start, stop and restart, `enabled: false` and the proxy act on it at once, and the observation disappears. Docker cannot put labels on a running container, so it is known by its name until it is replaced. Adoption records no deployment.
+- **Nothing stops.** The container keeps running under its own name. Keelson writes a service for it, with its image, ports, volumes and command.
+- Its variables are listed as secrets, **without their values**: set them before the first deployment.
+- A named volume is kept by its place on the disk, so no data is lost.
+- The first deployment replaces it. If it fails, the adopted container comes back.
+- You cannot roll back to the adopted version once that first deployment has succeeded.
 
-The service's first deployment replaces the adopted container like any version that serves: with `replace`, the container is stopped and set aside, which frees its port, and the new version starts under the service's own name (`<project>-<service>` in production); the adopted container is removed once the deployment is final, and put back running under its original name if the new version fails. With `switch`, the new version starts beside it, and the adopted container is removed once the traffic moved. Since adoption recorded no deployment, the adopted version is no target for *Roll back* after that first deployment succeeded.
+### When a container fails
 
-If the file is written but the container cannot be taken over (it is gone, another service names it, a deployment holds the service), the answer says so: the file stays, the container keeps running and stays observed.
+Its last output (200 lines, 32 KB) is kept in the deployment's log, as it was written. The agent hides no secret in it.
 
-### Failed containers
+### What is kept
 
-When a new container was started and then failed (it exited, restarted in a loop, turned unhealthy, did not answer its probe), its last output is read before it is removed and stored in the log as events of level `output`: at most the last 200 lines and 32 KiB (a line is cut at 4 KiB). The output is the service's own stdout and stderr, stored as it is: the agent filters no secret from it. Reading is bounded to 10 seconds and never fails the deployment.
-
-### Housekeeping
-
-- **Logs.** Every container the agent creates rotates its logs: `json-file`, 10 MiB per file, 3 files. Change it with `run.log`.
-- **Images.** After a successful deployment the agent removes the service's images beyond the last `run.keep_images` versions (3 by default, the serving one included). The engine refuses to remove an image a container uses, and the agent never forces it. A failure to prune never fails the deployment.
-- **The agent's database.** The agent keeps dated copies of its database in `<data-dir>/snapshots/` and, before an upgrade changes its schema, the database as it was.
+| What | How long |
+|---|---|
+| Log of a running container | 3 files of 10 MB. Change it with `run.log`. |
+| Logs of past containers | 30 days (`platform.retention.logs`), 50 per service, 64 MB each. Kept as written. |
+| Images | The last 3 (`run.keep_images`). An image in use, or one that Keelson did not deploy, is never removed. |
 
 ## Static and files services
 
-A version is a directory of files under `<data-dir>/sites/<name>`; the version that serves is the target of the link `current`, and the proxy serves that link. A deployment runs `before_build`, builds the files, stores them as a new version (the globs of `from` for a `static` service, the `publish` globs for a `files` service) and flips the link; a failure leaves `current` where it was. A rollback flips the link back to the previous version, with no rebuild. `keep` (default 3) says how many versions stay. A `.git` directory at the top of the source is never published.
+A version is a folder on the server, and the proxy serves the current one. A deployment prepares a new folder, then switches in one step. If anything fails, the old one stays.
 
-Files dropped into a `source.dir` by hand or by another tool (a release, a signed extension) are published with `on: {watch: true}`: see [Triggers](./configuration.md#triggers).
+- A rollback switches back at once, with no build. The last 3 versions are kept (`keep`).
+- Open pages keep finding the files of the [previous versions](./proxy.md#files-static-and-files-services).
+- With `on: {watch: true}`, files changed by hand in `source.dir` are published by themselves.
+- A `.git` folder is never published.
 
-## Job and database services
+## Jobs and databases
 
-Nothing is started or served. A deployment records that the definition is in force and gives it a version in the history: the scheduler runs a job, a database manager creates a database. See [Scheduled jobs](./jobs.md) and [Databases](./databases.md).
+A deployment only records that their settings apply. Nothing is started. See [Jobs](./jobs.md) and [Databases](./databases.md).
 
 ## Gates, concurrency and approvals
 
-- **Manual gate.** `gate: manual` (on a service or an environment) makes a deployment wait, `pending` with `waiting_for: approval`, and raises the `deployment.pending_approval` notification. `POST /v2/deployments/{id}/approve` lets it run; `reject` cancels it. A rollback skips the gate, since it goes back to something that already passed it.
-- **One at a time.** One deployment per service and environment runs at a time. A new one waits (`waiting_for: slot`); by default a newer waiting deployment replaces an older waiting one (`concurrency.cancel_pending: true`). With `false` they queue, at most 10.
-- **Cancel.** `POST /v2/deployments/{id}/cancel` stops a pending or running deployment.
+**Ask for an approval** with `gate: manual`, on a service or an environment. The deployment waits, and you get a message.
+
+```yaml
+environments:
+  production: {gate: manual, approvals: 2, self_approval: false}
+```
+
+- `approvals: 2` needs two different people. `self_approval: false` refuses the person who asked.
+- If both the environment and the service set them, the stricter wins.
+- One refusal cancels the deployment. A rollback never waits.
+- An API token or an assistant cannot approve when several people are needed. It can refuse.
+- A push is signed with a GitHub name, which may differ from the account's name. Ask for two approvals to be sure that somebody else looked.
+- Whoever holds the server's deploy secret, or can edit the project's file, is above this rule.
+
+**One at a time.** Each service and environment runs one deployment. A newer one replaces the one that waits. With `concurrency.cancel_pending: false` they queue, 10 at most.
 
 ## Rollback and promote
 
-**Rollback** redeploys the most recent successful version that is not the one serving. It is a full deployment with its own record (trigger `rollback`), health gate and soak. For a container the previous image, for a static service the link, for a files service the previous set.
+**Rollback** deploys the last version that worked before this one, with the same checks. If a registry tag was moved since, it uses the exact image that ran.
 
-**Promote** (`POST /v2/services/{ref}/promote` with `{"to": "production"}`) deploys to another environment exactly what serves here, by digest or version identifier, with no rebuild. It is recorded with the trigger `promotion`.
+**Promote** sends what serves here to another environment. It is the same image: nothing is built again.
+
+## Automatic image updates
+
+A service that runs a public image, such as a database tool, can update itself. Turn it on with [`on.image_update`](./configuration.md#triggers).
+
+It is a normal deployment: health check, rollback, notification, history. The agent looks once a day, even when the dashboard is off.
+
+**What it takes.** A rebuild of the same tag, or a later tag of the same form: `1.29-alpine` can go to `1.31-alpine`, never to `1.31`. The project's file is not changed.
+
+**When it leaves the service alone:**
+
+| Situation | Then |
+|---|---|
+| The service is stopped, or a deployment is running or waiting | It waits. |
+| The update failed, was cancelled or refused | That image is not tried again. A later one is. |
+| You rolled back | It does not take again what you left, nor what was already offered. |
+| The image could not be fetched, or a secret was missing | It tries again a day later. |
+| The service was deployed by digest, or from another repository | Deploy a tag to have it follow again. |
+
+- **Window:** an update starts inside it, and may end after. Hours follow `timezone`.
+- **`min_age`** counts from the moment the agent first saw the image.
+- One update runs at a time on a server.
+
+`GET /v2/system/image-updates` says what comes next for each service, or why nothing does.
+
+## If the agent stops in the middle
+
+It finishes or undoes the deployment when it starts again. If the traffic had moved, the new version stays. If not, the previous one stays. A canary goes back to the previous version.
 
 ## Routes
 
-| Route | Auth | Description |
+| Route | Auth | What it does |
 |---|---|---|
-| `POST /v2/services/{ref}/deployments` | signed | Deploy a version. Body: one of `version`, `tag`, `digest`, `sha`, and optionally `branch`, `trigger`, `change_id`, `committed_at` (RFC 3339, for the [lead time of a change](./delivery.md)). |
-| `GET /v2/deployments` | read | Deployments, newest first; filters `project`, `service`, `env`, `status`, `kind`, `trigger`, `change_id`, `waiting_for`, `since`. |
-| `GET /v2/deployments/{id}` | read | One deployment with its steps and approval. |
-| `GET /v2/deployments/{id}/events` | read | The log as server-sent events, replayed from `after` (default the first line), then followed until the end. |
-| `POST /v2/deployments/{id}/cancel` | signed | Cancel. |
-| `POST /v2/deployments/{id}/approve`, `.../reject` | signed | Answer a manual gate; optional `comment`. |
-| `POST /v2/deployments/{id}/retry` | signed | Deploy the same version again as a new deployment. |
-| `POST /v2/services/{ref}/rollback` | signed | Roll back. |
-| `POST /v2/services/{ref}/promote` | signed | Promote to another environment. |
-| `POST /v2/services/{ref}/actions` | signed | Start, stop or restart the running service. |
+| `POST /v2/services/{ref}/deployments` | signed | Deploys. Body: one of `version`, `tag`, `digest`, `sha`. Optional: `branch`, `trigger`, `change_id`, `committed_at`. |
+| `GET /v2/deployments` | read | Lists them, newest first. Filters: `project`, `service`, `env`, `status`, `kind`, `trigger`, `change_id`, `waiting_for`, `since`. |
+| `GET /v2/deployments/{id}` | read | One, with its steps. |
+| `GET /v2/deployments/{id}/events` | read | Its log, live until the end. |
+| `POST /v2/deployments/{id}/cancel` | signed | Stops it. |
+| `POST /v2/deployments/{id}/approve`, `.../reject` | signed | Answers a gate. Optional `comment`. |
+| `POST /v2/deployments/{id}/retry` | signed | Deploys the same version again. |
+| `POST /v2/services/{ref}/rollback` | signed | Rolls back. |
+| `POST /v2/services/{ref}/promote` | signed | Body: `{"to": "production"}`. |
+| `POST /v2/services/{ref}/actions` | signed | Starts, stops or restarts: `{"action": "start"}`. |
+| `POST /v2/server/observed/{container}/adopt` | signed | Adopts a container. |
 
-`{ref}` is `project/service@environment` written as one path segment, with the slash escaped as `%2F`. See the [API](./api.md).
+`{ref}` is `project/service@environment`, with the slash written `%2F`. See the [API](./api.md).

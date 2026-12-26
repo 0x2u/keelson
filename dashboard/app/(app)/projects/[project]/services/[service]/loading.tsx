@@ -1,6 +1,6 @@
 import { Skeleton } from "@/components/ui/feedback";
 
-/** Shaped like a service page: crumbs, the header with its actions, the tabs with the environment switch, the serving card, the deployments. */
+/** Shaped like a service page: crumbs, the header with its actions, the tabs with the environment switch, the facts, the figures, the deployments. */
 export default function Loading() {
   return (
     <div role="status" aria-busy="true" aria-label="Loading service">
@@ -20,24 +20,19 @@ export default function Loading() {
             <Skeleton className="size-9 rounded-md" />
           </div>
         </div>
-        <div className="mb-8 flex items-end justify-between gap-4 border-b pb-2.5">
-          <div className="flex gap-6">
-            <Skeleton className="h-4 w-20" />
-            <Skeleton className="h-4 w-24" />
-          </div>
+        <div className="mb-8 flex items-end justify-between gap-4">
+          <Skeleton className="h-8 w-96 max-w-[60vw] rounded-lg" />
           <Skeleton className="h-8 w-44 rounded-lg" />
         </div>
-        <div className="space-y-10">
+        <div className="space-y-8">
+          <Skeleton className="h-20 rounded-xl" />
           <div className="space-y-3">
-            <Skeleton className="h-4 w-20" />
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-              <Skeleton className="h-44 rounded-xl" />
-              <Skeleton className="h-44 rounded-xl max-lg:hidden" />
-            </div>
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-24 rounded-xl" />
           </div>
           <div className="space-y-3">
             <Skeleton className="h-4 w-28" />
-            <Skeleton className="h-56 rounded-xl" />
+            <Skeleton className="h-40 rounded-xl" />
           </div>
         </div>
       </div>

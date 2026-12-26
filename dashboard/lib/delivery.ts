@@ -1,9 +1,9 @@
 import "server-only";
 import { load } from "@/lib/data";
 import { fleetDelivery, RANGE_DAYS, type FleetDelivery, type Range, type Scope, type ServerReport } from "@/lib/delivery-core";
-import { fleetSnapshots } from "@/lib/fleet-cache";
 import { servicesOf } from "@/lib/fleet-cache-core";
 import { serverAgent } from "@/lib/server-data";
+import { visibleSnapshots } from "@/lib/visible";
 
 /** What the page shows: the fleet's numbers, what each server answered, and what the scope can be narrowed to. */
 export interface DeliveryFeed {
@@ -16,7 +16,7 @@ export interface DeliveryFeed {
 
 /** Asks every reachable server for its delivery numbers over the range, at the same time; one that does not answer is reported, not dropped. */
 export async function loadDelivery(range: Range, scope: Scope): Promise<DeliveryFeed> {
-  const snapshots = await fleetSnapshots();
+  const snapshots = await visibleSnapshots();
   const reports = await Promise.all(
     snapshots.map(async (s): Promise<ServerReport> => {
       const server = { id: s.server.id, name: s.server.name };

@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { normalizeServicesDomain } from "@/lib/server-input";
 import { getServer, setServicesDomain } from "@/lib/servers";
-import { clientInfo, requireSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import { publicAddress } from "@/lib/step-up-core";
 
@@ -31,7 +31,7 @@ export async function saveServicesDomainAction(serverId: string, _prev: Services
     if (locked) return { error: locked };
   }
   setServicesDomain(serverId, domain);
-  await audit("services_domain_set", `${server.name}: ${domain ?? "none"}`, (await clientInfo()).ip);
+  await record("services_domain_set", `${server.name}: ${domain ?? "none"}`);
   revalidatePath(`/servers/${serverId}`, "layout");
   revalidatePath("/projects/new");
   return { saved: domain };

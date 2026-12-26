@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/store"
 )
 
 // Service is the agent's notifier as the rest of the agent sees it: one stable Emitter, whose channels follow the
@@ -52,6 +53,8 @@ type Hooks struct {
 	// directory is added once the engine has said where it is); without Host, disk.high and memory.low are never sent.
 	Host      HostReader
 	DataPaths []string
+	// DiskForecast says when the disk will be full; without it disk.filling is never sent.
+	DiskForecast func(ctx context.Context) (*store.DiskForecast, error)
 	// Version is shown in the agent.started message.
 	Version string
 	// Proven is told when a test reached every channel (and there was one), so that the proof outlives the process. It is how
@@ -93,6 +96,20 @@ func NewService(ctx context.Context, src Source, log *slog.Logger) *Service {
 // Emit implements Emitter.
 func (s *Service) Emit(e Event) { s.n.Emit(e) }
 
+// Tell queues an event and names the channels it goes to; none when the configuration does not select it or has no channel for it.
+func (s *Service) Tell(e Event) []string {
+	senders, ok := s.n.plan.Load().route(e)
+	if !ok || len(senders) == 0 {
+		return []string{}
+	}
+	s.n.Emit(e)
+	names := make([]string, len(senders))
+	for i, c := range senders {
+		names[i] = c.Name()
+	}
+	return names
+}
+
 // Prepare builds the notifications of the configuration now, where a connection that is not defined or is badly written
 // can still be refused, and returns the function that puts them in force. A configuration that changes nothing the
 // notifications use returns a function that does nothing.
@@ -123,7 +140,7 @@ func (s *Service) Reload(cfg *model.Config, conns Connections) error {
 // ChannelResult is how a test delivery went on one channel. The reason is a kind, never the error: an error may quote a URL
 // that carries a token.
 type ChannelResult struct {
-	// Channel is the kind of channel: "webhook", "telegram" or "slack".
+	// Channel is the kind of channel, the type of its connection: "webhook", "telegram", "slack", "slack_webhook" or "smtp".
 	Channel string `json:"channel"`
 	// Connection is the connection the channel is made of ("telegram/ops").
 	Connection string `json:"connection"`
@@ -222,7 +239,9 @@ func (s *Service) startWatchers() {
 			p := s.n.plan.Load()
 			return p.disk, p.memory
 		}
-		go NewHostMonitor(s.hooks.Host, paths, s.n.Emit, thresholds, s.log).Run(s.ctx)
+		m := NewHostMonitor(s.hooks.Host, paths, s.n.Emit, thresholds, s.log)
+		m.forecast = s.hooks.DiskForecast
+		go m.Run(s.ctx)
 	}
 	if s.hooks.CertNames != nil && s.hooks.CertProbe != nil {
 		warn := func() int { return s.n.plan.Load().certWarn }

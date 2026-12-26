@@ -23,8 +23,8 @@ describe("ICONS", () => {
     }
   });
 
-  it("keeps the header and the palette on the shared icons", () => {
-    for (const file of ["components/shell/header.tsx", "components/shell/palette.tsx"]) {
+  it("keeps the sidebar and the palette on the shared icons", () => {
+    for (const file of ["components/shell/sidebar.tsx", "components/shell/palette.tsx"]) {
       const source = readFileSync(file, "utf8");
       const lucide = [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*"lucide-react"/g)].map((m) => m[1]).join(",");
       expect(lucide, file).not.toMatch(/\b(LayersIcon|ServerIcon|BoxIcon|RocketIcon)\b/);

@@ -20,7 +20,7 @@ function index(): PaletteIndex {
         }),
       ],
       deployments: [pending, deployment({ id: "d2", status: "pending", waiting_for: "slot" })],
-      connections: [{ name: "ops", type: "telegram", defined: true, fields: {}, secrets_set: [], missing: [], used_by: [] }],
+      connections: [{ name: "telegram/ops", type: "telegram", defined: true, fields: {}, secrets_set: [], missing: [], used_by: [] }],
     }),
     snapshot({
       server: { ...readOnly, url: "https://m", transport: "direct", serves: true },
@@ -48,7 +48,7 @@ describe("the index", () => {
     expect(i.services[0]).toMatchObject({ canRollback: true, hosts: ["shop.example.com"], version: "v2" });
     expect(i.services[1].canRollback).toBe(false);
     expect(i.environments.map((e) => [e.name, e.preview])).toEqual([["staging", false], ["pr-4", true]]);
-    expect(i.connections).toEqual([{ server: expect.objectContaining({ id: "s1" }), type: "telegram", name: "ops" }]);
+    expect(i.connections).toEqual([{ server: expect.objectContaining({ id: "s1" }), type: "telegram", name: "telegram/ops" }]);
     expect(i.approvals).toEqual([expect.objectContaining({ id: "d9", project: "shop", service: "web", env: "staging", version: "v3" })]);
   });
 
@@ -204,7 +204,7 @@ describe("contextOf and contextActions", () => {
   it("offers on a service's page the actions for that service, on a project's page the project's, on a server's the server's", () => {
     const entries = registry();
     const onService = contextActions(entries, contextOf("/projects/shop/services/web", "env=staging")).map((e) => e.id);
-    expect(onService.sort()).toEqual(["action:approve:d9", "action:deploy:s1:shop/web@staging", "action:promote:s1:shop/web@staging"]);
+    expect(onService.sort()).toEqual(["action:approve:d9", "action:deploy:s1:shop/web@staging", "action:promote:s1:shop/web@staging", "action:restart:s1:shop/web@staging", "action:stop:s1:shop/web@staging"]);
     // blog lives only on a server that cannot deploy: nothing to offer there
     expect(contextActions(entries, contextOf("/projects/blog"))).toEqual([]);
     expect(contextActions(entries, contextOf("/servers/s1"), 3)).toHaveLength(3);

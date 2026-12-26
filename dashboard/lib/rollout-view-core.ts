@@ -12,6 +12,8 @@ export interface SlotView {
   container: string;
   version: string;
   port?: number;
+  /** How many containers the version runs, when several: `container` is the first. */
+  replicas?: number;
   view: StatusView;
   /** The share of the visitors it gets, 0 to 100. */
   share: number;
@@ -104,6 +106,7 @@ function slotView(key: SlotView["key"], s: RolloutSlot, share: number, live: boo
     container: s.container,
     version: s.version,
     ...(s.host_port ? { port: s.host_port } : {}),
+    ...(s.replicas ? { replicas: s.replicas } : {}),
     view: live ? view : { tone: view.tone, label: view.label },
     share,
   };

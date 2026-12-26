@@ -10,6 +10,7 @@ platform:
     admin: http://127.0.0.1:@ADMIN_PORT@
     acme_email: ops@example.com
   retention: {deployments: 100}
+  backups: {recipients: [age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p]}
 
 connections:
   s3/backups: {type: s3, endpoint: https://s3.example.com, region: eu, bucket: backups, access_key_id: AKIAEXAMPLE}

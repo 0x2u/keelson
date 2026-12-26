@@ -1,0 +1,26 @@
+# An application that keeps everything in a volume (uploads, a SQLite file), backed up every night. A restore stops the
+# app, puts the files back and starts it again.
+schema: 2
+project: memos
+services:
+  memos:
+    kind: container
+    image: neosmemo/memos:26.11.3
+    run:
+      strategy: replace
+      order: stop_first
+      port: 5230
+      health: {path: /healthz}
+      volumes: ["data:/var/opt/memos"]
+  data-files:
+    kind: database
+    engine: volume
+    volume: data                 # a volume of resources.volumes
+    backups:
+      schedule: "30 3 * * *"
+      keep: 14
+      recipients: ["age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"]
+      destinations:
+        - {connection: s3/backups}
+resources: {volumes: {data: {}}}
+routes: [{host: memos.example.com, to: memos}]

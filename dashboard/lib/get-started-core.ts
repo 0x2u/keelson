@@ -1,16 +1,24 @@
-// The "Get started" list of Home: what a new installation still needs, derived from what exists, never stored. It disappears
-// on its own once the first project exists; the optional steps after that live in Settings.
+import type { ConnectionView } from "@/contract/types";
 
-export type StartedId = "server" | "project" | "github" | "secure" | "backup";
+// The "Get started" list of Home: what a new installation still needs, derived from what exists, never stored. It disappears
+// on its own once the first project exists; what is left of the optional steps is then a line over the console, until it is
+// done or hidden.
+
+export type StartedId = "server" | "project" | "alerts" | "github" | "secure" | "backup";
+
+/** Set in the browser that hid what is left. */
+export const NEXT_STEPS_COOKIE = "keelson_next_steps";
 
 export interface StartedInput {
   servers: number;
   projects: number;
+  /** Somebody is told when something goes wrong: a server, or a project, has a channel. */
+  told: boolean;
   /** A second factor is set up. */
   secured: boolean;
   /** A GitHub App or token is connected. */
   github: boolean;
-  /** A copy of the dashboard's own state was downloaded. */
+  /** A copy of the dashboard's own state was made. */
   backedUp: boolean;
   /** The host can make the machine that runs this dashboard a server in one click (the "Use this machine" button). */
   thisMachine?: boolean;
@@ -30,11 +38,24 @@ export interface StartedStep {
   waiting?: string;
 }
 
+/** The types of connection that carry an alert to somebody. */
+const TELLS: Record<string, true> = { telegram: true, slack: true, slack_webhook: true, smtp: true, webhook: true };
+
+/** Whether the alerts of a fleet reach somebody: a connection that carries them is a channel of a server or of a project, not only what a service uses. */
+export const isTold = (snapshots: readonly { connections: readonly Pick<ConnectionView, "type" | "used_by">[] }[]): boolean =>
+  snapshots.some((s) => s.connections.some((c) => TELLS[c.type] && c.used_by.some((r) => !r.service)));
+
 /** The steps, in order, or null once the installation has a project (the list has done its job). */
 export function getStarted(input: StartedInput): StartedStep[] | null {
-  if (input.projects > 0) return null;
+  return input.projects > 0 ? null : steps(input);
+}
+
+/** What an installation that runs something would still gain from. */
+export const nextSteps = (input: StartedInput): StartedStep[] => (input.projects > 0 ? steps(input).filter((s) => s.optional && !s.done) : []);
+
+function steps(input: StartedInput): StartedStep[] {
   const hasServer = input.servers > 0;
-  const steps: Omit<StartedStep, "current">[] = [
+  const list: Omit<StartedStep, "current">[] = [
     {
       id: "server",
       title: "Add a server",
@@ -54,6 +75,16 @@ export function getStarted(input: StartedInput): StartedStep[] | null {
       action: "New project",
       done: false,
       optional: false,
+      ...(hasServer ? {} : { waiting: "Add a server first" }),
+    },
+    {
+      id: "alerts",
+      title: "Be told when something goes wrong",
+      detail: "A message on Telegram, Slack or by mail when a deployment fails or a service goes down.",
+      href: "/settings/notifications",
+      action: "Choose where",
+      done: input.told,
+      optional: true,
       ...(hasServer ? {} : { waiting: "Add a server first" }),
     },
     {
@@ -84,6 +115,6 @@ export function getStarted(input: StartedInput): StartedStep[] | null {
       optional: true,
     },
   ];
-  const current = steps.find((s) => !s.done && !s.optional)?.id;
-  return steps.map((s) => ({ ...s, current: s.id === current }));
+  const current = list.find((s) => !s.done && !s.optional)?.id;
+  return list.map((s) => ({ ...s, current: s.id === current }));
 }

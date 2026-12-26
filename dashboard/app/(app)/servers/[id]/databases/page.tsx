@@ -14,6 +14,7 @@ import { loadServer } from "@/lib/data";
 import { databaseRows, isProblem } from "@/lib/database-view-core";
 import { entityTitle } from "@/lib/metadata";
 import { serverSnapshot } from "@/lib/server-data";
+import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -22,6 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /** The databases of one server (the services of kind database of its projects), the ones whose backup needs a look first. */
 export default async function ServerDatabasesPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireSession({ role: "read" });
   const { id } = await params;
   const server = loadServer(id);
   const snapshot = await serverSnapshot(id);

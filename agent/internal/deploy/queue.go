@@ -77,6 +77,20 @@ func (e *Engine) enqueue(in Instance, id string) error {
 	return nil
 }
 
+// enqueueIdle runs a deployment only when nothing of its service runs or waits: what the agent asks for on its own never
+// waits behind, nor replaces, what somebody asked for.
+func (e *Engine) enqueueIdle(in Instance, id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.slots[in.Ref] != nil {
+		return ErrBusy
+	}
+	e.slots[in.Ref] = &slot{running: id}
+	e.wg.Add(1)
+	go e.runSlot(in.Ref, id)
+	return nil
+}
+
 // cancelQueued ends a deployment that waited for its turn as cancelled. The caller has removed it from the queue and
 // counted it out of e.wg through the slot; this does the record.
 func (e *Engine) cancelQueued(id, why string) {
@@ -211,15 +225,21 @@ func (e *Engine) Cancel(ctx context.Context, id, who string) error {
 	return nil
 }
 
-// Approve releases a deployment that waits for an approval: it takes its turn like any other. It returns
-// store.ErrAlreadyDecided when somebody decided before.
+// Approve records who's approval of a deployment that waits for one. With the last one its gate needs, the deployment takes
+// its turn like any other. It returns store.ErrAlreadyDecided when it was decided before.
 func (e *Engine) Approve(ctx context.Context, id, who string) error {
 	dep, err := e.st.GetDeployment(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := e.st.Decide(ctx, id, store.DecisionApproved, who, e.now()); err != nil {
+	left, err := e.st.Decide(ctx, id, store.DecisionApproved, who, e.now())
+	if err != nil {
 		return err
+	}
+	if left > 0 {
+		e.event(id, "info", "approved by %s: waiting for %d more", orUnknown(who), left)
+		e.publishMoved(id)
+		return nil
 	}
 	e.event(id, "info", "approved by %s", orUnknown(who))
 	in, err := e.instance(ctx, dep.Ref)
@@ -236,7 +256,7 @@ func (e *Engine) Approve(ctx context.Context, id, who string) error {
 
 // Reject refuses a deployment that waits for an approval: it ends cancelled.
 func (e *Engine) Reject(ctx context.Context, id, who string) error {
-	if err := e.st.Decide(ctx, id, store.DecisionRejected, who, e.now()); err != nil {
+	if _, err := e.st.Decide(ctx, id, store.DecisionRejected, who, e.now()); err != nil {
 		return err
 	}
 	e.event(id, "warn", "rejected by %s", orUnknown(who))

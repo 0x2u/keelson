@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { account } from "./fake-account";
 import { FakeAgent } from "./fake-agent";
 
 let fake: FakeAgent;
 let signedIn = true;
+let held: { projects?: string[] | null } = {};
 let creds: Record<string, unknown> | null = null;
-vi.mock("@/lib/session", () => ({ hasSession: async () => signedIn }));
+vi.mock("@/lib/session", () => ({ sessionAccount: async () => (signedIn ? account(held) : null), sessionSignal: async (signal: AbortSignal) => signal }));
 vi.mock("@/lib/servers", () => ({ getCredentials: () => creds }));
 
 const { proxyAgentStream } = await import("@/lib/stream-proxy");
@@ -15,6 +17,7 @@ beforeAll(async () => {
 afterAll(() => fake.close());
 beforeEach(() => {
   signedIn = true;
+  held = {};
   creds = { ...fake.connection(), id: "s-proxy", name: "vps-1", transport: "direct", updatedAt: 1 };
 });
 
@@ -55,9 +58,29 @@ describe("the stream the browser follows", () => {
   });
 
   it("passes on only the query parameters the stream allows", async () => {
-    const res = await proxyAgentStream(request("/x?tail=50&token=evil&since=1h"), "s1", "GET /v2/services/{ref}/logs", { params: { ref: "shop/web@production" } });
+    const res = await proxyAgentStream(request("/x?tail=50&token=evil&since=1h&replica=web-2"), "s1", "GET /v2/services/{ref}/logs", { params: { ref: "shop/web@production" } });
     await res.body?.cancel();
-    expect(fake.requests.at(-1)?.uri).toBe("/v2/services/shop%2Fweb%40production/logs?since=1h&tail=50");
+    expect(fake.requests.at(-1)?.uri).toBe("/v2/services/shop%2Fweb%40production/logs?replica=web-2&since=1h&tail=50");
+  });
+
+  it("gives an account held to some projects the streams of those, and answers for the rest as if it did not exist", async () => {
+    const id = fake.find("shop", "web").last_deployment!.id;
+    held = { projects: ["shop"] };
+    for (const ask of [
+      () => proxyAgentStream(request("/x"), "s1", "GET /v2/services/{ref}/logs", { params: { ref: "shop/web@production" } }),
+      () => proxyAgentStream(request("/x"), "s1", "GET /v2/deployments/{id}/events", { params: { id } }),
+    ]) {
+      const res = await ask();
+      expect(res.status).toBe(200);
+      await res.body?.cancel();
+    }
+    // The events of the whole server are about every project.
+    expect((await proxyAgentStream(request("/x"), "s1", "GET /v2/events", {})).status).toBe(404);
+    held = { projects: ["blog"] };
+    fake.requests.length = 0;
+    expect((await proxyAgentStream(request("/x"), "s1", "GET /v2/services/{ref}/logs", { params: { ref: "shop/web@production" } })).status).toBe(404);
+    expect((await proxyAgentStream(request("/x"), "s1", "GET /v2/deployments/{id}/events", { params: { id } })).status).toBe(404);
+    expect(fake.requests.some((r) => /logs|events/.test(r.uri))).toBe(false);
   });
 
   it("keeps a client mistake's meaning and calls any other failure a bad gateway", async () => {

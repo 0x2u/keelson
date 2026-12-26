@@ -49,10 +49,20 @@ var auditActions = map[string]string{
 	"POST /v2/connections/{type}/{name}/test":                  "connection.test",
 	"POST /v2/server/observed/{container}/adopt":               "observed.adopt",
 	"POST /v2/notifications/test":                              "notifications.test",
+	"POST /v2/notifications/server":                            "notifications.server",
+	"POST /v2/notifications/site":                              "notifications.site",
 	"POST /v2/artifacts/export":                                "artifact.export",
 	"PUT /v2/artifacts/import":                                 "artifact.import",
+	"PUT /v2/server/dashboard-backup":                          "server.dashboard-backup",
 	"PUT /v2/server/update":                                    "agent.update",
 	"POST /v2/server/proxy/enable":                             "proxy.enable",
+	"POST /v2/system/cleanup":                                  "system.cleanup",
+	"POST /v2/server/backups":                                  "server.backup",
+	"POST /v2/server/backups/restore":                          "server.restore_backup",
+	"POST /v2/server/recovery-drill":                           "server.recovery_drill",
+	"POST /v2/server/credentials/rotation":                     "credentials.rotate",
+	"POST /v2/server/credentials/rotation/{id}/confirm":        "credentials.confirm",
+	"DELETE /v2/server/credentials/rotation/{id}":              "credentials.abort",
 }
 
 type auditNoteKey struct{}

@@ -19,12 +19,17 @@ import (
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	statshistory "github.com/0x2u/keelson/agent/internal/history"
+	"github.com/0x2u/keelson/agent/internal/hostcheck"
+	"github.com/0x2u/keelson/agent/internal/imagescan"
+	"github.com/0x2u/keelson/agent/internal/imagewatch"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
+	"github.com/0x2u/keelson/agent/internal/pastlogs"
 	"github.com/0x2u/keelson/agent/internal/postgres"
 	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
+	"github.com/0x2u/keelson/agent/internal/sitecheck"
 	"github.com/0x2u/keelson/agent/internal/steps"
 	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
@@ -61,7 +66,13 @@ type stack struct {
 	pg       *postgres.Manager
 	notifier *notify.Service
 	traffic  *traffic.Recorder
-	conns    connections
+	pastLogs *pastlogs.Store
+	// recorder samples the containers and counts what they did; hostCheck looks at the machine and its packages.
+	recorder  *statshistory.Recorder
+	hostCheck *hostcheck.Checker
+	images    *imagescan.Scanner
+	updates   *imagewatch.Watcher
+	conns     connections
 
 	// hasProxy says the engine drives a proxy: the platform.proxy section is in the server file in force. A change of the
 	// file that adds or removes the section changes it (see stackCommit).
@@ -162,8 +173,9 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// The managed PostgreSQL asks the database service whether a backup or restore runs; the database service reaches
 	// the managed databases through the manager: each is given to the other once both exist.
 	s.pg = postgres.New(postgres.Options{Engine: s.admin, Connections: s.conns, Busy: func(ref model.Ref) bool { return s.dbs.Busy(ref) }, DataDir: c.dataDir, Log: c.log})
-	s.dbs = databases.New(databases.Options{Store: s.st, Engine: s.admin, Connections: s.conns, Managed: s.pg, DataDir: c.dataDir, Log: c.log})
-	seam := databaseSeam{pg: s.pg}
+	s.dbs = databases.New(databases.Options{Store: s.st, Engine: s.admin, Connections: s.conns, Managed: s.pg,
+		Files: s.mgr, Secrets: s.sec, Version: c.version, Emit: s.notifier, DataDir: c.dataDir, Log: c.log})
+	seam := databaseSeam{pg: s.pg, dbs: s.dbs}
 
 	runner := steps.New(steps.Deps{Engine: s.admin, Builder: s.builder, Registries: regs, Backups: s.dbs, Log: c.log})
 	workspaces := steps.NewWorkspaces(c.dataDir)
@@ -175,13 +187,29 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 		return s, fmt.Errorf("sweep the containers of interrupted steps: %w", err)
 	}
 
+	s.pastLogs = pastlogs.New(filepath.Join(c.dataDir, "logs"))
+	// The known vulnerabilities of images: of those that run here when the server file asks for it, and of those a
+	// service that refuses some is about to run.
+	s.images = imagescan.New(s.admin, filepath.Join(c.dataDir, "image-scan"),
+		func() (time.Duration, bool) { return s.mgr.Current().Server.ImageScanEvery() },
+		func() bool { return s.mgr.Current().GatesImages() }, c.log)
 	s.engine = deploy.New(deploy.Options{
 		Docker: s.admin, Store: s.st, Secrets: s.sec, Steps: runner, Proxy: driver, Builder: s.builder, Workspaces: workspaces,
-		Registries: regs, Databases: seam, Emitter: s.notifier, DataDir: c.dataDir, Log: c.log, Server: cfg.Server.Name,
+		Registries: regs, Databases: seam, Scanner: s.images, Emitter: s.notifier, PastLogs: s.pastLogs, DataDir: c.dataDir, Log: c.log, Server: cfg.Server.Name,
 	}, cfg)
 	s.engine.SetDatabaseEnsurer(seam)
 	source.eng.Store(s.engine)
+	s.images.Alert(imagescan.Alerts{Emit: s.notifier.Emit, Accepted: s.engine.AcceptsVulnerability})
 	s.engine.OnPreviewRemoval(s.auditPreviewRemoval)
+	// A restore over a volume or a sqlite file cut short by a stop of the agent is settled, and what it had stopped started
+	// again. It holds its services first, so that no deployment resumes beside it.
+	s.dbs.SetServices(s.engine)
+	s.dbs.Reload(cfg.Instances(), cfg.Server)
+	// The deployments that resume need the addresses of their databases.
+	s.pg.Reload(append(cfg.Instances(), cfg.PreviewDatabases()...), cfg.Server)
+	if err := s.dbs.RecoverRestores(); err != nil {
+		return s, fmt.Errorf("recover interrupted restores: %w", err)
+	}
 	if err := s.engine.Recover(ctx); err != nil {
 		return s, fmt.Errorf("recover interrupted deployments: %w", err)
 	}
@@ -191,7 +219,9 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// Static and files services with `on: {watch: true}` are published again when their files change in source.dir.
 	s.background(func() { s.engine.RunWatcher(ctx) })
 
-	s.sched = jobs.New(s.st, runner, jobEnv{cfg: s.mgr.Current, sec: s.sec, dbs: seam}, s.dbs, s.notifier, c.log)
+	s.sched = jobs.New(s.st, runner, jobEnv{cfg: s.mgr.Current, sec: s.sec, dbs: seam, join: func(ctx context.Context, in model.Instance) (string, []string, error) {
+		return s.engine.JoinNetworks(ctx, deploy.Instance{Instance: in})
+	}}, s.dbs, s.notifier, c.log)
 	if err := s.sched.Recover(ctx); err != nil {
 		return s, fmt.Errorf("recover interrupted jobs: %w", err)
 	}
@@ -199,27 +229,45 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.sched.Reload(instances)
 	s.background(func() { s.sched.Serve(ctx) })
 
-	s.dbs.Reload(instances, cfg.Server)
 	// A restore test cut short by a stop of the agent left a scratch database behind: it is dropped now.
 	if err := s.dbs.RecoverRestoreTests(ctx); err != nil {
 		return s, fmt.Errorf("recover interrupted restore tests: %w", err)
 	}
+	// The server itself, when the server file asks for it: its configuration and its secrets live nowhere else.
+	s.background(func() { s.dbs.RunServerBackups(ctx, time.Minute) })
 	// Nothing runs until a project declares a managed database; then the instance is brought up at once and kept up,
 	// whatever happened to its container (or to Docker) meanwhile.
-	s.pg.Reload(instances, cfg.Server)
 	s.background(func() { s.pg.Run(ctx, postgresReconcileEvery) })
 
 	// A short record of what the containers and the host use, for the dashboard's charts; the disk is the one under the
 	// agent's data.
 	recorder := statshistory.New(docker.New(c.socket), s.st, c.log)
+	s.recorder = recorder
 	recorder.SampleHost(func() sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), c.dataDir, "/") }, s.st)
 	s.background(func() { recorder.Run(ctx) })
 	// What the proxy serves, from its access log when the server file names one; each host is put on its route's service.
 	s.traffic = traffic.New(traffic.Options{Path: func() string { return s.mgr.Current().Server.ProxyAccessLog() }, Hosts: s.engine.ServedHosts, Sink: s.st, Log: c.log})
+	s.engine.SetVisitors(s.traffic)
 	s.background(func() { s.traffic.Run(ctx) })
+	s.background(func() { s.images.Run(ctx) })
+	// The updates those images have in their registries, when the server file asks for it.
+	s.updates = imagewatch.New(s.admin, regs, filepath.Join(c.dataDir, "image-updates.json"), func() (time.Duration, bool) { return s.mgr.Current().Server.ImageUpdatesEvery() }, s.notifier.Emit, c.log)
+	s.dbs.SetImageCheck(s.updates.Has)
+	// The images of the services that take their updates are looked at whatever the server file says, and deployed here.
+	s.updates.Follow(s.engine.FollowedImages)
+	s.engine.SetImageOffers(s.updates)
+	s.background(func() { s.updates.Run(ctx) })
+	s.background(func() { s.engine.RunImageUpdates(ctx) })
 	// When the services went down and came back, as the alerts judge it, whether or not notifications are configured.
 	s.background(func() { notify.NewAvailabilityWatcher(s.engine, s.st, c.log).Run(ctx) })
 	s.background(func() { s.pruneLoop(ctx) })
+	// The build cache is kept under the size the server file sets, when it sets one.
+	s.background(func() {
+		s.builder.KeepCache(ctx, func() int64 { return s.mgr.Current().Server.RetentionPolicy().BuildCache }, s.admin.PruneBuildCache, s.buildCachePruned)
+	})
+	// Pending updates and a restart that is needed: looked at in the background, the commands are slow.
+	s.hostCheck = hostcheck.New()
+	s.background(func() { s.hostCheck.Watch(ctx) })
 	s.background(func() { s.mgr.Watch(ctx, configPollEvery) })
 
 	c.log.Info("agent state opened", "config", c.configDir, "data", c.dataDir, "services", len(instances), "proxy", s.hasProxy.Load())
@@ -257,9 +305,10 @@ func (s *stack) notifyHooks(ctx context.Context) notify.Hooks {
 			}
 			return info.RootDir, nil
 		},
-		Host:      func(paths ...string) sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), paths...) },
-		DataPaths: []string{s.cfg.dataDir},
-		Version:   s.cfg.version,
+		Host:         func(paths ...string) sysinfo.Host { return sysinfo.Read(sysinfo.ProcDir(), paths...) },
+		DataPaths:    []string{s.cfg.dataDir},
+		DiskForecast: func(ctx context.Context) (*store.DiskForecast, error) { return s.st.DiskForecast(ctx, time.Now()) },
+		Version:      s.cfg.version,
 		Proven: func(ctx context.Context, at time.Time) error {
 			return s.st.RecordProof(ctx, store.ProofAlert, model.Ref{}, at)
 		},
@@ -287,6 +336,25 @@ func (s *stack) auditPreviewRemoval(r deploy.PreviewRemoval) {
 	}
 }
 
+// buildCachePruned records what keeping the build cache under its limit removed, or why it could not.
+func (s *stack) buildCachePruned(freed, limit int64, err error) {
+	if err != nil {
+		s.log.Warn("could not prune the build cache", "err", err)
+		return
+	}
+	if freed == 0 {
+		return
+	}
+	s.log.Info("pruned the build cache", "freed", freed, "limit", limit)
+	err = s.st.AddAudit(context.Background(), store.AuditEntry{
+		At: time.Now(), Actor: "agent", Method: "AGENT", Path: "/v2/system/cleanup", Action: "system.prune_build_cache",
+		Status: http.StatusOK, Detail: fmt.Sprintf("%d bytes of build cache removed to keep it under %s (platform.retention.build_cache)", freed, model.Size(limit)),
+	})
+	if err != nil {
+		s.log.Warn("could not record the pruning of the build cache", "err", err)
+	}
+}
+
 // pruneLoop deletes what is past the retention policy of the server file now and every hour, so that nothing is kept
 // for ever.
 func (s *stack) pruneLoop(ctx context.Context) {
@@ -300,6 +368,11 @@ func (s *stack) pruneLoop(ctx context.Context) {
 			s.log.Warn("could not prune the history", "err", err)
 		} else if err == nil && res != (store.PruneResult{}) {
 			s.log.Info("pruned the history", "deployments", res.Deployments, "events", res.Events, "job_runs", res.JobRuns, "stats", res.Stats, "server_events", res.ServerEvents, "traffic", res.Traffic)
+		}
+		if n, err := s.pastLogs.Prune(p.Logs); err != nil {
+			s.log.Warn("could not prune the past logs", "err", err)
+		} else if n > 0 {
+			s.log.Info("pruned the past logs", "logs", n)
 		}
 		select {
 		case <-ctx.Done():
@@ -322,9 +395,14 @@ func (s *stack) apiDeps() api.Deps {
 	return api.Deps{
 		Version: s.cfg.version, Logger: s.log, DataDir: s.cfg.dataDir, DeploySecret: s.cfg.secret,
 		Store: s.st, Config: s.mgr, Secrets: s.sec,
-		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic,
+		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, Counters: s.recorder, HostCheck: s.hostCheck, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates, Sites: sitecheck.New(),
 		OnConnectionsChanged: s.reloadConnections,
-		ProbeConnection:      probeConnection(s.conns, &http.Client{Timeout: probeTimeout}),
+		ProbeConnection:      probeConnection(s.conns, s.log),
+		Clone:                s.dbs.Clone,
+		RemoveVolume:         s.admin.RemoveVolume,
+		RemoveNetwork: func(ctx context.Context, project string) error {
+			return s.admin.RemoveNetwork(ctx, model.ProjectNetwork(project), postgres.Container)
+		},
 	}
 }
 
@@ -433,7 +511,7 @@ func (c *stackCommit) Commit() {
 	c.s.engine.Reload(c.next)
 	c.s.sched.Reload(instances)
 	c.s.dbs.Reload(instances, c.next.Server)
-	c.s.pg.Reload(instances, c.next.Server)
+	c.s.pg.Reload(append(instances, c.next.PreviewDatabases()...), c.next.Server)
 	c.notifications()
 }
 

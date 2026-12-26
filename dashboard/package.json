@@ -17,7 +17,8 @@
     "test:contract": "vitest run tests/contract",
     "hash-password": "node scripts/hash-password.ts",
     "agent-bin": "sh ../scripts/build-agent.sh \"\" ./agent-bin",
-    "generate-key": "node scripts/generate-key.ts"
+    "generate-key": "node scripts/generate-key.ts",
+    "revoke-access": "node scripts/revoke-access.ts"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -27,8 +28,8 @@
     "@codemirror/merge": "^6.13.0",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
-    "@fontsource-variable/ibm-plex-sans": "^5.3.0",
-    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource-variable/ibm-plex-sans": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
     "@lezer/highlight": "^1.2.5",
     "@simplewebauthn/browser": "^14.0.0",
     "@simplewebauthn/server": "^14.1.0",

@@ -14,6 +14,7 @@ vi.mock("@/lib/session", () => ({
     if (!signedIn) throw new NotSignedIn("redirect to /login");
   },
   clientInfo: async () => ({ ip: "198.51.100.4" }),
+  currentAccount: async () => (await import("./fake-account")).account(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 

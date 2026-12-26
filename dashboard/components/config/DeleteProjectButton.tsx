@@ -35,7 +35,8 @@ export function DeleteProjectButton({ serverId, project, volumes, canDeploy }: {
           op.run(
             () => deleteProjectAction(serverId, project, policy),
             (r) => {
-              toast.success(`${project} deleted`, { description: `${r.stopped.length} service${r.stopped.length === 1 ? "" : "s"} stopped` });
+              if (r.volumes_left?.length) toast.warning(`${project} deleted, not all its volumes`, { description: `Still on the server: ${r.volumes_left.join(", ")}` });
+              else toast.success(`${project} deleted`, { description: `${r.stopped.length} service${r.stopped.length === 1 ? "" : "s"} stopped` });
               router.push("/projects");
             },
           )

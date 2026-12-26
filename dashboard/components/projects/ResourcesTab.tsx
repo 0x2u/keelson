@@ -19,7 +19,7 @@ export function ResourcesTab({ project, placement, secrets }: { project: FleetPr
   const unset = declared.filter((s) => s.scopes.length === 0).length;
   const config = projectTabHref(placement.project.name, "config");
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       <Section title="Databases" description={res.databases.length > 0 ? "Each opens on its service page: backups, restores and its connection." : undefined}>
         <Card>
           {res.databases.length === 0 ? (

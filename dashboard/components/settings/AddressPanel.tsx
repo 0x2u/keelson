@@ -145,7 +145,7 @@ export function AddressPanel({ current, kind, ip, available, resume }: { current
                 )}
               </div>
               <Callout tone="warning" title="The old address stops working">
-                The browser, every server that connects out and any GitHub webhook use the address you change here. Servers that connect out reconnect by themselves; a GitHub App keeps calling the old address until you set the new one in its settings. If the new name does not answer, the host puts the old one back.
+                The browser, every server that connects out and any GitHub webhook use the address you change here. Servers that connect out reconnect by themselves; a GitHub App keeps calling the old address until you press <em>Send them here</em> in Settings, Integrations. If the new name does not answer, the host puts the old one back.
               </Callout>
             </CardBody>
             <CardFooter>

@@ -1,67 +1,65 @@
 # Architecture
 
-Keelson has two parts: an agent on every server that does the work, and a dashboard that edits configuration and shows what the agents report. Deploys, health checks, rollbacks, backups and alerts all run in the agent, so the dashboard can be switched off without breaking a site.
+Keelson has two parts:
+
+- **An agent on each server.** It does the work.
+- **One dashboard.** It shows and edits what the agents do.
+
+If the dashboard is off, your sites, backups and alerts go on.
 
 ```mermaid
 flowchart LR
   B[Browser] --> D[Dashboard]
-  GH[GitHub webhooks] --> D
-  CI[CI with the GitHub Action] -- "signed deploy request" --> A1
-  subgraph S1["Server: server-a"]
+  GH[GitHub] --> D
+  CI[GitHub Action] -- "signed request" --> A1
+  subgraph S1["Server A"]
     A1[Agent] --> K1[Docker]
     A1 --> P1[Caddy]
   end
-  subgraph S2["Server: server-b (outbound only)"]
+  subgraph S2["Server B"]
     A2[Agent] --> K2[Docker]
     A2 --> P2[Caddy]
   end
-  D -- "mutual TLS" --> A1
-  A2 -- "one outbound HTTPS connection" --> D
-  A1 -- alerts --> N[Telegram, webhook, heartbeat]
+  D -- "calls, with certificates" --> A1
+  A2 -- "calls (default)" --> D
+  A1 -- alerts --> N[Telegram, Slack, mail, webhook]
   A2 -- alerts --> N
-  A1 -. pull .-> R[(Image registry)]
-  A2 -. pull .-> R
 ```
 
-## Components
+## The parts
 
-| Component | Runs on | Role |
+| Part | Where | What it is |
 |---|---|---|
-| **Agent** (`agent/`) | Every managed server | One static Go binary. Talks to the local Docker engine; deploys services (containers, static sites, files, jobs, databases), health-gates and rolls back, switches traffic through Caddy, runs scheduled jobs and backups, keeps its configuration, history and metrics locally, and sends alerts itself. [Reference](./reference/agent.md). |
-| **Dashboard** (`dashboard/`) | A server of its own, separate from the sites it manages | The web interface over all agents: servers, projects, deployments, logs, databases, configuration, plus the operator REST API (`/api/v1`) and the relay that agents connect out to. Holds the credentials of the agents. A deploy does not need it. [Dashboard](./dashboard.md), [Hosting](./hosting.md). |
-| **GitHub Action** (`action/`) | CI | A composite action that sends a signed deployment request straight to an agent. [GitHub Action](./github-action.md). |
-| **MCP server** (`mcp/`) | The operator's machine | A client of the dashboard's API for AI assistants. [MCP](./mcp.md). |
+| **Agent** (`agent/`) | Every server | One Go program. It drives Docker and Caddy. [Reference](./reference/agent.md) |
+| **Dashboard** (`dashboard/`) | One machine | A Next.js application. [Install](./hosting.md) |
+| **GitHub Action** (`action/`) | Your CI | Asks an agent to deploy. [Guide](./github-action.md) |
+| **MCP server** (`mcp/`) | Your computer | Connects an AI assistant to the dashboard. [Guide](./mcp.md) |
 
-Anything that touches data or Docker (SQL, exec, logs) runs on the agent and is relayed back, so database ports are never exposed.
+## How they talk
 
-## What the agent does on its own
+**The agent calls the dashboard** by default. It opens one HTTPS connection and keeps it. The server needs no open port. [Details](./reference/relay.md)
 
-- A CI job calls an agent directly when it is reachable, never through the dashboard.
-- Health checks, rollback and alerts start in the agent.
-- Backups go to the destinations you declare, S3-compatible storage included, and are encrypted with keys the agent never holds.
-- Each agent can send a heartbeat to an external dead-man switch, so a dead server or a lost link is noticed.
-- The agent's API is versioned (`/v2`) and described in one place, `agent/internal/apitypes`, from which the dashboard's client is generated ([API](./reference/api.md)).
+**The dashboard can call the agent** instead, with certificates on both sides. A CI job needs this too, since it calls the agent directly. [Details](./reference/servers.md#other-ways-to-add-a-server)
 
-An agent with access to the Docker socket is root-equivalent, so requests are signed, it is read-only unless you enable more, and every change goes in an audit log. See [Security model](./reference/security.md).
+The [API](./reference/api.md) is the same in both cases. Your browser only talks to the dashboard, and databases are never exposed.
 
-## How a server is reached
+## Where things are kept
 
-- **The agent connects out** (default). The agent opens one outbound HTTPS connection to the dashboard and the dashboard sends its requests down it. No inbound port, certificate or firewall rule is needed, and it works behind NAT. [Agents that connect out](./reference/relay.md).
-- **The dashboard reaches the agent.** The agent exposes one HTTPS API: mutual TLS for the dashboard, HMAC-signed requests for CI and for every change. It can sit on a private network (WireGuard, Tailscale), be public behind mutual TLS, or be reached through a tunnel. [Servers](./reference/servers.md).
+| What | Where |
+|---|---|
+| What must run: projects, services, domains | YAML files on each server. The dashboard edits them, and so can you. Each change has a version. |
+| History: deployments, runs, audit log | A SQLite database on each server |
+| Secrets | Files on each server that nobody can read back through Keelson |
+| Accounts, sessions, the list of servers | The dashboard, encrypted where it matters |
 
-Both transports carry the same API.
+**Losing the dashboard means adding your servers again, not losing your sites.** Its data can be [backed up](./hosting.md#what-to-back-up).
 
-## State
+The agent controls Docker, which amounts to root on its server. What protects it is in the [security model](./reference/security.md).
 
-- **Desired state** is YAML on each agent ([Configuration](./reference/configuration.md)): `server.yaml` for what belongs to the machine (proxy, platform limits and privileges, notification channels, the non-secret half of connections) and one file per project in `projects.d/` for what runs (services, environments, routes). The dashboard edits them through the agent's API, which validates, writes atomically, keeps a version history and applies the change without a restart. You can still edit the files by hand: a valid change is picked up, an invalid one is refused and the agent keeps running the last good one.
-- **History and runtime state** (deployments and their events, job runs, environments, the audit log, replay protection, recent stats) live in SQLite in the agent's data directory. **Secrets** are write-only files in the same directory ([Security model](./reference/security.md)). The core needs no external database.
-- **The dashboard** keeps only its own data: the server registry (credentials encrypted), second factors, sessions, its audit log and the integrations. Nothing about services, deployments or databases lives there, so losing it means re-adding servers, not losing sites.
+## Why these choices
 
-## Technology choices
-
-| Topic | Choice | Reason |
-|---|---|---|
-| Agent language | Go | A static binary, goroutines for long-lived streams, low idle memory. The workload is I/O-bound. The Docker client is a thin wrapper over the engine socket using the standard library instead of the official SDK, which avoids a dependency tree and keeps the read-only guarantee in one file. |
-| Dashboard stack | Next.js, TypeScript, React | The agent API is the only contract between dashboard and agents. |
-| Reverse proxy | Caddy, managed by the agent | Automatic TLS and a runtime admin API, so routes change without file templating or reloads. |
-| State | YAML files and SQLite on each agent | See above. |
+| Choice | Reason |
+|---|---|
+| Go | One file to install, little memory. |
+| Caddy | Certificates by itself, and routes that change without a restart. |
+| YAML and SQLite | No database to run. Files you can read and copy. |

@@ -69,7 +69,7 @@ export function RunJobButton({
     );
   }
   return (
-    <GatedButton canDeploy={canDeploy} type="button" variant={variant} size={size} onClick={run} loading={pending} aria-label={name}>
+    <GatedButton needs="deploy" canDeploy={canDeploy} type="button" variant={variant} size={size} onClick={run} loading={pending} aria-label={name}>
       {icon}
       {label}
     </GatedButton>

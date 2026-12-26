@@ -15,7 +15,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 function Measure({ label, value, band, detail }: { label: string; value: string; band: Band; detail: string }) {
   const b = BAND[band];
   return (
-    <div className="flex flex-col p-5" data-band={band}>
+    <div className="flex flex-col p-4" data-band={band}>
       <div className="text-[13px] font-medium text-muted">
         {label}
       </div>

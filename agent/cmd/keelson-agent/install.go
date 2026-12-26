@@ -169,6 +169,22 @@ func enrollCodeCmd(_ context.Context, args []string) error {
 	return nil
 }
 
+// syncHostCmd does the root part of an installed agent's credentials: see install.SyncHost.
+func syncHostCmd(args []string) error {
+	fs := flag.NewFlagSet("sync-host", flag.ContinueOnError)
+	root := fs.String("root", "", "work on the installation under this directory instead of / (testing)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("sync-host takes no argument")
+	}
+	if *root == "" && os.Geteuid() != 0 {
+		return errors.New("run it as root (sudo keelson-agent sync-host)")
+	}
+	return install.SyncHost(install.SyncOptions{Root: *root, Log: func(format string, a ...any) { fmt.Fprintf(os.Stderr, "keelson: "+format+"\n", a...) }})
+}
+
 // uninstallCmd removes the agent from this server and prints what it did (JSON) on stdout, progress on stderr. The
 // services' containers are left running; see install.Uninstall for what is kept and why.
 func uninstallCmd(_ context.Context, args []string) error {

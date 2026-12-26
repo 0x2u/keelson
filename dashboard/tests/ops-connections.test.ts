@@ -307,16 +307,16 @@ describe("delete", () => {
 describe("test", () => {
   const answer = (status: number, body: unknown = {}): typeof fetch => (async () => new Response(JSON.stringify(body), { status })) as typeof fetch;
 
-  it("asks a Telegram bot getMe with its token and records the result", async () => {
+  it("has a Telegram bot write to its chat and records the result", async () => {
     await createConnection(ctx(), bot);
-    const seen: string[] = [];
-    const fetcher = (async (url: string | URL | Request) => {
-      seen.push(String(url));
-      return new Response(JSON.stringify({ ok: true, result: { username: "ops_bot" } }));
+    const seen: { url: string; body: unknown }[] = [];
+    const fetcher = (async (url: string | URL | Request, init: RequestInit) => {
+      seen.push({ url: String(url), body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }));
     }) as typeof fetch;
     const r = await testConnection(ctx({ fetch: fetcher }), { type: "telegram", name: "ops" });
-    expect(r).toMatchObject({ ok: true, value: { ok: true, detail: "The bot answered getMe." } });
-    expect(seen).toEqual(["https://api.telegram.org/bot123456:TOP-SECRET/getMe"]);
+    expect(r).toMatchObject({ ok: true, value: { ok: true, detail: "The bot sent the test message." } });
+    expect(seen).toEqual([{ url: "https://api.telegram.org/bot123456:TOP-SECRET/sendMessage", body: { chat_id: "42", text: expect.stringContaining("Test") as string } }]);
     expect(store.get("telegram", "ops")?.lastTest).toMatchObject({ ok: true });
     expect(audits).toEqual([{ event: "connection_test", detail: "telegram/ops passed", actor: "dashboard" }]);
   });
@@ -325,14 +325,15 @@ describe("test", () => {
     await createConnection(ctx(), { ...bot, fields: { chat_id: "1", api_url: "https://tg.example.com/" } });
     const seen: string[] = [];
     await testConnection(ctx({ fetch: (async (u: string) => (seen.push(String(u)), new Response("{\"ok\":true}"))) as unknown as typeof fetch }), { type: "telegram", name: "ops" });
-    expect(seen[0]).toBe("https://tg.example.com/bot123456:TOP-SECRET/getMe");
+    expect(seen[0]).toBe("https://tg.example.com/bot123456:TOP-SECRET/sendMessage");
   });
 
   it("classifies a refusal, an unexpected answer, a timeout and an unreachable bot, and never repeats the token", async () => {
     await createConnection(ctx(), bot);
     const cases: [typeof fetch, string][] = [
       [answer(401), "rejected"],
-      [answer(200, { ok: false }), "rejected"],
+      [answer(400, { ok: false, description: "chat not found" }), "rejected"],
+      [answer(429), "other"],
       [answer(500), "other"],
       [(async () => { throw new DOMException("t", "TimeoutError"); }) as typeof fetch, "timeout"],
       [(async () => { throw new TypeError("fetch failed https://api.telegram.org/bot123456:TOP-SECRET/getMe"); }) as typeof fetch, "refused"],
@@ -371,6 +372,59 @@ describe("test", () => {
     const r = await testConnection(ctx({ fetch: fetcher }), { type: "webhook", name: "open" });
     expect(r).toMatchObject({ ok: true, value: { ok: false, reason: "rejected" } });
     expect(headers["X-Keelson-Signature"]).toBeUndefined();
+  });
+
+  it("posts a message to a Slack webhook and tells a refused address from a failing one, never quoting it", async () => {
+    const url = "https://hooks.slack.com/services/T0/B0/SECRETPATH";
+    await createConnection(ctx(), { type: "slack_webhook", name: "alerts", secrets: { url } });
+    const seen: string[] = [];
+    const sent = await testConnection(ctx({ fetch: (async (u: string, init: RequestInit) => (seen.push(u, String(init.body)), new Response("ok"))) as unknown as typeof fetch }), { type: "slack_webhook", name: "alerts" });
+    expect(sent).toMatchObject({ ok: true, value: { ok: true, detail: "Slack took the test message." } });
+    expect(seen[0]).toBe(url);
+    expect(JSON.parse(seen[1])).toEqual({ text: expect.stringContaining("Test") as string });
+    for (const [fetcher, reason] of [
+      [answer(404), "rejected"],
+      [answer(410), "rejected"],
+      [answer(503), "other"],
+      [(async () => { throw new TypeError(`fetch failed ${url}`); }) as typeof fetch, "refused"],
+    ] as const) {
+      const r = await testConnection(ctx({ fetch: fetcher }), { type: "slack_webhook", name: "alerts" });
+      expect(r).toMatchObject({ ok: true, value: { ok: false, reason } });
+      expect(JSON.stringify([r, audits])).not.toContain("SECRETPATH");
+    }
+  });
+
+  it("refuses a Slack webhook that is not an address, without repeating it", async () => {
+    const r = await createConnection(ctx(), { type: "slack_webhook", name: "bad", secrets: { url: "hooks.slack.com/SECRETPATH" } });
+    expect(r).toMatchObject({ ok: false, error: { code: "invalid" } });
+    expect(JSON.stringify([r, audits])).not.toContain("SECRETPATH");
+  });
+
+  const mail = { type: "smtp", name: "alerts", fields: { host: "smtp.example.com", to: "ops@example.com" }, secrets: { password: "MAIL-PASSWORD" } };
+  const probes = (f: FakeAgent) => f.writes.filter((w) => w.path.endsWith("/smtp/alerts/test"));
+  const noFetch = (async () => {
+    throw new Error("mail is the agent's to send");
+  }) as typeof fetch;
+
+  it("has a server that holds an smtp connection send the test mail", async () => {
+    await createConnection(ctx(), { ...mail, servers: ["s2"] });
+    one.requests.length = two.requests.length = 0;
+    const r = await testConnection(ctx({ fetch: noFetch }), { type: "smtp", name: "alerts" });
+    expect(r).toMatchObject({ ok: true, value: { ok: true, detail: "vps-2 sent the test message." } });
+    expect(probes(one)).toHaveLength(0);
+    expect(probes(two)).toHaveLength(1);
+    expect(store.get("smtp", "alerts")?.lastTest).toMatchObject({ ok: true });
+  });
+
+  it("says why no mail test can run, and records nothing", async () => {
+    await createConnection(ctx(), mail);
+    expect(await testConnection(ctx(), { type: "smtp", name: "alerts" })).toMatchObject({ ok: true, value: { ok: false, reason: "unsupported", detail: expect.stringContaining("Assign it to a server") as string } });
+    await createConnection(ctx(), { ...mail, name: "services", fields: { host: "smtp.example.com" }, servers: ["s1"] });
+    expect(await testConnection(ctx(), { type: "smtp", name: "services" })).toMatchObject({ ok: true, value: { reason: "unsupported", detail: expect.stringContaining("recipient") as string } });
+    await assignConnection(ctx(), { type: "smtp", name: "alerts", servers: ["s1"] });
+    one.setDown(true);
+    expect(await testConnection(ctx(), { type: "smtp", name: "alerts" })).toMatchObject({ ok: true, value: { reason: "unsupported", detail: expect.stringContaining("vps-1 could not run the test") as string } });
+    expect(store.get("smtp", "alerts")?.lastTest).toBeUndefined();
   });
 
   it("says the test is not available for the other types, without calling anything or recording a result", async () => {

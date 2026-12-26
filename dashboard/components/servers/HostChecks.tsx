@@ -20,17 +20,17 @@ export function HostChecks({ health }: { health: HostHealth | undefined }) {
     );
   }
   return (
-    <Section title="Health" description={`${healthSummary(health)} The agent only reads, and looks again every few minutes.`}>
+    <Section title="Health" description={`${healthSummary(health)} The agent only reads. It looks again every few minutes, at packages every few hours.`}>
       <Card className="overflow-hidden">
         {groupedChecks(health).map((g, gi) => (
           <div key={g.id} className={gi > 0 ? "border-t" : undefined}>
-            <div className="flex items-baseline gap-3 bg-sunken px-5 py-2">
+            <div className="flex items-baseline gap-3 bg-sunken px-4 py-2">
               <h3 className="text-xs font-semibold text-fg">{g.title}</h3>
               <p className="text-xs text-faint">{g.description}</p>
             </div>
             <ul className="divide-y">
               {g.checks.map((c) => (
-                <li key={c.id} className="grid gap-1 px-5 py-3 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:gap-4">
+                <li key={c.id} className="grid gap-1 px-4 py-3 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:gap-4">
                   <div>
                     <StatusBadge view={checkView(c.status)} />
                   </div>

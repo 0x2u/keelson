@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 /** One entry: an active one reads normally, a planned one is greyed and says so in words (the colour is never the only carrier). */
 function Entry({ entry }: { entry: CapabilityEntry }) {
   return (
-    <li data-capability={entry.name} data-state={entry.active ? "active" : "planned"} className={cn("flex flex-col gap-1.5 px-5 py-3 sm:flex-row sm:items-center sm:gap-4", !entry.active && "bg-sunken/40")}>
+    <li data-capability={entry.name} data-state={entry.active ? "active" : "planned"} className={cn("flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-center sm:gap-4", !entry.active && "bg-sunken/40")}>
       <span className={cn("shrink-0 font-mono text-[13px] break-all sm:w-52", entry.active ? "text-fg" : "text-faint")}>{entry.name}</span>
       <span className={cn("min-w-0 flex-1 text-[13px]", entry.active ? "text-muted" : "text-faint")}>{entry.summary}</span>
       <StatusBadge view={entry.active ? { tone: "success", label: entry.label } : { tone: CAPABILITY_STATES.R.tone, label: entry.label }} className="self-start sm:self-auto" />
@@ -42,7 +42,7 @@ function Family({ group }: { group: FamilyGroup }) {
         }
       />
       {group.entries.length === 0 ? (
-        <p className="border-t px-5 py-4 text-[13px] text-faint">This server registers nothing in this family.</p>
+        <p className="border-t px-4 py-4 text-[13px] text-faint">This server registers nothing in this family.</p>
       ) : (
         <CardList>
           {group.entries.map((entry) => (
@@ -64,7 +64,7 @@ export function CapabilitiesList({ caps }: { caps: Capabilities }) {
   const types = connectionTypeRows(caps);
   const events = eventRows(caps);
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       <Callout tone="info" title={`${counts.active} active, ${counts.planned} planned`}>
         Active means the agent runs it today. Planned means reserved: the schema keeps the name so files written for it stay valid later, and the loader refuses it until it is implemented.
       </Callout>
@@ -92,7 +92,7 @@ export function CapabilitiesList({ caps }: { caps: Capabilities }) {
       <Section id="connection-types" title="Connection types" description="What the connections library can hold, and where each goes.">
         <Card>
           {types.length === 0 ? (
-            <p className="px-5 py-4 text-[13px] text-faint">This server registers no connection type.</p>
+            <p className="px-4 py-4 text-[13px] text-faint">This server registers no connection type.</p>
           ) : (
             <Table data-testid="connection-types">
               <THead>
@@ -137,7 +137,7 @@ export function CapabilitiesList({ caps }: { caps: Capabilities }) {
         <Card>
           <ul data-testid="events" className="grid sm:grid-cols-2">
             {events.map((e) => (
-              <li key={e.value} className="flex min-w-0 items-start gap-3 border-b px-5 py-3 sm:odd:border-r">
+              <li key={e.value} className="flex min-w-0 items-start gap-3 border-b px-4 py-3 sm:odd:border-r">
                 <BellIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-faint" />
                 <span className="min-w-0">
                   <span className="block font-mono text-[12.5px] break-all text-fg">{e.value}</span>

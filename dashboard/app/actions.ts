@@ -2,7 +2,10 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { accountByLogin, hasMembers, passwordHashOf } from "@/lib/accounts";
+import { OWNER, actorOfAccount } from "@/lib/accounts-core";
 import { adminPasswordHash } from "@/lib/env";
+import { ssoOnlyFor } from "@/lib/sso";
 import { PasswordBusyError, verifyPassword } from "@/lib/password";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
@@ -21,7 +24,7 @@ import {
   verifyTotpLogin,
   type LoginMethod,
 } from "@/lib/auth/store";
-import { clientInfo, createSession, destroySession, finishPendingLogin, pendingLoginId, requireSession, startPendingLogin } from "@/lib/session";
+import { clientInfo, createSession, destroySession, finishPendingLogin, pendingLogin, requireSession, startPendingLogin, takeAskedPage } from "@/lib/session";
 import { probeAgent } from "@/lib/agent";
 import { AgentError } from "@/lib/agent-core";
 import {
@@ -59,28 +62,36 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
   const { ip } = await clientInfo();
   if (isLoginBlocked(ip)) return { error: TOO_MANY };
   const password = form.get("password");
-  // The hash is always computed, so a wrong password costs the same as a right one.
+  // No username is the owner: the form asks for one only when there are other accounts.
+  const login = text(form, "login").toLowerCase() || OWNER;
+  // Said to every name but the owner's, known or not, before its password is looked at.
+  const sso = ssoOnlyFor(login);
+  if (sso) return { error: `Accounts sign in with ${sso.name} here. Only the owner's has a password.` };
+  const account = accountByLogin(login);
+  const hash = account && account.disabledAt === null ? passwordHashOf(account.id) : null;
+  // A hash is always computed, against the owner's when there is none to check, so the time taken tells neither whether the
+  // password was close nor whether the account exists.
   let ok = false;
   if (typeof password === "string") {
     try {
-      ok = await verifyPassword(password, adminPasswordHash());
+      ok = (await verifyPassword(password, hash ?? adminPasswordHash())) && hash !== null;
     } catch (err) {
       if (err instanceof PasswordBusyError) return { error: BUSY };
       throw err;
     }
   }
-  if (!ok) {
+  if (!ok || !account) {
     recordLoginFailure(ip);
-    audit("login_failed", "wrong password", ip);
-    return { error: "Wrong password." };
+    audit("login_failed", account ? "wrong password" : "unknown username", ip, account ? actorOfAccount(account) : undefined);
+    return { error: hasMembers() ? "Wrong username or password." : "Wrong password." };
   }
-  if (secondFactorEnrolled()) {
-    await startPendingLogin();
+  if (secondFactorEnrolled(account.id)) {
+    await startPendingLogin(account.id);
     redirect("/login/verify");
   }
   clearLoginFailures(ip);
-  await createSession("password");
-  redirect("/");
+  await createSession(account, "password");
+  redirect(await takeAskedPage());
 }
 
 /**
@@ -91,11 +102,13 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
  * pending login that has used its attempts is over: the password is asked for again.
  */
 export async function verifySecondFactor(_prev: LoginState, form: FormData): Promise<LoginState> {
-  const pid = await pendingLoginId();
-  if (pid === null) redirect("/login");
+  const pending = await pendingLogin();
+  if (pending === null) redirect("/login");
+  const { id: pid, account } = pending;
+  const actor = actorOfAccount(account);
   const { ip } = await clientInfo();
   if (isLoginBlocked(ip)) return { error: TOO_MANY };
-  const wait = secondFactorWaitMs();
+  const wait = secondFactorWaitMs(pending.account.id);
   if (wait > 0) return { error: `Too many wrong codes were entered. Try again in ${Math.ceil(wait / 1000)} seconds.` };
   const used = takePendingAttempt(pid);
   if (used === null) redirect("/login");
@@ -105,17 +118,17 @@ export async function verifySecondFactor(_prev: LoginState, form: FormData): Pro
   const digits = code.replace(/\s/g, "");
   let method: LoginMethod | null = null;
   if (/^\d{6}$/.test(digits)) {
-    if (verifyTotpLogin(digits)) method = "password+totp";
-  } else if (spendRecoveryCode(code)) {
+    if (verifyTotpLogin(account.id, digits)) method = "password+totp";
+  } else if (spendRecoveryCode(account.id, code)) {
     method = "password+recovery";
   }
   if (!method) {
     recordLoginFailure(ip);
-    recordSecondFactorFailure();
-    audit("login_failed", "second factor", ip);
+    recordSecondFactorFailure(pending.account.id);
+    audit("login_failed", "second factor", ip, actor);
     if (used >= PENDING_LOGIN_MAX_ATTEMPTS) {
       await finishPendingLogin(pid);
-      audit("login_failed", "second factor: attempts used up, the password is asked for again", ip);
+      audit("login_failed", "second factor: attempts used up, the password is asked for again", ip, actor);
       // Not an error state of this form: the verify page ends with the sign-in it belongs to and sends the browser away before a
       // message could be seen, so the reason travels to the sign-in page.
       redirect("/login?reason=attempts");
@@ -124,9 +137,9 @@ export async function verifySecondFactor(_prev: LoginState, form: FormData): Pro
   }
   await finishPendingLogin(pid);
   clearLoginFailures(ip);
-  if (method === "password+recovery") audit("recovery_code_used", `${recoveryCodesLeft()} left`, ip);
-  await createSession(method);
-  redirect("/");
+  if (method === "password+recovery") audit("recovery_code_used", `${recoveryCodesLeft(account.id)} left`, ip, actor);
+  await createSession(account, method);
+  redirect(await takeAskedPage());
 }
 
 export async function logout(): Promise<void> {

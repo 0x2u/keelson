@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Disclosure } from "@/components/connections/parts";
+import { Disclosure } from "@/components/ui/disclosure";
 
 /** The manual way in, closed by default: creating the App by hand, a read-only token and the webhook secret on their own. */
 export function AdvancedSetup({ children, defaultOpen = false }: { children: ReactNode; defaultOpen?: boolean }) {

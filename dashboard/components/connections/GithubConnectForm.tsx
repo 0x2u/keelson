@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { startGithubConnectAction, type ConnectState } from "@/app/github-connect-actions";
-import { Disclosure, GithubMark } from "@/components/connections/parts";
+import { GithubMark } from "@/components/connections/parts";
+import { Disclosure } from "@/components/ui/disclosure";
 import { ActionError } from "@/components/kit/actions";
 import { PublicUrlHelp } from "@/components/repository/PublicUrlHelp";
 import { Button } from "@/components/ui/button";

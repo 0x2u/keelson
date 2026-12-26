@@ -44,7 +44,7 @@ export function UpdateSteps({ tag, oneClick }: { tag: string; oneClick: boolean 
     <ol className="grid gap-4 text-[13px] text-muted" data-testid="update-steps" data-mode={oneClick ? "one-click" : "manual"}>
       {updateSteps(oneClick).map((step, i) => (
         <li key={step.id} className="flex gap-3" data-step={step.id}>
-          <span aria-hidden className="tabular flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent-text">
+          <span aria-hidden className="tabular flex size-5 shrink-0 items-center justify-center rounded-full bg-raised text-[11px] font-medium text-muted shadow-[inset_0_0_0_1px_var(--line-strong)]">
             {i + 1}
           </span>
           <div className="min-w-0 flex-1">

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CreateInput, RotateInput, ServersInput, UnassignInput, UpdateInput } from "@/lib/ops/connections";
+import type { TelegramConnectInput } from "@/lib/ops/telegram";
 
 // What a server action takes from the browser, checked structurally before anything else: a server action is a public
 // endpoint, and its arguments are whatever a client sent. The meaning (does this type have this field) is the operation's.
@@ -17,6 +18,9 @@ const servers = z.object({ ...target, servers: ids }).strict();
 const unassign = z.object({ ...target, servers: ids, forgetUnreachable: z.boolean().optional() }).strict();
 const bare = z.object(target).strict();
 const removal = z.object({ ...target, forgetUnreachable: z.boolean().optional() }).strict();
+const telegramToken = z.object({ token: z.string().max(200) }).strict();
+const telegramSetup = z.object({ id: word }).strict();
+const telegramChoice = z.object({ id: word, chat: word, name: word, servers: ids }).strict();
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -32,3 +36,6 @@ export const parseServers = (raw: unknown): Parsed<ServersInput> => parse<Server
 export const parseUnassign = (raw: unknown): Parsed<UnassignInput> => parse<UnassignInput>(unassign, raw);
 export const parseBare = (raw: unknown): Parsed<{ type: string; name: string }> => parse(bare, raw);
 export const parseRemoval = (raw: unknown): Parsed<{ type: string; name: string; forgetUnreachable?: boolean }> => parse(removal, raw);
+export const parseTelegramToken = (raw: unknown): Parsed<{ token: string }> => parse(telegramToken, raw);
+export const parseTelegramSetup = (raw: unknown): Parsed<{ id: string }> => parse(telegramSetup, raw);
+export const parseTelegramChoice = (raw: unknown): Parsed<TelegramConnectInput> => parse<TelegramConnectInput>(telegramChoice, raw);

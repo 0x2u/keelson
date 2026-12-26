@@ -73,7 +73,7 @@ export function UpdateAllServers({ plan, target }: { plan: FleetPlan; target: st
                   <>
                     One after the other: each agent restarts and does not answer for a short while, then the next one starts. Running containers and the proxy are not touched. A server that is busy is skipped, and the run stops at the first server that does not
                     update.
-                    <ul className="mt-2 list-disc pl-5">
+                    <ul className="mt-2 list-disc pl-4">
                       {plan.oneClick.map((s) => (
                         <li key={s.id}>
                           {s.name} <span className="font-mono text-xs">{s.version}</span>
@@ -114,7 +114,7 @@ export function UpdateAllServers({ plan, target }: { plan: FleetPlan; target: st
                   </Link>
                   <span className="text-muted"> — {row.text}</span>
                   {row.busy && row.busy.length > 0 && (
-                    <ul className="mt-0.5 list-disc pl-5 text-muted">
+                    <ul className="mt-0.5 list-disc pl-4 text-muted">
                       {row.busy.map((b) => (
                         <li key={b}>{b}</li>
                       ))}

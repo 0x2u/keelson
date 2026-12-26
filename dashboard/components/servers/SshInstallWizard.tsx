@@ -232,7 +232,7 @@ export function SshInstallWizard({ upgrade, prefill }: { upgrade?: UpgradeTarget
               </Button>
               {failed.busy && failed.busy.length > 0 && (
                 <>
-                  <ul className="w-full list-disc pl-5 text-[13px]">
+                  <ul className="w-full list-disc pl-4 text-[13px]">
                     {failed.busy.map((b) => (
                       <li key={b}>{b}</li>
                     ))}

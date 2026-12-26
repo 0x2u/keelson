@@ -9,16 +9,16 @@ import { deploymentHref } from "@/lib/nav-core";
 // is the pure part: the states, what each one waits for, what to do with what the builder says, and the sentences that tell
 // an operator where things are and what still serves. lib/handoff.ts does the reading, the writing and the moving.
 
-export const HANDOFF_STATUSES = ["building", "transferring", "deploying", "done", "failed", "cancelled"] as const;
+export const HANDOFF_STATUSES = ["waiting", "building", "transferring", "deploying", "done", "failed", "cancelled"] as const;
 export type HandoffStatus = (typeof HANDOFF_STATUSES)[number];
 
 /** The states that still have work to do. */
-export const IN_FLIGHT: readonly HandoffStatus[] = ["building", "transferring", "deploying"];
+export const IN_FLIGHT: readonly HandoffStatus[] = ["waiting", "building", "transferring", "deploying"];
 
 export const isInFlight = (status: HandoffStatus): boolean => IN_FLIGHT.includes(status);
 
 /** Whether an operator may stop it: once the serving server has been asked to deploy, that deployment is the one to cancel. */
-export const canCancel = (status: HandoffStatus): boolean => status === "building" || status === "transferring";
+export const canCancel = (status: HandoffStatus): boolean => status === "waiting" || status === "building" || status === "transferring";
 
 /** How long a build may run before the handoff gives up: a hung builder must not hold the service's one slot for ever. */
 export const BUILD_TIMEOUT_MS = 2 * 60 * 60 * 1000;
@@ -70,7 +70,7 @@ export interface HandoffEvent {
 }
 
 /** The phase a handoff in this state is in: where a line written now belongs. */
-export const phaseOf = (status: HandoffStatus): HandoffPhase => (status === "building" ? "build" : status === "transferring" ? "transfer" : "deploy");
+export const phaseOf = (status: HandoffStatus): HandoffPhase => (status === "building" || status === "waiting" ? "build" : status === "transferring" ? "transfer" : "deploy");
 
 /** How much of an image crossed and how fast: "312.4 MiB of 1.2 GiB (26 %), 48.1 MiB/s". */
 export function progressText(bytes: number, total: number | undefined, ms: number): string {
@@ -112,6 +112,8 @@ const short = (sha: string): string => sha.slice(0, 7);
 /** Where a handoff is, in a sentence: never claims more than has happened. */
 export function messageOf(row: HandoffRow): string {
   switch (row.status) {
+    case "waiting":
+      return `Waiting for the build of ${row.service} already running on ${row.builderServerName}; ${short(row.sha)} is built next`;
     case "building":
       return `Building ${row.service} on ${row.builderServerName}; ${row.servingServerName} is not touched until the image is ready`;
     case "transferring":
@@ -224,6 +226,8 @@ export function judgeBuild(row: Pick<HandoffRow, "builderServerName">, d: { stat
 
 /** Why a handoff in flight has run too long, or undefined while it is within its bounds. */
 export function overdue(row: Pick<HandoffRow, "status" | "createdAt" | "builderServerName">, now: number): string | undefined {
+  // One that waits is bounded by the one it waits for; its own time starts when its build does.
+  if (row.status === "waiting") return undefined;
   const age = now - row.createdAt;
   if (row.status === "building" && age > BUILD_TIMEOUT_MS) return `The build on ${row.builderServerName} did not finish within ${BUILD_TIMEOUT_MS / 3_600_000} hours and was given up`;
   if (age > HANDOFF_MAX_AGE_MS) return "The handoff ran for more than 3 hours and was given up";
@@ -246,8 +250,8 @@ export interface HandoffNoticeView {
   cancelable: boolean;
 }
 
-/** What the service page says about its latest handoff: one in flight, or one that failed within the last day; nothing otherwise. */
-export function noticeOf(row: HandoffRow | undefined, now: number): HandoffNoticeView | undefined {
+/** What the service page says about its latest handoff: one in flight, or one that failed within the last day; nothing otherwise. `next` is the commit that waits for it. */
+export function noticeOf(row: HandoffRow | undefined, now: number, next?: Pick<HandoffRow, "sha">): HandoffNoticeView | undefined {
   if (!row) return undefined;
   const link = row.builderDeploymentId ? { label: `View the build on ${row.builderServerName}`, href: deploymentHref(row.builderDeploymentId, row.builderServerId) } : undefined;
   if (row.status === "failed") {
@@ -256,21 +260,23 @@ export function noticeOf(row: HandoffRow | undefined, now: number): HandoffNotic
   }
   if (!isInFlight(row.status)) return undefined;
   const since = spanText(now - row.createdAt);
-  const where: Record<"building" | "transferring" | "deploying", string> = {
+  const where: Record<"waiting" | "building" | "transferring" | "deploying", string> = {
+    waiting: `${short(row.sha)} is built on ${row.builderServerName} in a moment. ${row.servingServerName} keeps serving what it serves.`,
     building: `Building ${short(row.sha)} on ${row.builderServerName} for ${since}. ${row.servingServerName} keeps serving what it serves until the image is ready.`,
     transferring: `Built on ${row.builderServerName}; sending the image to ${row.servingServerName} (started ${since} ago).`,
     deploying: `Built on ${row.builderServerName}; asking ${row.servingServerName} to deploy it (started ${since} ago).`,
   };
   return {
     tone: "info",
-    title: row.status === "building" ? `Building on ${row.builderServerName}` : row.status === "transferring" ? "Sending the image" : "Starting the deployment",
-    text: where[row.status as "building" | "transferring" | "deploying"],
+    title: row.status === "waiting" ? "The next build is about to start" : row.status === "building" ? `Building on ${row.builderServerName}` : row.status === "transferring" ? "Sending the image" : "Starting the deployment",
+    text: `${where[row.status as keyof typeof where]}${next ? ` ${short(next.sha)} came in meanwhile and is built right after.` : ""}`,
     ...(link ? { link } : {}),
     cancelable: canCancel(row.status),
   };
 }
 
 /** What a toast or a delivery line says when a commit was handed to a builder instead of deployed: truthful about what has not happened yet. */
-export function startedText(h: Pick<Handoff, "builder" | "sha">): string {
+export function startedText(h: Pick<Handoff, "builder" | "sha" | "status">): string {
+  if (h.status === "waiting") return `${short(h.sha)} is next: it is built on ${h.builder.name} when the build in progress is over`;
   return `Building ${short(h.sha)} on ${h.builder.name}`;
 }

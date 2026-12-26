@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createApiToken, DuplicateTokenNameError, revokeApiToken } from "@/lib/api-tokens";
 import { validateNewToken, type ApiScope } from "@/lib/api-tokens-core";
 import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { confirmPassword } from "@/lib/auth/confirm";
 import { listServers } from "@/lib/servers";
 import { clientInfo, requireSession } from "@/lib/session";
@@ -17,6 +18,7 @@ export interface CreatedToken {
   name: string;
   scope: ApiScope;
   servers: string[] | null;
+  projects: string[] | null;
   expiresAt: number;
 }
 
@@ -42,10 +44,14 @@ export async function createApiTokenAction(_prev: ApiTokenState, form: FormData)
   if (limited && chosen.length === 0) return { error: "Choose at least one server, or let the token use all of them." };
   if (limited && chosen.some((id) => !known.has(id))) return { error: "One of the servers no longer exists. Reload the page and try again." };
 
+  const projects = form.getAll("project").filter((v): v is string => typeof v === "string");
+  if (text(form, "limit-projects") === "some" && projects.length === 0) return { error: "Choose at least one project, or let the token use all of them." };
+
   const checked = validateNewToken({
     name: text(form, "name"),
     scope: text(form, "scope"),
     servers: limited ? chosen : null,
+    projects: text(form, "limit-projects") === "some" ? projects : null,
     days: Number(text(form, "days")),
   });
   if (!checked.ok) return { error: checked.error };
@@ -58,19 +64,21 @@ export async function createApiTokenAction(_prev: ApiTokenState, form: FormData)
     throw err;
   }
   const { record, token } = made;
+  const { ip, actor } = await clientInfo();
   audit(
     "api_token_created",
-    `${record.name} (${record.prefix}…): ${record.scope}, ${record.servers === null ? "all servers" : `${record.servers.length} server(s)`}, expires ${new Date(record.expiresAt).toISOString().slice(0, 10)}`,
-    (await clientInfo()).ip,
+    `${record.name} (${record.prefix}…): ${record.scope}, ${record.servers === null ? "all servers" : `${record.servers.length} server(s)`}, ${record.projects === null ? "all projects" : `only ${record.projects.join(", ")}`}, expires ${new Date(record.expiresAt).toISOString().slice(0, 10)}`,
+    ip,
+    actor,
   );
   revalidatePath("/settings/api-tokens");
-  return { created: { token, name: record.name, scope: record.scope, servers: record.servers, expiresAt: record.expiresAt } };
+  return { created: { token, name: record.name, scope: record.scope, servers: record.servers, projects: record.projects, expiresAt: record.expiresAt } };
 }
 
 /** Takes effect at once: the next call with the token is a 401. */
 export async function revokeApiTokenAction(id: string): Promise<void> {
   await requireSession();
   const revoked = revokeApiToken(id);
-  if (revoked) audit("api_token_revoked", `${revoked.name} (${revoked.prefix}…)`, (await clientInfo()).ip);
+  if (revoked) await record("api_token_revoked", `${revoked.name} (${revoked.prefix}…)`);
   revalidatePath("/settings/api-tokens");
 }

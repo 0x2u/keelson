@@ -1,11 +1,11 @@
 "use server";
 
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { checkConnectRequest, type ArrivedServer, type ConnectPayload } from "@/lib/connect-machine-core";
 import { connectState, writeConnectRequest } from "@/lib/connect-machine";
 import { createRelayCode } from "@/lib/relay";
 import { listServers } from "@/lib/servers";
-import { clientInfo, requireSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import { servers } from "@/lib/step-up-core";
 
@@ -32,7 +32,7 @@ export async function connectThisMachineAction(): Promise<ConnectThisMachineResu
   } catch {
     return { ok: false, error: "Could not write the request: the folder shared with the host is not writable. Run the install command of Keelson again, as root, on this machine." };
   }
-  audit("connect_this_machine_requested", "", (await clientInfo()).ip);
+  await record("connect_this_machine_requested", "");
   return { ok: true, requestedAt };
 }
 
