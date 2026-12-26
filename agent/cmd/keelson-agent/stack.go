@@ -251,6 +251,7 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.background(func() { s.images.Run(ctx) })
 	// The updates those images have in their registries, when the server file asks for it.
 	s.updates = imagewatch.New(s.admin, regs, filepath.Join(c.dataDir, "image-updates.json"), func() (time.Duration, bool) { return s.mgr.Current().Server.ImageUpdatesEvery() }, s.notifier.Emit, c.log)
+	s.dbs.SetImageCheck(s.updates.Has)
 	// The images of the services that take their updates are looked at whatever the server file says, and deployed here.
 	s.updates.Follow(s.engine.FollowedImages)
 	s.engine.SetImageOffers(s.updates)

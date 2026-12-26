@@ -409,6 +409,17 @@ func (f *fakeDatabases) StoreDashboardBackup(_ context.Context, p apitypes.Dashb
 	}
 	return apitypes.DashboardBackup{Key: fmt.Sprintf("_dashboard/%s:%d:%s", p.Name, p.Keep, b), SizeBytes: int64(len(b)), Destinations: []string{"s3/backups"}, OffServer: true}, nil
 }
+func (f *fakeDatabases) RecoveryDrill() apitypes.RecoveryDrill {
+	at := time.Now().UTC()
+	return apitypes.RecoveryDrill{StartedAt: &at, EndedAt: &at, Lines: []apitypes.RecoveryLine{{Kind: apitypes.RecoveryServer, State: apitypes.RecoveryLost, Detail: "never backed up"}}}
+}
+func (f *fakeDatabases) StartRecoveryDrill(identity string) (apitypes.RecoveryDrill, error) {
+	if identity != identityKey {
+		return apitypes.RecoveryDrill{}, &databases.RequestError{Msg: "not a key"}
+	}
+	at := time.Now().UTC()
+	return apitypes.RecoveryDrill{Running: true, StartedAt: &at, Lines: []apitypes.RecoveryLine{}}, nil
+}
 func (f *fakeDatabases) BackupServer(context.Context) (apitypes.ServerBackupRun, error) {
 	return *f.ServerBackupState().LastRun, nil
 }

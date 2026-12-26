@@ -179,6 +179,7 @@ How to [authenticate](#authentication) for `read` and `signed`.
 | `GET /v2/server/backups`, `POST /v2/server/backups` | read, signed | The backups of [the server itself](./databases.md#the-server-itself): schedule, last run, what the destinations hold. Back it up now (answers when it ended; `ok: false` says why it failed). |
 | `PUT /v2/server/dashboard-backup?name=&sha256=&keep=` | signed | Stores an encrypted copy of a dashboard's data (gzip, 256 MB at most) in the server's destinations. The newest `keep` stay. |
 | `POST /v2/server/backups/restore` | signed | `{backup, identity, apply?}`: says what a restore changes. With `apply`, does it. |
+| `GET /v2/server/recovery-drill`, `POST /v2/server/recovery-drill` | read, signed | What would come back if the machine was lost, [tried for real](./databases.md#trying-it-before-you-need-it). To start one: `{identity}` (`202`). |
 | `GET /v2/server/credentials`, `POST /v2/server/credentials/rotation`, `.../{id}/confirm`, `DELETE .../{id}` | read, signed | [Rotate the server's credentials](./servers.md#rotating-a-servers-credentials). `GET /v2/info` reports the end of the server certificate and of its authority in `certificates`. |
 
 ### Projects and configuration

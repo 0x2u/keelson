@@ -59,6 +59,7 @@ var auditActions = map[string]string{
 	"POST /v2/system/cleanup":                                  "system.cleanup",
 	"POST /v2/server/backups":                                  "server.backup",
 	"POST /v2/server/backups/restore":                          "server.restore_backup",
+	"POST /v2/server/recovery-drill":                           "server.recovery_drill",
 	"POST /v2/server/credentials/rotation":                     "credentials.rotate",
 	"POST /v2/server/credentials/rotation/{id}/confirm":        "credentials.confirm",
 	"DELETE /v2/server/credentials/rotation/{id}":              "credentials.abort",

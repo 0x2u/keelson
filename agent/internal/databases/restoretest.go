@@ -58,14 +58,24 @@ func (s *Service) StartRestoreTest(ctx context.Context, req RestoreTestRequest) 
 	if db.Backups == nil {
 		return store.RestoreTest{}, &RequestError{fmt.Sprintf("database %s has no backup section: there is nothing to test", db.Ref)}
 	}
-	id, err := age.ParseX25519Identity(strings.TrimSpace(req.Identity))
+	id, err := parseIdentity(req.Identity)
 	if err != nil {
-		return store.RestoreTest{}, &RequestError{"identity must be an age secret key (AGE-SECRET-KEY-1...)"}
+		return store.RestoreTest{}, err
 	}
 	if req.Backup != "" && !isKeyOf(db, req.Backup) {
 		return store.RestoreTest{}, &RequestError{"backup is not the key of a backup of this database"}
 	}
+	t, err := s.beginTest(ctx, db, req.Backup)
+	if err != nil {
+		return store.RestoreTest{}, err
+	}
+	go s.runRestoreTest(db, t, id)
+	return t, nil
+}
 
+// beginTest takes the turn of a database and records the test of a backup, the newest scheduled one when key is empty.
+// runRestoreTest must follow: it gives the turn back.
+func (s *Service) beginTest(ctx context.Context, db resolved, key string) (store.RestoreTest, error) {
 	s.mu.Lock()
 	switch {
 	case s.closed:
@@ -85,7 +95,7 @@ func (s *Service) StartRestoreTest(ctx context.Context, req RestoreTestRequest) 
 	s.wg.Add(1)
 	s.mu.Unlock()
 
-	key, at, err := s.pickBackup(ctx, db, req.Backup)
+	key, at, err := s.pickBackup(ctx, db, key)
 	if errors.Is(err, errNoBackup) {
 		err = &RequestError{fmt.Sprintf("database %s has no scheduled backup to test yet", db.Ref)}
 	}
@@ -102,7 +112,6 @@ func (s *Service) StartRestoreTest(ctx context.Context, req RestoreTestRequest) 
 		s.endTest(db.Ref)
 		return store.RestoreTest{}, err
 	}
-	go s.runRestoreTest(db, t, id)
 	return t, nil
 }
 
@@ -122,7 +131,7 @@ func (s *Service) RestoreTests(ctx context.Context, ref model.Ref, limit int) ([
 }
 
 // runRestoreTest runs a test to its end and records it. A passed test is also a proof that the database can be restored.
-func (s *Service) runRestoreTest(db resolved, t store.RestoreTest, identity age.Identity) {
+func (s *Service) runRestoreTest(db resolved, t store.RestoreTest, identity age.Identity) (status, detail string) {
 	defer s.endTest(db.Ref)
 	ctx, cancel := context.WithTimeout(s.ctx, restoreTimeout)
 	defer cancel()
@@ -135,7 +144,7 @@ func (s *Service) runRestoreTest(db resolved, t store.RestoreTest, identity age.
 			err = verdict(tables)
 		}
 	}
-	status, detail := store.TestPassed, ""
+	status = store.TestPassed
 	if err != nil {
 		status, detail = store.TestFailed, err.Error()
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -157,6 +166,7 @@ func (s *Service) runRestoreTest(db resolved, t store.RestoreTest, identity age.
 		s.log.Warn("prune restore tests", "database", db.Ref, "err", perr)
 	}
 	s.log.Info("restore test finished", "database", db.Ref, "test", t.ID, "backup", t.Backup, "status", status, "detail", detail)
+	return status, detail
 }
 
 // restoreTest restores the backup into the scratch database of t, counts the rows of every table there and in the live

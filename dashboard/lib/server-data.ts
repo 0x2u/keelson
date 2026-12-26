@@ -45,6 +45,8 @@ export const serverImage = cache((id: string, image: string) => load(serverAgent
 
 /** The backups of the server itself: the schedule, the last run, what the destinations hold. */
 export const serverBackups = cache((id: string) => load(serverAgent(id).get("GET /v2/server/backups", { fresh: true })));
+/** The recovery drill that runs, else the last one. */
+export const recoveryDrill = cache((id: string) => load(serverAgent(id).get("GET /v2/server/recovery-drill", { fresh: true })));
 
 /** The latest successful proofs of the server (key, restore, alert). */
 export const serverProofs = cache((id: string) => load(serverAgent(id).get("GET /v2/proofs", {})));

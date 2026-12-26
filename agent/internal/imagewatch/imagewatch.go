@@ -466,3 +466,19 @@ func (w *Watcher) save() error {
 	}
 	return os.Rename(tmp, w.file)
 }
+
+// Has asks the registry whether it still has an image, named by a tag or a digest. It pulls nothing.
+func (w *Watcher) Has(ctx context.Context, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
+	repo, digest, pinned := strings.Cut(name, "@")
+	ref, ok := parseReference(repo)
+	if !ok {
+		return errors.New("this is not the name of an image in a registry")
+	}
+	if pinned {
+		ref.tag = digest
+	}
+	_, err := (&session{hc: w.hc, creds: w.creds, ref: ref}).digest(ctx)
+	return err
+}

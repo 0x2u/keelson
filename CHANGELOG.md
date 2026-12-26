@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Alerts you miss are one click away.** A server whose events were chosen by hand never got the ones added since. *Settings, Notifications* now names them, and *Turn them on* adds them.
 - **Each new project has a network of its own.** The containers of one project can no longer reach those of another: `network: private` in the project file, which the dashboard writes for you. Older projects keep running as they are, and the *Review* of their *Configuration* tab has a button that moves them at the next deployment of each service ([how](docs/reference/deployments.md#a-network-of-its-own)).
 - **A migration is tried on a copy of your database first.** If it fails on your data, the deployment stops there and the database is untouched. The dashboard sets it up for the migrations of a new project, and the *Review* has a button for the others: `rehearse: true` on the step ([how](docs/reference/deployments.md#trying-a-migration-first)).
+- **Know what you would lose with a server.** *If this server was lost*, on its *Settings* page, restores every backup kept elsewhere into a throwaway place and tells you what comes back, how old it is and how long it took. One button and your key ([how](docs/reference/databases.md#trying-it-before-you-need-it)).
 
 ### Fixed
 - **A migration reaches the managed PostgreSQL.** A step that runs around the activation, and a job, received the address of the database without being on its network, so the name `keelson-postgres` was not found.

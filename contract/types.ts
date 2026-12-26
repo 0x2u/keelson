@@ -1877,6 +1877,57 @@ export interface PublishPlan {
   from: string[];
 }
 
+/** RecoveryDrill is GET and POST /v2/server/recovery-drill: what would come back if this machine was lost now, tried for real from the copies that are not on it. Nothing in place is touched. */
+export interface RecoveryDrill {
+  running: boolean;
+  /** StartedAt is null when none was ever run; EndedAt while one runs. */
+  started_at?: string;
+  ended_at?: string;
+  /** Ready is true once it ended with nothing that would be lost. */
+  ready: boolean;
+  /** Error says why it stopped before its end. */
+  error?: string;
+  /** Lines are what was tried so far, in the order a recovery needs them. */
+  lines: RecoveryLine[];
+}
+
+/** RecoveryDrillRequest is the body of POST /v2/server/recovery-drill. */
+export interface RecoveryDrillRequest {
+  /** Identity is the age secret key that opens the backups. The agent holds it in memory while the drill runs and never stores, logs, audits or echoes it. */
+  identity: string;
+}
+
+/** RecoveryKind is what a line of a drill is about. */
+export type RecoveryKind =
+  /** RecoveryServer: the configuration of the server, its projects and their secrets. */
+  | 'server'
+  /** RecoveryData: a database or a volume. */
+  | 'data'
+  /** RecoveryImage: the image of the version a service runs. */
+  | 'image';
+
+/** RecoveryLine is one thing a drill tried to bring back. */
+export interface RecoveryLine {
+  kind: RecoveryKind;
+  /** Service is null for the server itself. */
+  service?: Ref;
+  state: RecoveryState;
+  detail: string;
+  /** BackupAt is when the copy was made: what was written since would be lost. */
+  backup_at?: string;
+  /** Seconds is how long bringing it back took, 0 when nothing was. */
+  seconds?: number;
+}
+
+/** RecoveryState is how a line of a drill went. */
+export type RecoveryState =
+  /** RecoveryReady: it came back. */
+  | 'ready'
+  /** RecoveryDoubt: it may not come back, or not as it is: nothing says that it matters. */
+  | 'doubt'
+  /** RecoveryLost: it would be lost. */
+  | 'lost';
+
 /** RedirectView is a redirect answer. */
 export interface RedirectView {
   to: string;

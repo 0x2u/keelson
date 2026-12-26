@@ -59,6 +59,7 @@ describe("the table", () => {
         "POST /v2/sites/visit",
         "POST /v2/server/backups",
         "POST /v2/server/backups/restore",
+        "POST /v2/server/recovery-drill",
         "POST /v2/server/credentials/rotation",
         "POST /v2/server/credentials/rotation/{id}/confirm",
         "POST /v2/server/proxy/enable",
