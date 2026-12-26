@@ -1,6 +1,13 @@
 # GitHub Action
 
-A composite action that sends the signed deploy request (`POST /v2/services/{ref}/deployments`), follows the deployment and **fails the job unless the new version became healthy**. It needs `curl`, `openssl` and `jq` on the runner (GitHub-hosted runners have them).
+Deploy from GitHub Actions when you build your own image. The job fails if the new version does not become healthy.
+
+If you want Keelson to build your code on each push, you don't need this: [connect GitHub](./hosting.md#github).
+
+## Use it
+
+1. Store two secrets in your repository: `KEELSON_DEPLOY_SECRET` and `KEELSON_READ_TOKEN`. They belong to the agent of your server ([where to find them](./reference/api.md#signed-requests)).
+2. Add the step after your image is pushed:
 
 ```yaml
 jobs:
@@ -9,20 +16,43 @@ jobs:
     permissions: { contents: read, packages: write }
     steps:
       - uses: actions/checkout@v4
-      # Build and push the image yourself: Keelson only ever pulls.
       - run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker build -t ghcr.io/example/shop:${{ github.sha }} .
           docker push ghcr.io/example/shop:${{ github.sha }}
-      - uses: 0x2u/keelson/action@v0.1.0
+      - uses: 0x2u/keelson/action@v1.0.0
         with:
           url: https://agent.example.com
           service: shop/web              # project/service, or project/service@environment
-          tag: ${{ github.sha }}          # default; or digest: sha256:...
+          tag: ${{ github.sha }}
           deploy-secret: ${{ secrets.KEELSON_DEPLOY_SECRET }}
           read-token: ${{ secrets.KEELSON_READ_TOKEN }}
 ```
 
-Optional inputs: `timeout` (seconds, default 600), `ca-cert`, `client-cert` and `client-key` (PEM contents, for a private CA or mutual TLS), and `committed-at`, the time of the commit being deployed (RFC 3339), which defaults to the timestamp of the pushed commit and lets the agent measure the [lead time of a change](./reference/delivery.md); set it to `""` to send nothing. Outputs: `deployment-id` and `status` (read from the deployment record once it ends). The read token and the deploy secret are the agent's: see [the API](./reference/api.md#signed-requests). The action refuses a plain `http://` URL unless `allow-insecure-http` is `true`, since the read token would travel unencrypted. Inputs reach the script through environment variables, not shell interpolation, and the tag and digest are validated before they go into the request body.
+GitHub must be able to reach the agent at `url`. An agent that only calls the dashboard has no such address: use an [API token](./hosting.md#api-tokens-rest-api-and-mcp) of the dashboard instead.
 
-The job fails when the deployment does not end `succeeded` (`failed`, `rolled_back`, `rollback_failed`, `cancelled` or `blocked`), when the agent rejects the signature (wrong secret, or a runner clock more than 5 minutes off), when the service is unknown, when the agent refuses a deployment now (`409`: the service is stopped, or another deployment holds its turn), and when the timeout is reached. A timeout only stops the wait. The deployment keeps running on the agent and finishes there.
+## Inputs
+
+| Input | Meaning |
+|---|---|
+| `url` | The address of the agent. |
+| `service` | The service to deploy. |
+| `tag` or `digest` | What to deploy. The commit of the push by default. |
+| `deploy-secret`, `read-token` | The two secrets of the agent. |
+| `timeout` | How long to wait, in seconds. 600 by default. |
+| `ca-cert`, `client-cert`, `client-key` | PEM contents, for a private authority or certificates on both sides. |
+| `committed-at` | The time of the commit, to measure the [lead time](./reference/delivery.md). Filled by itself. `""` sends nothing. |
+| `allow-insecure-http` | `true` accepts an `http://` address. The read token then travels in clear. |
+
+**Outputs:** `deployment-id` and `status`.
+
+The runner needs `curl`, `openssl` and `jq`. Those of GitHub have them.
+
+## When the job fails
+
+| Cause | What to do |
+|---|---|
+| The deployment did not succeed | Open its page in the dashboard: the step that failed is open. |
+| The signature is refused | Check the secret, and the clock of your runner (5 minutes at most). |
+| `409` | The service is stopped, or another deployment is running. |
+| Timeout | The job stops waiting. The deployment goes on. |

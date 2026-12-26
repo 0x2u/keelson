@@ -1,6 +1,6 @@
 # Configuration
 
-The desired state of a server is a directory of YAML files, `--config-dir` (default `/etc/keelson/config`):
+What a server runs is written in a few YAML files. The dashboard edits them for you, and you can also edit them by hand:
 
 ```
 /etc/keelson/config/
@@ -10,16 +10,20 @@ The desired state of a server is a directory of YAML files, `--config-dir` (defa
     blog.yaml
 ```
 
-Every file starts with `schema: 2` and a `kind` (`server` or `project`). Unknown keys, wrong types and bad references are refused with the file and the line. A key the schema only reserves is refused too, with a message that says it is planned (see [Known limits](../limitations.md)). JSON Schemas for editors are in [`docs/json-schema`](./schemas.md). Complete valid files are in [`docs/examples`](./schemas.md).
+- **A change applies in seconds**, with no restart.
+- **A mistake breaks nothing.** The file is refused with the line of the problem, and the last good one stays in use.
+- **Start from an example:** [complete files](./schemas.md#examples), and [schemas](./schemas.md) to get completion in your editor.
 
-The agent applies a change without a restart. A file that is invalid is reported and ignored: the agent keeps running the last good configuration. The dashboard and the API write files too (see [Editing](#editing-while-the-agent-runs)).
+A file starts with `schema: 2`, then `kind: server` or a `project` name. A key that is only planned is refused, and says so.
+
+To check your files:
 
 ```bash
 keelson-agent config validate --config-dir /etc/keelson/config --strict   # offline check, exit 1 if invalid
 keelson-agent config show --config-dir /etc/keelson/config                 # what this server runs, environments applied
 ```
 
-`--strict` makes warnings fail the check. `--format text|json|github` chooses how problems are printed (`github` writes workflow annotations).
+`--strict` also refuses warnings.
 
 ## Units and names
 
@@ -196,10 +200,10 @@ The variables of a service are, in this order, the last winning: `env_file`, `en
 | `push.branches` | Branches whose pushes deploy. |
 | `push.paths` | Globs of changed files: a push must touch one of them (`*` within a directory, `**` across directories). |
 | `tag` | A glob of tags that deploys, such as `v*`. |
-| `pull_request` | `true`: a pull request creates a preview environment (container, static and files services). See [Previews](./previews.md). |
+| `pull_request` | `true`. Only a label: what creates previews is an environment with `per: pull_request`. See [Previews](./previews.md). |
 | `workflow` | The file name of a CI workflow, such as `ci.yml`: the deployment follows its success. |
-| `watch` | `true`, on a `static` or `files` service of a project with `source.dir`: when the files the service publishes change in that directory and then stay as they are for 10 seconds, the agent publishes them as a new version. The directory is looked at every 10 seconds; files it does not publish, and `.git`, do not count. The service must not make its files with steps (`before_build`, a `files` service's `steps`). After a restart of the agent, the files are compared with the version that serves: only a difference is published. A publication that fails is not retried until the files change again. |
-| `image_update.policy` | On a container run from an image of a registry (not `build`): the agent deploys newer images by itself. `digest`: the same tag built again. `patch`: also a later tag of the same minor version (`1.29.3` to `1.29.4`). `minor`: also of the same major (`1.29.3` to `1.31.0`). Never a later major version. See [Automatic image updates](./deployments.md#automatic-image-updates). |
+| `watch` | `true`, on a `static` or `files` service of a project with `source.dir`: publishes the files when they change and then stay the same for 10 seconds. Not for a service that makes its files with steps. If a publication fails, the next change tries again. |
+| `image_update.policy` | For an image from a registry, not a build: deploys newer images by itself. `digest`: the same tag built again. `patch`: also a later tag of the same minor version (`1.29.3` to `1.29.4`). `minor`: also of the same major (`1.29.3` to `1.31.0`). Never a later major version. See [Automatic image updates](./deployments.md#automatic-image-updates). |
 | `image_update.window` | When an update may start: `days` (`mon` to `sun`; default every day), `from` and `to` (`HH:MM`, both or neither; neither is the whole day), `timezone` (IANA name; default `UTC`). `to` before `from` crosses midnight and belongs to the day it starts on. Without a window, any time. |
 | `image_update.min_age` | Such as `48h`: only take an update the agent first saw at least this long ago. |
 
@@ -226,7 +230,10 @@ uses:
   - {connection: variables/queue}                           # a group of variables
 ```
 
-A use names `connection:` or `database:`. For a database, `env` is the name of the variable that receives the URL. For a connection, `env` maps a field of the connection to a variable name; fields not mapped become the type's default variable, if it has one (see [Connections](./connections.md#types)). Two uses that give the same variable name are refused.
+- **A database:** `env` is the name of the variable that receives its URL.
+- **A connection:** its fields go to their [usual variables](./connections.md#types). `env` gives a field another name.
+
+Two uses cannot give the same variable.
 
 #### Steps
 
@@ -382,11 +389,10 @@ A route takes one of `to`, `redirect` or `upstream`. A route reaches services on
 
 ## Editing while the agent runs
 
-Edit the files by hand, or write them through the API or the dashboard. Every accepted change is validated, saved as a version in a history, and applied.
+Edit a file in the dashboard (*Configuration*), by hand on the server, or through the [API](./api.md#configuration-files). It is the same file.
 
-- `GET /v2/projects/{project}/config` and `GET /v2/server/config` return the file with its `hash`. `PUT` replaces it and `PATCH` edits it by operations with comments kept; both need the `base_hash` they were made on, and a mismatch is refused. A removal or a proxy change needs `force`.
-- `POST .../config/validate` checks without saving. The versions of a file are listed and restored under `.../config/versions`.
-- A file never holds a secret value; the API redacts whatever looks like one.
-- Edits made on the server by hand are picked up and recorded as versions with the source `file`.
+- Each accepted change is kept as a version, and you can put an old one back.
+- If two people edit at the same time, the second is told, and nothing is lost.
+- Never write a secret in a file. Use [secrets](./environment.md).
 
-See the [API](./api.md) for the routes. `keelson-agent config show` prints what the files make the server run, with each environment's patches applied.
+`keelson-agent config show` prints the result, with the changes of each environment applied.

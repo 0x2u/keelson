@@ -12,8 +12,8 @@ inputs:
   url:
     description: Base URL of the Keelson agent, for example https://agent.example.com
     required: true
-  app:
-    description: Name of the app in the agent's apps file.
+  service:
+    description: The service to deploy, as project/service or project/service@environment (production by default).
     required: true
   tag:
     description: Image tag to deploy. Defaults to the commit SHA. Ignored when digest is set.
@@ -62,7 +62,7 @@ outputs:
     description: ID of the deployment the agent started.
     value: ${{ steps.deploy.outputs.deployment-id }}
   status:
-    description: Final status, one of succeeded, failed, rolled_back, rollback_failed.
+    description: Final status, one of succeeded, failed, rolled_back, rollback_failed, cancelled, blocked, or timeout when the wait ran out.
     value: ${{ steps.deploy.outputs.status }}
 
 runs:
