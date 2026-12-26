@@ -116,6 +116,7 @@ type Engine interface {
 	ListImages(ctx context.Context, repo string) ([]docker.Image, error)
 	Pull(ctx context.Context, repo, ref, auth string, progress func(string)) error
 	EnsureNetwork(ctx context.Context, name string, labels map[string]string) (bool, error)
+	ConnectNetwork(ctx context.Context, network, container string) error
 	EnsureVolume(ctx context.Context, name string, labels map[string]string) (bool, error)
 	VolumeExists(ctx context.Context, name string) (bool, error)
 	PutFile(ctx context.Context, container, dir, name string, data []byte, uid, gid int, mode int64) error
@@ -168,6 +169,8 @@ type Manager struct {
 	probe  *probed
 	// ensureWarned limits the log to one line per failure: the reconciler retries every half minute.
 	ensureWarned string
+	// attachWarned is the same for the networks of the projects.
+	attachWarned string
 }
 
 // state is what the last Reload gave: the managed databases the server's projects declare, in the order they were given,
@@ -176,6 +179,8 @@ type state struct {
 	managed []model.Ref
 	byRef   map[model.Ref]bool
 	server  *model.Server
+	// networks are the private networks of the projects that declare them, each with its project.
+	networks map[string]string
 }
 
 // probed is what the server said about itself, remembered for a minute.
@@ -217,11 +222,14 @@ func (m *Manager) settings() model.PostgresSettings { return m.current().server.
 // Reload gives the manager the services of the server's projects and the server's settings. Only the databases that are
 // `managed: true` count; an instance that is not postgres, or is external, is ignored.
 func (m *Manager) Reload(instances []model.Instance, server *model.Server) {
-	st := &state{byRef: map[model.Ref]bool{}, server: server}
+	st := &state{byRef: map[model.Ref]bool{}, server: server, networks: map[string]string{}}
 	for _, in := range instances {
 		if d, ok := in.Service.Spec.(*model.Database); ok && d.Engine == "postgres" && d.Managed {
 			st.managed = append(st.managed, in.Ref)
 			st.byRef[in.Ref] = true
+			if n := in.Project.PrivateNetwork(); n != "" {
+				st.networks[n] = in.Ref.Project
+			}
 		}
 	}
 	m.state.Store(st)

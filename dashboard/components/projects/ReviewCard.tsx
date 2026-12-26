@@ -1,3 +1,4 @@
+import { PrivateNetworkButton } from "@/components/projects/PrivateNetworkButton";
 import { StatusBadge } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
 import type { ReviewItem } from "@/contract/types";
@@ -9,7 +10,7 @@ const VIEW: Record<ReviewItem["severity"], { tone: Tone; label: string }> = {
 };
 
 /** What the project's file leaves out: what may happen, and what to write in the file. */
-export function ReviewCard({ items }: { items: ReviewItem[] }) {
+export function ReviewCard({ items, serverId, project, canEdit }: { items: ReviewItem[]; serverId: string; project: string; canEdit: boolean }) {
   const warnings = items.filter((i) => i.severity === "warning").length;
   if (items.length === 0) {
     return <Card><CardHeader title="Review" description="Backups, health checks, limits, open ports and alerts: nothing is missing in this file." actions={<StatusBadge view={{ tone: "success", label: "Nothing found" }} />} /></Card>;
@@ -32,6 +33,7 @@ export function ReviewCard({ items }: { items: ReviewItem[] }) {
             </div>
             <p className="text-muted">{i.detail}</p>
             <p className="text-fg">{i.fix}</p>
+            {i.rule === "shared-network" && <PrivateNetworkButton serverId={serverId} project={project} canDeploy={canEdit} />}
           </li>
         ))}
       </ul>

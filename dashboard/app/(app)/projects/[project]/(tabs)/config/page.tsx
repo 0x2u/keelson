@@ -24,7 +24,7 @@ export default async function ProjectConfigPage({ params, searchParams }: { para
     const line = Number(Array.isArray(query.line) ? query.line[0] : query.line) || undefined;
     return (
       <PageBody>
-        {review && <ReviewCard items={review} />}
+        {review && <ReviewCard items={review} serverId={placement.server.id} project={placement.project.name} canEdit={canEdit} />}
         {file ? (
           <ProjectConfigPanel serverId={placement.server.id} project={placement.project.name} doc={file.doc} versions={file.versions} volumes={placement.project.volumes} canEdit={canEdit} line={line} />
         ) : (

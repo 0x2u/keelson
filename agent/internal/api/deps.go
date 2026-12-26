@@ -132,6 +132,8 @@ type Deps struct {
 	// RemoveVolume deletes a Docker volume by name: what DELETE /v2/projects/{project}?volumes=delete asks. Nil answers
 	// CodeUnavailable to that policy ("keep" never needs it).
 	RemoveVolume func(ctx context.Context, name string) error
+	// RemoveNetwork deletes the private network of a deleted project, if it has one; nil leaves it.
+	RemoveNetwork func(ctx context.Context, project string) error
 	// Clone replaces the data of the database service target with a copy of another's (POST .../clone): it takes the
 	// safety backup, then restores; it returns the id of the run that records it. Nil answers CodeUnavailable.
 	Clone func(ctx context.Context, target model.Ref, req apitypes.CloneRequest) (runID string, err error)

@@ -231,6 +231,19 @@ Before you raise it:
 - `run.resources` applies to each container.
 - It does not work with `run.publish`, the host network or `stop_first`. A preview always runs one.
 
+### A network of its own
+
+With `network: private` in the project file, the containers of the project are on a Docker network that no other project is on. Someone who takes over one project cannot reach the containers of the others.
+
+- **Projects created in the dashboard have it.** An older project keeps the network every container of the server shares, until you say otherwise: the *Review* of its *Configuration* tab has the button. Nothing restarts. Each service moves at its next deployment.
+- The network is named `keelson-net-<project>`. All the environments of the project share it, with its steps and its jobs.
+- Routes work as before, and so does the [managed PostgreSQL](./databases.md#managed-postgresql).
+- `run.network` on a service wins over it.
+- `network: shared` keeps the shared network and ends the warning. Use it when a container of another project must reach this one by its address.
+- A service that reaches a program of the server itself now comes from another address range. If that program or a firewall only lets `172.17.0.0/16` in, let the new range in first: `docker network inspect keelson-net-<project>` gives it.
+- Docker has room for about 30 networks. Past that, the deployment stops before it changes anything and says what to do.
+- Deleting the project removes its network.
+
 ### Stopping a service
 
 `enabled: false` stops it and keeps everything: settings, data and history. Its address answers `503`. It is not an incident, so no alert is sent, and it cannot be deployed until you start it again.

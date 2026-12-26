@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -108,6 +109,8 @@ type fakeEngine struct {
 	calls []string
 	// err is returned by every operation when set.
 	err error
+	// stopErr is what StopService answers.
+	stopErr error
 	// stale marks the services reported stale.
 	stale map[model.Ref]bool
 	// lastDeploy is the request of the last Deploy.
@@ -195,7 +198,7 @@ func (f *fakeEngine) StartService(_ context.Context, ref model.Ref) error {
 	return f.call("start " + ref.String())
 }
 func (f *fakeEngine) StopService(_ context.Context, ref model.Ref) error {
-	return f.call("stop " + ref.String())
+	return cmp.Or(f.call("stop "+ref.String()), f.stopErr)
 }
 func (f *fakeEngine) RestartService(_ context.Context, ref model.Ref) error {
 	return f.call("restart " + ref.String())

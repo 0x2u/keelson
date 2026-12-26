@@ -3,19 +3,21 @@ import { fleetSnapshots } from "@/lib/fleet-cache";
 import { githubRepos } from "@/lib/github";
 import { listInstalledRepos } from "@/lib/github-app";
 import { githubAppSummary, githubConnection } from "@/lib/integrations";
-import type { PickableRepo, WizardServer } from "@/lib/new-project-wizard-core";
+import { givesPrivateNetworks, type PickableRepo, type WizardServer } from "@/lib/new-project-wizard-core";
+import { loadCapabilities } from "@/lib/project-data";
 
 /** The servers a project can go to, with the projects each holds, and the ones that cannot take it, with why. */
 export async function loadWizardServers(): Promise<WizardServer[]> {
   const snapshots = await fleetSnapshots();
-  return snapshots
-    .filter((s) => s.server.serves)
-    .map((s): WizardServer => {
+  const serving = snapshots.filter((s) => s.server.serves);
+  return Promise.all(
+    serving.map(async (s): Promise<WizardServer> => {
       const base = { id: s.server.id, name: s.server.name, projects: s.projects.map((p) => p.name) };
       if (s.reach !== "up") return { ...base, unusable: s.error ?? "the agent does not answer" };
       if (!s.server.canDeploy) return { ...base, unusable: "it is read-only here: add its deploy access in the server's settings" };
-      return base;
-    });
+      return { ...base, privateNetwork: givesPrivateNetworks(await loadCapabilities(s.server.id)) };
+    }),
+  );
 }
 
 /**

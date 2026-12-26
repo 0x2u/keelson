@@ -421,6 +421,12 @@
       "summary": "a Nomad cluster as the target"
     },
     {
+      "family": "runtime",
+      "name": "private_network",
+      "state": "I",
+      "summary": "a network of its own for each project that asks for one"
+    },
+    {
       "family": "source_provider",
       "name": "forgejo",
       "state": "R",

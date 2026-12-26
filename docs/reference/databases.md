@@ -74,6 +74,8 @@ platform:
 
 A service reaches it at `keelson-postgres:5432`, or `127.0.0.1:5442` on the host network. `DATABASE_URL` is right in both cases.
 
+A migration in `before_activate` and a [job](./jobs.md) that use the database reach it the same way. In a project with [a network of its own](./deployments.md#a-network-of-its-own), PostgreSQL joins that network, and the project stays apart from the others.
+
 Removing the service from the file does not delete its data. There is no automatic move to a new major version: make a backup and restore it.
 
 ## Backups

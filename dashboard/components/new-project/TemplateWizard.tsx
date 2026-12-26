@@ -29,7 +29,8 @@ export function TemplateWizard({ template, servers, initialServerId, publicUrl =
   const [text, setText] = useState<string | null>(null);
 
   const support = server === null ? undefined : backups[server];
-  const proposal = useMemo(() => renderTemplate(template, { name, host, backup: support?.target }), [template, name, host, support]);
+  const privateNetwork = servers.find((s) => s.id === server)?.privateNetwork;
+  const proposal = useMemo(() => renderTemplate(template, { name, host, backup: support?.target, privateNetwork }), [template, name, host, support, privateNetwork]);
   const content = text ?? proposal;
   const problems = templateBlockers({ template, name, server: servers.find((s) => s.id === server) ?? null, host, content });
 

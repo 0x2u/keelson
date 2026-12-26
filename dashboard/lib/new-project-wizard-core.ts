@@ -45,7 +45,12 @@ export interface WizardServer {
   projects: string[];
   /** Why the project cannot go here; absent when it can. */
   unusable?: string;
+  /** Its agent gives a project a network of its own: a new project gets one. An older agent refuses the key. */
+  privateNetwork?: boolean;
 }
+
+/** Whether the agent reads `network: private` in a project file. */
+export const givesPrivateNetworks = (capabilities: readonly Capability[]): boolean => capabilities.some((c) => c.family === "runtime" && c.name === "private_network" && c.state === "I");
 
 /** The server to start on: the one the address asked for when it can take the project, else the only one that can. */
 export function initialServer(servers: readonly WizardServer[], asked: string | undefined): string | null {

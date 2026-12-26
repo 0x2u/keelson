@@ -120,6 +120,7 @@ routes:
 | `project` | required | The project's name. |
 | `labels`, `annotations` | none | Free text. |
 | `enabled` | `true` | `false` stops every service of the project. |
+| `network` | `shared` | `private` gives the project a Docker network of its own, which the projects created in the dashboard have. See [A network of its own](./deployments.md#a-network-of-its-own). |
 | `source.provider` | `github` | Where the code comes from (the others are reserved). |
 | `source.repo` | none | `owner/name` on the provider. |
 | `source.branch` | none | The default branch. |
@@ -284,7 +285,7 @@ services:
 | `run.port` | none | The container port the proxy forwards to (`port: 3000`), or `{container: 3000}`, or `{host: [3000, 3001], env: PORT}` for a service on the host network that alternates between two host ports and is told which one through `env` (default `PORT`). |
 | `run.publish` | none | Fixed mappings `[hostip:]hostport:containerport[/proto]`, only with `replace`. |
 | `run.volumes` | none | `source:target[:ro\|rw]`; `source` is a volume declared in `resources.volumes` or an absolute path. |
-| `run.network` | none | A Docker network name or `host`. |
+| `run.network` | the project's | A Docker network name or `host`. |
 | `run.restart` | `unless-stopped` | Docker restart policy. |
 | `run.command`, `run.entrypoint` | the image's | Argument lists. |
 | `run.health` | the image's HEALTHCHECK, else none | One probe: `path: /x` (HTTP shorthand), `http: {path, status, port}`, `tcp: {port}`, `exec: [cmd]`, `docker: true` or `none: true`; plus `timeout` (`90s`), `stable_after` (`10s`), `interval` (`1s`), `retries`. |
