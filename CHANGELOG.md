@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.5] - 2026-12-26
+
 ### Added
 - **Each preview has a database of its own.** A service that uses a managed PostgreSQL gets a new, empty one in every pull request, and its migrations run on it. It is deleted with the preview, and never holds anything of production. To keep previews without one, write `uses: []` in the template ([how](docs/reference/previews.md#its-own-database)).
 - **Backups larger than 5 GiB go to S3.** They are sent in parts, and a part that fails is sent again alone.
@@ -327,7 +329,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.4...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.5...HEAD
+[1.0.0-rc.5]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.4...v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.1...v1.0.0-rc.2
