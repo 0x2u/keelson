@@ -30,6 +30,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
@@ -205,6 +206,9 @@ type Service struct {
 	// rehearsals has the turn of each database that was copied for a rehearsal (Rehearse).
 	rehearsals map[model.Ref]chan struct{}
 	closed     bool
+	// drill is the recovery drill that runs, nil when none does, and lastDrill the last one since the start; imageCheck asks a registry for an image (SetImageCheck).
+	drill, lastDrill *apitypes.RecoveryDrill
+	imageCheck       func(ctx context.Context, image string) error
 	// serverBusy says a backup or a restore of the server itself runs.
 	serverBusy bool
 	// dashboardAlerted is when the failure to store the copies of a dashboard was last told, by its name.

@@ -4,6 +4,7 @@ import type { ServerCredentials as AgentRotation, ServerInfo } from "@/contract/
 import { BackupDefaultsCard } from "@/components/servers/BackupDefaultsCard";
 import { CredentialsCard, type CredentialsCardProps } from "@/components/servers/CredentialsCard";
 import { DeleteServerButton, AgentCard, PublicAddressCard, ServicesDomainCard } from "@/components/servers/SettingsCards";
+import { RecoveryDrillCard } from "@/components/servers/RecoveryDrillCard";
 import { ServerBackupCard } from "@/components/servers/ServerBackupCard";
 import { ServerForm } from "@/components/servers/ServerForm";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -16,7 +17,7 @@ import { canRunServices } from "@/lib/machine-core";
 import { entityMetadata } from "@/lib/metadata";
 import { isTooOld } from "@/lib/rotation-core";
 import { loadCapabilities } from "@/lib/project-data";
-import { serverBackups, serverSnapshot } from "@/lib/server-data";
+import { recoveryDrill, serverBackups, serverSnapshot } from "@/lib/server-data";
 import { certificateEnd, pendingRotation, type ServerCredentials } from "@/lib/servers";
 import { requireSession } from "@/lib/session";
 import { backupDefaults, canBackUpVolumes, destinationChoice } from "@/lib/volume-backup-core";
@@ -66,11 +67,12 @@ async function BackupDefaults({ server, connections }: { server: ServerCredentia
   if (!file) return null;
   const target = backupDefaults(file.doc);
   // An agent without them answers that it has no such path: the card is not there.
-  const own = (await serverBackups(server.id)).data;
+  const [{ data: own }, { data: drill }] = await Promise.all([serverBackups(server.id), recoveryDrill(server.id)]);
   return (
     <>
       <BackupDefaultsCard key={file.hash} serverId={server.id} baseHash={file.hash} recipients={target.recipients} destination={destinationChoice(target.destinations)} connections={connections} canDeploy={server.canDeploy} />
       {own && <ServerBackupCard serverId={server.id} name={server.name} baseHash={file.hash} backups={own} canDeploy={server.canDeploy} />}
+      {drill && <RecoveryDrillCard serverId={server.id} name={server.name} last={drill} canDeploy={server.canDeploy} />}
     </>
   );
 }

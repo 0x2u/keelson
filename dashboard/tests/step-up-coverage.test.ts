@@ -83,6 +83,8 @@ const NO_UNLOCK: Record<string, string> = {
   "auto-backup-actions.ts:backUpDashboardAction": "makes one more copy of the dashboard's database at the server that was chosen with an unlock, encrypted to its key",
   "server-backup-actions.ts:backUpServerAction": "makes one more copy of the server's configuration and secrets, encrypted to the keys its file names, at its configured destinations, and changes nothing else",
   "server-backup-actions.ts:readServerBackupAction": "a dry run: opens a backup with the key the operator pastes and says what it holds; no value of a secret is answered and nothing is written (restoreServerAction, unlock, does it)",
+  "server-backup-actions.ts:startRecoveryDrillAction": "restores the backups into throwaway places with the key the operator pastes, compares and drops them; what runs is not touched and no value is answered",
+  "server-backup-actions.ts:recoveryDrillAction": "a read: how the drill goes",
   "project-config-actions.ts:projectConfigVersionAction": "reads a stored version of the project's file (the restore that puts it back asks for the unlock)",
   "job-actions.ts:runJobAction": "runs a job as configured; what it does is what its project's file says, and that file's edits are guarded",
   "database-actions.ts:backupDatabaseAction": "makes one more copy of the database at its configured destinations and changes nothing else",

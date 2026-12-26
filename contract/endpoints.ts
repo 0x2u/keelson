@@ -166,6 +166,20 @@ export const endpoints = {
     stream: false,
     summary: 'Read a backup of a server and say what restoring it here changes; with apply, write its configuration and its secrets. Nothing is deployed and no data is touched.',
   },
+  'GET /v2/server/recovery-drill': {
+    method: 'GET',
+    path: '/v2/server/recovery-drill',
+    auth: 'read',
+    stream: false,
+    summary: 'The recovery drill that runs, else how the last one went: what would come back if this machine was lost.',
+  },
+  'POST /v2/server/recovery-drill': {
+    method: 'POST',
+    path: '/v2/server/recovery-drill',
+    auth: 'signed',
+    stream: false,
+    summary: 'Try to bring back, in throwaway places and from the copies that are not on this machine, what it would take with it: its configuration, its databases and volumes, the images it runs. Nothing in place is touched.',
+  },
   'GET /v2/server/credentials': {
     method: 'GET',
     path: '/v2/server/credentials',
@@ -799,6 +813,8 @@ export interface EndpointTypes {
   'GET /v2/server/backups': { query: undefined; request: undefined; response: T.ServerBackups };
   'POST /v2/server/backups': { query: undefined; request: undefined; response: T.ServerBackupRun };
   'POST /v2/server/backups/restore': { query: undefined; request: T.ServerRestoreRequest; response: T.ServerRestore };
+  'GET /v2/server/recovery-drill': { query: undefined; request: undefined; response: T.RecoveryDrill };
+  'POST /v2/server/recovery-drill': { query: undefined; request: T.RecoveryDrillRequest; response: T.RecoveryDrill };
   'GET /v2/server/credentials': { query: undefined; request: undefined; response: T.ServerCredentials };
   'POST /v2/server/credentials/rotation': { query: undefined; request: T.RotationRequest; response: T.ServerCredentials };
   'POST /v2/server/credentials/rotation/{id}/confirm': { query: undefined; request: undefined; response: T.ServerCredentials };

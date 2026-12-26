@@ -236,6 +236,20 @@ platform:
 
 You can read the file without Keelson: `age -d -i key.txt server-….tar.gz.age | tar tz`.
 
+### Trying it before you need it
+
+*If this server was lost*, on the same page, tells you what would come back, by doing it. Press *Try it* and paste your key: the server cannot read its own backups, so nothing can run this without you.
+
+| It tries | How |
+|---|---|
+| The configuration, the projects and the secrets | Opens the newest backup of this server and checks that an agent takes it. |
+| Each database, SQLite file and volume of production | Restores its newest scheduled backup into a throwaway place, and compares it with what is live. |
+| Each image that runs | Asks its registry whether it still has that version. An image built here is built again. |
+
+Copies kept on the machine itself do not count: they would be lost with it. For each copy you see how old it is, which is what you would lose, and how long bringing it back took. What runs is not touched, but restoring uses the disk and the processor of the server for a while.
+
+It does not start your services on the restored data: they would send emails and answer bots twice.
+
 ## Proofs
 
 Keelson remembers what it has seen work: a key that opened a backup, a restore test that passed, a test message that arrived. The console uses them to say what has never been tried.
@@ -261,6 +275,8 @@ Keelson remembers what it has seen work: a key that opened a backup, a restore t
 | `GET /v2/services/{ref}/restore-tests` | read | The results. |
 | `POST /v2/services/{ref}/clone` | signed | `{from, backup?, identity?, confirm}`. |
 | `POST /v2/services/{ref}/rotate-password` | signed | `{confirm}`. Answers the services to redeploy. |
+| `GET /v2/server/recovery-drill` | read | The drill that runs, else the last one: `running`, `ready`, `lines`. |
+| `POST /v2/server/recovery-drill` | signed | `{identity}`. Starts a [recovery drill](#trying-it-before-you-need-it). |
 | `GET /v2/server/postgres` | read | The managed PostgreSQL. |
 | `GET /v2/proofs` | read | The latest proofs. |
 

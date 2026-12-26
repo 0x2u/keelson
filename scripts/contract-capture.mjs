@@ -180,6 +180,7 @@ const reads = [
   ["server-update", "/v2/server/update"],
   ["server-credentials", "/v2/server/credentials"],
   ["server-backups", "/v2/server/backups"],
+  ["recovery-drill", "/v2/server/recovery-drill"],
   ["system-health", "/v2/system/health", fixHealth],
   ["system-images", "/v2/system/images"],
   ["system-image-updates", "/v2/system/image-updates"],
