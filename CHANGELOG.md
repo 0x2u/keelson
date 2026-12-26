@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.6] - 2026-12-26
+
 ### Added
 - **A right click on the console opens a menu.** On a service: its actions, its address, its variables, routes and project file, and its pages. On a server, a project, an alarm, the services you ticked or the empty part of the list: what goes with it. The **…** of the panel, the `m` key and a long press open it too ([how](docs/dashboard.md#console)).
 - **Upgrade the managed PostgreSQL to a new major version.** One button, on the *Databases* page of the server. The new version is tried on a copy first, while everything runs, then the databases are moved and every table is compared. If anything fails, they start again as they were. The old data stay until you delete them, and you can go back ([how](docs/reference/databases.md#upgrading-it)).
@@ -338,7 +340,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.5...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.6...HEAD
+[1.0.0-rc.6]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.5...v1.0.0-rc.6
 [1.0.0-rc.5]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.4...v1.0.0-rc.5
 [1.0.0-rc.4]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.2...v1.0.0-rc.3
