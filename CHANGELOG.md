@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **The address of a database arrives where the code looks for it.** A new project finds the variables, such as `DB_HOST`, `DB_USER` and `DB_PASSWORD`, and no longer asks you for them. It also gives SQLAlchemy the driver your code uses. In a project file: `uses: [{database: db, env: {host: DB_HOST, ...}}]` ([how](docs/reference/configuration.md#uses)).
 - **A new database is linked to your services as you add it.** *New service*, *Database* asks which ones receive `DATABASE_URL`, and creates it at once.
 - **The key of your backups, in one click.** *Make a key* makes it in your browser and downloads the secret half: no `age-keygen` to install. Nobody else has it, so keep that file ([how](docs/reference/databases.md#encryption)).
+- **The secrets that only have to be random are made for you.** `JWT_SECRET`, `SESSION_SECRET`, `SECRET_KEY`, `NEXTAUTH_SECRET` and the like get a value when you create a project, instead of being missing from its first deployment ([how](docs/reference/environment.md#declaring-and-setting-secrets)).
 - **Bun, with nothing to set up.** A repository with a `bun.lock`, or whose start script calls `bun`, is installed, built and started with Bun: Elysia, Hono, `Bun.serve`, a Vite site ([how](docs/reference/builds.md#build-presets)). Update the agents along with the dashboard.
 
 ### Fixed

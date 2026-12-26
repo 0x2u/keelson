@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Callout } from "@/components/ui/feedback";
 import { projectHref } from "@/lib/nav-core";
+import { madeNotice } from "@/lib/made-secrets-core";
 import type { Blocker } from "@/lib/new-project-wizard-core";
 import { refusal as refused } from "@/lib/ops/outcome";
 import { countIssues, markedIssues } from "@/lib/project-config-core";
@@ -63,8 +64,8 @@ export function ProposalFile({
     if (server === null || blocked) return;
     create.run(
       () => createProjectAction(server, name, content),
-      () => {
-        toast.success(`Created ${name}`);
+      ({ made }) => {
+        toast.success(`Created ${name}`, made.length > 0 ? { description: madeNotice(made) } : undefined);
         router.push(projectHref(name));
       },
     );
