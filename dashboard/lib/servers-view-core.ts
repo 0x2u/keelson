@@ -1,5 +1,6 @@
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { servicesOf } from "@/lib/fleet-cache-core";
+import { serverServices } from "@/lib/server-containers-core";
 import { agentUpdate, offersUpdate } from "@/lib/agent-binaries-core";
 import type { AttentionItem, Summary } from "@/lib/attention-core";
 import { itemsOf, summarize } from "@/lib/attention-core";
@@ -96,7 +97,7 @@ export function serverRows(snapshots: readonly ServerSnapshot[], items: readonly
       updateAvailable: !machine && version !== undefined && offersUpdate(agentUpdate(version, bundledVersion)),
       newerThanDashboard: !machine && version !== undefined && agentUpdate(version, bundledVersion) === "newer",
       readOnly: s.info?.read_only === true,
-      ...(up ? { services: servicesOf(s).length } : {}),
+      ...(up ? { services: serverServices(s.projects).length } : {}),
       ...(up && s.system?.engine ? { containers: { running: s.system.engine.running, total: s.system.engine.containers } } : {}),
       verdict: summary,
       ...(up ? { servicesDown: servicesOf(s).filter((v) => v.state === "down").length } : {}),

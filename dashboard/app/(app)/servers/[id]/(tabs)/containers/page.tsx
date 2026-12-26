@@ -11,10 +11,10 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   await requireSession({ role: "read" });
   const { id } = await params;
   const { server } = await serverSnapshot(id);
-  return entityMetadata("Containers", server.name);
+  return entityMetadata("Services", server.name);
 }
 
-/** What runs on the server: the services its projects' files place on it, and the containers no file declares. Reads the snapshot and nothing else. */
+/** What stays up on the server: the services its projects' files place on it, and the containers no file declares. Jobs, which come and go, have their own page. Reads the snapshot and nothing else. */
 export default async function ContainersPage({ params }: { params: Promise<{ id: string }> }) {
   await requireSession({ role: "read" });
   const { id } = await params;
@@ -22,7 +22,7 @@ export default async function ContainersPage({ params }: { params: Promise<{ id:
   if (snapshot.reach !== "up" && snapshot.projects.length === 0) {
     return (
       <Card>
-        <CantTell servers={[{ id, name: snapshot.server.name, reason: snapshot.error }]} what="Its containers" />
+        <CantTell servers={[{ id, name: snapshot.server.name, reason: snapshot.error }]} what="Its services" />
       </Card>
     );
   }

@@ -408,7 +408,7 @@ export interface BuildForm {
   lists: StepList[];
 }
 
-export const PRESETS = ["", "nextjs", "node", "vite", "static"] as const;
+export const PRESETS = ["", "nextjs", "node", "vite", "static", "python", "go"] as const;
 
 export function buildForm(s: ServiceSource): BuildForm {
   const b = isMap(s.raw.build) ? s.raw.build : undefined;

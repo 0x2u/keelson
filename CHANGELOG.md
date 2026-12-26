@@ -5,10 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **Python and Go deploy without a Dockerfile.** Two new presets, `python` and `go`. A new project recognises FastAPI, Flask, Django, Streamlit, Gradio, a plain script or bot, and Go programs, and writes how each is installed and started: uv, Poetry, Pipenv or pip, uvicorn or gunicorn, the migrations of Django ([how](docs/reference/builds.md#build-presets)). Update the agents along with the dashboard.
 - **More frameworks deploy without a Dockerfile.** A new project now recognises Nuxt, SvelteKit, React Router, Remix, Astro with a server, Angular and TanStack Start, and writes how each is built and started ([list](docs/reference/builds.md#what-is-recognised)).
 - **Monorepos.** The services of a pnpm, npm, yarn or Turborepo monorepo are built from its root, with the lockfile they share. The packages they only import are not proposed as services.
 
+### Changed
+- **The *Containers* page of a server is now *Services***, and lists what stays up. Jobs are no longer in it: they have their own page. Where services are counted, jobs are counted apart.
+- **A health check accepts a redirect** (3xx) when no status is asked: a home page that sends to a login or to a language works.
+
 ### Fixed
+- **A simple API no longer fails its first deployment.** A new project asked every Node.js server for its home page, which an API often does not have. It now reads the port and the health page in the code, and checks that the port is open when there is no such page. An API without a `start` script starts too.
+- **A bot built with a preset was shown as unhealthy.** Its image asked for a web page that a bot does not have.
 - **SvelteKit, React Router and Remix were taken for static sites** by a new project, and their first deployment failed. A Vite project whose `start` script runs a server was too.
 
 ## [1.0.0-rc.6] - 2026-12-26

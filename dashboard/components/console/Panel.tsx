@@ -267,7 +267,7 @@ export function UnitPanel({ unit, operation, failure, alarms, onMenu, onClose }:
 }
 
 const WAYS: { tab: ServerTabId; label: string; hint: string; icon: keyof typeof ICONS; machine?: true }[] = [
-  { tab: "containers", label: "Containers", hint: "Everything Docker runs there", icon: "container" },
+  { tab: "containers", label: "Services", hint: "What stays up there", icon: "service" },
   { tab: "images", label: "Images", hint: "What takes the disk, and the clean-up", icon: "project" },
   { tab: "databases", label: "Databases", hint: "Backups, restores, passwords", icon: "database" },
   { tab: "jobs", label: "Jobs", hint: "Runs and schedules", icon: "job" },

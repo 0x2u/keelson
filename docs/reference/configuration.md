@@ -294,7 +294,7 @@ services:
 | `run.drain` | `5s` | How long the old version keeps running after the traffic moved (`switch` only). |
 | `run.soak` | `30s` | How long the new version is watched after the traffic moved (`switch` only; `0s` turns it off, 10 minutes at most). |
 | `run.canary` | none | `steps` (rising percentages from 1 to 99) and `hold` (`1m`). `switch` only. |
-| `run.verify` | none | Pages requested on the new version during the soak: `{path, status}` (status 0 or absent: any 2xx). At most 10. |
+| `run.verify` | none | Pages requested on the new version during the soak: `{path, status}` (status 0 or absent: any 2xx or 3xx). At most 10. |
 | `run.analysis` | none | Prometheus queries that judge the version: `address` (`http://127.0.0.1:9090`), `metrics` (`name`, `query`, `max`, `min`), `interval` (`10s`), `failure_limit` (`3`), `no_data` (`pass`, `fail` or `ignore`; default `pass`). |
 | `run.log` | `json-file`, `10m`, `3` | `driver`, `max_size`, `max_file`. |
 | `run.vulnerabilities` | none | `block` (`critical` or `high`: refuse an image with a fixable vulnerability that severe), `on_error` (`fail` or `allow`; default `fail`), `ignore` (`id`, `reason`, `until` as `2027-03-01`). See [Refusing vulnerable images](./security.md#refusing-vulnerable-images). |

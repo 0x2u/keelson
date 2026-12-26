@@ -12,7 +12,7 @@ import { RelativeTime } from "@/components/ui/time";
 import { EXPIRES_SOON_MS, expiryOf } from "@/lib/environment-matrix-core";
 import { projectTabHref } from "@/lib/nav-core";
 import { previewTemplates } from "@/lib/project-view-core";
-import { environmentState, servingVersion, type FleetProject, type Placement, type ProjectEnvironment } from "@/lib/projects-core";
+import { countServices, environmentState, servingVersion, type FleetProject, type Placement, type ProjectEnvironment } from "@/lib/projects-core";
 import { cn } from "@/lib/utils";
 
 const HOST = "rounded-sm font-mono text-xs text-muted hover:text-fg hover:underline";
@@ -179,7 +179,7 @@ function EnvironmentCard({ e, project, placement, now }: { e: ProjectEnvironment
             )}
             {!e.env.enabled && <Badge>Disabled</Badge>}
             <span className="text-xs text-faint">
-              {e.env.services.length} service{e.env.services.length === 1 ? "" : "s"}
+              {countServices(e.env.services.map((name) => ({ kind: placement.project.services.find((s) => s.service === name)?.kind ?? "container" })))}
             </span>
           </span>
         </div>

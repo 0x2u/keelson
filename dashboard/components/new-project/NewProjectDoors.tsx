@@ -45,7 +45,7 @@ export function NewProjectDoors({ githubConnected, server, providers }: { github
       <Door
         href={wizardHref({ door: "repository", ...query })}
         title="From a repository"
-        description="Keelson reads the repository, tells what it is and proposes the project file: a Dockerfile, a Next.js or Vite app, an API, a Discord or Telegram bot, a browser extension, a static site or a compose file."
+        description="Keelson reads the repository, tells what it is and proposes the project file: a Dockerfile, a Next.js or Vite app, an API in Node.js, Python or Go, a Discord or Telegram bot, a browser extension, a static site or a compose file."
         cta="Choose a repository"
       >
         {!githubConnected && (

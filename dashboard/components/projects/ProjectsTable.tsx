@@ -46,7 +46,7 @@ function Row({ card: c }: { card: ProjectCard }) {
           {c.name}
         </RowLink>
         <p className="truncate text-xs text-faint">
-          {c.repo ? <span className="font-mono text-[11.5px]">{c.repo}</span> : plural(c.services, "service")}
+          {c.repo ? <span className="font-mono text-[11.5px]">{c.repo}</span> : c.services}
           {c.href !== projectHref(c.name) && (
             <>
               {" · "}

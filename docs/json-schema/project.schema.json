@@ -189,7 +189,10 @@
           "type": "string"
         },
         "preset": {
-          "description": "Preset writes the Dockerfile: nextjs, node, vite or static. Alternative to Dockerfile.",
+          "description": "Preset writes the Dockerfile: nextjs, node, vite, static, python or go. Alternative to Dockerfile.",
+          "type": "string"
+        },
+        "python": {
           "type": "string"
         },
         "source_hosts": {

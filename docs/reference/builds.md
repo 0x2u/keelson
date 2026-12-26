@@ -2,7 +2,7 @@
 
 Keelson can build your image from your repository. Add `build:` to a container service. No registry is needed.
 
-- **No Dockerfile?** Use a [preset](#build-presets): Next.js, Node.js, Vite or static files.
+- **No Dockerfile?** Use a [preset](#build-presets): Next.js, Node.js, Vite, static files, Python or Go.
 - **You have one?** Keelson uses `Dockerfile` by default.
 - **The server is too small?** [Build on another machine](../build-on.md).
 
@@ -30,7 +30,7 @@ If a build fails, nothing changes for your visitors, and its log says why.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `preset` | none | `nextjs`, `node`, `vite` or `static`. Instead of a Dockerfile. |
+| `preset` | none | `nextjs`, `node`, `vite`, `static`, `python` or `go`. Instead of a Dockerfile. |
 | `dockerfile` | `Dockerfile` | Its path, inside `context`. |
 | `context` | `.` | The folder of the repository to build. |
 | `target` | none | One stage of the Dockerfile. |
@@ -66,7 +66,7 @@ If the download fails with `404`, the repository is probably private: connect Gi
 
 ## Build presets
 
-The agent writes the Dockerfile. You choose the preset; a `package.json` is required, except for `static` with nothing to build.
+The agent writes the Dockerfile. You choose the preset. The Node.js ones need a `package.json`, `go` needs a `go.mod`, and `static` needs nothing when there is nothing to build.
 
 | Preset | Builds | Runs |
 |---|---|---|
@@ -74,21 +74,26 @@ The agent writes the Dockerfile. You choose the preset; a `package.json` is requ
 | `node` | The `build` script, if there is one | The `start` script |
 | `vite` | The `build` script | The files in `dist`, with nginx |
 | `static` | Nothing, or `build_command` | The files in `output_dir`, with nginx |
+| `python` | The dependencies, then `build_command` | `start`, else the `main.py`, `app.py`, `bot.py`, `server.py` or `run.py` at the root |
+| `go` | The program at the root of the module, or the only one it has | That program |
 
 | Key | For | Default |
 |---|---|---|
-| `install` | all | From the lockfile: pnpm, yarn or npm |
-| `build_command` | all | `<package manager> run build` |
-| `start` | `nextjs`, `node` | The one above |
+| `install` | all | From the lockfile: pnpm, yarn or npm; uv, Poetry, Pipenv or pip; `go mod download` |
+| `build_command` | all | `<package manager> run build`. Nothing for `python`. For `go`, it writes the program to `/out/app`: `go build -o /out/app ./cmd/api`. |
+| `start` | `nextjs`, `node`, `python`, `go` | The one above. A Go program is called `app`: `app serve`. |
 | `output_dir` | `vite`, `static` | `dist`. `.` serves the whole repository. |
-| `node` | all | `22`. 18 is the oldest. |
+| `node` | the Node.js ones | `22`. 18 is the oldest. |
+| `python` | `python` | `"3.12"`, in quotes |
 | `spa` | `vite`, `static` | `true`: unknown paths open `index.html`. `false`: they answer 404. |
 | `standalone` | `nextjs` | `false`. `true` makes a much smaller image, and needs `output: "standalone"` in `next.config`. |
 
-- **The port** is `run.port`, given to the application as `PORT`. Without one: 3000 for `nextjs` and `node`, 8080 for the others. nginx needs 1024 or more.
-- The image does not run as root and has a health check.
+- **The port** is `run.port`, given to the application as `PORT`. It must listen on `0.0.0.0`, not on `localhost`. Without `run.port`: 3000 for `nextjs` and `node`, 8080 for the others. nginx needs 1024 or more.
+- The image does not run as root. It checks itself the way `run.health` says: a page, a port, or nothing.
+- **Go** is the version `go.mod` asks for. A program that needs cgo builds too.
+- **Python** packages that must be compiled are, and find the PostgreSQL client. Those that need another system library need a Dockerfile.
 - `NEXT_PUBLIC_*` values go in `args`.
-- The build needs access to Docker Hub and to the npm registry.
+- The build needs access to Docker Hub and to the registry of the language (npm, PyPI, the Go proxy).
 - A file named `.keelson.Dockerfile` in your repository is refused, not replaced.
 
 ## What is recognised
@@ -107,7 +112,16 @@ When you create a project from a repository, the dashboard proposes its services
 | TanStack Start | A Node.js server. It needs the `nitro` plugin. |
 | Vite, Create React App, Gatsby, Docusaurus, VitePress, Eleventy | Files |
 | Express, Fastify, NestJS, Hono, Koa, or a `start` script | A Node.js server |
-| Go, Python | A container. Add a `Dockerfile`. |
+| FastAPI, Starlette, Litestar, Quart | A server run by uvicorn |
+| Flask, Django | A server run by gunicorn. Django migrates its database and gathers its static files. |
+| Streamlit, Gradio | A server |
+| Another Python program | A container with no port |
+| Go | The program at the root, or the one of `cmd/` named like a server |
+| A `Procfile` next to Python or Go | Its `web` command, and its `release` command before each new version |
+
+**For an API, there is nothing to add.** The port is read in the code. The health check asks `/health`, `/healthz`, `/ping` or the home page when the code has one. If it has none, it only checks that the port is open.
+
+**The Python version** is the one of `.python-version`, `runtime.txt` or `pyproject.toml`.
 
 **In a monorepo**, each application is a service, built from the root of the repository with the lockfile it shares. The packages that the others only import are left out. Turborepo is used when it is there.
 

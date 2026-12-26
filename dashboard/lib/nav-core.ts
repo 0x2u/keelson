@@ -157,7 +157,7 @@ export type ServerTabId = "overview" | "containers" | "images" | "jobs" | "datab
 
 const SERVER_TABS: { id: ServerTabId; label: string; group?: string }[] = [
   { id: "overview", label: "Overview" },
-  { id: "containers", label: "Containers" },
+  { id: "containers", label: "Services" },
   { id: "jobs", label: "Jobs" },
   { id: "databases", label: "Databases" },
   { id: "images", label: "Images" },

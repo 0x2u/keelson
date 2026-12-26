@@ -123,7 +123,7 @@ function PickAll({ units, marked, onMark }: { units: readonly Unit[]; marked: Re
   const all = units.every((u) => marked.has(u.key));
   return (
     <Entry icon={CheckSquareIcon} onSelect={() => onMark(units.map((u) => u.key), !all)}>
-      {all ? "Leave them out" : units.length === 1 ? "Pick its service" : `Pick its ${units.length} services`}
+      {all ? "Leave them out" : units.length === 1 ? "Pick it" : `Pick all ${units.length}`}
     </Entry>
   );
 }

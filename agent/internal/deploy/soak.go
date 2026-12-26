@@ -14,7 +14,7 @@ import (
 // soakCheck is one page requested during the soak.
 type soakCheck struct {
 	path   string
-	status int // 0: any 2xx
+	status int // 0: any 2xx or 3xx
 	// port is the container port asked, 0 for the port the service listens on.
 	port int
 }

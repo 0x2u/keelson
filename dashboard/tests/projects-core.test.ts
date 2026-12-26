@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Issue } from "@/contract/types";
-import { environmentState, groupProjects, nextJob, planPromotion, previewsOf, projectServices, servingVersion, soleService, versionMatrix, worstState } from "@/lib/projects-core";
+import { countServices, environmentState, groupProjects, nextJob, planPromotion, previewsOf, projectServices, servingVersion, soleService, versionMatrix, worstState } from "@/lib/projects-core";
 import { HOUR, NOW, ago, deployment, environment, project, service, snapshot } from "./fixtures";
 
 const meta2 = { id: "s2", name: "vps-2", url: "https://vps-2", transport: "direct" as const, serves: true, canDeploy: true };
@@ -173,5 +173,12 @@ describe("planning a promotion", () => {
     expect(planPromotion({ ...prod, env: { ...prod.env, kind: "template" } }, staging)).toMatchObject({ ok: false });
     expect(planPromotion({ ...prod, services: [] }, staging)).toMatchObject({ ok: false, reason: "Nothing serves in production yet." });
     expect(planPromotion(prod, { ...prod, server: staging.server, env: { ...prod.env, name: "copy" }, services: prod.services })).toMatchObject({ ok: false, reason: "copy already runs what production runs." });
+  });
+});
+
+describe("countServices", () => {
+  it("tells the jobs apart from what stays up", () => {
+    const of = (...kinds: ("container" | "job")[]) => countServices(kinds.map((kind) => ({ kind })));
+    expect([of(), of("container"), of("container", "container", "job"), of("job", "job")]).toEqual(["0 services", "1 service", "2 services, 1 job", "2 jobs"]);
   });
 });

@@ -57,7 +57,7 @@ const PROJECT_ICONS: Record<ProjectTabId, (typeof ICONS)[keyof typeof ICONS]> = 
 
 const SERVER_ICONS: Record<ServerTabId, (typeof ICONS)[keyof typeof ICONS]> = {
   overview: ICONS.overview,
-  containers: ICONS.container,
+  containers: ICONS.services,
   jobs: ICONS.job,
   databases: ICONS.database,
   images: ICONS.project,

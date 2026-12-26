@@ -69,10 +69,10 @@ type Request struct {
 	// Args are build arguments set through the agent's API, merged under the build block's own (which win). They may
 	// hold values the operator would rather not see: they never reach emit, an error or a log (see scrubbed).
 	Args map[string]string
-	// Port and HealthPath are the service's port and health path: the image a preset generates listens on the port and
-	// its HEALTHCHECK requests the path.
-	Port       int
-	HealthPath string
+	// Port and Health are the service's port and health probe: the image a preset generates listens on the port, and its
+	// HEALTHCHECK asks what the probe asks.
+	Port   int
+	Health model.Probe
 	// Network, when set, overrides the build block's `network`: the engine resolves it for the service (the one that
 	// reaches its managed database, with `database: true`).
 	Network string
@@ -190,7 +190,7 @@ func (b *Builder) Build(ctx context.Context, req Request, emit Emit) (ref string
 	if cfg.Preset != "" {
 		names := argNames(args)
 		opts.Generate = func(root map[string]bool) ([]contextFile, error) {
-			return presetFiles(presetInput{Build: cfg, Port: req.Port, HealthPath: req.HealthPath, Args: names, Root: root})
+			return presetFiles(presetInput{Build: cfg, Port: req.Port, Health: req.Health, Args: names, Root: root})
 		}
 	}
 	var produce func(w io.Writer) error

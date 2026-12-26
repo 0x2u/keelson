@@ -156,7 +156,7 @@ type ServicePlan struct {
 type BuildPlan struct {
 	// On is the server that builds when it is not the one that answers.
 	On string `json:"on,omitempty"`
-	// Preset writes the Dockerfile (nextjs, node, vite, static); otherwise Dockerfile is the file used.
+	// Preset writes the Dockerfile (nextjs, node, vite, static, python, go); otherwise Dockerfile is the file used.
 	Preset     string `json:"preset,omitempty"`
 	Dockerfile string `json:"dockerfile,omitempty"`
 	// Memory, CPUs and Timeout bound the build ("3GiB", 1, "30m"); empty when the server's limits apply.

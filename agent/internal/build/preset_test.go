@@ -32,17 +32,19 @@ func root(names ...string) map[string]bool {
 	return m
 }
 
+func page(path string) model.Probe { return model.Probe{Kind: model.ProbeHTTP, Path: path} }
+
 func TestPresetDockerfilesMatchTheGoldenFiles(t *testing.T) {
 	cases := []struct {
 		name   string
 		build  string
 		root   []string
 		args   map[string]string
-		health string
+		health model.Probe
 	}{
 		{name: "nextjs-npm", build: "      preset: nextjs\n", root: []string{"package.json", "package-lock.json"}},
 		{name: "nextjs-pnpm-args", build: "      preset: nextjs\n", root: []string{"package.json", "pnpm-lock.yaml", ".npmrc"},
-			args: map[string]string{"NEXT_PUBLIC_URL": "https://x.example", "A": "b"}, health: "/api/health"},
+			args: map[string]string{"NEXT_PUBLIC_URL": "https://x.example", "A": "b"}, health: page("/api/health")},
 		{name: "nextjs-standalone", build: "      preset: nextjs\n      standalone: true\n      node: 24\n", root: []string{"package.json", "yarn.lock"}},
 		{name: "nextjs-custom", build: "      preset: nextjs\n      install: npm install --legacy-peer-deps\n      build_command: npm run build -- --no-lint\n      start: npx next start -H 0.0.0.0 -p $PORT\n",
 			root: []string{"package.json"}},
@@ -52,13 +54,22 @@ func TestPresetDockerfilesMatchTheGoldenFiles(t *testing.T) {
 		{name: "vite-pnpm", build: "      preset: vite\n", root: []string{"package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"}},
 		{name: "vite-nospa-outdir", build: "      preset: vite\n      output_dir: build\n      spa: false\n      build_command: npm run build:prod\n", root: []string{"package.json", "package-lock.json"}},
 		{name: "static-plain", build: "      preset: static\n      output_dir: public\n", root: []string{"index.html"}},
-		{name: "static-root-nospa", build: "      preset: static\n      output_dir: .\n      spa: false\n", root: []string{"index.html"}, health: "/index.html"},
+		{name: "static-root-nospa", build: "      preset: static\n      output_dir: .\n      spa: false\n", root: []string{"index.html"}, health: page("/index.html")},
 		{name: "static-built", build: "      preset: static\n      build_command: sh build.sh\n", root: []string{"build.sh"}},
+		{name: "python-requirements", build: "      preset: python\n      start: gunicorn app:app --bind 0.0.0.0:$PORT\n", root: []string{"requirements.txt", "requirements-dev.txt", "requirements", "app.py"},
+			args: map[string]string{"A": "b"}, health: page("/health")},
+		{name: "python-uv", build: "      preset: python\n      python: \"3.13\"\n", root: []string{"uv.lock", "pyproject.toml", ".python-version", "main.py"}, health: model.Probe{Kind: model.ProbeTCP, Port: 3000}},
+		{name: "python-poetry", build: "      preset: python\n", root: []string{"poetry.lock", "pyproject.toml", "app.py"}},
+		{name: "python-pipenv", build: "      preset: python\n", root: []string{"Pipfile", "Pipfile.lock", "app.py"}},
+		{name: "python-bot", build: "      preset: python\n", root: []string{"requirements.txt", "bot.py"}, health: model.Probe{Kind: model.ProbeNone}},
+		{name: "python-project", build: "      preset: python\n      build_command: python manage.py collectstatic --noinput\n      start: gunicorn shop.wsgi --bind 0.0.0.0:$PORT\n", root: []string{"pyproject.toml", "manage.py"}},
+		{name: "go", build: "      preset: go\n", root: []string{"go.mod", "go.sum", "main.go"}, args: map[string]string{"A": "b"}, health: page("/")},
+		{name: "go-custom", build: "      preset: go\n      build_command: go build -o /out/app ./cmd/api\n      start: app serve\n", root: []string{"go.mod", "vendor", "cmd"}, health: model.Probe{Kind: model.ProbeTCP, Port: 9000}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			b, port := presetBuild(t, c.build)
-			files, err := presetFiles(presetInput{Build: b, Port: port, HealthPath: c.health, Args: argNames(c.args), Root: root(c.root...)})
+			files, err := presetFiles(presetInput{Build: b, Port: port, Health: c.health, Args: argNames(c.args), Root: root(c.root...)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -153,10 +164,10 @@ func TestGeneratedDockerfileHasOnlyTheInstructionsWeWrite(t *testing.T) {
 	}
 	allowed := map[string]bool{"FROM": true, "ENV": true, "RUN": true, "WORKDIR": true, "COPY": true, "ARG": true, "USER": true,
 		"EXPOSE": true, "HEALTHCHECK": true, "STOPSIGNAL": true, "ENTRYPOINT": true, "CMD": true}
-	for _, preset := range []string{"nextjs", "node", "vite", "static"} {
+	for _, preset := range model.Presets {
 		for _, h := range hostile {
 			b := &model.Build{Preset: preset, Install: h, BuildCommand: h, Start: h, Node: "22", OutputDir: "dist", Context: "."}
-			files, err := presetFiles(presetInput{Build: b, Port: 3000, Root: root("package.json", "package-lock.json")})
+			files, err := presetFiles(presetInput{Build: b, Port: 3000, Root: root("package.json", "package-lock.json", "requirements.txt", "go.mod")})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -181,9 +192,9 @@ func TestGeneratedDockerfileHasOnlyTheInstructionsWeWrite(t *testing.T) {
 }
 
 func TestPresetUserIsNeverRoot(t *testing.T) {
-	for preset, user := range map[string]string{"nextjs": "node", "node": "node", "vite": "nginx", "static": "nginx"} {
+	for preset, user := range map[string]string{"nextjs": "node", "node": "node", "vite": "nginx", "static": "nginx", "python": "app", "go": "app"} {
 		b, _ := presetBuild(t, "      preset: "+preset+"\n")
-		files, err := presetFiles(presetInput{Build: b, Port: 3000, Root: root("package.json", "package-lock.json")})
+		files, err := presetFiles(presetInput{Build: b, Port: 3000, Root: root("package.json", "package-lock.json", "main.py", "go.mod")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -199,7 +210,7 @@ func TestPresetUserIsNeverRoot(t *testing.T) {
 
 func TestPresetPortAndHealthPath(t *testing.T) {
 	b, _ := presetBuild(t, "      preset: node\n")
-	files, _ := presetFiles(presetInput{Build: b, Port: 4321, HealthPath: "/healthz?probe=1&x=2", Root: root("package.json")})
+	files, _ := presetFiles(presetInput{Build: b, Port: 4321, Health: page("/healthz?probe=1&x=2"), Root: root("package.json")})
 	text := string(files[0].Data)
 	for _, want := range []string{"PORT=4321", "EXPOSE 4321", `HEALTH_PATH="/healthz?probe=1&x=2"`} {
 		if !strings.Contains(text, want) {
@@ -210,6 +221,53 @@ func TestPresetPortAndHealthPath(t *testing.T) {
 	files, _ = presetFiles(presetInput{Build: b, Root: root("package.json")})
 	if text := string(files[0].Data); !strings.Contains(text, "PORT=3000") || strings.Contains(text, "HEALTH_PATH=") {
 		t.Errorf("%s", text)
+	}
+}
+
+// The image checks itself the way the file says the service is checked. A bot answers no page: with the check of a page, it
+// was called unhealthy for ever.
+func TestPresetHealthcheckFollowsTheProbe(t *testing.T) {
+	for _, preset := range []string{"node", "python", "go"} {
+		b, _ := presetBuild(t, "      preset: "+preset+"\n")
+		of := func(p model.Probe) string {
+			files, err := presetFiles(presetInput{Build: b, Port: 3000, Health: p, Root: root("package.json", "main.py", "go.mod")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, after, _ := strings.Cut(string(files[0].Data), "\nHEALTHCHECK ")
+			line, _, _ := strings.Cut(after, "\n")
+			return line
+		}
+		for name, p := range map[string]model.Probe{"none": {Kind: model.ProbeNone}, "exec": {Kind: model.ProbeExec, Command: []string{"true"}}} {
+			if got := of(p); got != "" {
+				t.Errorf("%s, %s: %s", preset, name, got)
+			}
+		}
+		for name, c := range map[string]struct {
+			probe     model.Probe
+			want, not string
+		}{
+			"auto":           {model.Probe{}, "HEALTH_PATH", ""},
+			"page":           {page("/up"), "127.0.0.1:$PORT${HEALTH_PATH:-/}", ""},
+			"another port":   {model.Probe{Kind: model.ProbeHTTP, Path: "/up", Port: 9000}, "127.0.0.1:9000${", "$PORT"},
+			"port":           {model.Probe{Kind: model.ProbeTCP, Port: 3000}, "$PORT", "HEALTH_PATH"},
+			"expected error": {model.Probe{Kind: model.ProbeHTTP, Path: "/", Status: 401}, "$PORT", "HEALTH_PATH"},
+		} {
+			if got := of(c.probe); !strings.Contains(got, c.want) || c.not != "" && strings.Contains(got, c.not) {
+				t.Errorf("%s, %s: %s", preset, name, got)
+			}
+		}
+	}
+}
+
+func TestPresetOfALanguageSaysWhatItMisses(t *testing.T) {
+	py, _ := presetBuild(t, "      preset: python\n")
+	if _, err := presetFiles(presetInput{Build: py, Root: root("requirements.txt", "manage.py")}); err == nil || !strings.Contains(err.Error(), "`start`") {
+		t.Errorf("python with nothing to start: %v", err)
+	}
+	golang, _ := presetBuild(t, "      preset: go\n")
+	if _, err := presetFiles(presetInput{Build: golang, Root: root("main.go")}); err == nil || !strings.Contains(err.Error(), "go.mod") {
+		t.Errorf("go without a module: %v", err)
 	}
 }
 

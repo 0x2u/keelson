@@ -26,7 +26,7 @@ describe("the list", () => {
     const [bad] = groupProjects([snapshot({ projects: [project({ name: "api", services: [service({ project: "api", state: "down" })], environments: [environment({ state: "down" })] })] })]);
     const rows = projectRows([ok, bad], NOW);
     expect(rows.map((r) => r.name)).toEqual(["api", "shop"]);
-    expect(rows[1]).toMatchObject({ services: 1, previews: 0, stale: 0, issues: 0, servers: ["vps-1"] });
+    expect(rows[1]).toMatchObject({ services: "1 service", previews: 0, stale: 0, issues: 0, servers: ["vps-1"] });
   });
   it("shows a disabled project as such", () => {
     expect(projectRows(group({ enabled: false }), NOW)[0].state.label).toBe("Disabled");

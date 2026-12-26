@@ -577,7 +577,7 @@ func presetRequest(t *testing.T, build string) Request {
 	b.SourceHosts = []string{"api.github.com", "codeload.github.com"}
 	b.Args = map[string]string{"NEXT_PUBLIC_URL": "https://x.example"}
 	r := request(b)
-	r.Port, r.HealthPath = port, "/up"
+	r.Port, r.Health = port, model.Probe{Kind: model.ProbeHTTP, Path: "/up"}
 	return r
 }
 

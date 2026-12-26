@@ -88,7 +88,7 @@ function ObservedTable({ serverId, observed }: { serverId: string; observed: Obs
   );
 }
 
-/** Everything that runs on the server: the services of its projects, and the containers it holds that no file declares. */
+/** What stays up on the server: the services of its projects, and the containers it holds that no file declares. */
 export function ContainersTable({ serverId, services, observed }: { serverId: string; services: ServiceView[]; observed: Observed[] }) {
   if (services.length === 0 && observed.length === 0) {
     return (
@@ -99,7 +99,7 @@ export function ContainersTable({ serverId, services, observed }: { serverId: st
   }
   return (
     <PageBody>
-      <Section title="Services" description="What the projects' files place on this server.">
+      <Section title="Services" description="What the projects' files keep running or serve here." actions={<TextLink href={serverTabHref(serverId, "jobs")}>Jobs have their own page</TextLink>}>
         {services.length === 0 ? (
           <Card>
             <EmptyState size="row" icon={<ICONS.service />} title="No project's file places a service on this server." />

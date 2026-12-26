@@ -26,6 +26,7 @@ var (
 	// vulnerabilityPattern is the shape of a public name of a vulnerability: CVE-2026-1234, GHSA-xxxx-xxxx-xxxx, and
 	// those of the distributions (DSA-5000-1, RHSA-2026:1234, TEMP-0290435-0B57B5).
 	vulnerabilityPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9._:]+)+$`)
+	pythonRe             = regexp.MustCompile(`^3\.\d{1,2}$`)
 	platformRe           = regexp.MustCompile(`^linux/(amd64|arm64|arm/v7|386)$`)
 	workflowRe           = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
 	restartPolicy        = []string{"", "no", "always", "unless-stopped", "on-failure"}
@@ -529,11 +530,14 @@ func (v *val) build(b *Build, keys []any) {
 		}
 	} else {
 		for key, set := range map[string]bool{"install": b.Install != "", "build_command": b.BuildCommand != "", "start": b.Start != "", "output_dir": b.OutputDir != "",
-			"node": b.Node != "", "spa": b.SPA != nil, "standalone": b.Standalone} {
+			"node": b.Node != "", "python": b.Python != "", "spa": b.SPA != nil, "standalone": b.Standalone} {
 			if set {
 				v.fail(CodeConflict, at(key), "%s tunes a preset: set `preset` or remove it", key)
 			}
 		}
+	}
+	if b.Python != "" && !pythonRe.MatchString(b.Python) {
+		v.fail(CodeBadValue, at("python"), "python is a version such as \"3.13\"")
 	}
 	for _, p := range []struct{ name, val string }{{"context", b.Context}, {"dockerfile", b.Dockerfile}} {
 		if p.val != "" && (strings.HasPrefix(p.val, "/") || slices.Contains(strings.Split(path.Clean(p.val), "/"), "..")) {

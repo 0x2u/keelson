@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/docker"
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 // These tests drive a real Docker engine, so the build request itself (parameters, streamed context, output
@@ -259,7 +260,7 @@ func TestRealDockerBuildOfTheStaticPreset(t *testing.T) {
 	repo := uniqueRepo(t, eng)
 	s := newSite(t, serveArchive(archive(t, dir("o-r-abc/"), dir("o-r-abc/public/"), file("o-r-abc/public/index.html", "<h1>hi</h1>"))))
 	req := presetRequest(t, "      preset: static\n      output_dir: public\n")
-	req.Image, req.HealthPath = repo, "/"
+	req.Image, req.Health = repo, model.Probe{Kind: model.ProbeHTTP, Path: "/"}
 	req.Config.Timeout = dur(3 * time.Minute) // presetRequest's 5 s is for fakes; a real engine may refresh the base image
 	req.Config.Args = nil
 	var rec recorder
