@@ -491,6 +491,9 @@ func (fakePostgres) Status(context.Context) (postgres.Status, error) {
 	return postgres.Status{Exists: true, State: "running", Running: true, Container: postgres.Container, Databases: []postgres.StatusDatabase{{Ref: dbRef, Name: "shop-db"}}}, nil
 }
 func (fakePostgres) RotatePassword(context.Context, model.Ref) error { return nil }
+func (fakePostgres) StartUpgrade(context.Context, int, bool) error   { return nil }
+func (fakePostgres) Revert(context.Context, int) error               { return nil }
+func (fakePostgres) DropPrevious(context.Context) error              { return nil }
 
 type fakeNotifier struct {
 	records []notify.Record

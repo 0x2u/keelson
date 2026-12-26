@@ -150,10 +150,12 @@ func (f *fakeEngine) Create(_ context.Context, spec docker.ContainerSpec) (strin
 	return spec.Name, nil
 }
 
-func (f *fakeEngine) Start(context.Context, string) error           { return nil }
-func (f *fakeEngine) RemoveThrowaway(context.Context, string) error { return nil }
-func (f *fakeEngine) Wait(context.Context, string) (int, error)     { return 0, nil }
-func (f *fakeEngine) Remove(context.Context, string) error          { return nil }
+func (f *fakeEngine) Start(context.Context, string) error                { return nil }
+func (f *fakeEngine) RemoveThrowaway(context.Context, string) error      { return nil }
+func (f *fakeEngine) Wait(context.Context, string) (int, error)          { return 0, nil }
+func (f *fakeEngine) Remove(context.Context, string) error               { return nil }
+func (f *fakeEngine) Stop(context.Context, string, int) error            { return nil }
+func (f *fakeEngine) RemoveVolume(context.Context, string) (bool, error) { return true, nil }
 func (f *fakeEngine) ListImages(context.Context, string) ([]docker.Image, error) {
 	return []docker.Image{{RepoTags: []string{"postgres:16-alpine"}}}, nil
 }

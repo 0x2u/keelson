@@ -4,6 +4,7 @@ import { AgentClient } from "@/lib/agent";
 import { KEY_PROBLEM } from "@/lib/database-restore-core";
 import type { OpAuditEntry, OpScope, OpsContext } from "@/lib/ops/context";
 import { backupDatabase, cloneDatabase, exploreRows, restoreDatabase, restoreTest, restoreTestStatus, rotatePassword, verifyKey } from "@/lib/ops/databases";
+import { upgradePostgres } from "@/lib/ops/postgres";
 import { FakeAgent } from "./fake-agent";
 import { ago, MIN, service } from "./fixtures";
 
@@ -260,5 +261,19 @@ describe("exploreRows", () => {
 
   it("answers an unknown table as the agent does", async () => {
     expect(await exploreRows(ctx(), { ref: db, request: { table: "nope" } })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+});
+
+describe("upgradePostgres", () => {
+  it("asks for an upgrade or for its trial alone, and audits which", async () => {
+    const c = ctx();
+    expect(await upgradePostgres(c, { version: 18, tryOnly: true })).toMatchObject({ ok: true, value: { upgrade: { to: 18, try_only: true } } });
+    expect(await upgradePostgres(c, { version: 18, tryOnly: false })).toMatchObject({ ok: true, value: { upgrade: { to: 18 } } });
+    expect(audits.map((a) => a.event)).toEqual(["postgres_upgrade_trial", "postgres_upgrade"]);
+  });
+
+  it("needs the config scope: every managed database of the server is in it", async () => {
+    expect(await upgradePostgres(ctx({ scope: "deploy" }), { version: 18, tryOnly: false })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(fake.writes).toEqual([]);
   });
 });

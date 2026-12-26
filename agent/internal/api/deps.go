@@ -234,6 +234,9 @@ type Databases interface {
 type Postgres interface {
 	Status(ctx context.Context) (postgres.Status, error)
 	RotatePassword(ctx context.Context, ref model.Ref) error
+	StartUpgrade(ctx context.Context, to int, tryOnly bool) error
+	Revert(ctx context.Context, version int) error
+	DropPrevious(ctx context.Context) error
 }
 
 // Notifier is *notify.Service.

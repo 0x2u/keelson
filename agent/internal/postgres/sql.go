@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -17,27 +18,46 @@ import (
 // the caller's; none carries a password. The superuser's password is PGPASSWORD for the seconds the container lives, as
 // in the database code, and the output is scrubbed of it before it can reach an error.
 func (m *Manager) psql(ctx context.Context, image, superPassword string, args ...string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, psqlTimeout)
-	defer cancel()
-	cmd := []string{
-		"psql", "-h", Container, "-p", fmt.Sprint(ContainerPort),
-		"-U", Superuser, "-d", "postgres", "--no-password", "-X", "-v", "ON_ERROR_STOP=1",
+	return m.psqlOn(ctx, Container, "postgres", image, superPassword, psqlTimeout, args...)
+}
+
+// query asks a server one question, in the database a connection string names, and returns the lines of the answer.
+func (m *Manager) query(ctx context.Context, host, image, superPassword, database string, timeout time.Duration, sql string) ([]string, error) {
+	lines, err := m.psqlOn(ctx, host, database, image, superPassword, timeout, "-At", "-c", sql)
+	if err != nil {
+		return nil, err
 	}
-	cmd = append(cmd, args...)
+	out := lines[:0]
+	for _, l := range lines {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+func (m *Manager) psqlOn(ctx context.Context, host, database, image, superPassword string, timeout time.Duration, args ...string) ([]string, error) {
+	cmd := []string{
+		"psql", "-h", host, "-p", fmt.Sprint(ContainerPort),
+		"-U", Superuser, "-d", database, "--no-password", "-X", "-v", "ON_ERROR_STOP=1",
+	}
+	return m.run(ctx, docker.ContainerSpec{
+		Image: image, Env: []string{"PGCONNECT_TIMEOUT=10", "PGPASSWORD=" + superPassword}, Cmd: append(cmd, args...), NetworkMode: Network,
+	}, timeout, superPassword)
+}
+
+// run runs a throwaway container and returns what it printed; the secrets it was given are scrubbed from an error.
+func (m *Manager) run(ctx context.Context, spec docker.ContainerSpec, timeout time.Duration, secrets ...string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	spec.Name = "keelson-pgadmin-" + store.NewID()
+	spec.Labels = map[string]string{jobLabel: "true", adminLabel: "true"}
+	spec.RestartPolicy, spec.StopTimeout = "no", 10
 	var (
 		mu    sync.Mutex
 		lines []string
 	)
-	code, err := docker.RunThrowaway(ctx, m.eng, m.log, docker.ContainerSpec{
-		Name:          "keelson-pgadmin-" + store.NewID(),
-		Image:         image,
-		Env:           []string{"PGCONNECT_TIMEOUT=10", "PGPASSWORD=" + superPassword},
-		Labels:        map[string]string{jobLabel: "true", adminLabel: "true"},
-		Cmd:           cmd,
-		NetworkMode:   Network,
-		RestartPolicy: "no",
-		StopTimeout:   10,
-	}, func(line string) {
+	code, err := docker.RunThrowaway(ctx, m.eng, m.log, spec, func(line string) {
 		mu.Lock()
 		lines = append(lines, line)
 		mu.Unlock()
@@ -48,9 +68,9 @@ func (m *Manager) psql(ctx context.Context, image, superPassword string, args ..
 	case ctx.Err() != nil:
 		return lines, ctx.Err()
 	case err != nil:
-		return lines, &ServerError{Err: errors.New(m.scrub(err.Error(), superPassword))}
+		return lines, &ServerError{Err: errors.New(m.scrub(err.Error(), secrets...))}
 	case code != 0:
-		return lines, &ServerError{Err: errors.New(m.scrub(failureLine(lines), superPassword))}
+		return lines, &ServerError{Err: errors.New(m.scrub(failureLine(lines), secrets...))}
 	}
 	return lines, nil
 }
@@ -61,7 +81,7 @@ func failureLine(lines []string) string {
 	last := ""
 	for _, l := range lines {
 		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "ERROR:") || strings.Contains(t, "psql: error") {
+		if strings.HasPrefix(t, "ERROR:") || strings.Contains(t, ": ERROR:  ") || strings.Contains(t, ": error: ") {
 			return t
 		}
 		if t != "" {

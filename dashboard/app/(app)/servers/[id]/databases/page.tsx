@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DatabasesTable } from "@/components/databases/DatabasesTable";
+import { PostgresCard } from "@/components/databases/PostgresCard";
 import { LiveRefresh } from "@/components/kit/live";
 import { CantTell } from "@/components/kit/unanswered";
 import { ServerHeader } from "@/components/servers/ServerHeader";
@@ -13,7 +14,7 @@ import { refKey } from "@/lib/agent-core";
 import { loadServer } from "@/lib/data";
 import { databaseRows, isProblem } from "@/lib/database-view-core";
 import { entityTitle } from "@/lib/metadata";
-import { serverSnapshot } from "@/lib/server-data";
+import { managedPostgres, serverSnapshot } from "@/lib/server-data";
 import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -30,6 +31,7 @@ export default async function ServerDatabasesPage({ params }: { params: Promise<
   const rows = databaseRows(snapshot.projects);
   const look = rows.filter((r) => isProblem(r.state)).length;
   const managed = rows.filter((r) => r.database.managed).length;
+  const postgres = managed > 0 ? await managedPostgres(id) : null;
   const backedUp = rows.filter((r) => r.state === "ok").length;
   const next = rows
     .filter((r) => r.database.backups?.next_run && !r.database.backups.paused)
@@ -67,6 +69,11 @@ export default async function ServerDatabasesPage({ params }: { params: Promise<
             <Section title="Databases" description="Those whose backup needs a look first. Open one to restore it, test a restore or prove its key.">
               <DatabasesTable serverId={id} rows={rows} canDeploy={snapshot.server.canDeploy} />
             </Section>
+            {postgres?.exists && (
+              <Section title="Managed PostgreSQL" description="The server Keelson runs for the managed databases.">
+                <PostgresCard serverId={id} postgres={postgres} canDeploy={snapshot.server.canDeploy} />
+              </Section>
+            )}
           </>
         )}
       </PageBody>

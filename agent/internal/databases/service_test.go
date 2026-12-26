@@ -1612,11 +1612,18 @@ func (f fakeManaged) Access(ref model.Ref) (postgres.Access, error) {
 	return a, nil
 }
 
+func (f fakeManaged) Major() int {
+	for _, a := range f {
+		return a.Major
+	}
+	return 0
+}
+
 func TestAManagedDatabaseIsReachedThroughThePostgresPackageOnTheServersMajorVersion(t *testing.T) {
 	h := newHarness(t, "", "")
 	managed := model.Of("shop", "main", "production")
 	h.svc = New(Options{Store: h.st, Engine: h.eng, DataDir: h.dataDir, Log: slog.New(slog.NewTextHandler(h.logs, nil)),
-		Managed: fakeManaged{managed: {Host: "keelson-postgres", Port: 5432, Network: "keelson", Database: "shop-main", User: "shop-main", Password: secrets.NewValue("managed-pw", secrets.Scope{}, time.Time{})}}})
+		Managed: fakeManaged{managed: {Host: "keelson-postgres", Port: 5432, Network: "keelson", Database: "shop-main", User: "shop-main", Major: 16, Password: secrets.NewValue("managed-pw", secrets.Scope{}, time.Time{})}}})
 	h.svc.now = func() time.Time { return h.now }
 	h.svc.newDest = func(model.Destination) (Destination, error) { return h.dest, nil }
 	h.svc.Reload([]model.Instance{databaseInstance(managed, &model.Database{Engine: "postgres", Managed: true, Backups: h.spec.Backups})}, nil)

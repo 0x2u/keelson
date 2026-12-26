@@ -52,7 +52,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 - By default, backups stay on the same disk. **Add an S3 destination.**
 - A dump holds no roles or grants. Restoring over a live database drops the grants on its tables.
 - A restore test compares numbers of rows, not their content.
-- There is one managed PostgreSQL per server, with no automatic major upgrade.
+- There is one managed PostgreSQL per server. [Upgrading it](./reference/databases.md#upgrading-it) moves all its databases at once, and they do not answer while they are copied.
 - Removing a database from a project's file does not delete it from PostgreSQL.
 - SQLite files and volumes are restored in place only, with their services stopped.
 - A clone stays on the same server and engine.

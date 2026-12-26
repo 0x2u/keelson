@@ -44,6 +44,8 @@ type Access struct {
 	Database string
 	User     string
 	Password secrets.Value
+	// Major is the version of the server.
+	Major int
 }
 
 // declared returns the identifier of a managed database the projects declare, or that a preview has of its own.
@@ -99,7 +101,7 @@ func (m *Manager) Access(ref model.Ref) (Access, error) {
 	if err != nil {
 		return Access{}, err
 	}
-	return Access{Host: Container, Port: ContainerPort, Network: Network, Database: id, User: id, Password: secrets.NewValue(pw, secrets.Scope{}, m.now())}, nil
+	return Access{Host: Container, Port: ContainerPort, Network: Network, Database: id, User: id, Password: secrets.NewValue(pw, secrets.Scope{}, m.now()), Major: m.Major()}, nil
 }
 
 // URL is the connection URL of a declared managed database for a service on a Docker network (`uses: [{database: db, env:
@@ -186,7 +188,7 @@ func (m *Manager) Ensure(caller context.Context, ref model.Ref) (Access, error) 
 	}
 	m.forgetProbe()
 	m.log.Info("managed database ready", "database", ref.String(), "name", id)
-	return Access{Host: Container, Port: ContainerPort, Network: Network, Database: id, User: id, Password: secrets.NewValue(password, secrets.Scope{}, m.now())}, nil
+	return Access{Host: Container, Port: ContainerPort, Network: Network, Database: id, User: id, Password: secrets.NewValue(password, secrets.Scope{}, m.now()), Major: m.Major()}, nil
 }
 
 // ready brings the instance up and returns it with the superuser's password.

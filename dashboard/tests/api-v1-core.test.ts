@@ -47,6 +47,7 @@ describe("the table", () => {
       [
         "DELETE /v2/connections/{type}/{name}",
         "DELETE /v2/server/credentials/rotation/{id}",
+        "DELETE /v2/server/postgres/previous",
         "GET /v2/events",
         "GET /v2/health",
         "GET /v2/metrics",
@@ -62,6 +63,8 @@ describe("the table", () => {
         "POST /v2/server/recovery-drill",
         "POST /v2/server/credentials/rotation",
         "POST /v2/server/credentials/rotation/{id}/confirm",
+        "POST /v2/server/postgres/revert",
+        "POST /v2/server/postgres/upgrade",
         "POST /v2/server/proxy/enable",
         "POST /v2/services/{ref}/explore/rows",
         "POST /v2/system/cleanup",

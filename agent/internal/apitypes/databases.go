@@ -165,11 +165,73 @@ type PostgresStatus struct {
 	Host        string `json:"host"`
 	Port        int    `json:"port"`
 	MemoryBytes int64  `json:"memory_bytes"`
-	// SettingsCurrent is false when platform.postgres asks for another version, port or memory than the container was
-	// created with: settings only apply to a new container.
+	// SettingsCurrent is false when platform.postgres asks for another port or memory than the container was created with,
+	// which only apply to a new container, or for a later version, which takes an upgrade.
 	SettingsCurrent bool `json:"settings_current"`
+	// Newer are the major versions it can be upgraded to, the latest first.
+	Newer []int `json:"newer,omitempty"`
+	// Upgrade is the upgrade that runs, or the last one.
+	Upgrade *PostgresUpgrade `json:"upgrade,omitempty"`
+	// Previous are the data kept from before the last change of version.
+	Previous *PostgresPrevious `json:"previous,omitempty"`
 	// Databases are the managed databases the instance holds, by service.
 	Databases []PostgresDatabase `json:"databases"`
+}
+
+// PostgresUpgradePhase is where an upgrade of the shared PostgreSQL is.
+type PostgresUpgradePhase string
+
+const (
+	PostgresPreparing PostgresUpgradePhase = "preparing"
+	// PostgresTrying: the databases are copied while they serve, to see that the new version takes them.
+	PostgresTrying PostgresUpgradePhase = "trying"
+	// PostgresWaiting: it waits for the backups and deployments that run.
+	PostgresWaiting PostgresUpgradePhase = "waiting"
+	// PostgresCopying and PostgresStarting: the databases are away.
+	PostgresCopying  PostgresUpgradePhase = "copying"
+	PostgresStarting PostgresUpgradePhase = "starting"
+	PostgresUpgraded PostgresUpgradePhase = "done"
+	// PostgresNotUpgraded: it failed, and runs on its old data as before.
+	PostgresNotUpgraded PostgresUpgradePhase = "failed"
+)
+
+// PostgresUpgrade is how an upgrade of the shared PostgreSQL goes, or went.
+type PostgresUpgrade struct {
+	From int `json:"from"`
+	To   int `json:"to"`
+	// TryOnly: the databases were only copied to see, and nothing changed.
+	TryOnly   bool                 `json:"try_only,omitempty"`
+	Phase     PostgresUpgradePhase `json:"phase"`
+	Error     string               `json:"error,omitempty"`
+	StartedAt time.Time            `json:"started_at"`
+	// EndedAt is absent while it runs.
+	EndedAt *time.Time `json:"ended_at,omitempty"`
+	// TrialSeconds is how long the trial took, about how long the databases will be away; AwaySeconds how long they were.
+	TrialSeconds int `json:"trial_seconds,omitempty"`
+	AwaySeconds  int `json:"away_seconds,omitempty"`
+}
+
+// PostgresPrevious are the data the shared PostgreSQL ran on before its last change of version.
+type PostgresPrevious struct {
+	Version   int       `json:"version"`
+	Volume    string    `json:"volume"`
+	SizeBytes int64     `json:"size_bytes"`
+	LeftAt    time.Time `json:"left_at"`
+}
+
+// PostgresUpgradeRequest is the body of POST /v2/server/postgres/upgrade. It answers once the upgrade runs; GET
+// /v2/server/postgres says how it goes.
+type PostgresUpgradeRequest struct {
+	Version int `json:"version"`
+	// TryOnly stops after the trial, which interrupts nothing.
+	TryOnly bool `json:"try_only,omitempty"`
+}
+
+// PostgresRevertRequest is the body of POST /v2/server/postgres/revert: run again on the data kept from before the last
+// change of version. What was written since is not in them; it stays in the data that are left, kept in their turn.
+type PostgresRevertRequest struct {
+	// Version is the one to go back to.
+	Version int `json:"version"`
 }
 
 // PostgresDatabase is a managed database of the shared instance.

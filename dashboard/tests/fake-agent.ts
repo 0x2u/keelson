@@ -862,6 +862,14 @@ export class FakeAgent {
       return this.state.proxySetup.status;
     },
     "POST /v2/server/proxy/enable": () => this.enableProxy(),
+    "POST /v2/server/postgres/upgrade": ({ body }) => {
+      if (body.version <= 16) throw new Fail("conflict", "PostgreSQL 16 runs: choose a later version");
+      return {
+        exists: true, state: "running", running: true, container: "keelson-postgres", image: "postgres:16-alpine", major: 16, server_version: "16.4", size_bytes: 0, volume: "keelson-postgres-data",
+        network: "keelson", host: "keelson-postgres", port: 5442, memory_bytes: 536870912, settings_current: true, databases: [],
+        upgrade: { from: 16, to: body.version, try_only: body.try_only, phase: "trying", started_at: iso(Date.now()) },
+      };
+    },
     "GET /v2/events": () => ({}) as ServerEvent,
 
     "GET /v2/projects": ({ query }) =>

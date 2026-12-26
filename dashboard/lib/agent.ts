@@ -39,6 +39,9 @@ const TIMEOUT_MS: Partial<Record<EndpointKey, number>> = {
   "GET /v2/services/{ref}/live": 30_000,
   "GET /v2/services/{ref}/logs/search": 30_000,
   "GET /v2/server/postgres": 30_000,
+  "POST /v2/server/postgres/upgrade": 70_000,
+  "POST /v2/server/postgres/revert": 200_000,
+  "DELETE /v2/server/postgres/previous": 200_000,
 };
 
 type Spec<K extends EndpointKey> = (typeof endpoints)[K];

@@ -53,7 +53,6 @@ These actions need root. Each will be a named action, never a free command. It i
 
 - Say what changes in an image update. Update staging first, then production.
 - Propose an update when a vulnerability has a fix.
-- Upgrade the managed PostgreSQL, with a backup and a test first.
 
 **Work together**
 
