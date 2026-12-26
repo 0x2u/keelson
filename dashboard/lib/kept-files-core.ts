@@ -101,7 +101,7 @@ export function keptPaths(dir: SourceDir): string[] {
   // The library is often named in another file than the database: the list of dependencies, or the module that opens it.
   const sqlite = read.some((f) => /sqlite|\bDatabaseSync\b/i.test(f.text));
   for (const { file, text } of read) {
-    if (!/\.(?:js|mjs|cjs|ts|py|go)$/.test(file)) continue;
+    if (!/\.(?:js|mjs|cjs|tsx?|py|go)$/.test(file)) continue;
     const code = text.replace(/^\s*(?:#|\/\/).*$/gm, "");
     if (sqlite) {
       for (const m of code.matchAll(DATABASE_FILE)) {

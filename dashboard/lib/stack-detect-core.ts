@@ -200,7 +200,7 @@ export function parseDockerfile(text: string): DockerfileFacts {
 }
 
 interface PackageManager {
-  name: "pnpm" | "yarn" | "npm";
+  name: "pnpm" | "yarn" | "npm" | "bun";
   install: string;
   /** How a script of package.json is run, and a program of node_modules. */
   run: string;
@@ -210,13 +210,18 @@ interface PackageManager {
 const PNPM: PackageManager = { name: "pnpm", install: "pnpm install --frozen-lockfile", run: "pnpm", exec: "pnpm exec" };
 const YARN: PackageManager = { name: "yarn", install: "yarn install --frozen-lockfile", run: "yarn", exec: "yarn" };
 const NPM: PackageManager = { name: "npm", install: "npm ci", run: "npm run", exec: "npx" };
+const BUN: PackageManager = { name: "bun", install: "bun install --frozen-lockfile", run: "bun run", exec: "bunx" };
 
 /** The package manager of a directory, told by its lockfile; undefined when it has none. */
 function lockedBy(files: ReadonlySet<string>, dir: string): PackageManager | undefined {
   if (files.has(join(dir, "pnpm-lock.yaml"))) return PNPM;
   if (files.has(join(dir, "yarn.lock"))) return YARN;
-  return files.has(join(dir, "package-lock.json")) ? NPM : undefined;
+  if (files.has(join(dir, "package-lock.json"))) return NPM;
+  return files.has(join(dir, "bun.lock")) || files.has(join(dir, "bun.lockb")) ? BUN : undefined;
 }
+
+/** Whether the program is written for Bun: its start script calls it, or it has the types of Bun and no start script. */
+const runsOnBun = (pkg: PackageJson | null): boolean => pkg !== null && (pkg.scripts.start === undefined ? pkg.deps.has("@types/bun") || pkg.deps.has("bun-types") : /\bbunx?\s/.test(pkg.scripts.start));
 
 /** How the Node.js code of a directory is installed and built. */
 interface NodeProject {
@@ -234,12 +239,12 @@ function nodeProject(files: ReadonlySet<string>, dir: string, pkg: PackageJson |
   if (dir !== "" && own === undefined && shared !== undefined && isWorkspaceRoot(files, root)) {
     return { pm: shared, workspace: { dir, ...(pkg?.name === undefined ? {} : { name: pkg.name }), turbo: root!.deps.has("turbo"), builds: pkg?.scripts.build !== undefined } };
   }
-  return { pm: own ?? { ...NPM, install: "npm install" } };
+  return { pm: own ?? (runsOnBun(pkg) ? { ...BUN, install: "bun install" } : { ...NPM, install: "npm install" }) };
 }
 
 /**
  * The command that builds the code, once installed, from where it is installed; null when there is nothing to build. Of a
- * monorepo, what the package needs is built before it, by Turborepo or by pnpm: npm and yarn do not know the order.
+ * monorepo, what the package needs is built before it, by Turborepo or by pnpm: the others do not know the order.
  */
 function buildOf({ pm, workspace }: NodeProject): string | null {
   if (!workspace) return `${pm.run} build`;
@@ -247,6 +252,7 @@ function buildOf({ pm, workspace }: NodeProject): string | null {
   if (turbo) return `${pm.exec} turbo run build --filter=./${dir}`;
   if (pm.name === "pnpm") return `pnpm --filter "{./${dir}}..." --if-present run build`;
   if (!builds) return null;
+  if (pm.name === "bun") return `bun run --cwd ${dir} build`;
   if (pm.name === "yarn" && name !== undefined) return `yarn workspace ${name} run build`;
   return pm.name === "yarn" ? `yarn --cwd ${dir} run build` : `npm run build --workspace=${dir}`;
 }
@@ -256,7 +262,7 @@ const NODE_IMAGE = "node:22-bookworm-slim";
 /** The step that installs and builds, on a machine that has nothing but Node.js. */
 function buildStep(project: NodeProject, dir: string): Step {
   const { pm, workspace } = project;
-  const parts = [...(dir === "" || workspace ? [] : [`cd ${dir}`]), ...(pm.name === "npm" ? [] : ["corepack enable"]), pm.install, buildOf(project)];
+  const parts = [...(dir === "" || workspace ? [] : [`cd ${dir}`]), ...(pm.name === "npm" ? [] : pm.name === "bun" ? ["npm install -g bun@1"] : ["corepack enable"]), pm.install, buildOf(project)];
   return { name: "build", image: NODE_IMAGE, command: ["sh", "-c", parts.filter((p) => p !== null).join(" && ")] };
 }
 
@@ -277,7 +283,7 @@ const BOTS: { stack: "discord-bot" | "telegram-bot" | "slack-bot"; type: string;
   { stack: "slack-bot", type: "slack", node: ["@slack/bolt", "@slack/web-api"], python: ["slack-bolt", "slack_bolt", "slack-sdk", "slack_sdk"], go: ["github.com/slack-go/slack"] },
 ];
 
-const SERVER_FRAMEWORKS = ["express", "fastify", "koa", "hono", "@nestjs/core", "@hapi/hapi", "restify", "@trpc/server", "polka"];
+const SERVER_FRAMEWORKS = ["express", "fastify", "koa", "hono", "@nestjs/core", "@hapi/hapi", "restify", "@trpc/server", "polka", "elysia"];
 
 /**
  * Frameworks whose build writes a Node.js server: the dependency that tells, and the command that starts it (none: the start
@@ -322,7 +328,11 @@ export function secretNamesOf(text: string | undefined): string[] {
 }
 
 /** The command that starts a program when `npm start` is not there. */
-const startOf = (pkg: PackageJson, dir: SourceDir): string | undefined => (pkg.scripts.start !== undefined ? undefined : nodeStart(dir, pkg.main, pkg.deps));
+const startOf = (pkg: PackageJson, dir: SourceDir, pm: PackageManager): string | undefined => {
+  // The agent adds Bun to the image of another package manager when a command names it.
+  if (pkg.scripts.start !== undefined) return pm.name !== "bun" && runsOnBun(pkg) ? "bun run start" : pm.install === "bun install" ? "bun start" : undefined;
+  return nodeStart(dir, pkg.main, pkg.deps, pm.name === "bun" || runsOnBun(pkg));
+};
 
 /** Whether a start script serves the application for real, and is not the development server of a site made of files. */
 const startsServer = (script: string | undefined): boolean => script !== undefined && !/\b(?:vite|serve|http-server|astro|ng|react-scripts|gatsby|eleventy|docusaurus|vitepress)\b/.test(script);
@@ -583,7 +593,7 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
     const hasBuild = pkg?.scripts.build !== undefined;
     const steps: Step[] = [];
     if (hasBuild) steps.push(buildStep(project, dir));
-    if (ext.firefox) steps.push({ name: "sign", image: NODE_IMAGE, command: ["sh", "-c", `${dir === "" ? "" : `cd ${dir} && `}${pm.name === "npm" ? "npx" : pm.name} web-ext sign --channel=unlisted`], secrets: ["WEB_EXT_API_KEY", "WEB_EXT_API_SECRET"], retry: { attempts: 3, backoff: "30s" } });
+    if (ext.firefox) steps.push({ name: "sign", image: NODE_IMAGE, command: ["sh", "-c", `${dir === "" ? "" : `cd ${dir} && `}${pm.name === "npm" || pm.name === "bun" ? "npx" : pm.name} web-ext sign --channel=unlisted`], secrets: ["WEB_EXT_API_KEY", "WEB_EXT_API_SECRET"], retry: { attempts: 3, backoff: "30s" } });
     const artifacts = ext.firefox ? [join(dir, "web-ext-artifacts/*.xpi"), join(dir, "updates.json")] : [join(dir, "web-ext-artifacts/*.zip")];
     return [
       {
@@ -619,7 +629,7 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
   const goBuild = (program: { package?: string; start?: string }): NonNullable<ServiceDraft["build"]> => ({ preset: "go", ...context, ...(program.package === undefined ? {} : { build_command: `go build -o /out/app ${program.package}` }), ...(program.start === undefined ? {} : { start: program.start }) });
   if (found) {
     const python = pyBot === undefined ? undefined : pythonApp(source, pyDeps);
-    const build = docker !== null ? dockerBuild : python ? pythonBuild(python) : goBot ? goBuild(goProgram(source)) : presetBuild("node", project, dir, { start: startOf(pkg!, source) });
+    const build = docker !== null ? dockerBuild : python ? pythonBuild(python) : goBot ? goBuild(goProgram(source)) : presetBuild("node", project, dir, { start: startOf(pkg!, source, pm) });
     if (docker === null && python !== undefined && python.start === undefined) notes.push(noStart(where));
     return [
       {
@@ -725,7 +735,7 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
     // A script is told from its source: a program that is built, or written elsewhere, is taken for a server.
     if (!serves && !monorepo && workspace === undefined && code.trim() !== "" && (pkg.scripts.start !== undefined || nodeStart(source, pkg.main, pkg.deps) !== undefined) && (pkg.scripts.start === undefined || startsServer(pkg.scripts.start))) {
       const ends = !keepsGoing(code);
-      return [{ name: named(ends ? "script" : "worker"), stack: "node-api", why: `package.json in ${where}, with no server in its source: ${ends ? "a script that does its work and ends" : "a program that keeps running, with no HTTP port"}.`, dir, build: presetBuild("node", project, dir, { start: startOf(pkg, source) }), needs: [], secrets: [], ...alone(ends) }];
+      return [{ name: named(ends ? "script" : "worker"), stack: "node-api", why: `package.json in ${where}, with no server in its source: ${ends ? "a script that does its work and ends" : "a program that keeps running, with no HTTP port"}.`, dir, build: presetBuild("node", project, dir, { start: startOf(pkg, source, pm) }), needs: [], secrets: [], ...alone(ends) }];
     }
     if (serves || (pkg.scripts.start !== undefined && !monorepo)) {
       const port = docker?.port ?? portFromScript(pkg.scripts.start) ?? portOf(code) ?? 3000;
@@ -737,7 +747,7 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
           stack: "node-api",
           why: api ? `package.json in ${where} depends on ${api}: an HTTP server.` : docker !== null ? `${where} has a Dockerfile and a package.json.` : `package.json in ${where} has a start script.`,
           dir,
-          build: docker !== null ? dockerBuild : presetBuild("node", project, dir, { start: startOf(pkg, source) }),
+          build: docker !== null ? dockerBuild : presetBuild("node", project, dir, { start: startOf(pkg, source, pm) }),
           run: { port, health: docker?.healthcheck === true ? { docker: true } : probeOf(code, port) },
           needs: [],
           secrets: [],

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,23 +46,51 @@ type packageManager struct {
 	install string
 	// run runs a package.json script; exec runs a binary of node_modules.
 	run, exec string
+	// corepack is true for one that comes through corepack.
+	corepack bool
 }
 
 var (
-	pnpm = packageManager{"pnpm", "pnpm-lock.yaml", "pnpm install --frozen-lockfile", "pnpm run ", "pnpm exec "}
-	yarn = packageManager{"yarn", "yarn.lock", "yarn install --frozen-lockfile", "yarn run ", "yarn "}
-	npm  = packageManager{"npm", "package-lock.json", "npm ci", "npm run ", "npm exec -- "}
+	pnpm = packageManager{"pnpm", "pnpm-lock.yaml", "pnpm install --frozen-lockfile", "pnpm run ", "pnpm exec ", true}
+	yarn = packageManager{"yarn", "yarn.lock", "yarn install --frozen-lockfile", "yarn run ", "yarn ", true}
+	npm  = packageManager{"npm", "package-lock.json", "npm ci", "npm run ", "npm exec -- ", false}
+	bun  = packageManager{"bun", "bun.lock", "bun install --frozen-lockfile", "bun run ", "bunx ", false}
+	// bunBinary is Bun with the lockfile it wrote before 1.2.
+	bunBinary = packageManager{"bun", "bun.lockb", "bun install --frozen-lockfile", "bun run ", "bunx ", false}
 	// npmNoLock is npm for a project without a lockfile.
-	npmNoLock = packageManager{"npm", "", "npm install", "npm run ", "npm exec -- "}
+	npmNoLock = packageManager{"npm", "", "npm install", "npm run ", "npm exec -- ", false}
+	// bunNoLock is Bun for a project without a lockfile, whose commands name it.
+	bunNoLock = packageManager{"bun", "", "bun install", "bun run ", "bunx ", false}
 )
 
-func detectPackageManager(root map[string]bool) packageManager {
-	for _, pm := range []packageManager{pnpm, yarn, npm} {
-		if root[pm.lockfile] {
+func (in presetInput) packageManager() packageManager {
+	for _, pm := range []packageManager{pnpm, yarn, npm, bun, bunBinary} {
+		if in.Root[pm.lockfile] {
 			return pm
 		}
 	}
+	if in.namesBun() {
+		return bunNoLock
+	}
 	return npmNoLock
+}
+
+var bunWord = regexp.MustCompile(`(^|[\s;&|(])bunx?(\s|$)`)
+
+// namesBun says whether a command of the service calls Bun, which a project of another package manager may do too.
+func (in presetInput) namesBun() bool {
+	b := in.Build
+	return slices.ContainsFunc([]string{b.Install, b.BuildCommand, b.Start}, bunWord.MatchString)
+}
+
+// bunImage is where the Bun of an image comes from: a single file, which runs beside the Node.js that a script may call.
+const bunImage = "oven/bun:1-alpine"
+
+func (in presetInput) addBun(d *dockerfileWriter, pm packageManager) {
+	if pm.name == "bun" || in.namesBun() {
+		d.line("COPY --from=%s /usr/local/bin/bun /usr/local/bin/bun", bunImage)
+		d.run("ln -sf bun /usr/local/bin/bunx")
+	}
 }
 
 // corepack is the packages managers pnpm and yarn come through: Node.js images ship it (not the newest ones, hence the
@@ -95,7 +124,7 @@ func (in presetInput) dockerfile() (string, error) {
 		err := in.golang(&d)
 		return d.String(), err
 	}
-	pm := detectPackageManager(in.Root)
+	pm := in.packageManager()
 	if b.Preset != model.PresetStatic && !in.Root["package.json"] {
 		return "", archiveErr("the %s preset needs a package.json at the root of the build context (context: %q)", b.Preset, b.ContextDir())
 	}
@@ -121,8 +150,8 @@ func (in presetInput) buildStage(d *dockerfileWriter, pm packageManager) {
 	if b.Preset == model.PresetNextJS {
 		d.line("ENV NEXT_TELEMETRY_DISABLED=1")
 	}
-	usesCorepack := pm.name != "npm"
-	if usesCorepack {
+	in.addBun(d, pm)
+	if pm.corepack {
 		d.line("ENV COREPACK_HOME=%s COREPACK_ENABLE_DOWNLOAD_PROMPT=0", corepackHome)
 		d.run(corepackSetup)
 	}
@@ -132,7 +161,7 @@ func (in presetInput) buildStage(d *dockerfileWriter, pm packageManager) {
 		if pm.lockfile != "" {
 			manifests = append(manifests, pm.lockfile)
 		}
-		for _, name := range []string{".npmrc", ".yarnrc", ".yarnrc.yml", "pnpm-workspace.yaml"} {
+		for _, name := range []string{".npmrc", ".yarnrc", ".yarnrc.yml", "pnpm-workspace.yaml", "bunfig.toml"} {
 			if in.Root[name] {
 				manifests = append(manifests, name)
 			}
@@ -179,7 +208,10 @@ func (in presetInput) nodeRuntime(d *dockerfileWriter, pm packageManager, withPM
 	b := in.Build
 	d.line("FROM node:%s-alpine", b.NodeVersion())
 	d.run("apk add --no-cache tini")
-	if withPM && pm.name != "npm" {
+	if withPM {
+		in.addBun(d, pm)
+	}
+	if withPM && pm.corepack {
 		d.line("ENV COREPACK_HOME=%s COREPACK_ENABLE_DOWNLOAD_PROMPT=0", corepackHome)
 		d.run(corepackSetup)
 		d.line("COPY --from=build %s %s", corepackHome, corepackHome)

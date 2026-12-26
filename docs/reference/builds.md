@@ -79,7 +79,7 @@ The agent writes the Dockerfile. You choose the preset. The Node.js ones need a 
 
 | Key | For | Default |
 |---|---|---|
-| `install` | all | From the lockfile: pnpm, yarn or npm; uv, Poetry, Pipenv or pip; `go mod download` |
+| `install` | all | From the lockfile: pnpm, yarn, npm or Bun; uv, Poetry, Pipenv or pip; `go mod download` |
 | `build_command` | all | `<package manager> run build`. Nothing for `python`. For `go`, it writes the program to `/out/app`: `go build -o /out/app ./cmd/api`. |
 | `start` | `nextjs`, `node`, `python`, `go` | The one above. A Go program is called `app`: `app serve`. |
 | `output_dir` | `vite`, `static` | `dist`. `.` serves the whole repository. |
@@ -91,6 +91,7 @@ The agent writes the Dockerfile. You choose the preset. The Node.js ones need a 
 
 - **The port** is `run.port`, given to the application as `PORT`. It must listen on `0.0.0.0`, not on `localhost`. Without `run.port`: 3000 for `nextjs` and `node`, 8080 for the others. nginx needs 1024 or more.
 - The image does not run as root. It checks itself the way `run.health` says: a page, a port, or nothing.
+- **Bun** is added when the repository has its lockfile, or when a command calls `bun`. Node.js stays there too, for the scripts that need it.
 - **Go** is the version `go.mod` asks for. A program that needs cgo builds too.
 - **Python** packages that must be compiled are, and find the PostgreSQL client. Those that need another system library need a Dockerfile.
 - `NEXT_PUBLIC_*` values go in `args`.
@@ -139,7 +140,7 @@ When you create a project from a repository, the dashboard proposes its services
 | Angular | Files, or a Node.js server when `angular.json` has one |
 | TanStack Start | A Node.js server. It needs the `nitro` plugin. |
 | Vite, Create React App, Gatsby, Docusaurus, VitePress, Eleventy | Files |
-| Express, Fastify, NestJS, Hono, Koa, or a `start` script | A Node.js server |
+| Express, Fastify, NestJS, Hono, Koa, Elysia, `Bun.serve`, or a `start` script | A Node.js or Bun server |
 | FastAPI, Starlette, Litestar, Quart | A server run by uvicorn |
 | Flask, Django | A server run by gunicorn. Django migrates its database and gathers its static files. |
 | Streamlit, Gradio | A server |
