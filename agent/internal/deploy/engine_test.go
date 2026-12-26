@@ -903,10 +903,50 @@ func TestOldImagesArePruned(t *testing.T) {
 	}
 }
 
+// An image somebody pulled or tagged by hand is not the agent's to remove, even of a repository it deploys.
+func TestPruningLeavesTheImagesNoDeploymentAskedFor(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{webRun: "      keep_images: 1\n"}))
+	byHand := strings.Replace(webV1, ":v1", ":by-hand", 1)
+	r.dk.images[byHand] = true
+	for _, tag := range []string{"v1", "v2"} {
+		wantStatus(t, r.deploy(webRef, Request{Tag: tag}), store.StatusSucceeded)
+	}
+	r.dk.mu.Lock()
+	defer r.dk.mu.Unlock()
+	if !r.dk.images[byHand] || r.dk.images[webV1] || !r.dk.images[webV2] {
+		t.Errorf("images: %v", r.dk.images)
+	}
+}
+
+func TestRemoveProjectTakesItsContainersAndNoOthers(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{}))
+	r.serve(webRef, webV2)
+	r.serve(stagingRef, webV1)
+	other := model.Of("blog", "web", "production")
+	r.serve(other, "ghcr.io/x/blog:1")
+	r.dk.seed("adopted", "nginx:1", nil, 0)
+	if err := r.e.RemoveProject(context.Background(), "shop"); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, c := range r.dk.cs {
+		left = append(left, c.labels[model.LabelProject])
+	}
+	slices.Sort(left)
+	if !slices.Equal(left, []string{"", "blog"}) {
+		t.Errorf("containers left: %q", left)
+	}
+	states, err := r.st.ServiceStates(context.Background(), "")
+	if err != nil || len(states) != 1 || states[0].Ref != other {
+		t.Errorf("states left: %+v %v", states, err)
+	}
+}
+
 func TestPruningKeepsTheImagesOfOtherEnvironments(t *testing.T) {
 	r := newRig(t, shopYAML(shopOpts{webRun: "      keep_images: 1\n"}))
 	r.serve(stagingRef, webV1)
 	r.serve(webRef, webV2)
+	r.succeeded(webRef, webV2)
 	wantStatus(t, r.deploy(webRef, Request{Tag: "v3"}), store.StatusSucceeded)
 	r.dk.mu.Lock()
 	defer r.dk.mu.Unlock()

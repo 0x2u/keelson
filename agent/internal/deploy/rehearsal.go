@@ -31,7 +31,7 @@ func (e *Engine) rehearse(ctx context.Context, r *Run, list []model.Step) error 
 		}
 		seen[u.Database] = true
 		ref := model.Of(r.Ref.Project, u.Database, r.Ref.Env)
-		live, err := e.o.Databases.URL(ref)
+		live, err := e.o.Databases.URL(ref, r.Service.OnHostNetwork())
 		if err != nil {
 			return fmt.Errorf("rehearsal: database %s: %w", u.Database, err)
 		}

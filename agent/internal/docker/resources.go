@@ -153,6 +153,22 @@ func (a *Admin) EnsureVolume(ctx context.Context, name string, labels map[string
 	return true, nil
 }
 
+// RemoveVolume removes a named volume with its data, and reports whether it did: one that is not there is not an error,
+// one a container still uses is.
+func (a *Admin) RemoveVolume(ctx context.Context, name string) (removed bool, err error) {
+	if err := checkResourceName(name); err != nil {
+		return false, err
+	}
+	resp, err := request(ctx, a.hc, http.MethodDelete, "/volumes/"+url.PathEscape(name), nil, nil, nil)
+	if IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, resp.Body.Close()
+}
+
 // PutFile writes one file into a container that has not started yet (or is running), at dir/name, owned by uid:gid
 // with the given mode. The file lives in the container's own layer: it is part of no image and of no inspect output,
 // and it goes with the container. dir must already exist in the image, or be below a directory that does.

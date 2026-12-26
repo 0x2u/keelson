@@ -193,7 +193,7 @@ How to [authenticate](#authentication) for `read` and `signed`.
 | `PUT /v2/projects/{project}/config` | signed | Replace the project's file (or create it without a `base_hash`). |
 | `PATCH /v2/projects/{project}/config` | signed | Edit the project's file by a list of operations, comments kept. |
 | `POST /v2/projects/{project}/config/validate` | signed | Check a project file, or edits to it, without saving. |
-| `DELETE /v2/projects/{project}?volumes=keep\|delete` | signed | Stop the project's services and remove its file. `volumes` is required: data is never deleted by omission. |
+| `DELETE /v2/projects/{project}?volumes=keep\|delete` | signed | Stop the project's services, remove their containers and its file. `volumes` is required: data is never deleted by omission. `volumes_left` names those that could not be deleted because something else uses them. |
 | `GET /v2/projects/{project}/config/versions` | read | The history of the project's file, newest first. |
 | `GET /v2/projects/{project}/config/versions/{id}` | read | One version, with its content. |
 | `POST /v2/projects/{project}/config/versions/{id}/restore` | signed | Put an older version back. |

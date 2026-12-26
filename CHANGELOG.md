@@ -15,6 +15,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Fixed
 - **A migration reaches the managed PostgreSQL.** A step that runs around the activation, and a job, received the address of the database without being on its network, so the name `keelson-postgres` was not found.
 - **A project that was never deployed can be deleted.** The agent answered *not found* because it had no container to stop.
+- **Images you pulled or tagged yourself stay.** After a deployment, the agent also removed the unused images of the same repository that it never deployed.
+- **Deleting a project removes what it says.** *Delete them* for the volumes answered *unavailable*, and the stopped containers stayed on the server.
+- **The first deployment of a managed database waits for PostgreSQL to be installed**, instead of failing with *another operation is running*.
+- **A service on the host network receives an address of the managed PostgreSQL that it can reach** (`127.0.0.1:5442`), and so do its migrations and jobs.
 
 ## [1.0.0-rc.3] - 2026-12-26
 

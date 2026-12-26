@@ -147,9 +147,10 @@ type Registries interface {
 
 // Databases builds the connection URL of a database service of the project, for `uses: [{database: ...}]`.
 type Databases interface {
-	// URL is the URL a service receives for the database service ref; an error says why none can be given (the
-	// database is not provisioned yet), and blocks the deployment.
-	URL(ref model.Ref) (string, error)
+	// URL is the URL a service receives for the database service ref, by the address that answers on the network of the
+	// host when onHost is set; an error says why none can be given (the database is not provisioned yet), and blocks the
+	// deployment.
+	URL(ref model.Ref, onHost bool) (string, error)
 	// Network is the Docker network a container reaches the database service ref on, "" when it is reached by address.
 	Network(ref model.Ref) string
 	// Attach puts the managed databases on a network, where containers then reach them by the host of their URL.

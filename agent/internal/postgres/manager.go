@@ -139,8 +139,8 @@ type Options struct {
 	Log     *slog.Logger
 }
 
-// Manager owns the instance and its databases. It is safe for concurrent use: one operation runs at a time, and a
-// request that arrives meanwhile is refused with ErrBusy.
+// Manager owns the instance and its databases. It is safe for concurrent use: one operation runs at a time. A request
+// that arrives meanwhile is refused with ErrBusy, except Ensure, which waits for its turn.
 type Manager struct {
 	eng   Engine
 	conns Connections
@@ -162,7 +162,7 @@ type Manager struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	op sync.Mutex // held by the operation that runs; taken with TryLock
+	op chan struct{} // holds one token while an operation runs
 
 	mu     sync.Mutex
 	closed bool
@@ -208,7 +208,7 @@ func New(o Options) *Manager {
 	}
 	m := &Manager{
 		eng: o.Engine, conns: o.Connections, busy: busy, dir: dir, log: o.Log, now: time.Now,
-		pollEvery: time.Second, healthy: healthyTimeout, ctx: ctx, cancel: cancel,
+		pollEvery: time.Second, healthy: healthyTimeout, ctx: ctx, cancel: cancel, op: make(chan struct{}, 1),
 	}
 	m.state.Store(&state{byRef: map[model.Ref]bool{}})
 	return m
@@ -255,17 +255,41 @@ func (m *Manager) Shutdown(timeout time.Duration) bool {
 // begin takes the right to run an operation, or says why not. The returned function ends it.
 func (m *Manager) begin() (func(), error) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.closed {
-		m.mu.Unlock()
 		return nil, ErrShuttingDown
 	}
-	if !m.op.TryLock() {
-		m.mu.Unlock()
+	select {
+	case m.op <- struct{}{}:
+	default:
 		return nil, ErrBusy
 	}
+	return m.started(), nil
+}
+
+// beginWhenFree is begin for a caller that waits for the operation in progress: a deployment that needs a database while
+// the instance is being brought up for the first time.
+func (m *Manager) beginWhenFree(ctx context.Context) (func(), error) {
+	select {
+	case m.op <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-m.ctx.Done():
+		return nil, ErrShuttingDown
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		<-m.op
+		return nil, ErrShuttingDown
+	}
+	return m.started(), nil
+}
+
+// started counts an operation that has its turn, and returns what ends it. The caller holds the lock.
+func (m *Manager) started() func() {
 	m.wg.Add(1)
-	m.mu.Unlock()
-	return func() { m.op.Unlock(); m.wg.Done() }, nil
+	return func() { <-m.op; m.wg.Done() }
 }
 
 // opContext is what an operation runs under: the agent's context, not the request's. A client that goes away must not
