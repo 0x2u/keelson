@@ -306,12 +306,12 @@ func TestPresets(t *testing.T) {
 		t.Error("only the presets are presets")
 	}
 	opts := map[string][]string{
-		"nextjs": {"install", "build_command", "start", "node", "standalone"},
-		"node":   {"install", "build_command", "start", "node"},
+		"nextjs": {"install", "build_command", "start", "node", "standalone", "keep"},
+		"node":   {"install", "build_command", "start", "node", "keep"},
 		"vite":   {"install", "build_command", "output_dir", "node", "spa"},
 		"static": {"install", "build_command", "output_dir", "node", "spa"},
-		"python": {"install", "build_command", "start", "python"},
-		"go":     {"install", "build_command", "start"},
+		"python": {"install", "build_command", "start", "python", "keep"},
+		"go":     {"install", "build_command", "start", "keep"},
 	}
 	for p, want := range opts {
 		if !reflect.DeepEqual(PresetOptions(p), want) {

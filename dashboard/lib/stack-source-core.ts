@@ -1,3 +1,5 @@
+import { storageFiles } from "@/lib/kept-files-core";
+
 // What the source of a repository says of how a program starts: the file that starts it, the port it listens on, the page
 // that tells it is up. Read by the detection (lib/stack-detect-core.ts) from the text of a few files. Pure, and a guess: a
 // program that hides its port in a configuration of its own is one the operator completes.
@@ -55,12 +57,13 @@ const MAX_SOURCES = 10;
 /** The files of source to read, for a directory that has these files (paths inside it). */
 export function sourceFiles(files: readonly string[]): string[] {
   const present = new Set(files);
-  if (present.has("go.mod")) return ["Procfile", ...goMains(files)].filter((f) => present.has(f)).slice(0, MAX_SOURCES);
+  const storage = storageFiles(files);
+  if (present.has("go.mod")) return ["Procfile", ...goMains(files)].filter((f) => present.has(f)).slice(0, MAX_SOURCES).concat(storage.filter((f) => f.endsWith(".go")));
   if (isPython(present)) {
-    return ["Procfile", ".python-version", "runtime.txt", "manage.py", ...(present.has("manage.py") ? files.filter((f) => DJANGO_SETTINGS.test(f)) : []), ...pythonFiles(files)].filter((f) => present.has(f)).slice(0, MAX_SOURCES);
+    return ["Procfile", ".python-version", "runtime.txt", "manage.py", ...(present.has("manage.py") ? files.filter((f) => DJANGO_SETTINGS.test(f)) : []), ...pythonFiles(files)].filter((f) => present.has(f)).slice(0, MAX_SOURCES).concat(storage.filter((f) => f.endsWith(".py"))).filter((f, i, all) => all.indexOf(f) === i);
   }
-  if (present.has("package.json")) return nodeFiles(files);
-  return present.has("Dockerfile") || present.has("index.html") ? [] : pythonFiles(files).slice(0, MAX_SOURCES);
+  if (present.has("package.json")) return [...new Set([...nodeFiles(files), ...storage.filter((f) => /\.[mc]?[jt]s$/.test(f))])];
+  return present.has("Dockerfile") || present.has("index.html") ? [] : [...new Set([...pythonFiles(files).slice(0, MAX_SOURCES), ...storage.filter((f) => f.endsWith(".py"))])];
 }
 
 /** The files that list the dependencies of a Python project. */

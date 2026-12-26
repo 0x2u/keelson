@@ -26,6 +26,7 @@ var (
 	// vulnerabilityPattern is the shape of a public name of a vulnerability: CVE-2026-1234, GHSA-xxxx-xxxx-xxxx, and
 	// those of the distributions (DSA-5000-1, RHSA-2026:1234, TEMP-0290435-0B57B5).
 	vulnerabilityPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9._:]+)+$`)
+	keptRe               = regexp.MustCompile(`^[A-Za-z0-9_.@+-]+(/[A-Za-z0-9_.@+-]+)*/?$`)
 	pythonRe             = regexp.MustCompile(`^3\.\d{1,2}$`)
 	platformRe           = regexp.MustCompile(`^linux/(amd64|arm64|arm/v7|386)$`)
 	workflowRe           = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
@@ -240,6 +241,7 @@ func (v *val) container(c *Container, s *Service, sc *scope, keys []any) {
 	if c.Build != nil {
 		v.build(c.Build, at("build"))
 	}
+	v.keptVolume(c, sc, keys)
 	if c.On != nil && c.On.ImageUpdate != nil && (c.Image == "" || c.Build != nil) {
 		v.fail(CodeConflict, at("on", "image_update"), "image_update takes the newer image of a registry: this service is built from source")
 	}
@@ -530,12 +532,13 @@ func (v *val) build(b *Build, keys []any) {
 		}
 	} else {
 		for key, set := range map[string]bool{"install": b.Install != "", "build_command": b.BuildCommand != "", "start": b.Start != "", "output_dir": b.OutputDir != "",
-			"node": b.Node != "", "python": b.Python != "", "spa": b.SPA != nil, "standalone": b.Standalone} {
+			"node": b.Node != "", "python": b.Python != "", "spa": b.SPA != nil, "standalone": b.Standalone, "keep": len(b.Keep) > 0} {
 			if set {
 				v.fail(CodeConflict, at(key), "%s tunes a preset: set `preset` or remove it", key)
 			}
 		}
 	}
+	v.kept(b, at)
 	if b.Python != "" && !pythonRe.MatchString(b.Python) {
 		v.fail(CodeBadValue, at("python"), "python is a version such as \"3.13\"")
 	}
@@ -561,6 +564,41 @@ func (v *val) build(b *Build, keys []any) {
 			v.fail(CodeBadValue, at("args", name), "%q is not a build argument name", name)
 		}
 	}
+}
+
+// kept checks the paths of `keep`: the image makes a link of each, so none may be inside another.
+func (v *val) kept(b *Build, at func(...any) []any) {
+	if len(b.Keep) > 0 && ValidPreset(b.Preset) && !slices.Contains(presetOptions[b.Preset], "keep") {
+		v.fail(CodeConflict, at("keep"), "the preset %s makes files that nginx serves: nothing in its container writes any", b.Preset)
+	}
+	for i, p := range b.Keep {
+		if parts := strings.Split(p, "/"); !keptRe.MatchString(p) || slices.Contains(parts, "..") || slices.Contains(parts, ".") {
+			v.fail(CodeBadValue, at("keep", i), "%q is not the path of a file (data/app.db) or of a folder (uploads/) of the project, without spaces", p)
+			continue
+		}
+		for _, other := range b.Keep[:i] {
+			a, c := strings.TrimSuffix(p, "/")+"/", strings.TrimSuffix(other, "/")+"/"
+			if strings.HasPrefix(a, c) || strings.HasPrefix(c, a) {
+				v.fail(CodeConflict, at("keep", i), "%s and %s are the same files: keep the larger of the two", p, other)
+			}
+		}
+	}
+}
+
+// keptVolume checks that the files a container keeps have a volume to be in. A generated environment inherits none: its files go
+// with it.
+func (v *val) keptVolume(c *Container, sc *scope, keys []any) {
+	if c.Build == nil || len(c.Build.Keep) == 0 || sc.previews {
+		return
+	}
+	if c.Run != nil {
+		for _, vol := range c.Run.Volumes {
+			if parts := strings.Split(vol, ":"); len(parts) > 1 && strings.TrimSuffix(parts[1], "/") == KeptDir && !slices.Contains(parts[2:], "ro") {
+				return
+			}
+		}
+	}
+	v.fail(CodeRequired, append(slices.Clone(keys), "build", "keep"), "kept files need a volume at %s: add volumes: [\"data:%s\"] to `run`, and data: {} to `resources.volumes`", KeptDir, KeptDir)
 }
 
 // ---- recipes, steps, publication --------------------------------------------------------------------------------------
@@ -823,6 +861,9 @@ func (v *val) builtJob(j *Job, at func(...any) []any) {
 	switch j.Build.Preset {
 	case "nextjs", "vite", "static":
 		v.fail(CodeConflict, at("build", "preset"), "the preset %s makes a website: a job runs a program (node, python, go) or a Dockerfile", j.Build.Preset)
+	}
+	if len(j.Build.Keep) > 0 {
+		v.fail(CodeConflict, at("build", "keep"), "a job has no volume to keep files in: send them somewhere at the end of the run, or use a database")
 	}
 	if j.Build.On != "" {
 		v.fail(CodeConflict, at("build", "on"), "a job is built on the server that runs it")

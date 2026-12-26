@@ -1,4 +1,5 @@
-import { targetKeys, type BackupTarget } from "@/lib/service-edit-core";
+import { keptBackups } from "@/lib/kept-files-core";
+import { DEFAULT_BACKUP_SCHEDULE, targetKeys, type BackupTarget } from "@/lib/service-edit-core";
 import type { ServiceDraft, Probe, Step } from "@/lib/stack-detect-core";
 
 // The text of a project file (schema 2) written from the services the wizard proposes. The key order and the flow style are
@@ -104,8 +105,9 @@ function serviceLines(s: ServiceDraft, spec: ProjectSpec): string[] {
   if (s.image !== undefined) out.push(`    image: ${scalar(s.image)}`);
   if (s.build !== undefined) {
     const b = s.build;
-    out.push(`    build: ${flow({ preset: b.preset, node: b.node, python: b.python, dockerfile: b.dockerfile, context: b.context, install: b.install, build_command: b.build_command, start: b.start })}`);
+    out.push(`    build: ${flow({ preset: b.preset, node: b.node, python: b.python, dockerfile: b.dockerfile, context: b.context, install: b.install, build_command: b.build_command, start: b.start, keep: b.keep })}`);
   }
+  if (s.env !== undefined) out.push(`    env: ${flow(s.env)}`);
   if (s.run !== undefined) out.push(...runLines(s.run));
   if (s.from !== undefined) out.push(`    from: ${flow(s.from)}`);
   if (s.serve !== undefined) out.push(`    serve: ${flow({ try_files: s.serve.tryFiles })}`);
@@ -151,6 +153,12 @@ export function renderProject(spec: ProjectSpec): string {
   if (spec.source !== undefined) lines.push(`source: ${flow("repo" in spec.source ? { repo: spec.source.repo, branch: spec.source.branch } : { dir: spec.source.dir })}`);
   lines.push("services:");
   for (const s of spec.services) lines.push(...serviceLines(s, spec));
+  // A backup without a key fails: one is written only when there is a key.
+  if (spec.backup !== undefined && spec.backup.recipients.length > 0) {
+    for (const { name, ...db } of keptBackups(spec.services)) {
+      lines.push(`  ${scalar(name)}:`, "    kind: database", ...Object.entries(db).map(([k, v]) => `    ${k}: ${scalar(v)}`), `    backups: ${flow({ schedule: DEFAULT_BACKUP_SCHEDULE, ...targetKeys(spec.backup) } as Flow)}`);
+    }
+  }
   const secrets = [...new Set(spec.services.flatMap((s) => s.secrets))].sort();
   if (secrets.length > 0) lines.push(`secrets: ${flow(secrets)}`);
   const volumes = [...new Set(spec.services.flatMap((s) => s.volumeNames ?? []))].sort();

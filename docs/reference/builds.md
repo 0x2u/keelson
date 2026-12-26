@@ -85,6 +85,7 @@ The agent writes the Dockerfile. You choose the preset. The Node.js ones need a 
 | `output_dir` | `vite`, `static` | `dist`. `.` serves the whole repository. |
 | `node` | the Node.js ones | `22`. 18 is the oldest. |
 | `python` | `python` | `"3.12"`, in quotes |
+| `keep` | `nextjs`, `node`, `python`, `go` | Nothing. The files that outlive a deployment: [below](#files-to-keep). |
 | `spa` | `vite`, `static` | `true`: unknown paths open `index.html`. `false`: they answer 404. |
 | `standalone` | `nextjs` | `false`. `true` makes a much smaller image, and needs `output: "standalone"` in `next.config`. |
 
@@ -95,6 +96,33 @@ The agent writes the Dockerfile. You choose the preset. The Node.js ones need a 
 - `NEXT_PUBLIC_*` values go in `args`.
 - The build needs access to Docker Hub and to the registry of the language (npm, PyPI, the Go proxy).
 - A file named `.keelson.Dockerfile` in your repository is refused, not replaced.
+
+### Files to keep
+
+A deployment replaces the container, and everything the program wrote in it. Name what must stay: a SQLite file, the files your visitors send.
+
+```yaml
+services:
+  web:
+    kind: container
+    build: {preset: python, start: python app.py, keep: [data/app.db, uploads/]}
+    run: {strategy: replace, order: stop_first, port: 8000, volumes: ["data:/data"]}
+resources: {volumes: {data: {}}}
+```
+
+- Paths are relative to `context`. **A folder ends with `/`.**
+- The program does not change: it writes where it always did. Keelson puts these files in the volume mounted at `/data`.
+- What the repository already has at these paths is copied once, when the volume has nothing there. Later changes of it in the repository are not used.
+- A program that replaces a file instead of writing in it, as some do with JSON, needs the folder of that file here.
+- SQLite makes two more files next to its own. They are kept too.
+- `replace` and `stop_first` stop the old version before the new one starts, so a deployment cuts the service for a few seconds. Two programs writing the same files could lose some.
+- In a [preview](./previews.md), these files disappear with the preview.
+- To save them every night, [back up the volume](./databases.md#volumes).
+- With your own Dockerfile, there is no `keep`: mount a volume where your program writes.
+
+**A new project does it for you.** It finds the files in the code, shows them under *Files to keep*, and writes the volume. It adds the nightly backup when the server has a backup key.
+
+**On a project you already have,** copy the files out of the container before the first deployment with `keep`: that deployment starts from what the repository has.
 
 ## What is recognised
 
@@ -123,6 +151,8 @@ When you create a project from a repository, the dashboard proposes its services
 **For an API, there is nothing to add.** The port is read in the code. The health check asks `/health`, `/healthz`, `/ping` or the home page when the code has one. If it has none, it only checks that the port is open.
 
 **For a script**, you choose when it runs: all the time, at set times or when you start it. Keelson proposes one from the code; check it when it could not tell.
+
+**The files it writes** are read in the code too: SQLite, Prisma with SQLite, Multer, `UPLOAD_FOLDER`, `MEDIA_ROOT`. See [files to keep](#files-to-keep).
 
 **The Python version** is the one of `.python-version`, `runtime.txt` or `pyproject.toml`.
 

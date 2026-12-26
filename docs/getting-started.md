@@ -103,6 +103,8 @@ Its first version is built and deployed at once. From now on, each push to that 
 
 A **public** repository works without connecting GitHub: type `owner/repo`. After the first version, you deploy it by hand.
 
+**It writes files?** What Keelson found is under *Files to keep*: a SQLite database, uploads. Add what is missing, since a deployment erases the rest ([how](./reference/builds.md#files-to-keep)).
+
 **A script?** Choose when it runs: all the time, at set times or when you start it ([how](./reference/jobs.md#a-script-of-your-repository)).
 
 ## 7. Roll back

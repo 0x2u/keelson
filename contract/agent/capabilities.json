@@ -410,6 +410,12 @@
     },
     {
       "family": "runtime",
+      "name": "kept_files",
+      "state": "I",
+      "summary": "the files a program built with a preset writes are kept in a volume"
+    },
+    {
+      "family": "runtime",
       "name": "kubernetes",
       "state": "R",
       "summary": "a Kubernetes cluster as the target"

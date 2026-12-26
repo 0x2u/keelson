@@ -293,6 +293,9 @@ type Build struct {
 	Python       string `yaml:"python"`
 	SPA          *bool  `yaml:"spa"`
 	Standalone   bool   `yaml:"standalone"`
+	// Keep are the files and folders the program writes and that outlive its container, by their path in Context: the image
+	// links them into the volume mounted at KeptDir. A folder ends with a slash.
+	Keep []string `yaml:"keep"`
 
 	Context     string            `yaml:"context"`
 	Target      string            `yaml:"target"`

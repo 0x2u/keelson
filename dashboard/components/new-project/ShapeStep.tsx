@@ -14,6 +14,7 @@ import { ICONS } from "@/components/ui/icons";
 import { Section } from "@/components/ui/page";
 import type { PickerData } from "@/lib/connections-core";
 import { scheduleError } from "@/lib/cron-describe";
+import { canKeep } from "@/lib/kept-files-core";
 import { anonymousTriggerNote, connectionNeeds, hostIssue, pickerOfType, type Option, type WizardServer } from "@/lib/new-project-wizard-core";
 import type { TriggerChoice } from "@/lib/project-file-core";
 import { asksRunMode, asksStart, runChoiceOf, withRunChoice, type RunChoice, type RunMode } from "@/lib/run-mode-core";
@@ -27,6 +28,8 @@ export interface ShapeState {
   hosts: Record<string, string>;
   /** How each service runs, for those the operator said otherwise than what was found. */
   runs: Record<string, RunChoice>;
+  /** The files each service keeps, as typed, for those the operator said otherwise than what was found. */
+  kept: Record<string, string>;
   connections: Record<string, string | null>;
   trigger: TriggerChoice;
   branch: string;
@@ -51,7 +54,7 @@ function RunFields({ found, choice, onChoice }: { found: ServiceDraft; choice: R
         options={RUN_MODES}
         // The schedule is read in the operator's own time.
         onValueChange={(mode) => onChoice({ ...choice, mode: mode as RunMode, ...(mode === "schedule" ? { timezone: choice.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) })}
-        hint={choice.mode === "schedule" || choice.mode === "manual" ? "Each run starts it, waits for it to end and keeps its output. Run now starts one at any moment." : undefined}
+        hint={choice.mode === "schedule" || choice.mode === "manual" ? "Each run starts it, waits for it to end and keeps its output, but not the files it writes. Run now starts one at any moment." : undefined}
       />
       {choice.mode === "schedule" && <ScheduleField id={`schedule-${id}`} value={choice.schedule} onChange={(schedule) => onChoice({ ...choice, schedule })} onBlur={() => undefined} error={scheduleError(choice.schedule) ?? undefined} />}
       {asksStart(found) && choice.mode !== "web" && (
@@ -62,8 +65,32 @@ function RunFields({ found, choice, onChoice }: { found: ServiceDraft; choice: R
 }
 
 /** One proposed service: kept or dropped, why it was proposed, how it runs, and its host when it answers HTTP. `found` is what was proposed, `service` what the answers made of it. */
-function ServiceCard({ found, service: s, choice, included, host, onInclude, onHost, onChoice }: { found: ServiceDraft; service: ServiceDraft; choice: RunChoice; included: boolean; host: string; onInclude: (on: boolean) => void; onHost: (host: string) => void; onChoice: (next: RunChoice) => void }) {
+function ServiceCard({
+  found,
+  service: s,
+  choice,
+  included,
+  host,
+  kept,
+  onInclude,
+  onHost,
+  onChoice,
+  onKept,
+}: {
+  found: ServiceDraft;
+  service: ServiceDraft;
+  choice: RunChoice;
+  included: boolean;
+  host: string;
+  /** The files it keeps; undefined when the server cannot keep any. */
+  kept: string | undefined;
+  onInclude: (on: boolean) => void;
+  onHost: (host: string) => void;
+  onChoice: (next: RunChoice) => void;
+  onKept: (paths: string) => void;
+}) {
   const asks = asksRunMode(found);
+  const keeps = kept !== undefined && canKeep(s);
   return (
     <li data-service={s.name}>
       <Card className={cn("h-full transition-opacity", !included && "opacity-60")}>
@@ -81,7 +108,7 @@ function ServiceCard({ found, service: s, choice, included, host, onInclude, onH
             </p>
           </div>
         </div>
-        {included && (asks || s.routed) && (
+        {included && (asks || s.routed || keeps) && (
           <CardBody className="grid gap-4">
             {asks && <RunFields found={found} choice={choice} onChoice={onChoice} />}
             {s.routed && (
@@ -96,6 +123,19 @@ function ServiceCard({ found, service: s, choice, included, host, onInclude, onH
                 mono
                 error={hostIssue(host) ?? undefined}
                 hint="Where visitors reach it. Empty: no route yet."
+              />
+            )}
+            {keeps && (
+              <TextField
+                id={`kept-${s.name}`}
+                label="Files to keep"
+                optional
+                value={kept}
+                onChange={(e) => onKept(e.target.value)}
+                placeholder="uploads/, data/app.db"
+                autoComplete="off"
+                mono
+                hint="What the program writes: its SQLite file, the files it receives. Each deployment erases the rest. End a folder with a slash."
               />
             )}
           </CardBody>
@@ -137,6 +177,8 @@ export function ShapeStep({
   const kept = services.filter((s) => !state.excluded.includes(s.name));
   const needs = connectionNeeds(kept);
   const set = (patch: Partial<ShapeState>) => onState({ ...state, ...patch });
+  const target = servers.find((s) => s.id === state.server);
+  const lost = target === undefined || target.keptFiles ? [] : kept.map((s) => withRunChoice(s, state.runs[s.name])).filter((s) => canKeep(s) && (s.kept ?? []).length > 0);
   const pushNote = anonymousTriggerNote(anonymous, state.trigger, state.branch);
 
   return (
@@ -154,6 +196,11 @@ export function ShapeStep({
               {n}
             </Callout>
           ))}
+          {lost.length > 0 && (
+            <Callout tone="warning" title={`Update the agent of ${target!.name} to keep these files`}>
+              {lost.map((s) => `${s.name} writes ${s.kept!.join(", ")}`).join("; ")}. With this agent, each deployment starts them again from nothing.
+            </Callout>
+          )}
           {services.length === 0 ? (
             <Card>
               <EmptyState icon={<ICONS.services />} title="Nothing was recognised" description="Add what this is below, or go on and write the file by hand." />
@@ -169,6 +216,8 @@ export function ShapeStep({
                   onChoice={(choice) => set({ runs: { ...state.runs, [s.name]: choice } })}
                   included={!state.excluded.includes(s.name)}
                   host={state.hosts[s.name] ?? ""}
+                  kept={target?.keptFiles ? (state.kept[s.name] ?? (s.kept ?? []).join(", ")) : undefined}
+                  onKept={(paths) => set({ kept: { ...state.kept, [s.name]: paths } })}
                   onInclude={(on) => set({ excluded: on ? state.excluded.filter((n) => n !== s.name) : [...state.excluded, s.name] })}
                   onHost={(host) => set({ hosts: { ...state.hosts, [s.name]: host } })}
                 />

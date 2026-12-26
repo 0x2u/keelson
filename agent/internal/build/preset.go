@@ -194,13 +194,54 @@ func (in presetInput) nodeTail(d *dockerfileWriter, start string) {
 	in.serverTail(d, "node", "/sbin/tini", start, busyboxChecks)
 }
 
-// serverTail ends the image of a program that listens: who runs it, its health check, and its command under tini.
+// seedDir is where the image holds what the repository has of the kept files; keepScript copies it to the volume when it is
+// not there, which is each time a path is added to `keep`, and then runs the program.
+const (
+	seedDir    = "/opt/kept"
+	keepScript = "/usr/local/bin/keelson-keep"
+)
+
+// keep replaces the kept files of /app by links to the volume. The paths hold no character a shell reads (model.Build).
+func (in presetInput) keep(d *dockerfileWriter, user string) {
+	kept := in.Build.Keep
+	if len(kept) == 0 {
+		return
+	}
+	names := make([]string, len(kept))
+	folders := []string{"mkdir -p", model.KeptDir, seedDir}
+	for i, p := range kept {
+		names[i] = strings.TrimSuffix(p, "/")
+		if names[i] != p {
+			folders = append(folders, names[i])
+		}
+	}
+	list := strings.Join(names, " ")
+	d.run(strings.Join(folders, " ") + "; for p in " + list + `; do up=$(dirname "$p"); mkdir -p "$up" "` + seedDir + `/$up"; if [ -e "$p" ]; then mv "$p" "` + seedDir + `/$p"; fi; ` +
+		`ln -s "` + model.KeptDir + `/$p" "$p"; chown ` + user + ":" + user + ` "$up"; done; chown -R ` + user + ":" + user + " " + model.KeptDir + " " + seedDir)
+	d.writeFile([]string{
+		"#!/bin/sh",
+		`lost() { echo "keelson: $(id -un) cannot write in ` + model.KeptDir + `, so $p cannot be kept: check who owns the files of the volume" >&2; exit 1; }`,
+		"for p in " + list + "; do",
+		`  mkdir -p "$(dirname "` + model.KeptDir + `/$p")" || lost`,
+		`  if [ ! -e "` + model.KeptDir + `/$p" ] && [ -e "` + seedDir + `/$p" ]; then cp -a "` + seedDir + `/$p" "` + model.KeptDir + `/$p" || lost; fi`,
+		"done",
+		`exec "$@"`,
+	}, keepScript, "chmod 755 "+keepScript)
+}
+
+// serverTail ends the image of a program that listens: the files it keeps, who runs it, its health check, and its command
+// under tini.
 func (in presetInput) serverTail(d *dockerfileWriter, user, tini, start string, checks healthChecks) {
+	in.keep(d, user)
 	d.line("USER %s", user)
 	d.line("EXPOSE %d", in.port())
 	in.healthcheck(d, "10s", checks)
 	d.line("STOPSIGNAL SIGTERM")
-	d.line(`ENTRYPOINT [%q, "-g", "--"]`, tini)
+	if len(in.Build.Keep) > 0 {
+		d.line(`ENTRYPOINT [%q, "-g", "--", %q]`, tini, keepScript)
+	} else {
+		d.line(`ENTRYPOINT [%q, "-g", "--"]`, tini)
+	}
 	d.exec("CMD", "sh", "-c", start)
 }
 
