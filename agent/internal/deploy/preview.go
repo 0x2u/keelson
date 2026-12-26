@@ -99,7 +99,7 @@ func requestVersion(req Request) string {
 }
 
 // PutPreview creates the environment of pull request pr from the template, or deploys it again, and starts one
-// deployment per service of it with the request (the same tag, commit or version for each). It returns once they are under
+// deployment per service of it with the request (the same tag, commit or version for each; see previewRequest). It returns once they are under
 // way; Done closes when each ended. Creating an environment beyond the template's max first removes the first to go
 // of the others; when none can be removed (they are being deployed) it is refused as busy. An environment whose first
 // deployment fails is removed again: nothing was ever served.
@@ -169,7 +169,7 @@ func (e *Engine) PutPreview(ctx context.Context, project, template string, pr in
 		req.ChangeID = store.NewID()
 	}
 	for _, in := range deployable {
-		id, done, err := e.Deploy(ctx, in.Ref, req)
+		id, done, err := e.Deploy(ctx, in.Ref, previewRequest(in, req))
 		if err != nil {
 			if created && len(res.DeploymentIDs) == 0 {
 				if derr := e.st.DeleteEnvironment(context.WithoutCancel(ctx), project, env.Name); derr != nil {
@@ -189,6 +189,30 @@ func (e *Engine) PutPreview(ctx context.Context, project, template string, pr in
 		go e.dropIfNeverServed(row, deployable, res.Done)
 	}
 	return res, nil
+}
+
+// previewRequest is what a preview deploys of one service. A container that is not built from the source has no version for a
+// commit, and one that others use (a Redis) none for the tag of the project either: they run the image their file names.
+func previewRequest(in Instance, req Request) Request {
+	ct := in.Container()
+	if ct == nil || ct.Build != nil {
+		return req
+	}
+	if _, tag := splitImage(ct.Image); tag == "" {
+		return req
+	}
+	used := func() bool {
+		for _, s := range in.Env.Services {
+			if c := s.Common(); c != nil && slices.ContainsFunc(c.Uses, func(u model.Use) bool { return u.Service == in.Ref.Service }) {
+				return true
+			}
+		}
+		return false
+	}
+	if req.SHA != "" || used() {
+		req.SHA, req.Tag, req.Digest, req.Version = "", "", "", ""
+	}
+	return req
 }
 
 // makeRoom removes environments of the template until one more fits within max: the failed ones first, then the least

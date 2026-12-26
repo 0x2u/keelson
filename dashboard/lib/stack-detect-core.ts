@@ -4,10 +4,11 @@
 // the source says of how a program starts in lib/stack-source-core.ts.
 
 import { keptPaths, prismaFile } from "@/lib/kept-files-core";
+import { REDIS_VARIABLE, redisDraft, redisEnv, wantsRedis, type AddressEnv } from "@/lib/redis-core";
 import { SCRIPT_TIMEOUT } from "@/lib/service-edit-core";
 import { PYTHON_MANIFESTS, goProgram, keepsGoing, nodeSource, nodeStart, portOf, probeOf, pythonApp, pythonDepends, pythonScripts, pythonVersion, sourceFiles, type SourceDir } from "@/lib/stack-source-core";
 
-export type StackId = "nextjs" | "nextjs-export" | "nuxt" | "sveltekit" | "astro" | "react-router" | "remix" | "tanstack-start" | "nitro" | "angular" | "vite-spa" | "ssg" | "node-api" | "discord-bot" | "telegram-bot" | "slack-bot" | "extension" | "static-site" | "dockerfile" | "go" | "python" | "compose-image" | "compose-build" | "database" | "image";
+export type StackId = "nextjs" | "nextjs-export" | "nuxt" | "sveltekit" | "astro" | "react-router" | "remix" | "tanstack-start" | "nitro" | "angular" | "vite-spa" | "ssg" | "node-api" | "discord-bot" | "telegram-bot" | "slack-bot" | "extension" | "static-site" | "dockerfile" | "go" | "python" | "compose-image" | "compose-build" | "database" | "redis" | "image";
 
 /** The kinds of service the model has and the wizard writes. */
 export type ServiceKind = "container" | "static" | "files" | "job" | "database";
@@ -20,7 +21,7 @@ export interface Step {
   retry?: { attempts: number; backoff: string };
 }
 
-export type Probe = { path: string } | { none: true; stable_after: string } | { tcp: { port: number } } | { docker: true };
+export type Probe = { path: string } | { none: true; stable_after: string } | { tcp: { port: number } } | { docker: true } | { exec: string[] };
 
 /** One service of the proposed file, with what the file needs to say about it and why it was proposed. */
 export interface ServiceDraft {
@@ -60,6 +61,8 @@ export interface ServiceDraft {
   backups?: { schedule: string; keep: number };
   /** Names of the services this one reads a database from (`uses: [{database: db, env: DATABASE_URL}]`). */
   usesDatabase?: string[];
+  /** The other containers of the project it receives the address of, and in which variable. */
+  usesServices?: { service: string; env: AddressEnv }[];
   /** Connection types the service reads (discord, telegram, slack): the operator picks the connection of each type. */
   needs: string[];
   /** Variables the repository's example file lists that look like secrets: declared by name, never given a value. */
@@ -167,6 +170,9 @@ function readPackage(text: string | undefined): PackageJson | null {
     return null;
   }
 }
+
+/** Whether a Dockerfile only makes the place a developer works in: it takes no code and starts nothing, a compose file does both. */
+const isWorkImage = (text: string | undefined): boolean => text !== undefined && /^\s*FROM\s/im.test(text) && !/^\s*(?:COPY|ADD|CMD|ENTRYPOINT)\s/im.test(text);
 
 /** What the Dockerfile says about how to run the container. */
 export interface DockerfileFacts {
@@ -431,7 +437,8 @@ export function readCompose(text: string): ComposeService[] {
 
 const normalizeDir = (path: string): string => path.replace(/^\.\//, "").replace(/^\.$/, "").replace(/\/$/, "");
 
-const DATA_STORES: { match: RegExp; port: number; reserved?: boolean }[] = [
+const DATA_STORES: { match: RegExp; port: number; redis?: boolean }[] = [
+  { match: /^(?:redis|valkey)$/, port: 6379, redis: true },
   { match: /^(?:redis|valkey|keydb)\b/, port: 6379 },
   { match: /^(?:mysql|mariadb)\b/, port: 3306 },
   { match: /^(?:mongo)\b/, port: 27017 },
@@ -478,7 +485,7 @@ function composeDrafts(text: string, taken: Set<string>): ServiceDraft[] {
       ...(built ? { build: { dockerfile: s.build?.dockerfile ?? "Dockerfile", ...(context === "" ? {} : { context }) } } : s.image !== undefined ? { image: s.image } : {}),
       run: {
         ...(store === undefined && port !== undefined ? { port, health: { path: "/" } } : {}),
-        ...(store !== undefined ? { strategy: "replace" as const, order: "stop_first" as const, health: { tcp: { port: store.port } } } : {}),
+        ...(store !== undefined ? { strategy: "replace" as const, order: "stop_first" as const, health: store.redis ? { exec: ["redis-cli", "ping"] } : { tcp: { port: store.port } } } : {}),
         ...(volumes.length > 0 ? { volumes } : {}),
       },
       needs: [],
@@ -547,7 +554,8 @@ function detectRoot(snapshot: RepoSnapshot, fileSet: ReadonlySet<string>, dir: s
   const source: SourceDir = { files: filesIn(snapshot.files, dir), text: root.text };
   const where = dir === "" ? "the repository root" : dir;
   const pkg = readPackage(root.text("package.json"));
-  const docker = root.has("Dockerfile") ? parseDockerfile(root.text("Dockerfile") ?? "") : null;
+  const toWorkIn = isWorkImage(root.text("Dockerfile")) && ["package.json", "go.mod", ...PYTHON_MANIFESTS].some((m) => root.has(m));
+  const docker = root.has("Dockerfile") && !toWorkIn ? parseDockerfile(root.text("Dockerfile") ?? "") : null;
   const ext = isExtension(root.text("manifest.json"));
   const project = nodeProject(fileSet, dir, pkg, rootPkg);
   const { pm, workspace } = project;
@@ -814,6 +822,29 @@ function wantsPostgres(snapshot: RepoSnapshot, pkgs: PackageJson[]): boolean {
   return /provider\s*=\s*"postgresql"/.test(snapshot.texts["prisma/schema.prisma"] ?? "");
 }
 
+/** The Redis of a service that depends on a client of one: that of the compose file, else one that is added. */
+function giveRedis(services: ServiceDraft[], snapshot: RepoSnapshot, taken: Set<string>, notes: string[]): void {
+  const users = services.filter((s) => {
+    if (s.build === undefined || (s.kind !== "container" && s.kind !== "job")) return false;
+    const read = (name: string) => snapshot.texts[join(s.dir, name)];
+    return wantsRedis(readPackage(read("package.json"))?.deps, PYTHON_MANIFESTS.map((m) => read(m) ?? "").join("\n"), read("go.mod"));
+  });
+  if (users.length === 0) return;
+  let redis = services.find((s) => s.image !== undefined && /^(?:redis|valkey)$/.test(imageName(s.image)));
+  if (redis === undefined) {
+    redis = redisDraft(nameFor("redis", taken));
+    services.push(redis);
+  }
+  const { name } = redis;
+  const example = ENV_EXAMPLES.map((n) => snapshot.texts[n]).find((t) => t !== undefined);
+  for (const s of users) {
+    const sources = Object.entries(snapshot.texts).filter(([path]) => (s.dir === "" || path.startsWith(`${s.dir}/`)) && /\.(?:[mc]?[jt]s|py|go)$/.test(path));
+    const env = redisEnv(sources.map(([, text]) => text), example);
+    if (env.length === 0) notes.push(`${s.name}: it depends on a Redis client, but no variable for its address was found in the files read. It receives ${REDIS_VARIABLE}: the code has to read it, not localhost.`);
+    s.usesServices = (env.length > 0 ? env : [REDIS_VARIABLE]).map((e) => ({ service: name, env: e }));
+  }
+}
+
 /** Adds to a service the files it writes and that a deployment must not erase. With a PostgreSQL, a SQLite file is only for development. */
 function findKept(s: ServiceDraft, snapshot: RepoSnapshot, postgres: boolean, notes: string[]): void {
   const source: SourceDir = { files: filesIn(snapshot.files, s.dir), text: (name) => snapshot.texts[join(s.dir, name)] };
@@ -860,10 +891,12 @@ export function detectStack(snapshot: RepoSnapshot): Detection {
   }
   const database = services.find((s) => s.kind === "database");
   const secrets = ENV_EXAMPLES.flatMap((n) => secretNamesOf(snapshot.texts[n]));
+  giveRedis(services, snapshot, taken, notes);
   const runs = (s: ServiceDraft) => s.kind === "container" || s.kind === "job";
   for (const s of services) {
     if (runs(s) && s.stack !== "compose-image" && s.build !== undefined && s.needs.length === 0 && s.stack !== "discord-bot") {
-      s.secrets = [...new Set([...s.secrets, ...secrets])].sort();
+      // The Redis of the project has no password.
+      s.secrets = [...new Set([...s.secrets, ...secrets.filter((n) => s.usesServices === undefined || !n.startsWith("REDIS_"))])].sort();
     }
     if (database && runs(s) && s.build !== undefined && s.usesDatabase === undefined && s.stack !== "compose-image") s.usesDatabase = [database.name];
     if (runs(s) && s.build?.preset !== undefined) findKept(s, snapshot, database !== undefined, notes);

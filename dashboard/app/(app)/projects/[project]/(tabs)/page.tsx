@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { projectTabPage } from "@/components/projects/project-tab-page";
 import { ServicesTab } from "@/components/projects/ServicesTab";
+import { hasRuntime } from "@/lib/new-project-wizard-core";
 import { loadCapabilities } from "@/lib/project-data";
 import { lastPipelines, projectDocument } from "@/lib/project-pipeline-data";
 import { requireSession } from "@/lib/session";
@@ -31,6 +32,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         file={file}
         connections={snapshot.connections}
         imageUpdates={capabilities.some((c) => c.family === "trigger" && c.name === "image_update")}
+        redis={hasRuntime(capabilities, "service_address")}
         {...(backupTarget ? { backupTarget } : {})}
       />
     );

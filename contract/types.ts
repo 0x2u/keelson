@@ -3081,12 +3081,13 @@ export interface UnusedImage {
 
 /** UseView is one `uses` entry: what a project or service takes from outside its own definition. */
 export interface UseView {
-  /** Connection is a "<type>/<name>" connection, Database a database service of the project; exactly one is set. */
+  /** Connection is a "<type>/<name>" connection, Database a database service of the project, Service one of its containers; exactly one is set. */
   connection?: string;
   database?: string;
-  /** Env maps a field of the connection to the variable it becomes; empty means the type's default names. */
+  service?: string;
+  /** Env maps a field of the connection, or of the address of the service, to the variable it becomes; empty means the type's default names. */
   env?: Record<string, string>;
-  /** Variable is the variable that receives the URL of a database. */
+  /** Variable is the variable that receives the URL of a database or a service. */
   variable?: string;
 }
 

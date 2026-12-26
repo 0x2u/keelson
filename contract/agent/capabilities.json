@@ -439,6 +439,12 @@
       "summary": "a network of its own for each project that asks for one"
     },
     {
+      "family": "runtime",
+      "name": "service_address",
+      "state": "I",
+      "summary": "a service receives the address of another one of its project"
+    },
+    {
       "family": "source_provider",
       "name": "forgejo",
       "state": "R",

@@ -8,7 +8,7 @@ Keelson backs up your databases on a schedule, encrypts and checks each copy, an
 | `sqlite` | One SQLite file |
 | `volume` | All the files of a volume, such as uploads |
 
-MySQL, MariaDB, MongoDB, Redis and ClickHouse are not supported yet.
+MySQL, MariaDB, MongoDB and ClickHouse are not supported yet. [Redis](#redis) runs as a container of your project.
 
 ## Declaring a database
 
@@ -193,6 +193,32 @@ Give the file's place, in a volume of the project or anywhere on the server:
 The application keeps running, and the copy is always consistent. Your file is never written.
 
 After the agent's program is replaced by hand, restart the agent, or these backups fail.
+
+## Redis
+
+**New service**, then *Redis*, adds one to a project: it starts at once, and the services you tick receive its address as `REDIS_URL` at their next deployment. A new project whose code uses Redis (ioredis, BullMQ, Celery, go-redis...) gets one by itself.
+
+```yaml
+network: private
+services:
+  web:
+    kind: container
+    build: {preset: node}
+    run: {port: 3000}
+    uses: [{service: redis, env: REDIS_URL}]     # redis://shop-redis:6379
+  redis:
+    kind: container
+    image: redis:8-alpine
+    run: {strategy: replace, order: stop_first, health: {exec: [redis-cli, ping]}, volumes: ["redis-data:/data"]}
+resources: {volumes: {redis-data: {}}}
+```
+
+- It has no password. Only the containers of the project reach it, on [their own network](./deployments.md#a-network-of-its-own).
+- It writes its data to the volume now and then, and when it stops. If the server loses power, the last minutes can be missing.
+- To save it every night, [back up the volume](#volumes). The dashboard does it when the server has a backup key.
+- Each [preview](./previews.md#its-own-redis) gets its own, empty.
+
+`uses: service` works for any container of the project: [Uses](./configuration.md#uses).
 
 ## Volumes
 

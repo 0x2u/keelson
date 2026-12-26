@@ -74,7 +74,7 @@ const FOLDERS = [
 ];
 
 /** The names of the files that say where a program keeps its data, apart from the one that starts it. */
-const STORAGE_NAME = /(?:^|\/)(?:db|database|sqlite|storage|store|uploads?|multer|config|settings)(?:\/index)?\.(?:js|mjs|cjs|ts|py|go)$/i;
+const STORAGE_NAME = /(?:^|\/)(?:db|database|sqlite|storage|store|uploads?|multer|config|settings|redis|cache|queues?|celery|celeryconfig|celery_app)(?:\/index)?\.(?:js|mjs|cjs|ts|py|go)$/i;
 const NOT_READ = /(?:^|\/)(?:\.[^/]*|tests?|docs?|examples?|migrations|node_modules|venv|site-packages|dist|build)\//;
 
 /** The most of those files read for one directory. */
@@ -154,12 +154,15 @@ export function withKept(s: ServiceDraft, paths: readonly string[]): ServiceDraf
   return { ...s, build: { ...s.build, keep: [...paths] }, run: { ...s.run, strategy: "replace", order: "stop_first", volumes: [`${volume}:${KEPT_DIR}`] }, volumeNames: [volume] };
 }
 
-/** What saves the kept files every night: the whole volume, where a SQLite file is copied as one consistent state. */
+/** Whether a service has a volume whose files are worth a copy: the files a program keeps, the file a Redis writes. */
+export const savesFiles = (s: ServiceDraft): boolean => s.volumeNames?.[0] !== undefined && ((s.build?.keep ?? []).length > 0 || s.stack === "redis");
+
+/** What saves those files every night: the whole volume, where a SQLite file is copied as one consistent state. */
 export function keptBackups(services: readonly ServiceDraft[]): { name: string; engine: "volume"; volume: string }[] {
   const taken = new Set(services.map((s) => s.name));
   return services.flatMap((s) => {
     const volume = s.volumeNames?.[0];
-    if ((s.build?.keep ?? []).length === 0 || volume === undefined) return [];
+    if (!savesFiles(s) || volume === undefined) return [];
     let name = `${s.name}-files`;
     for (let n = 2; taken.has(name); n++) name = `${s.name}-files-${n}`;
     taken.add(name);

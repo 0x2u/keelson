@@ -222,8 +222,8 @@ const previewPlaceholder = "{pr}"
 // previewDrops are the keys of a service a generated environment does not inherit from the environment it copies. They
 // hold what could reach production: variables, secrets and uses (a connection or a database of production), volumes and
 // host ports (its data and its ports), the release steps and publications, and what only visitors need (soak, verify,
-// canary, analysis, replicas). The template patches them back in when a preview really needs one. A managed database is
-// used all the same, since a preview has its own (see previewService).
+// canary, analysis, replicas). The template patches them back in when a preview really needs one. A managed database and
+// another container are used all the same, since a preview has its own (see previewService).
 var previewDrops = [][]string{
 	{"env"}, {"env_file"}, {"secrets"}, {"uses"}, {"self"}, {"replicas"},
 	{"before_activate"}, {"after_activate"}, {"publish"},
@@ -231,7 +231,8 @@ var previewDrops = [][]string{
 }
 
 // previewService is the service without what a generated environment does not inherit (previewDrops). One that uses managed
-// databases keeps those, and the steps that migrate them: each preview has its own, created empty and dropped with it.
+// databases keeps those, and the steps that migrate them: each preview has its own, created empty and dropped with it. So
+// does one that uses another container of the project.
 func previewService(s *Service, shared []Use, patch *yaml.Node, siblings map[string]*Service) (*Service, error) {
 	if s.node == nil {
 		return s, nil
@@ -240,9 +241,9 @@ func previewService(s *Service, shared []Use, patch *yaml.Node, siblings map[str
 	for _, path := range previewDrops {
 		n = without(n, path)
 	}
-	if own := ownDatabases(s, shared, patch, siblings); len(own) > 0 {
+	if own, databases := ownUses(s, shared, patch, siblings); len(own) > 0 {
 		n = with(n, "uses", own)
-		if steps := previewSteps(value(s.node, "before_activate")); len(steps) > 0 {
+		if steps := previewSteps(value(s.node, "before_activate")); databases && len(steps) > 0 {
 			n = with(n, "before_activate", steps)
 		}
 	}
@@ -274,12 +275,12 @@ func (s *Service) ManagedPostgres() bool {
 	return db != nil && db.Managed && db.Engine == "postgres"
 }
 
-// ownDatabases are the uses, as nodes, of the managed databases a container service reaches in the environment that is
-// copied, by itself or through its project (shared). A template that says itself what the service uses, or gives the
+// ownUses are the uses, as nodes, of the managed databases and the containers a container service reaches in the environment
+// that is copied, by itself or through its project (shared), and whether one is a database. A template that says itself what the service uses, or gives the
 // variable another value, has its own database for the previews: it gets no other.
-func ownDatabases(s *Service, shared []Use, patch *yaml.Node, siblings map[string]*Service) []*yaml.Node {
+func ownUses(s *Service, shared []Use, patch *yaml.Node, siblings map[string]*Service) (out []*yaml.Node, databases bool) {
 	if s.Kind != "container" || s.Common() == nil || value(patch, "uses") != nil || value(patch, "env_file") != nil {
-		return nil
+		return nil, false
 	}
 	given := map[string]bool{}
 	if env := deref(value(patch, "env")); env != nil {
@@ -290,17 +291,39 @@ func ownDatabases(s *Service, shared []Use, patch *yaml.Node, siblings map[strin
 	for _, secret := range items(value(patch, "secrets")) {
 		given[deref(secret).Value] = true
 	}
-	var out []*yaml.Node
 	for _, u := range slices.Concat(shared, s.Common().Uses) {
-		db := siblings[u.Database]
-		if !db.ManagedPostgres() || !db.Common().IsEnabled() || db.Common().Server != s.Common().Server || given[u.Variable()] {
+		key, name := "database", u.Database
+		if u.Service != "" {
+			key, name = "service", u.Service
+		}
+		used := siblings[name]
+		if used == nil || used == s || key == "database" && !used.ManagedPostgres() || key == "service" && used.Kind != "container" {
 			continue
 		}
+		if !used.Common().IsEnabled() || used.Common().Server != s.Common().Server {
+			continue
+		}
+		env := scalar(u.Variable(), u.Line)
+		if key == "service" {
+			variables := u.AddressVariables()
+			env = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: u.Line}
+			for _, field := range slices.Sorted(maps.Keys(variables)) {
+				if !given[variables[field]] {
+					env.Content = append(env.Content, scalar(field, u.Line), scalar(variables[field], u.Line))
+				}
+			}
+			if len(env.Content) == 0 {
+				continue
+			}
+		} else if given[u.Variable()] {
+			continue
+		}
+		databases = databases || key == "database"
 		out = append(out, &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: u.Line, Content: []*yaml.Node{
-			scalar("database", u.Line), scalar(u.Database, u.Line), scalar("env", u.Line), scalar(u.Variable(), u.Line),
+			scalar(key, u.Line), scalar(name, u.Line), scalar("env", u.Line), env,
 		}})
 	}
-	return out
+	return out, databases
 }
 
 func scalar(v string, line int) *yaml.Node {

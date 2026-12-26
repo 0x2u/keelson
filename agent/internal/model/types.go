@@ -331,14 +331,16 @@ type Use struct {
 	Connection string `yaml:"connection"`
 	// Database is a service of kind database in the same project.
 	Database string `yaml:"database"`
-	Env      UseEnv `yaml:"env"`
-	Line     int    `yaml:"-"`
+	// Service is a container of the same project: its address in the environment.
+	Service string `yaml:"service"`
+	Env     UseEnv `yaml:"env"`
+	Line    int    `yaml:"-"`
 }
 
-// UseEnv is the `env:` of a use: a map from a field of the connection to a variable name, or, for a database, the name
-// of the variable that receives the URL.
+// UseEnv is the `env:` of a use: a map from a field of the connection to a variable name, the same for the parts
+// of the address of a service (AddressFields), or, for a database or a service, the name of the variable that receives the URL.
 type UseEnv struct {
-	// Single is the variable of a database URL.
+	// Single is the variable of the URL of a database or a service.
 	Single string
 	// Map is field -> variable.
 	Map map[string]string

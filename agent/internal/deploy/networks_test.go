@@ -159,3 +159,45 @@ func TestABuildReachesTheDatabasesWhereTheServiceDoes(t *testing.T) {
 		}
 	}
 }
+
+// cacheProject is a web built by the CI and the Redis it uses, with previews.
+const cacheProject = `schema: 2
+project: shop
+network: private
+environments:
+  production: {}
+  previews: {from: production, per: pull_request, ttl: 1h, max: 2}
+services:
+  web:
+    kind: container
+    image: ghcr.io/x/web
+    uses: [{service: cache, env: REDIS_URL}, {service: cache, env: {host: REDIS_HOST, port: REDIS_PORT}}]
+    run: {health: {none: true, stable_after: 0s, timeout: 5s, interval: 1ms}}
+  cache:
+    kind: container
+    image: redis:8-alpine
+    run: {strategy: replace, order: stop_first, health: {none: true, stable_after: 0s, timeout: 5s, interval: 1ms}}
+`
+
+func TestAServiceIsGivenTheAddressOfTheOneItUses(t *testing.T) {
+	r := newRig(t, cacheProject)
+	wantStatus(t, r.deploy(webRef, Request{Tag: "1"}), store.StatusSucceeded)
+	for _, c := range r.dk.cs {
+		if !slices.Contains(c.env, "REDIS_URL=redis://shop-cache:6379") || !slices.Contains(c.env, "REDIS_HOST=shop-cache") || !slices.Contains(c.env, "REDIS_PORT=6379") {
+			t.Errorf("%s has %q", c.name, c.env)
+		}
+	}
+
+	// The preview has its own, which runs the image its file names: the tag is the web's.
+	r.putPreview(7, "pr-7")
+	seen := map[string]string{}
+	for _, c := range r.dk.cs {
+		seen[c.labels[model.LabelService]+" "+c.labels[model.LabelEnv]] = c.name + " " + c.image
+		if strings.HasPrefix(c.name, "shop-web-pr-7") && (!slices.Contains(c.env, "REDIS_URL=redis://shop-cache-pr-7:6379") || !slices.Contains(c.env, "REDIS_HOST=shop-cache-pr-7")) {
+			t.Errorf("the preview has %q", c.env)
+		}
+	}
+	if seen["cache pr-7"] != "shop-cache-pr-7 redis:8-alpine" || !strings.HasSuffix(seen["web pr-7"], " ghcr.io/x/web:pr-7") {
+		t.Errorf("containers: %v", seen)
+	}
+}

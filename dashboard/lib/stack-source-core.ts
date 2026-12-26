@@ -78,6 +78,8 @@ export function portOf(source: string): number | null {
   const patterns = [
     // process.env.PORT || 4000, Number(process.env.PORT ?? "4000"), os.environ.get("PORT", 4000)
     /\bPORT["'\])\s]*(?:\|\||\?\?|,)\s*["'`]?:?(\d{2,5})\b/,
+    // process.env.SERVER_PORT || 4000, but not REDIS_PORT or DB_PORT, which are those of something else
+    /\b(?:APP|SERVER|API|WEB|HTTP|PUBLIC|LISTEN|NODE|BACKEND|EXPRESS|FLASK)_PORT["'\])\s]*(?:\|\||\?\?|,)\s*["'`]?:?(\d{2,5})\b/,
     // app.listen(4000), listen({ port: 4000 })
     /\blisten\(\s*(\d{2,5})\b/,
     /\blisten\(\s*\{[^}]*\bport\s*:\s*(\d{2,5})\b/,

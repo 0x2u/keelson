@@ -272,7 +272,7 @@ func databaseInfo(d *model.Database, view databases.View, job jobs.Status) *apit
 func usesOf(uses []model.Use) []apitypes.UseView {
 	out := make([]apitypes.UseView, 0, len(uses))
 	for _, u := range uses {
-		out = append(out, apitypes.UseView{Connection: u.Connection, Database: u.Database, Env: u.Env.Map, Variable: u.Env.Single})
+		out = append(out, apitypes.UseView{Connection: u.Connection, Database: u.Database, Service: u.Service, Env: u.Env.Map, Variable: u.Env.Single})
 	}
 	return out
 }

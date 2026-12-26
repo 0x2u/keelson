@@ -12,6 +12,7 @@ import type { StatusView } from "@/lib/status-core";
 const STATUS: Record<UseStatus, StatusView> = {
   ok: { tone: "success", label: "Ready" },
   database: { tone: "muted", label: "Database of the project" },
+  service: { tone: "muted", label: "Service of the project" },
   incomplete: { tone: "warning", label: "Incomplete" },
   undefined: { tone: "warning", label: "Not declared" },
   absent: { tone: "danger", label: "Absent from this server" },
@@ -48,7 +49,7 @@ export function UsedConnections({ items, serviceHrefOf, server }: { items: UsedC
             <TR key={c.name}>
               <TD>
                 <span className="flex items-center gap-2.5">
-                  {c.kind === "database" ? <ICONS.database className="size-4 text-faint" aria-hidden /> : <ICONS.connection className="size-4 text-faint" aria-hidden />}
+                  {c.kind !== "connection" ? <ICONS.database className="size-4 text-faint" aria-hidden /> : <ICONS.connection className="size-4 text-faint" aria-hidden />}
                   <span className="font-mono text-xs text-fg">{c.name}</span>
                   <span className="text-xs text-faint">{c.kind}</span>
                 </span>

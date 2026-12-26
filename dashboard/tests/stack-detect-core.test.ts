@@ -30,7 +30,7 @@ describe("detectStack", () => {
   });
 
   it("builds from the Dockerfile when there is one, with its EXPOSE and HEALTHCHECK", () => {
-    const d = detectStack(snap({ "package.json": pkg(["express"]), Dockerfile: "FROM node:22\nEXPOSE 8080\nHEALTHCHECK CMD true\n" }));
+    const d = detectStack(snap({ "package.json": pkg(["express"]), Dockerfile: "FROM node:22\nCOPY . .\nEXPOSE 8080\nHEALTHCHECK CMD true\n" }));
     expect(d.services[0]).toMatchObject({ build: { dockerfile: "Dockerfile" }, run: { port: 8080, health: { docker: true } } });
   });
 
@@ -41,7 +41,7 @@ describe("detectStack", () => {
 
   it("recognises a Telegram bot, and a Python bot from its requirements", () => {
     expect(detectStack(snap({ "package.json": pkg(["telegraf"], { start: "node ." }) })).services[0]).toMatchObject({ stack: "telegram-bot", needs: ["telegram"] });
-    const py = detectStack(snap({ "requirements.txt": "discord.py==2.3\n", Dockerfile: "FROM python:3\n" }));
+    const py = detectStack(snap({ "requirements.txt": "discord.py==2.3\n", Dockerfile: "FROM python:3\nCOPY . .\n" }));
     expect(py.services[0]).toMatchObject({ stack: "discord-bot", build: { dockerfile: "Dockerfile" } });
   });
 
@@ -73,7 +73,7 @@ describe("detectStack", () => {
     expect(by.web).toMatchObject({ kind: "container", build: { dockerfile: "Dockerfile" }, run: { port: 3000 }, usesDatabase: ["db"], routed: true });
     expect(by.worker).toMatchObject({ build: { dockerfile: "Dockerfile.prod", context: "worker" }, routed: false, usesDatabase: ["db"] });
     expect(by.db).toMatchObject({ kind: "database", engine: "postgres", managed: true });
-    expect(by.cache).toMatchObject({ image: "redis:7-alpine", run: { health: { tcp: { port: 6379 } }, volumes: ["cache:/data"] }, routed: false, volumeNames: ["cache"] });
+    expect(by.cache).toMatchObject({ image: "redis:7-alpine", run: { health: { exec: ["redis-cli", "ping"] }, volumes: ["cache:/data"] }, routed: false, volumeNames: ["cache"] });
   });
 
   it("adds a managed database when the code depends on a PostgreSQL client, and declares the secrets of .env.example", () => {
@@ -176,6 +176,12 @@ describe("detectStack", () => {
 describe("a Node.js API", () => {
   const api = (server: string, more: Record<string, string> = {}, manifest = pkg(["express"], {}, { main: "index.js" })) => detectStack(snap({ "package.json": manifest, "server.js": server, ...more }));
 
+  it("does not build from a Dockerfile that takes no code and starts nothing", () => {
+    const from = (Dockerfile: string) => detectStack(snap({ "package.json": pkg(["express"], { start: "node server.js" }), Dockerfile })).services[0].build;
+    expect(from("FROM node:lts\nWORKDIR /app\n")).toMatchObject({ preset: "node" });
+    expect(from("FROM node:lts\nCOPY . .\nCMD node server.js\n")).toEqual({ dockerfile: "Dockerfile" });
+  });
+
   it("runs with no start script and no home page: its file, its port, and whether the port is open", () => {
     const d = api('const app = express();\napp.get("/users", list);\napp.listen(4000);\n');
     expect(d.services[0]).toMatchObject({ build: { preset: "node", start: "node server.js" }, run: { port: 4000, health: { tcp: { port: 4000 } } }, routed: true });
@@ -184,6 +190,7 @@ describe("a Node.js API", () => {
 
   it("asks the page made for it, else the home page", () => {
     expect(api('app.get("/", home); app.get("/healthz", ok); app.listen(process.env.PORT || 8081)').services[0].run).toEqual({ port: 8081, health: { path: "/healthz" } });
+    expect(api("const db = process.env.DB_PORT || 5432; const port = process.env.PUBLIC_PORT || 3003; app.listen(port)").services[0].run?.port).toBe(3003);
     expect(api("app.get('/', home); app.listen(Number(process.env.PORT ?? 8082))").services[0].run).toEqual({ port: 8082, health: { path: "/" } });
   });
 
