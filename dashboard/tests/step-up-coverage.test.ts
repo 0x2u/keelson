@@ -52,6 +52,7 @@ const asksForUnlock = (source: string): boolean => /\bstepUpError\(/.test(source
 
 /** Do not need a session: they are how one starts. */
 const PUBLIC: Record<string, string> = {
+  "welcome/actions.ts:setPasswordAction": "sets the password of the account a one-time link is for: the link is the check, and it is spent with the password",
   "actions.ts:login": "the sign-in form: the password (and the throttle) are the check",
   "actions.ts:verifySecondFactor": "the second step of the sign-in: the pending-login cookie and the code are the check",
   "actions.ts:logout": "ends the caller's own session, whoever holds it",
@@ -77,6 +78,13 @@ const NO_UNLOCK: Record<string, string> = {
   "preview-actions.ts:putPreviewAction": "creates a preview from a template of the project's file, or deploys into one: what runs is what the file says, a deployment",
   "preview-actions.ts:deletePreviewAction": "takes a preview down: only removes something",
   "service-actions.ts:serviceAction": "starts, stops or restarts a service's container: it moves what the file declares between running and stopped",
+  "system-actions.ts:cleanUpDiskAction": "removes only build cache and images the agent built that no container uses and no rollback needs, after a confirmation that lists them: what a next build makes again",
+  "status-page-actions.ts:deleteStatusPageAction": "takes a public page off: less is shown to fewer people, and nothing on a server changes",
+  "auto-backup-actions.ts:backUpDashboardAction": "makes one more copy of the dashboard's database at the server that was chosen with an unlock, encrypted to its key",
+  "server-backup-actions.ts:backUpServerAction": "makes one more copy of the server's configuration and secrets, encrypted to the keys its file names, at its configured destinations, and changes nothing else",
+  "server-backup-actions.ts:readServerBackupAction": "a dry run: opens a backup with the key the operator pastes and says what it holds; no value of a secret is answered and nothing is written (restoreServerAction, unlock, does it)",
+  "server-backup-actions.ts:startRecoveryDrillAction": "restores the backups into throwaway places with the key the operator pastes, compares and drops them; what runs is not touched and no value is answered",
+  "server-backup-actions.ts:recoveryDrillAction": "a read: how the drill goes",
   "project-config-actions.ts:projectConfigVersionAction": "reads a stored version of the project's file (the restore that puts it back asks for the unlock)",
   "job-actions.ts:runJobAction": "runs a job as configured; what it does is what its project's file says, and that file's edits are guarded",
   "database-actions.ts:backupDatabaseAction": "makes one more copy of the database at its configured destinations and changes nothing else",
@@ -85,6 +93,16 @@ const NO_UNLOCK: Record<string, string> = {
   "auth-actions.ts:confirmTotpAction": "finishes the setup that startTotpSetupAction began behind the unlock; proves possession of the new secret",
   "auth-actions.ts:disableTotpAction": "asks for the password again (confirmPassword)",
   "auth-actions.ts:regenerateRecoveryCodesAction": "asks for the password again (confirmPassword)",
+  "auth-actions.ts:changePasswordAction": "asks for the current password again (confirmPassword)",
+  "sso-actions.ts:saveSsoAction": "asks for the password again (confirmPassword)",
+  "sso-actions.ts:removeSsoAction": "asks for the password again (confirmPassword)",
+  "account-actions.ts:createAccountAction": "asks for the password again (confirmPassword)",
+  "account-actions.ts:updateAccountAction": "asks for the password again (confirmPassword)",
+  "account-actions.ts:disableAccountAction": "only takes access away",
+  "account-actions.ts:enableAccountAction": "asks for the password again (confirmPassword)",
+  "account-actions.ts:deleteAccountAction": "only takes access away",
+  "account-actions.ts:issueLinkAction": "asks for the password again (confirmPassword)",
+  "account-actions.ts:clearFactorsAction": "asks for the password again (confirmPassword)",
   "auth-actions.ts:deletePasskeyAction": "asks for the password again (confirmPassword)",
   "cloudflare-actions.ts:connectCloudflareAction": "asks for the password again (confirmPassword)",
   "cloudflare-actions.ts:disconnectCloudflareAction": "asks for the password again (confirmPassword)",
@@ -123,8 +141,13 @@ const NO_UNLOCK: Record<string, string> = {
   "inbox-actions.ts:markAllReadAction": "moves this operator's read cursor in the dashboard's database: nothing on a server or in its configuration changes",
   "inbox-actions.ts:markReadAction": "marks one notification read: the dashboard's own bookkeeping",
   "inbox-actions.ts:dismissAction": "puts a setup suggestion away: the dashboard's own bookkeeping",
+  "attention-actions.ts:putAsideAction": "hides an item of Needs attention in the dashboard, audited; the agents' alerts and the pages of the thing itself still say it",
+  "attention-actions.ts:putBackAction": "shows an item that was put aside again: the dashboard's own bookkeeping",
+  "github-actions.ts:moveGithubHookAction": "points the App's webhook at this dashboard's own configured address (KEELSON_PUBLIC_URL), never one from the request; deliveries are still believed by their signature only",
   "github-actions.ts:connectGithubAction": "the personal token only reads repositories, commits and CI runs; deliveries are believed by the webhook secret and the App",
-  "connections-actions.ts:testConnectionAction": "a Telegram getMe or a signed test event to the address the connection already holds: nothing is written",
+  "connections-actions.ts:testConnectionAction": "a test message on the chat, address or recipients the connection already holds: nothing is written",
+  "connections-actions.ts:startTelegramAction": "asks api.telegram.org who a pasted token is and holds it in memory: nothing is stored (connectTelegramAction asks for the unlock)",
+  "connections-actions.ts:telegramChatsAction": "reads who wrote to the bot of a token the same operator pasted: nothing is stored",
   "notifications-actions.ts:setThresholdsAction": "the events and thresholds that raise an alert, not where alerts go: the step-up policy says the events that alert never need it (the channels are guarded in setChannelsAction)",
   "notifications-actions.ts:testNotificationsAction": "writes a test message on channels that are already configured: nothing about what runs or where alerts go changes",
 };
@@ -154,8 +177,8 @@ describe("every server action either asks for the unlock or is reviewed", () => 
   });
 
   it("starts from a session: everything not public checks one before doing anything", () => {
-    // `change` (lib/config-change.ts) and `prepare` (new-project-actions.ts) check it themselves, first thing.
-    const withoutSession = all.filter((a) => !(a.key in PUBLIC) && !/\b(requireSession|currentSession|agentOf|change|prepare)\(/.test(a.source)).map((a) => a.key);
+    // `change` (lib/config-change.ts) and `prepare` (new-project-actions.ts), `target` (account-actions.ts) check it themselves, first thing.
+    const withoutSession = all.filter((a) => !(a.key in PUBLIC) && !/\b(requireSession|currentSession|agentOf|change|prepare|target)\(/.test(a.source)).map((a) => a.key);
     expect(withoutSession).toEqual([]);
   });
 });

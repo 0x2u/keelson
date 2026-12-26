@@ -1,6 +1,7 @@
 import type { AuditEntry as AgentAuditEntry, DeploymentSummary, JobRun, NotificationRecord, ServiceView } from "@/contract/types";
 import { describeAgentAudit, describeDashboardAudit, dashboardAuditHref, type ActivityKind } from "@/lib/audit-core";
 import type { AuditEntry as DashboardAuditEntry } from "@/lib/auth/store";
+import { commitOf } from "@/lib/image-ref-core";
 import { deployEnding, deployNoun, triggerLabel } from "@/lib/labels-core";
 import { deploymentHref, serviceHref } from "@/lib/nav-core";
 import { deploymentStatus, jobRunStatus, NOTIFICATIONS, type Tone } from "@/lib/status-core";
@@ -58,6 +59,10 @@ export interface ActivityEvent {
   subject?: { label: string; href?: string };
   /** The version a deployment put in service: shown as a chip whose tag is never cut. */
   version?: string;
+  /** The commit that version is made of, when it says it. */
+  commit?: string;
+  /** What that commit is called. */
+  title?: string;
   /** The error line or what else the entry says. */
   note?: string;
   /** Who did it, when known: "dashboard", "token:ci", "ci". */
@@ -130,6 +135,7 @@ function deploymentSummary(d: DeploymentSummary): string {
 
 function deploymentEvent(s: ServerActivity, d: DeploymentSummary): ActivityEvent {
   const view = deploymentStatus(d.status, { waitingFor: d.waiting_for, trigger: d.trigger, version: d.version });
+  const sha = commitOf(d);
   return {
     id: `${s.server.id}:d:${d.id}`,
     kind: "deployment",
@@ -142,6 +148,7 @@ function deploymentEvent(s: ServerActivity, d: DeploymentSummary): ActivityEvent
     summary: deploymentSummary(d),
     subject: { label: nameOf(d), href: serviceHref(d) },
     version: d.version,
+    ...(sha ? { commit: sha } : {}),
     note: d.error ? firstLine(d.error) : undefined,
     ...(d.actor ? { actor: d.actor } : {}),
     trigger: triggerLabel(d.trigger),

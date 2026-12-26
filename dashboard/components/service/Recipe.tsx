@@ -53,7 +53,7 @@ function Entry({ entry }: { entry: RecipeEntry }) {
 export function Recipe({ manual, triggers, phases, steps, publish, env, editHref }: { manual: boolean; triggers: RecipeEntry[]; phases: { name: string; label: string }[]; steps: RecipeEntry[]; publish: RecipeEntry[]; env: string; editHref: string }) {
   return (
     <div className="grid gap-4">
-      <Card className="p-5">
+      <Card className="p-4">
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1.2fr)_auto_minmax(0,0.9fr)]">
           <Stage title="Deployed when" icon={<ICONS.branch />}>
             <ul className="grid gap-1.5">
@@ -105,7 +105,7 @@ export function Recipe({ manual, triggers, phases, steps, publish, env, editHref
         </p>
       </Card>
       {steps.length > 0 && (
-        <Card className="p-5">
+        <Card className="p-4">
           <h3 className="text-[13px] font-medium text-fg">Kinds of step a pipeline can have</h3>
           <p className="mt-0.5 text-xs text-muted">Steps run before or after the build and the activation, as the file declares them.</p>
           <ul className="mt-3 flex flex-wrap gap-2">

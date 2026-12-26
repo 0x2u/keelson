@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
     throw new Error(`REDIRECT ${to}`);
   },
 }));
-vi.mock("@/lib/session", () => ({ hasSession: async () => false, currentSession: async () => null, requireSession: async () => {} }));
+vi.mock("@/lib/session", () => ({ signedIn: async () => false, currentSession: async () => null, requireSession: async () => {} }));
 
 async function boot(opts: { hash?: "env" } = {}) {
   holder.keelsonDb?.close();
@@ -105,6 +105,12 @@ describe("the proxy once a password exists", () => {
     const { isPublic } = await boot({ hash: "env" });
     expect(isPublic("/setup")).toBe(true);
     for (const p of ["/setup/", "/setup/recovery", "/setup/recovery/file", "/setup/secure", "/setup/x", "/setupx", "/Setup"]) expect(isPublic(p), p).toBe(false);
+  });
+
+  it("opens exactly the address of a status page", async () => {
+    const { ask, isPublic } = await boot({ hash: "env" });
+    expect(passes(await ask("/status/acme"))).toBe(true);
+    for (const p of ["/status", "/status/", "/status/acme/x", "/status/../servers", "/status/%2e%2e/servers", "/status/Acme", "/status/a.b", "/statusx/acme", "/settings/status-pages"]) expect(isPublic(p), p).toBe(false);
   });
 
   it("does not read the database for it: nothing is opened", async () => {

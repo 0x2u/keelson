@@ -108,7 +108,7 @@ func TestConnectedInstallWritesOnlyWhatAnOutboundServerNeeds(t *testing.T) {
 	for _, c := range r.sys.ctl {
 		cmds = append(cmds, strings.Join(c, " "))
 	}
-	if got := strings.Join(cmds, "|"); got != "daemon-reload|enable keelson-agent.service|restart keelson-agent.service|is-active --quiet keelson-agent.service|enable --now keelson-agent-update.path" {
+	if got := strings.Join(cmds, "|"); got != "daemon-reload|enable keelson-agent.service|restart keelson-agent.service|is-active --quiet keelson-agent.service|enable --now keelson-agent-update.path|enable --now keelson-agent-host.path keelson-agent-host.timer" {
 		t.Errorf("systemctl: %v", cmds)
 	}
 	if strings.Contains(strings.Join(log, "\n"), testToken) || strings.Contains(strings.Join(log, "\n"), "cred-do-not-print") {

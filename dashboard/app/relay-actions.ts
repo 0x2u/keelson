@@ -1,7 +1,7 @@
 "use server";
 
 import { headers } from "next/headers";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { publicUrl, secureCookies, trustProxy } from "@/lib/env";
 import { dashboardOrigin } from "@/lib/github-webhook-core";
 import { installLine, isLocalOrigin, originProblem, upgradeLine } from "@/lib/install-core";
@@ -12,7 +12,7 @@ import { createRelayCode, relayConnectedAt } from "@/lib/relay";
 import { agentFor } from "@/lib/agent";
 import { bundledAgentVersion } from "@/lib/agent-binaries";
 import { getCredentials, getServer, listServers } from "@/lib/servers";
-import { clientInfo, requireSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import { servers } from "@/lib/step-up-core";
 
@@ -69,7 +69,7 @@ export async function createConnectCodeAction(kind: ConnectKind = "server", serv
   if (problem !== null) return { ok: false, error: problem };
   const since = Date.now();
   const made = kind === "upgrade" ? createRelayCode(origin, "upgrade", serverId ?? null) : createRelayCode(origin);
-  await audit("relay_code_created", kind === "upgrade" ? `update of ${serverId}` : "", (await clientInfo()).ip);
+  await record("relay_code_created", kind === "upgrade" ? `update of ${serverId}` : "");
   const line = kind === "machine" ? connectLine(made.code, origin) : kind === "upgrade" ? upgradeLine(origin, made.code) : installLine(origin, made.code);
   return { ok: true, code: { line, expiresAt: made.expiresAt, since } };
 }

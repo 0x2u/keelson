@@ -34,24 +34,39 @@ const DOT: Record<Tone, string> = {
   muted: "bg-neutral",
 };
 
+// A shape per state, so that a list is read without its colours: fine is a disc, a warning a triangle, broken a square, in
+// motion a diamond, nothing to say a ring.
+const SHAPE: Record<Tone, string> = {
+  success: "rounded-full",
+  warning: "[clip-path:polygon(50%_2%,100%_96%,0_96%)] scale-125",
+  danger: "rounded-[1px]",
+  info: "rotate-45 scale-90 rounded-[1px]",
+  muted: "rounded-full bg-transparent! shadow-[inset_0_0_0_1.5px_var(--neutral)]",
+};
+
 /**
- * The colour of a state as a dot. `live` (something in motion) adds a soft ripple; a dot never stands alone for a state that
- * matters: put the label beside it or in its `label` (read by screen readers and shown as a tooltip).
+ * A state as a mark: a colour and a shape. `live` (something in motion) adds a soft ripple; a mark never stands alone for a
+ * state that matters: put the label beside it or in its `label` (read by screen readers and shown as a tooltip).
  */
 export function StatusDot({ tone, live, label, className }: { tone: Tone; live?: boolean; label?: string; className?: string }) {
   return (
     <span className={cn("relative inline-flex size-2 shrink-0", className)} role={label ? "img" : undefined} aria-label={label} title={label} aria-hidden={label ? undefined : true}>
       {live && <span className={cn("absolute inset-0 animate-ping-soft rounded-full opacity-60", DOT[tone])} />}
-      <span className={cn("relative inline-flex size-full rounded-full", DOT[tone])} />
+      <span className={cn("relative inline-flex size-full", DOT[tone], SHAPE[tone])} />
     </span>
   );
 }
 
-/** A state from lib/status-core: dot and word in the state's tone. */
+const LOUD: ReadonlySet<Tone> = new Set(["warning", "danger"]);
+
+/**
+ * A state from lib/status-core: dot and word. What is fine (or stopped, or in motion) is plain text; what needs a look is on
+ * its colour, so that it is the first thing seen in a list.
+ */
 export function StatusBadge({ view, className }: { view: StatusView; className?: string }) {
   return (
-    <span data-slot="status" data-tone={view.tone} className={cn(badgeVariants({ tone: view.tone }), "pl-1.5", className)}>
-      <StatusDot tone={view.tone} live={view.live} className="size-1.5" />
+    <span data-slot="status" data-tone={view.tone} className={cn(LOUD.has(view.tone) ? badgeVariants({ tone: view.tone }) : "inline-flex h-5 shrink-0 items-center gap-2 align-middle text-[13px] whitespace-nowrap", !LOUD.has(view.tone) && (view.tone === "muted" ? "text-muted" : "text-fg"), className)}>
+      <StatusDot tone={view.tone} live={view.live} className="size-[7px]" />
       {view.label}
     </span>
   );

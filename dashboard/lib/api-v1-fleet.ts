@@ -1,5 +1,6 @@
 import "server-only";
-import { canSee } from "@/lib/api-tokens-core";
+import { seesProject } from "@/lib/api-token-projects";
+import { canSee, type ApiToken } from "@/lib/api-tokens-core";
 import { intParam, mergeDeployments, type FleetRoute } from "@/lib/api-v1-core";
 import { recentAudit } from "@/lib/auth/store";
 import { getHandoff, listHandoffs } from "@/lib/handoff";
@@ -27,7 +28,13 @@ function summary(s: ServerSnapshot, scope: "read" | "deploy" | "config") {
   };
 }
 
-const visible = async (token: Parameters<typeof canSee>[0]): Promise<ServerSnapshot[]> => (await fleetSnapshots()).filter((s) => canSee(token, s.server.id));
+type Reader = Pick<ApiToken, "servers" | "projects">;
+
+/** What a token sees of a server: only its own projects, when it is limited to some. */
+const narrowed = (token: Reader, s: ServerSnapshot): ServerSnapshot =>
+  token.projects === null ? s : { ...s, projects: s.projects.filter((p) => seesProject(token, p.name)), deployments: s.deployments.filter((d) => seesProject(token, d.project)) };
+
+const visible = async (token: Reader): Promise<ServerSnapshot[]> => (await fleetSnapshots()).filter((s) => canSee(token, s.server.id)).map((s) => narrowed(token, s));
 
 const down = (snapshots: readonly ServerSnapshot[]) => snapshots.filter((s) => s.reach === "down").map((s) => ({ id: s.server.id, name: s.server.name, ...(s.error === undefined ? {} : { error: s.error }) }));
 
@@ -48,6 +55,8 @@ export const FLEET_ROUTES: readonly FleetRoute[] = [
     run: async (token, call) => {
       const s = await fleetSnapshot(call.params.server);
       if (!s) return failure("not_found", "server not found", 404);
+      // The machine, its proxy and its other containers are not the projects of a limited token.
+      if (token.projects !== null) return ok({ ...summary(s, token.scope), projects: narrowed(token, s).projects });
       return ok({ ...summary(s, token.scope), info: s.info, system: s.system, projects: s.projects, proxy: s.proxy, observed: s.observed });
     },
   },
@@ -94,14 +103,14 @@ export const FLEET_ROUTES: readonly FleetRoute[] = [
       const server = call.query.get("server") ?? undefined;
       if (server !== undefined && !canSee(token, server)) return ok({ handoffs: [] });
       // A token limited to some servers reads the newest rows of the whole table and keeps its own: the table is small and bounded.
-      const rows = listHandoffs(token.servers === null ? limit : 200, {
+      const rows = listHandoffs(token.servers === null && token.projects === null ? limit : 200, {
         servingServerId: server,
         project: call.query.get("project") ?? undefined,
         service: call.query.get("service") ?? undefined,
         env: call.query.get("env") ?? undefined,
         status: status as HandoffStatus | undefined,
       });
-      return ok({ handoffs: rows.filter((r) => canSee(token, r.servingServerId)).slice(0, limit).map(toView) });
+      return ok({ handoffs: rows.filter((r) => canSee(token, r.servingServerId) && seesProject(token, r.project)).slice(0, limit).map(toView) });
     },
   },
   {
@@ -111,7 +120,7 @@ export const FLEET_ROUTES: readonly FleetRoute[] = [
     scope: "read",
     run: async (token, call) => {
       const row = HANDOFF_ID.test(call.params.id) ? getHandoff(call.params.id) : undefined;
-      if (!row || !canSee(token, row.servingServerId)) return failure("not_found", "handoff not found", 404);
+      if (!row || !canSee(token, row.servingServerId) || !seesProject(token, row.project)) return failure("not_found", "handoff not found", 404);
       return ok(toView(row));
     },
   },

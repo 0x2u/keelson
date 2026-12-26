@@ -1,11 +1,12 @@
 import { CheckIcon } from "lucide-react";
+import { STEP, STEP_TONE } from "@/components/ui/steps";
 import { cn } from "@/lib/utils";
 
 /** Where the operator is: the steps in order; the ones already reached can be gone back to. */
 export function Stepper<T extends string>({ steps, step, furthest, onGo }: { steps: readonly { id: T; label: string }[]; step: T; furthest: number; onGo: (id: T) => void }) {
   const at = steps.findIndex((s) => s.id === step);
   return (
-    <nav aria-label="Progress" className="">
+    <nav aria-label="Progress">
       <ol className="flex items-center gap-2">
         {steps.map((s, i) => {
           const reachable = i <= furthest;
@@ -23,18 +24,13 @@ export function Stepper<T extends string>({ steps, step, furthest, onGo }: { ste
                 )}
               >
                 <span
-                  className={cn(
-                    "flex size-7 shrink-0 items-center justify-center rounded-full text-xs tabular transition-colors",
-                    state === "done" && "bg-accent text-on-accent",
-                    state === "current" && "bg-accent-soft text-accent-text shadow-[inset_0_0_0_1.5px_var(--accent)]",
-                    state === "todo" && "bg-raised text-faint shadow-[inset_0_0_0_1px_var(--line-strong)]",
-                  )}
+                  className={cn(STEP, STEP_TONE[state])}
                 >
                   {state === "done" ? <CheckIcon aria-hidden className="size-3.5" strokeWidth={3} /> : i + 1}
                 </span>
                 <span className={cn("truncate", state !== "current" && "max-sm:sr-only")}>{s.label}</span>
               </button>
-              {i < steps.length - 1 && <span aria-hidden className={cn("h-px min-w-3 flex-1 rounded-full", i < at ? "bg-accent" : "bg-line-strong")} />}
+              {i < steps.length - 1 && <span aria-hidden className={"h-px min-w-3 flex-1 bg-line-strong"} />}
             </li>
           );
         })}

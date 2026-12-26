@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { normalizePublicIp } from "@/lib/address-core";
 import { getServer, setPublicIp } from "@/lib/servers";
-import { clientInfo, requireSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import { publicAddress } from "@/lib/step-up-core";
 
@@ -31,7 +31,7 @@ export async function savePublicIpAction(serverId: string, _prev: PublicIpState,
     if (locked) return { error: locked };
   }
   setPublicIp(serverId, ip === "" ? null : ip);
-  await audit("server_public_ip_set", `${server.name}: ${ip === "" ? "none" : ip}`, (await clientInfo()).ip);
+  await record("server_public_ip_set", `${server.name}: ${ip === "" ? "none" : ip}`);
   revalidatePath(`/servers/${serverId}`, "layout");
   return { saved: ip };
 }

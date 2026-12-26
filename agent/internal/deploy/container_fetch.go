@@ -12,9 +12,15 @@ import (
 )
 
 // Fetch makes the image of the deployment available on this server: built from source, or the check that an image built
-// or received here is still on the engine, or a pull. Each has its own budget.
+// or received here is still on the engine, or a pull. Each has its own budget. The networks come first: a build, then the
+// steps and the containers, start on them.
 func (c *containerActivator) Fetch(ctx context.Context, r *Run) error {
 	r.Detail.Image = r.Version
+	if !r.BuildOnly || r.Container().Build.Database {
+		if _, _, err := c.e.JoinNetworks(ctx, r.Instance); err != nil {
+			return err
+		}
+	}
 	switch {
 	case r.Resolution.Build:
 		return c.build(ctx, r)

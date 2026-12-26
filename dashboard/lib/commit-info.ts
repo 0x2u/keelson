@@ -1,8 +1,9 @@
 import "server-only";
+import { db } from "@/lib/db";
 import { githubCommit } from "@/lib/github";
 import { commitKey, type CommitInfo, type CommitRef } from "@/lib/github-core";
 import { installationToken } from "@/lib/github-app";
-import { githubConnection } from "@/lib/integrations";
+import { githubAppSummary, githubConnection } from "@/lib/integrations";
 
 /** A page names a handful of commits; a few lookups per render are cheap, a hundred are not, and the rest are cached for the next render. */
 export const LOOKUPS_PER_CALL = 8;
@@ -82,5 +83,51 @@ export class CommitInfoCache {
 
 const shared = new CommitInfoCache();
 
-/** The messages of these commits, as far as GitHub could be asked (see `CommitInfoCache`). */
-export const commitInfos = (commits: CommitRef[]): Promise<Record<string, CommitInfo>> => shared.lookup(commits);
+/** How many commits are remembered, the latest seen first. */
+const KEPT = 2000;
+const TITLE_MAX = 200;
+/** How long a page waits for the names it does not know yet: what comes later is there the next time. */
+const WAIT_MS = 900;
+
+/** Keeps what commits are called. A commit never changes: one that is known is left as it is. */
+export function rememberCommits(repo: string, commits: readonly { sha: string; info: CommitInfo }[]): void {
+  if (commits.length === 0) return;
+  const insert = db().prepare("INSERT INTO commits (repo, sha, title, author, at, seen) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (repo, sha) DO NOTHING");
+  for (const { sha, info } of commits) insert.run(repo, sha, info.message.split("\n", 1)[0].trim().slice(0, TITLE_MAX), info.author.slice(0, TITLE_MAX), info.date, Date.now());
+  db().prepare("DELETE FROM commits WHERE rowid NOT IN (SELECT rowid FROM commits ORDER BY seen DESC LIMIT ?)").run(KEPT);
+}
+
+/** What these commits are called, as far as this dashboard knows without asking anybody. */
+export function knownCommits(commits: readonly CommitRef[]): Record<string, CommitInfo> {
+  const out: Record<string, CommitInfo> = {};
+  const read = db().prepare("SELECT title, author, at FROM commits WHERE repo = ? AND sha = ?");
+  for (const c of commits) {
+    const key = commitKey(c.repo, c.sha);
+    if (key in out) continue;
+    const row = read.get(c.repo, c.sha);
+    if (row) out[key] = { message: String(row.title), author: String(row.author), date: String(row.at) };
+  }
+  return out;
+}
+
+/**
+ * The messages of these commits: those that are known, then what GitHub answers within a moment for a few of the others (it is
+ * asked only when a connection reaches it), kept for the next time. Never throws: a commit nobody could name is absent.
+ */
+export async function commitInfos(commits: readonly CommitRef[]): Promise<Record<string, CommitInfo>> {
+  const known = knownCommits(commits);
+  const missing = commits.filter((c) => !(commitKey(c.repo, c.sha) in known));
+  if (missing.length === 0 || (githubConnection() === null && githubAppSummary() === null)) return known;
+  const asked = shared.lookup(missing).then((found) => {
+    for (const c of missing) {
+      const info = found[commitKey(c.repo, c.sha)];
+      if (info) rememberCommits(c.repo, [{ sha: c.sha, info }]);
+    }
+    return found;
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Record<string, CommitInfo>>((resolve) => {
+    timer = setTimeout(resolve, WAIT_MS, {});
+  });
+  return { ...known, ...(await Promise.race([asked, late]).finally(() => clearTimeout(timer))) };
+}

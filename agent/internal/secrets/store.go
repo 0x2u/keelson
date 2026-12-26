@@ -54,6 +54,10 @@ type Store struct {
 	mu  sync.Mutex // serializes the writers: a change reads, edits and replaces one file
 	now func() time.Time
 
+	hmu         sync.Mutex
+	hashes      map[string]string // the password hashes, by login (see PasswordHashes); nil until read
+	hashesDirty bool              // hashes differs from its file
+
 	rmu      sync.RWMutex
 	reserved map[string]string
 }
@@ -82,6 +86,16 @@ func Open(dir string, deploySecret []byte) (*Store, error) {
 		}
 	}
 	return s, nil
+}
+
+// SetDeploySecret follows a rotation of the deploy secret: fingerprints are made with the new one from now on.
+func (s *Store) SetDeploySecret(deploySecret []byte) {
+	if len(deploySecret) == 0 {
+		return
+	}
+	s.rmu.Lock()
+	defer s.rmu.Unlock()
+	s.key = fingerprintKey(deploySecret)
 }
 
 // tidy makes every directory under root 0700 and every file 0600, and removes the temporary files of an interrupted

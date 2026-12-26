@@ -51,6 +51,12 @@ func (r *Run) beginRollout(order string, old store.ServiceState, hadOld bool, na
 			Percent:       100, Checks: []apitypes.RolloutCheck{},
 		}
 	}
+	if n := r.Container().Copies(); n > 1 {
+		ro.New.Replicas = n
+	}
+	if hadOld && len(old.Others) > 0 {
+		ro.Previous.Replicas = len(old.Others) + 1
+	}
 	r.Detail.Rollout = ro
 	r.saveRollout()
 }
@@ -107,15 +113,19 @@ func (r *Run) looked(c *apitypes.RolloutCheck, status apitypes.RolloutStatus, la
 	c.Status, c.Last, c.At = status, clip(last), &at
 }
 
-// startWatch starts a canary step or the soak: the checks of its rounds are the container, then the pages of soakChecks.
+// startWatch starts a canary step or the soak: the checks of its rounds are the container, the pages of soakChecks, then
+// the visitors when they judge the version.
 func (r *Run) startWatch(w *apitypes.RolloutWatch) {
 	now := r.e.now().UTC()
 	w.Status, w.StartedAt = apitypes.RolloutRunning, &now
 	checks := soakChecks(r.Container().Run)
-	w.Checks = make([]apitypes.RolloutCheck, 0, len(checks)+1)
+	w.Checks = make([]apitypes.RolloutCheck, 0, len(checks)+2)
 	w.Checks = append(w.Checks, apitypes.RolloutCheck{Name: "container", Status: apitypes.RolloutPending})
 	for _, c := range checks {
 		w.Checks = append(w.Checks, apitypes.RolloutCheck{Name: c.path, Status: apitypes.RolloutPending})
+	}
+	if r.visitors != nil {
+		w.Checks = append(w.Checks, apitypes.RolloutCheck{Name: "visitors", Status: apitypes.RolloutPending})
 	}
 }
 

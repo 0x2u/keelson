@@ -5,6 +5,7 @@ import { agentFor } from "@/lib/agent";
 import { audit } from "@/lib/auth/store";
 import { fleetSnapshots } from "@/lib/fleet-cache";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
+import { rememberCommits } from "@/lib/commit-info";
 import {
   MAX_BODY_BYTES,
   PullRequestPayload,
@@ -13,6 +14,7 @@ import {
   acceptPull,
   acceptPush,
   acceptRun,
+  commitTold,
   planPull,
   planPush,
   planRun,
@@ -182,7 +184,13 @@ const ignored = (reason: string): Planned => ({ answer: json(202, { ignored: rea
 const malformed = (event: string): Planned => ({ answer: json(400, { error: `the ${event} payload is not what was expected` }) });
 const NO_PROJECT = "no project declares this repository as its source";
 
-/** Reads the delivery and decides, from what the servers declare, what it does. Nothing is changed here. */
+/** Keeps what the commit of a delivery is called: the pages name what they deploy by it. */
+function remember(repo: string, sha: string, head: Parameters<typeof commitTold>[0]): void {
+  const info = commitTold(head);
+  if (info) rememberCommits(repo, [{ sha, info }]);
+}
+
+/** Reads the delivery and decides, from what the servers declare, what it does. Nothing is changed on a server here. */
 async function planOf(deps: WebhookDeps, event: string, body: Uint8Array): Promise<Planned> {
   if (event === "push") {
     const payload = parse(PushPayload, body);
@@ -190,6 +198,7 @@ async function planOf(deps: WebhookDeps, event: string, body: Uint8Array): Promi
     const decision = acceptPush(payload);
     if (!decision.accepted) return ignored(decision.reason);
     const targets = targetsFor(await deps.snapshots(), decision.push.repo);
+    if (targets.length > 0) remember(decision.push.repo, decision.push.sha, payload.head_commit);
     return targets.length === 0 ? ignored(NO_PROJECT) : { repo: decision.push.repo, plan: planPush(targets, decision.push) };
   }
   if (event === "workflow_run") {
@@ -198,6 +207,7 @@ async function planOf(deps: WebhookDeps, event: string, body: Uint8Array): Promi
     const decision = acceptRun(payload);
     if (!decision.accepted) return ignored(decision.reason);
     const targets = targetsFor(await deps.snapshots(), decision.run.repo);
+    if (targets.length > 0) remember(decision.run.repo, decision.run.sha, payload.workflow_run.head_commit);
     return targets.length === 0 ? ignored(NO_PROJECT) : { repo: decision.run.repo, plan: planRun(targets, decision.run) };
   }
   if (event === "pull_request") {

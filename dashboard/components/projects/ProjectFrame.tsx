@@ -1,11 +1,12 @@
 import { ExternalLinkIcon } from "lucide-react";
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { MayLink } from "@/components/kit/access";
 import { LiveRefresh } from "@/components/kit/live";
 import { ServiceStateBadge } from "@/components/kit/status";
 import { tabBadges } from "@/components/projects/project-model";
 import { ServerPicker } from "@/components/projects/ServerPicker";
 import { ProjectTabBadges } from "@/components/shell/scope";
+import { AppTile } from "@/components/ui/app-tile";
 import { StatusBadge } from "@/components/ui/badge";
 import { MetaItem, PageHeader } from "@/components/ui/page";
 import type { ConnectionView } from "@/contract/types";
@@ -25,6 +26,7 @@ export function ProjectFrame({ project, placement, connections, active, children
   return (
     <>
       <PageHeader
+        icon={<AppTile name={project.name} size="lg" />}
         title={project.name}
         status={project.enabled ? <ServiceStateBadge state={project.state} /> : <StatusBadge view={{ tone: "muted", label: "Disabled" }} />}
         meta={
@@ -33,9 +35,9 @@ export function ProjectFrame({ project, placement, connections, active, children
               {project.placements.map((pl, i) => (
                 <span key={pl.server.id}>
                   {i > 0 && <span className="text-faint"> + </span>}
-                  <Link href={serverHref(pl.server.id)} className={LINK}>
+                  <MayLink href={serverHref(pl.server.id)} className={LINK}>
                     {pl.server.name}
-                  </Link>
+                  </MayLink>
                 </span>
               ))}
             </MetaItem>

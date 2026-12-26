@@ -14,6 +14,7 @@ import { loadServer } from "@/lib/data";
 import { jobRows } from "@/lib/job-view-core";
 import { entityTitle } from "@/lib/metadata";
 import { serverSnapshot } from "@/lib/server-data";
+import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -22,6 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /** The scheduled jobs of one server (the services of kind job of its projects), the ones that need a look first. */
 export default async function ServerJobsPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireSession({ role: "read" });
   const { id } = await params;
   const server = loadServer(id);
   const snapshot = await serverSnapshot(id);

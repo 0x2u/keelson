@@ -42,6 +42,23 @@ func TestAServiceThatWasNeverDeployedIsUnknown(t *testing.T) {
 	}
 }
 
+// A file, a volume or somebody else's server is never deployed: it must not wait for a deployment for ever.
+func TestADatabaseTheAgentDoesNotCreateNeedsNoDeployment(t *testing.T) {
+	r := newRig(t, `schema: 2
+project: legacy
+services:
+  outside: {kind: database, engine: postgres, host: 127.0.0.1, database: app, user: app}
+  file: {kind: database, engine: sqlite, path: /srv/app.db}
+  uploads: {kind: database, engine: volume, volume: data}
+  ours: {kind: database, engine: postgres, managed: true}
+resources: {volumes: {data: {}}}
+`)
+	for _, name := range []string{"outside", "file", "uploads"} {
+		r.wantState(model.Of("legacy", name, model.EnvProduction), StateLive)
+	}
+	r.wantState(model.Of("legacy", "ours", model.EnvProduction), StateUnknown)
+}
+
 func TestAServingServiceIsLiveAndTheStatesFollowWhatReallyServes(t *testing.T) {
 	r := newRig(t, webProject)
 	name := r.serve(webRef, webV1)

@@ -137,6 +137,8 @@ type Live struct {
 	ServerVersion string `json:"server_version"`
 	SizeBytes     int64  `json:"size_bytes"`
 	ClientImage   string `json:"client_image"`
+	// Files is how many files a volume database holds; a volume has no server version.
+	Files int `json:"files,omitempty"`
 }
 
 // PostgresStatus is GET /v2/server/postgres: the shared PostgreSQL of the platform. It holds no secret.

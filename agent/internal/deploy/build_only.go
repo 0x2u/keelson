@@ -15,7 +15,7 @@ import (
 // old images of the service go beyond the builder's keep_images, and the deployment has succeeded.
 func (e *Engine) finishBuildOnly(ctx context.Context, r *Run) string {
 	const why = "this server only builds the service"
-	for _, step := range []string{store.StepBeforeActivate, store.StepActivate, store.StepVerify, store.StepAfterActivate, store.StepLive} {
+	for _, step := range []string{store.StepScan, store.StepBeforeActivate, store.StepActivate, store.StepVerify, store.StepAfterActivate, store.StepLive} {
 		e.skip(r, step, why)
 	}
 	if p, ok := r.a.(buildPruner); ok {

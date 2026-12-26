@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/0x2u/keelson/agent/internal/databases"
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -28,6 +30,7 @@ import (
 const metricsContentType = "text/plain; version=0.0.4; charset=utf-8"
 
 type sample struct {
+	suffix string // _bucket, _sum or _count for a series of a histogram, else empty
 	labels string // already formatted: {a="b",c="d"}, or empty
 	value  float64
 }
@@ -47,13 +50,34 @@ func newExposition() *exposition { return &exposition{byKey: map[string]*family{
 
 // add records one series. labels are name, value pairs.
 func (e *exposition) add(name, typ, help string, value float64, labels ...string) {
+	e.addSuffixed(name, "", typ, help, value, labels...)
+}
+
+func (e *exposition) addSuffixed(name, suffix, typ, help string, value float64, labels ...string) {
 	f := e.byKey[name]
 	if f == nil {
 		f = &family{name: name, help: help, typ: typ}
 		e.byKey[name] = f
 		e.order = append(e.order, f)
 	}
-	f.samples = append(f.samples, sample{formatLabels(labels), value})
+	f.samples = append(f.samples, sample{suffix: suffix, labels: formatLabels(labels), value: value})
+}
+
+// histogram records one histogram: counts[i] are the observations at most bounds[i] and above the bound before, the last
+// count those above every bound.
+func (e *exposition) histogram(name, help string, bounds []float64, counts []int64, sum float64, labels ...string) {
+	const typ = "histogram"
+	var seen int64
+	for i, n := range counts {
+		seen += n
+		le := "+Inf"
+		if i < len(bounds) {
+			le = strconv.FormatFloat(bounds[i], 'f', -1, 64)
+		}
+		e.addSuffixed(name, "_bucket", typ, help, float64(seen), append(slices.Clip(labels), "le", le)...)
+	}
+	e.addSuffixed(name, "_sum", typ, help, sum, labels...)
+	e.addSuffixed(name, "_count", typ, help, float64(seen), labels...)
 }
 
 func (e *exposition) gauge(name, help string, value float64, labels ...string) {
@@ -71,10 +95,12 @@ func (e *exposition) flag(name, help string, on bool, labels ...string) {
 func (e *exposition) write(w io.Writer) {
 	for _, f := range e.order {
 		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n", f.name, strings.NewReplacer(`\`, `\\`, "\n", `\n`).Replace(f.help), f.name, f.typ)
-		sort.SliceStable(f.samples, func(i, j int) bool { return f.samples[i].labels < f.samples[j].labels })
+		if f.typ != "histogram" { // whose buckets go in the order of their bounds, not of their text
+			sort.SliceStable(f.samples, func(i, j int) bool { return f.samples[i].labels < f.samples[j].labels })
+		}
 		for _, s := range f.samples {
 			// Plain decimals: a Unix time reads as 1794315600, not 1.7943156e+09.
-			fmt.Fprintf(w, "%s%s %s\n", f.name, s.labels, strconv.FormatFloat(s.value, 'f', -1, 64))
+			fmt.Fprintf(w, "%s%s%s %s\n", f.name, s.suffix, s.labels, strconv.FormatFloat(s.value, 'f', -1, 64))
 		}
 	}
 }
@@ -136,6 +162,20 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.d.Engine != nil {
 		collect("services", func() error { return s.serviceMetrics(ctx, e) })
+		s.durationMetrics(e)
+	}
+	collect("usage", func() error { return s.usageMetrics(ctx, e) })
+	if s.d.Counters != nil {
+		s.counterMetrics(e)
+	}
+	if s.d.Traffic != nil {
+		s.trafficMetrics(e)
+	}
+	if s.d.Images != nil {
+		imageMetrics(e, s.d.Images.State())
+	}
+	if s.d.ImageUpdates != nil {
+		imageUpdateMetrics(e, s.d.ImageUpdates.State())
 	}
 	if s.d.Jobs != nil {
 		collect("jobs", func() error { return s.jobMetrics(ctx, e) })
@@ -182,6 +222,9 @@ func (s *Server) engineMetrics(ctx context.Context, e *exposition) error {
 		e.gauge("keelson_host_disk_bytes", "The disk the engine keeps its data on (else the root): its size and what is free.", float64(d.Total), "path", d.Path, "kind", "total")
 		e.gauge("keelson_host_disk_bytes", "The disk the engine keeps its data on (else the root): its size and what is free.", float64(d.Free), "path", d.Path, "kind", "free")
 	}
+	if f, ferr := s.d.Store.DiskForecast(ctx, s.now()); ferr == nil && f != nil {
+		e.gauge("keelson_host_disk_full_timestamp_seconds", "When the disk is full if it keeps filling as it did over the last week; absent when it does not.", float64(f.FullAt.Unix()))
+	}
 	return err
 }
 
@@ -195,8 +238,12 @@ func (s *Server) serviceMetrics(ctx context.Context, e *exposition) error {
 		stopped := st.State == deploy.StateStopped
 		e.flag("keelson_service_enabled", "0 when the file stops the service (enabled: false), 1 otherwise.", !stopped, l...)
 		if !stopped { // a stopped service is not down: no series, so that an alert on keelson_service_up == 0 stays quiet
-			up := st.State == deploy.StateLive || st.State == deploy.StateStale
+			up := st.State == deploy.StateLive || st.State == deploy.StateStale || st.ServingReplicas() > 0
 			e.flag("keelson_service_up", "1 when the service serves and is healthy. Absent while the service is stopped (enabled: false).", up, l...)
+			if n := len(st.Replicas); n > 0 {
+				e.gauge("keelson_service_replicas", "The containers of a service that runs several replicas: all of them, and those that serve. Absent for a service with one.", float64(n), append(l, "kind", "total")...)
+				e.gauge("keelson_service_replicas", "The containers of a service that runs several replicas: all of them, and those that serve. Absent for a service with one.", float64(st.ServingReplicas()), append(l, "kind", "serving")...)
+			}
 		}
 		e.flag("keelson_service_stale", "1 when a secret or a connection the service uses changed since its last deployment.", st.Stale, l...)
 		e.flag("keelson_service_deploying", "1 while a deployment or an action holds the service.", st.Deploying, l...)
@@ -210,6 +257,80 @@ func (s *Server) serviceMetrics(ctx context.Context, e *exposition) error {
 		}
 	}
 	return nil
+}
+
+// usageFresh is how old the latest sample of the containers may be (they are sampled every 30 seconds).
+const usageFresh = 2 * time.Minute
+
+// usageMetrics is what the containers of each service use, from the samples the agent takes for its charts.
+func (s *Server) usageMetrics(ctx context.Context, e *exposition) error {
+	list, err := s.d.Store.LatestUsage(ctx, s.now().Add(-usageFresh))
+	if err != nil {
+		return err
+	}
+	for _, u := range list {
+		l := []string{"service", u.Service, "project", u.Project, "environment", u.Env}
+		e.gauge("keelson_service_cpu_cores", "CPU the containers of the service use, in cores, at the latest sample (one every 30 seconds).", u.CPUPercent/100, l...)
+		e.gauge("keelson_service_memory_bytes", "Memory of the containers of the service: what they use, at the latest sample, and their limit (the memory of the machine without one).", float64(u.MemUsage), append(l, "kind", "used")...)
+		e.gauge("keelson_service_memory_bytes", "Memory of the containers of the service: what they use, at the latest sample, and their limit (the memory of the machine without one).", float64(u.MemLimit), append(l, "kind", "limit")...)
+	}
+	return nil
+}
+
+// counterMetrics is what the containers of each service counted since the agent started: the agent sums them over the
+// containers a service has had, so that a deployment does not set a counter back, and only a restart of the agent does.
+func (s *Server) counterMetrics(e *exposition) {
+	for _, c := range s.d.Counters.Counters(s.now().Add(-usageFresh)) {
+		l := []string{"service", c.Service, "project", c.Project, "environment", c.Env}
+		e.add("keelson_service_restarts_total", "counter", "Restarts the engine's restart policy made of the service's containers since the agent started.", float64(c.Restarts), l...)
+		if !c.Network { // on the host's network: it has no figures of its own, which zeros would not say
+			continue
+		}
+		e.add("keelson_service_network_receive_bytes_total", "counter", "Bytes the containers of the service received since the agent started. Absent for a service on the host's network.", float64(c.RxBytes), l...)
+		e.add("keelson_service_network_transmit_bytes_total", "counter", "Bytes the containers of the service sent since the agent started. Absent for a service on the host's network.", float64(c.TxBytes), l...)
+	}
+}
+
+// durationMetrics is how long the agent's deployments took since it started, by how they ended.
+func (s *Server) durationMetrics(e *exposition) {
+	for _, d := range s.d.Engine.Durations() {
+		e.histogram("keelson_deployment_duration_seconds", "How long the deployments that ran took since the agent started, by how they ended. A rollback is one.", deploy.DurationBounds, d.Buckets, d.Seconds, "status", d.Status)
+	}
+}
+
+// latencyBounds are store.LatencyBoundsMs in seconds, the unit of Prometheus.
+var latencyBounds = func() []float64 {
+	out := make([]float64, len(store.LatencyBoundsMs))
+	for i, b := range store.LatencyBoundsMs {
+		out[i] = b / 1000
+	}
+	return out
+}()
+
+// trafficMetrics is the rate, the errors and the duration of the requests of each host, counted from the proxy's access
+// log since the agent started: a restart sets them back to zero, which rate() expects of a counter. There is nothing to
+// say on a server whose proxy writes no access log.
+func (s *Server) trafficMetrics(e *exposition) {
+	st := s.d.Traffic.Status()
+	if st.Path == "" {
+		return
+	}
+	e.flag("keelson_proxy_access_log_up", "1 while the agent reads the proxy's access log, which the keelson_http series are counted from. Absent when the server file names none.", st.Reading && st.Error == "")
+	for _, t := range s.d.Traffic.Totals() {
+		l := []string{"host", t.Host, "service", t.Service, "project", t.Project, "environment", t.Env}
+		// Every class from the first request on, at zero: a rate needs the series to exist before it grows.
+		for _, c := range []struct {
+			code string
+			n    int64
+		}{
+			{"2xx", t.S2xx}, {"3xx", t.S3xx}, {"4xx", t.S4xx}, {"5xx", t.S5xx},
+			{"other", t.Requests - t.S2xx - t.S3xx - t.S4xx - t.S5xx},
+		} {
+			e.add("keelson_http_requests_total", "counter", "Requests the proxy answered since the agent started, by host and class of status. Without a host: names no route answers for.", float64(c.n), append(l, "code", c.code)...)
+		}
+		e.add("keelson_http_response_bytes_total", "counter", "Bytes of the bodies the proxy sent since the agent started, by host.", float64(t.Bytes), l...)
+		e.histogram("keelson_http_request_duration_seconds", "How long the proxy took to answer, by host.", latencyBounds, t.Latency[:], t.DurationMs/1000, l...)
+	}
 }
 
 func (s *Server) jobMetrics(ctx context.Context, e *exposition) error {
@@ -234,10 +355,10 @@ func (s *Server) jobMetrics(ctx context.Context, e *exposition) error {
 				e.flag("keelson_job_last_run_success", "1 when the job's latest finished run succeeded, 0 when it failed or was missed.", false, l...)
 			}
 		}
-		if at, ok, err := s.lastSuccess(ctx, j.Ref); err != nil {
+		if run, ok, err := s.lastSuccess(ctx, j.Ref); err != nil {
 			return err
 		} else if ok {
-			e.gauge("keelson_job_last_success_timestamp_seconds", "When the job last succeeded (Unix seconds), within its recent runs; absent when none did.", seconds(at), l...)
+			e.gauge("keelson_job_last_success_timestamp_seconds", "When the job last succeeded (Unix seconds), within its recent runs; absent when none did.", seconds(run.StartedAt), l...)
 		}
 	}
 	return nil
@@ -246,22 +367,31 @@ func (s *Server) jobMetrics(ctx context.Context, e *exposition) error {
 // recentRuns is how far back a job's history is searched for its last success.
 const recentRuns = 50
 
-// lastSuccess is when the latest successful run of a job started, among its recent runs.
-func (s *Server) lastSuccess(ctx context.Context, ref model.Ref) (time.Time, bool, error) {
+// lastSuccess is the latest successful run of a job, among its recent runs. A restore is recorded under its database's
+// reference without being a run of its backup.
+func (s *Server) lastSuccess(ctx context.Context, ref model.Ref) (store.JobRun, bool, error) {
 	page, err := s.d.Jobs.Runs(ctx, ref, "", recentRuns)
 	if err != nil {
-		return time.Time{}, false, err
+		return store.JobRun{}, false, err
 	}
 	for _, r := range page.Items { // newest first
-		if r.Status == store.JobSucceeded {
-			return r.StartedAt, true, nil
+		if r.Status == store.JobSucceeded && r.Trigger != databases.TriggerRestore {
+			return r, true, nil
 		}
 	}
-	return time.Time{}, false, nil
+	return store.JobRun{}, false, nil
 }
 
 // backupMetrics is what an operator wants to be woken for: a database that has a backup section and no recent success.
 func (s *Server) backupMetrics(ctx context.Context, e *exposition) error {
+	if st := s.d.Databases.ServerBackupState(); st.Scheduled {
+		if st.LastRun != nil {
+			e.flag("keelson_server_backup_last_run_success", "1 when the latest backup of the server itself succeeded, 0 when it failed.", st.LastRun.OK)
+		}
+		if st.LastSuccess != nil {
+			e.gauge("keelson_server_backup_last_success_timestamp_seconds", "When the server itself was last backed up (Unix seconds); absent when it never was.", seconds(st.LastSuccess.StartedAt))
+		}
+	}
 	dbs, err := s.d.Databases.Databases(ctx)
 	if err != nil {
 		return err
@@ -282,10 +412,13 @@ func (s *Server) backupMetrics(ctx context.Context, e *exposition) error {
 			}
 		}
 		if s.d.Jobs != nil {
-			if at, ok, err := s.lastSuccess(ctx, d.Ref); err != nil {
+			if run, ok, err := s.lastSuccess(ctx, d.Ref); err != nil {
 				return err
 			} else if ok {
-				e.gauge("keelson_backup_last_success_timestamp_seconds", "When the database's last backup run succeeded (Unix seconds), within its recent runs; absent when none did.", seconds(at), l...)
+				e.gauge("keelson_backup_last_success_timestamp_seconds", "When the database's last backup run succeeded (Unix seconds), within its recent runs; absent when none did.", seconds(run.StartedAt), l...)
+				if run.FinishedAt != nil {
+					e.gauge("keelson_backup_last_success_duration_seconds", "How long the database's last successful backup run took.", run.FinishedAt.Sub(run.StartedAt).Seconds(), l...)
+				}
 			}
 		}
 	}

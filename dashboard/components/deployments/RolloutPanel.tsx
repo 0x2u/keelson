@@ -20,7 +20,7 @@ function Slot({ slot }: { slot: SlotView }) {
       </p>
       <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted">
         <Version value={slot.version} />
-        {slot.port !== undefined && <span className="font-mono tabular">port {slot.port}</span>}
+        {slot.replicas !== undefined ? <span className="tabular">{slot.replicas} replicas</span> : slot.port !== undefined && <span className="font-mono tabular">port {slot.port}</span>}
       </div>
       <p className={cn("mt-2 text-xs tabular", gets ? "text-success-text" : "text-faint")}>{gets ? `${slot.share}% of the traffic` : "No traffic"}</p>
     </div>

@@ -36,6 +36,10 @@
       "status": "failed"
     },
     {
+      "name": "scan",
+      "status": "skipped"
+    },
+    {
       "name": "before_activate",
       "status": "skipped"
     },

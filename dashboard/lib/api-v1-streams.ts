@@ -44,19 +44,20 @@ export const STREAM_ROUTES: readonly ServerRoute[] = [
     pattern: "servers/{server}/services/{ref}/logs",
     scope: "read",
     // The last `tail` lines as plain text lines, newest last: at most LOG_BYTES_MAX bytes, the oldest lines dropped first.
-    // `truncated` says that a cap, not the log, ended it.
+    // `truncated` says that a cap, not the log, ended it. The lines of a service with replicas name the one that wrote them.
     run: async (ctx, call) => {
       const tail = intParam(call.query.get("tail"), LOG_TAIL_DEFAULT, 1, LOG_TAIL_MAX);
       if (tail === null) return invalid("tail", `tail must be between 1 and ${LOG_TAIL_MAX}.`);
       const stream = call.query.get("stream") ?? undefined;
       if (stream !== undefined && !LOG_STREAMS.includes(stream)) return invalid("stream", "stream is stdout or stderr.");
       const since = call.query.get("since") ?? undefined;
+      const replica = call.query.get("replica") || undefined;
       return attempt(async () => {
         const controller = new AbortController();
         const lines: string[] = [];
         let bytes = 0;
         let truncated = false;
-        const res = await ctx.agent.stream("GET /v2/services/{ref}/logs", { params: { ref: call.params.ref }, query: { tail, ...(since ? { since } : {}), ...(stream ? { stream } : {}) }, signal: controller.signal } as never);
+        const res = await ctx.agent.stream("GET /v2/services/{ref}/logs", { params: { ref: call.params.ref }, query: { tail, ...(since ? { since } : {}), ...(stream ? { stream } : {}), ...(replica ? { replica } : {}) }, signal: controller.signal } as never);
         const read = await collectSse(body(res), controller, {
           maxEventBytes: LOG_LINE_MAX * 4,
           deadlineMs: DEADLINE_MS,
@@ -66,7 +67,7 @@ export const STREAM_ROUTES: readonly ServerRoute[] = [
             if (e.event === "end") return false;
             if (e.event !== "log") return;
             const log = JSON.parse(e.data) as LogLine;
-            let line = `${log.time} ${log.line.replace(/\r?\n$/, "")}`;
+            let line = `${log.time} ${log.replica ? `[${log.replica}] ` : ""}${log.line.replace(/\r?\n$/, "")}`;
             if (line.length > LOG_LINE_MAX) {
               line = `${line.slice(0, LOG_LINE_MAX)}…`;
               truncated = true;

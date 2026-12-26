@@ -1,37 +1,37 @@
 import { RefreshCwIcon } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 import { DatabasesTable } from "@/components/databases/DatabasesTable";
 import { JobsTable } from "@/components/jobs/JobsTable";
-import { DeploymentBadge } from "@/components/kit/status";
-import { VersionChip } from "@/components/kit/version";
-import { changedAt, chipOf, serviceLink } from "@/components/projects/project-model";
+import { changedAt, serviceLink } from "@/components/projects/project-model";
 import { BackupsEditButton, JobEditButton, NewServiceButton, type JobContext } from "@/components/projects/ServiceEditors";
 import { ServicePipelines } from "@/components/projects/ServicePipelines";
+import { ContainerMenu } from "@/components/service/ContainerControls";
+import { ContainerUsage } from "@/components/service/ContainerUsage";
+import { serviceTabHref } from "@/components/service/nav";
 import { Card } from "@/components/ui/card";
 import { Callout, EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
-import { Section, TextLink } from "@/components/ui/page";
-import { RowLink } from "@/components/ui/table";
-import { RelativeTime } from "@/components/ui/time";
-import type { ConnectionView, DeploymentSummary } from "@/contract/types";
+import { Section } from "@/components/ui/page";
+import type { ConnectionView } from "@/contract/types";
 import { refKey } from "@/lib/agent-core";
 import { databaseRows } from "@/lib/database-view-core";
 import { jobRows } from "@/lib/job-view-core";
-import { deploymentHref, projectTabHref } from "@/lib/nav-core";
+import { projectTabHref } from "@/lib/nav-core";
 import type { LastPipeline, ProjectDocument } from "@/lib/project-pipeline-data";
 import { servicePipeline, type ServicePipeline } from "@/lib/project-pipeline-core";
 import { environmentColumns } from "@/lib/project-view-core";
 import type { FleetProject, Placement } from "@/lib/projects-core";
-import { declaredSecrets, serviceNames, serviceVariables } from "@/lib/service-edit-core";
+import { serviceStats } from "@/lib/server-data";
+import { declaredSecrets, serviceNames, serviceVariables, type BackupTarget } from "@/lib/service-edit-core";
 import { serviceSource } from "@/lib/stage-edit-core";
 
 /**
- * The home of a project: what needs doing first (a file not in force, issues, services to deploy again), then the pipeline
- * of each service that is built and rolled out, its jobs, its databases, and the latest deployments. With the file at hand and
- * the right to deploy, a job, the backups of a database and a new service are edited here too (`connections`: the server's,
- * for a backup's destination).
+ * The home of a project: what needs doing first (a file not in force, issues, services to deploy again), then its services,
+ * each with its container's log and controls and opening on its pipeline, its jobs and its databases. With the file at hand and the right to deploy, a job, the backups
+ * of a database and a new service are edited here too (`connections`: the server's, for a backup's destination).
  */
-export function ServicesTab({ project, placement, last, deployments, canDeploy, file, connections }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; deployments: readonly DeploymentSummary[]; canDeploy: boolean; file?: ProjectDocument; connections: readonly ConnectionView[] }) {
+export function ServicesTab({ project, placement, last, canDeploy, file, connections, imageUpdates, backupTarget }: { project: FleetProject; placement: Placement; last: ReadonlyMap<string, LastPipeline>; canDeploy: boolean; file?: ProjectDocument; connections: readonly ConnectionView[]; imageUpdates?: boolean; backupTarget?: BackupTarget }) {
   const p = placement.project;
   const server = placement.server;
   const stale = p.services.filter((s) => s.stale.length > 0);
@@ -52,9 +52,27 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy, 
   // A server that only builds a service (build.on) holds its file and runs none of it: the pipeline is where it runs.
   const builtHere = p.services.filter((s) => s.build_only);
   const runner = builtHere.length > 0 ? project.placements.find((pl) => pl.server.id !== server.id && pl.project.services.some((s) => !s.build_only)) : undefined;
-  const latest = [...deployments].sort((a, b) => (b.finished_at ?? b.started_at ?? b.created_at).localeCompare(a.finished_at ?? a.started_at ?? a.created_at)).slice(0, 5);
   const hrefOf = (sp: ServicePipeline) => serviceLink({ project: p.name, service: sp.service, env: sp.env }, project, server.id);
   const editHref = (line?: number) => `${configHref}?${new URLSearchParams({ ...(project.placements.length > 1 ? { server: server.id } : {}), ...(line ? { line: String(line) } : {}) })}`;
+  const held = project.placements.length > 1 ? server.id : undefined;
+  const container = (sp: ServicePipeline) => {
+    const s = p.services.find((x) => x.service === sp.service && x.env === sp.env);
+    if (s?.kind !== "container") return null;
+    return (
+      <>
+        {s.state !== "stopped" && s.version !== undefined && (
+          <span className="w-36 text-right text-xs text-muted max-lg:hidden">
+            <Suspense>
+              <ContainerUsage history={serviceStats(server.id, refKey(s))} />
+            </Suspense>
+          </span>
+        )}
+        <span className="flex items-center">
+          <ContainerMenu serverId={server.id} service={s} canDeploy={canDeploy} logsHref={serviceTabHref(s, "logs", held)} metricsHref={serviceTabHref(s, "metrics", held)} />
+        </span>
+      </>
+    );
+  };
   // The forms of the stages start from the file as written; without it (unreadable, or no right to write) there are none.
   const edit =
     canDeploy && file
@@ -62,7 +80,10 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy, 
           serverId: server.id,
           project: p.name,
           baseHash: file.hash,
-          sourceOf: (sp: ServicePipeline) => serviceSource(file.doc, sp.service, sp.env, sp.kind, sp.routed),
+          sourceOf: (sp: ServicePipeline) => {
+            const source = serviceSource(file.doc, sp.service, sp.env, sp.kind, sp.routed);
+            return source && { ...source, imageUpdates };
+          },
         }
       : undefined;
   // So do the forms of a job, of a database's backups and of a new service.
@@ -78,12 +99,12 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy, 
     ),
   };
   const s3 = connections.filter((c) => c.type === "s3" && c.defined).map((c) => c.name);
-  const newService = edit && <NewServiceButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} existing={serviceNames(doc)} environments={envs} context={context} />;
+  const newService = edit && <NewServiceButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} existing={serviceNames(doc)} environments={envs} context={context} backupTarget={backupTarget} />;
   // The button goes in the head of the first section shown: the one at the top of the page.
   const newIn = pipelines.length > 0 ? "pipelines" : jobs.length > 0 ? "jobs" : "databases";
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       {(p.error || p.issues.length > 0 || stale.length > 0 || runner) && (
         <div className="space-y-3">
           {p.error && (
@@ -123,8 +144,8 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy, 
         </Card>
       )}
       {pipelines.length > 0 && (
-        <Section title="Pipelines" description={`From what starts a deployment to what serves, on ${server.name}. Each stage opens its last run.`} actions={newService}>
-          <ServicePipelines pipelines={pipelines} hrefOf={hrefOf} editHref={editHref} edit={edit} />
+        <Section title="Services" actions={newService}>
+          <ServicePipelines pipelines={pipelines} hrefOf={hrefOf} editHref={editHref} edit={edit} container={container} />
         </Section>
       )}
       {jobs.length > 0 && (
@@ -132,6 +153,7 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy, 
           <JobsTable
             serverId={server.id}
             rows={jobs}
+            inProject
             canDeploy={canDeploy}
             edit={(row) => {
               const source = edit && serviceSource(doc, row.ref.service, row.ref.env, "job", false);
@@ -145,6 +167,7 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy, 
           <DatabasesTable
             serverId={server.id}
             rows={databases}
+            inProject
             canDeploy={canDeploy}
             tests={false}
             edit={(row) => {
@@ -152,25 +175,6 @@ export function ServicesTab({ project, placement, last, deployments, canDeploy, 
               return source && edit ? <BackupsEditButton serverId={edit.serverId} project={edit.project} baseHash={edit.baseHash} source={source} connections={s3} /> : null;
             }}
           />
-        </Section>
-      )}
-      {latest.length > 0 && (
-        <Section title="Latest deployments" actions={<TextLink href={projectTabHref(p.name, "activity")} className="text-[13px]">All of them</TextLink>}>
-          <Card>
-            <ul className="divide-y">
-              {latest.map((d) => (
-                <li key={d.id} className="relative flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 transition-colors hover:bg-raised/50">
-                  <DeploymentBadge status={d.status} waitingFor={d.waiting_for} trigger={d.trigger} version={d.version} plain />
-                  <RowLink href={deploymentHref(d.id, server.id)} className="text-[13px]">
-                    {d.service}
-                    <span className="font-normal text-muted">@{d.env}</span>
-                  </RowLink>
-                  <VersionChip {...chipOf(d.version)} />
-                  <RelativeTime at={d.finished_at ?? d.started_at ?? d.created_at} className="relative z-10 ml-auto text-xs text-muted" />
-                </li>
-              ))}
-            </ul>
-          </Card>
         </Section>
       )}
     </div>

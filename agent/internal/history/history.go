@@ -27,6 +27,7 @@ const (
 type Engine interface {
 	ListContainers(ctx context.Context, all bool) ([]docker.Container, error)
 	Stats(ctx context.Context, id string, fn func(docker.Stats) error) error
+	Inspect(ctx context.Context, id string) (*docker.Detail, error)
 }
 
 // Sink stores what was sampled.
@@ -47,6 +48,10 @@ type Recorder struct {
 	now  func() time.Time
 	host func() sysinfo.Host
 	hout HostSink
+	// born is when the recorder was made: the start of its counters (see counters.go).
+	born   time.Time
+	mu     sync.Mutex
+	counts counters
 }
 
 // New returns a Recorder.
@@ -54,7 +59,7 @@ func New(eng Engine, out Sink, log *slog.Logger) *Recorder {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Recorder{eng: eng, out: out, log: log, now: time.Now}
+	return &Recorder{eng: eng, out: out, log: log, now: time.Now, born: time.Now()}
 }
 
 // SampleHost makes every cycle also record the host's load, memory and disk, as read returns them (sysinfo.Read in
@@ -102,17 +107,19 @@ func (r *Recorder) Sample(ctx context.Context) error {
 	at := r.now()
 	// The host does not depend on the engine: its load is worth recording while the engine is down, which is when it is
 	// most interesting.
-	hostErr := r.sampleHost(ctx, at)
+	memory, hostErr := r.sampleHost(ctx, at)
 	list, err := r.eng.ListContainers(ctx, false)
 	if err != nil {
 		return err
 	}
 
 	var (
-		mu      sync.Mutex
-		samples []store.StatSample
-		wg      sync.WaitGroup
-		slots   = make(chan struct{}, parallel)
+		mu       sync.Mutex
+		samples  []store.StatSample
+		madeBy   []string // the deployment that made the container of each sample
+		readings []reading
+		wg       sync.WaitGroup
+		slots    = make(chan struct{}, parallel)
 	)
 	for _, c := range list {
 		wg.Add(1)
@@ -120,16 +127,32 @@ func (r *Recorder) Sample(ctx context.Context) error {
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
+			read := reading{ref: serviceOf(c), id: c.ID, created: c.Created}
+			if read.ref != (model.Ref{}) {
+				// Before the sample, so that a restart between the two is seen at the next cycle rather than missed.
+				read.detail = r.inspect(ctx, c.ID)
+			}
 			st, ok := r.one(ctx, c.ID)
-			if !ok {
-				return
+			if ok {
+				read.stats = &st
 			}
 			mu.Lock()
-			samples = append(samples, store.StatSample{Time: at, Ref: serviceOf(c), Container: c.Name, CPUPercent: st.CPUPercent, MemUsage: st.MemUsage, MemLimit: st.MemLimit})
-			mu.Unlock()
+			defer mu.Unlock()
+			if read.ref != (model.Ref{}) {
+				readings = append(readings, read)
+			}
+			if ok {
+				samples = append(samples, store.StatSample{Time: at, Ref: read.ref, Container: c.Name, CPUPercent: st.CPUPercent, MemUsage: st.MemUsage, MemLimit: st.MemLimit})
+				madeBy = append(madeBy, c.Labels[model.LabelDeployment])
+			}
 		}()
 	}
 	wg.Wait()
+	addLimits(samples, madeBy, memory)
+
+	r.mu.Lock()
+	r.counts.count(at, r.born, readings)
+	r.mu.Unlock()
 
 	if err := r.out.AddStats(ctx, samples); err != nil {
 		return err
@@ -137,10 +160,35 @@ func (r *Recorder) Sample(ctx context.Context) error {
 	return hostErr
 }
 
-// sampleHost records one cycle of the host.
-func (r *Recorder) sampleHost(ctx context.Context, at time.Time) error {
+// addLimits gives the replicas of a version the memory they may use together: what a service uses is the sum of its
+// containers, and its limit the highest of their samples (two versions that overlap for a moment do not share one). A
+// container without a limit has the memory of the host, which bounds the sum.
+func addLimits(samples []store.StatSample, madeBy []string, host uint64) {
+	type version struct {
+		ref model.Ref
+		id  string
+	}
+	of := func(i int) version { return version{samples[i].Ref, madeBy[i]} }
+	sums, counts := map[version]uint64{}, map[version]int{}
+	for i, x := range samples {
+		if x.Ref != (model.Ref{}) && madeBy[i] != "" {
+			sums[of(i)] += x.MemLimit
+			counts[of(i)]++
+		}
+	}
+	for i := range samples {
+		if counts[of(i)] > 1 {
+			if samples[i].MemLimit = sums[of(i)]; host > 0 {
+				samples[i].MemLimit = min(samples[i].MemLimit, host)
+			}
+		}
+	}
+}
+
+// sampleHost records one cycle of the host, and returns its memory (0 when it is not known).
+func (r *Recorder) sampleHost(ctx context.Context, at time.Time) (memory uint64, err error) {
 	if r.host == nil {
-		return nil
+		return 0, nil
 	}
 	h := r.host()
 	x := store.HostSample{Time: at}
@@ -153,7 +201,17 @@ func (r *Recorder) sampleHost(ctx context.Context, at time.Time) error {
 	if h.Disk != nil {
 		x.DiskTotal, x.DiskFree = h.Disk.Total, h.Disk.Free
 	}
-	return r.hout.AddHostSample(ctx, x)
+	return x.MemTotal, r.hout.AddHostSample(ctx, x)
+}
+
+func (r *Recorder) inspect(ctx context.Context, id string) *docker.Detail {
+	ctx, cancel := context.WithTimeout(ctx, sampleTimeout)
+	defer cancel()
+	d, err := r.eng.Inspect(ctx, id)
+	if err != nil {
+		return nil // gone since the list
+	}
+	return d
 }
 
 // one returns the second sample of a container's stream: the first has no CPU baseline.

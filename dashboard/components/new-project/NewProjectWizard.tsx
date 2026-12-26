@@ -9,10 +9,13 @@ import { ProposalFile } from "@/components/new-project/ProposalFile";
 import { ShapeStep, type ShapeState } from "@/components/new-project/ShapeStep";
 import { SourceStep, type Found } from "@/components/new-project/SourceStep";
 import { Stepper } from "@/components/new-project/Stepper";
+import { BackupKeyField, backupKeyError } from "@/components/projects/BackupKeyField";
 import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import type { PickerData } from "@/lib/connections-core";
 import { blockers, imageName, imageService, initialServer, initialTrigger, pinnedRefNote, slugName, unroutedServices, type DoorId, type ImageInput, type Option, type PickableRepo, type WizardServer } from "@/lib/new-project-wizard-core";
 import { projectNameOf, renderProject, type SourceSpec } from "@/lib/project-file-core";
+import { AGE_RECIPIENT, type BackupTarget } from "@/lib/service-edit-core";
 import { manualDraft, MANUAL_STACKS, type Detection, type ServiceDraft } from "@/lib/stack-detect-core";
 
 type StepId = "source" | "image" | "shape" | "file";
@@ -75,6 +78,7 @@ export function NewProjectWizard({
   initialRepo,
   initialServerId,
   publicUrl = null,
+  backups = {},
 }: {
   door: DoorId;
   servers: WizardServer[];
@@ -87,6 +91,8 @@ export function NewProjectWizard({
   initialServerId?: string;
   /** The address the dashboard is served at: a generated one lets a service with no domain have one with no DNS (components/new-project/GeneratedHost.tsx). */
   publicUrl?: string | null;
+  /** The key and destinations each server's backups use, by server id; a server with none is not in it. */
+  backups?: Record<string, BackupTarget>;
 }) {
   const [step, setStep] = useState<StepId>(FIRST[door]);
   const [furthest, setFurthest] = useState(0);
@@ -97,6 +103,7 @@ export function NewProjectWizard({
   const [image, setImage] = useState<ImageInput>({ image: "", port: "80", healthPath: "" });
   const [imageHost, setImageHost] = useState("");
   const [text, setText] = useState<string | null>(null);
+  const [backupKey, setBackupKey] = useState("");
 
   // The image door names the project after the image until the operator says otherwise.
   const projectName = door === "image" && shape.name === "" ? imageName(image.image) : shape.name;
@@ -117,6 +124,14 @@ export function NewProjectWizard({
     return kept.map((s) => (s.usesDatabase ? { ...s, usesDatabase: s.usesDatabase.filter((n) => names.has(n)) } : s));
   }, [door, drafts, shape.excluded, image]);
 
+  const known = shape.server === null ? undefined : backups[shape.server];
+  // A database is proposed with its backups, which need a key: asked for only when the server has none.
+  const askKey = shape.server !== null && !known && services.some((s) => s.backups !== undefined);
+  const backup = useMemo<BackupTarget | undefined>(() => known ?? (AGE_RECIPIENT.test(backupKey) ? { recipients: [backupKey], destinations: [] } : undefined), [known, backupKey]);
+
+  const target = servers.find((s) => s.id === shape.server);
+  const privateNetwork = target?.privateNetwork;
+  const rehearsal = target?.rehearsal;
   const proposal = useMemo(() => {
     if (door === "import") return "";
     const source: SourceSpec | undefined =
@@ -133,9 +148,12 @@ export function NewProjectWizard({
       services,
       hosts,
       connections: shape.connections,
+      ...(backup ? { backup } : {}),
+      privateNetwork,
+      rehearsal,
       origin: origin?.kind === "repo" ? `Proposed by Keelson from ${origin.found.repo}@${origin.found.ref.name}. Edit freely: the agent checks the text as you type.` : "Proposed by Keelson. Edit freely: the agent checks the text as you type.",
     });
-  }, [door, projectName, shape.branch, shape.trigger, hosts, shape.connections, services, origin]);
+  }, [door, projectName, shape.branch, shape.trigger, hosts, shape.connections, services, origin, backup, privateNetwork, rehearsal]);
   const content = text ?? proposal;
   const name = door === "import" ? (projectNameOf(content) ?? "") : projectName;
   const chosen = servers.find((s) => s.id === shape.server) ?? null;
@@ -239,7 +257,17 @@ export function NewProjectWizard({
                 door === "import" ? (
                   <ProjectCard server={shape.server} onServer={(id) => setShape({ ...shape, server: id })} servers={servers} compact />
                 ) : (
-                  <ProjectCard name={shape.name} onName={(n) => setShape({ ...shape, name: n })} server={shape.server} onServer={(id) => setShape({ ...shape, server: id })} servers={servers} compact />
+                  <>
+                    <ProjectCard name={shape.name} onName={(n) => setShape({ ...shape, name: n })} server={shape.server} onServer={(id) => setShape({ ...shape, server: id })} servers={servers} compact />
+                    {askKey && text === null && (
+                      <Card>
+                        <CardHeader title="Backups" titleAs="h3" description="The database is backed up every night. This server has no backup key yet, and a backup without one fails." />
+                        <CardBody>
+                          <BackupKeyField id="backup-key" value={backupKey} onChange={setBackupKey} error={backupKey === "" ? undefined : backupKeyError(backupKey)} />
+                        </CardBody>
+                      </Card>
+                    )}
+                  </>
                 )
               }
             />

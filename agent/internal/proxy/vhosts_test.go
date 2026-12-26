@@ -47,7 +47,7 @@ func handlersOf(t *testing.T, srv map[string]any) []any {
 
 func TestConfigOfAPlainUpstreamIsExactlyWhatItWas(t *testing.T) {
 	got, _ := json.Marshal(mustBuild(t, Desired{Vhosts: []Vhost{app("a", "a.example.com", "127.0.0.1:1")}}))
-	want := `{"apps":{"http":{"grace_period":"5m","servers":{"keelson":{"listen":[":443"],"routes":[{"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:1"}]}],"match":[{"host":["a.example.com"]}],"terminal":true}]}}}},"logging":{"logs":{"default":{"exclude":["admin.api"]}}}}`
+	want := `{"apps":{"http":{"grace_period":"1h","servers":{"keelson":{"listen":[":443"],"routes":[{"handle":[{"handler":"reverse_proxy","load_balancing":{"try_duration":"10s","try_interval":"250ms"},"stream_close_delay":"24h","upstreams":[{"dial":"127.0.0.1:1"}]}],"match":[{"host":["a.example.com"]}],"terminal":true}]}}}},"logging":{"logs":{"default":{"exclude":["admin.api"]}}}}`
 	if string(got) != want {
 		t.Errorf("an upstream-only configuration changed:\n got %s\nwant %s", got, want)
 	}
@@ -75,12 +75,16 @@ func TestFilesVhostRoute(t *testing.T) {
 		t.Fatalf("files are a subroute: %s", compact(sub))
 	}
 	inner := sub["routes"].([]any)
-	if len(inner) != 3 {
-		t.Fatalf("want immutable, try_files, file_server: %s", compact(inner))
+	if len(inner) != 4 {
+		t.Fatalf("want what every answer gets, immutable, try_files, file_server: %s", compact(inner))
 	}
+	if got := compact(inner[0]); !strings.Contains(got, `"Cache-Control":["public, max-age=0, must-revalidate"]`) || !strings.Contains(got, `"handler":"encode"`) || strings.Contains(got, `"terminal"`) {
+		t.Errorf("every file is compressed and revalidated: %s", got)
+	}
+	inner = inner[1:]
 	const tryFiles = `"try_files":["{http.request.uri.path}","{http.request.uri.path}.html","{http.request.uri.path}/"]`
 	for i, want := range []string{
-		`"match":[{"file":{"root":"/srv/www",` + tryFiles + `,"try_policy":"first_exist"},"path":["/_next/static/*"]}]`,
+		`"match":[{"file":{"root":"/srv/www","try_files":["{http.request.uri.path}"]},"path":["/_next/static/*"]}]`,
 		`"match":[{"file":{"root":"/srv/www",` + tryFiles,
 		`{"handler":"file_server","index_names":["index.html"],"root":"/srv/www"}`,
 	} {
@@ -104,14 +108,14 @@ func TestFilesVhostRoute(t *testing.T) {
 }
 
 func TestFilesWithoutNotFoundOrExtrasHaveNoErrorRoutesNorExtraRoutes(t *testing.T) {
-	v := Vhost{ID: "a", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Files{Sources: []FileSource{{Root: "/srv/a"}}}}}}
+	v := Vhost{ID: "a", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Files{Sources: []FileSource{{Root: "/srv/a", Immutable: []string{}}}}}}}
 	srv := server(t, Desired{Vhosts: []Vhost{v}})
 	if _, ok := srv["errors"]; ok {
 		t.Errorf("no not_found, no error routes: %s", compact(srv))
 	}
 	inner := handlersOf(t, srv)[0].(map[string]any)["routes"].([]any)
-	if len(inner) != 2 {
-		t.Errorf("only try_files and file_server expected: %s", compact(inner))
+	if len(inner) != 3 {
+		t.Errorf("only what every answer gets, try_files and file_server expected: %s", compact(inner))
 	}
 }
 
@@ -130,10 +134,10 @@ func TestAFileSourceTakesItsIndexAndTryFiles(t *testing.T) {
 func TestSeveralFileSourcesAreTriedInOrderThenTheLastAnswers(t *testing.T) {
 	v := Vhost{ID: "site", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Files{Sources: []FileSource{
 		{Root: "/srv/one", NotFound: "ignored.html", Immutable: []string{"/one/*"}},
-		{Root: "/srv/two", NotFound: "404.html"},
+		{Root: "/srv/two", NotFound: "404.html", Immutable: []string{}},
 	}}}}}
 	srv := server(t, Desired{Vhosts: []Vhost{v}})
-	inner := handlersOf(t, srv)[0].(map[string]any)["routes"].([]any)
+	inner := handlersOf(t, srv)[0].(map[string]any)["routes"].([]any)[1:] // the first is for every answer
 	// One directory route per source, then per source its immutable route (when it has one) and its route, then the last
 	// source's file server.
 	if len(inner) != 2+3+1 {
@@ -169,15 +173,15 @@ func TestSeveralFileSourcesAreTriedInOrderThenTheLastAnswers(t *testing.T) {
 
 	// A single source needs no directory route: the file matcher already handles its directories.
 	one := Vhost{ID: "one", Hosts: []string{"b.example.com"}, Rules: []Rule{{Handler: Files{Sources: []FileSource{{Root: "/srv/one"}}}}}}
-	if n := len(handlersOf(t, server(t, Desired{Vhosts: []Vhost{one}}))[0].(map[string]any)["routes"].([]any)); n != 2 {
-		t.Errorf("a single source has its route and its file server: %d routes", n)
+	if n := len(handlersOf(t, server(t, Desired{Vhosts: []Vhost{one}}))[0].(map[string]any)["routes"].([]any)); n != 4 {
+		t.Errorf("a single source has what every answer gets, what is immutable, its route and its file server: %d routes", n)
 	}
 }
 
 func TestUpstreamVhostRoute(t *testing.T) {
 	v := Vhost{ID: "k", Hosts: []string{"keelson.example.com"}, Headers: map[string]string{"X-Robots-Tag": "noindex"}, Rules: []Rule{{Handler: Upstream{Address: "127.0.0.1:3100"}}}}
 	got := compact(server(t, Desired{Vhosts: []Vhost{v}})["routes"])
-	want := `[{"handle":[{"handler":"headers","response":{"deferred":true,"set":{"X-Robots-Tag":["noindex"]}}},{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:3100"}]}],"match":[{"host":["keelson.example.com"]}],"terminal":true}]`
+	want := `[{"handle":[{"handler":"headers","response":{"deferred":true,"set":{"X-Robots-Tag":["noindex"]}}},{"handler":"reverse_proxy","load_balancing":{"try_duration":"10s","try_interval":"250ms"},"stream_close_delay":"24h","upstreams":[{"dial":"127.0.0.1:3100"}]}],"match":[{"host":["keelson.example.com"]}],"terminal":true}]`
 	if got != want {
 		t.Errorf("got %s\nwant %s", got, want)
 	}
@@ -185,11 +189,11 @@ func TestUpstreamVhostRoute(t *testing.T) {
 
 func TestProxyVhostRoute(t *testing.T) {
 	for url, want := range map[string]string{
-		"http://10.0.0.5:8080":      `{"handler":"reverse_proxy","upstreams":[{"dial":"10.0.0.5:8080"}]}`,
-		"http://example.org":        `{"handler":"reverse_proxy","upstreams":[{"dial":"example.org:80"}]}`,
-		"https://example.org":       `{"handler":"reverse_proxy","transport":{"protocol":"http","tls":{}},"upstreams":[{"dial":"example.org:443"}]}`,
-		"https://example.org:8443/": `{"handler":"reverse_proxy","transport":{"protocol":"http","tls":{}},"upstreams":[{"dial":"example.org:8443"}]}`,
-		"http://[::1]:9000":         `{"handler":"reverse_proxy","upstreams":[{"dial":"[::1]:9000"}]}`,
+		"http://10.0.0.5:8080":      `{"handler":"reverse_proxy","stream_close_delay":"24h","upstreams":[{"dial":"10.0.0.5:8080"}]}`,
+		"http://example.org":        `{"handler":"reverse_proxy","stream_close_delay":"24h","upstreams":[{"dial":"example.org:80"}]}`,
+		"https://example.org":       `{"handler":"reverse_proxy","stream_close_delay":"24h","transport":{"protocol":"http","tls":{}},"upstreams":[{"dial":"example.org:443"}]}`,
+		"https://example.org:8443/": `{"handler":"reverse_proxy","stream_close_delay":"24h","transport":{"protocol":"http","tls":{}},"upstreams":[{"dial":"example.org:8443"}]}`,
+		"http://[::1]:9000":         `{"handler":"reverse_proxy","stream_close_delay":"24h","upstreams":[{"dial":"[::1]:9000"}]}`,
 	} {
 		v := Vhost{ID: "p", Hosts: []string{"p.example.com"}, Rules: []Rule{{Handler: Proxy{URL: url}}}}
 		if got := compact(handlersOf(t, server(t, Desired{Vhosts: []Vhost{v}}))); got != "["+want+"]" {
@@ -228,7 +232,7 @@ func TestDownAnswers503InsteadOfProxying(t *testing.T) {
 	}})
 	routes := srv["routes"].([]any)
 	live, off := routes[0].(map[string]any), routes[1].(map[string]any) // sorted by host
-	if compact(live["handle"]) != `[{"handler":"reverse_proxy","upstreams":[{"dial":"127.0.0.1:1"}]}]` {
+	if compact(live["handle"]) != `[{"handler":"reverse_proxy","load_balancing":{"try_duration":"10s","try_interval":"250ms"},"stream_close_delay":"24h","upstreams":[{"dial":"127.0.0.1:1"}]}]` {
 		t.Errorf("a service that runs is proxied: %s", compact(live))
 	}
 	h := off["handle"].([]any)

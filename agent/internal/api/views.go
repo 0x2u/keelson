@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -140,7 +141,10 @@ func (s *Server) serviceView(ctx context.Context, snap *snapshot, in model.Insta
 	v := apitypes.ServiceView{
 		Ref: in.Ref, Kind: apitypes.ServiceKind(in.Service.Kind), Enabled: in.Enabled(), State: apitypes.StateUnknown,
 		Hosts: hostsOf(in.Env, in.Ref.Service), Uses: usesOf(c.Uses), Stale: []apitypes.StaleReason{},
-		Triggers: triggersOf(effectiveTriggers(c, in.Env)), Gate: firstNonEmpty(c.Gate, in.Env.Gate),
+		Triggers: triggersOf(effectiveTriggers(c, in.Env), fromRegistry(in)),
+	}
+	if a, gated := model.ApprovalsOf(c, in.Env); gated {
+		v.Gate, v.Approvals, v.NoSelfApproval = model.GateManual, a.Needed, !a.Self
 	}
 	if known {
 		v.State = apitypes.ServiceState(st.State)
@@ -165,6 +169,9 @@ func (s *Server) serviceView(ctx context.Context, snap *snapshot, in model.Insta
 	}
 	if ct, ok := in.Service.Spec.(*model.Container); ok {
 		v.Health = healthOf(ct)
+		if !in.BuildOnly {
+			v.Replicas = replicasOf(ct.Copies(), st.Replicas)
+		}
 		v.BuildOnly = in.BuildOnly
 		if srv := s.d.Config.Current().Server; !in.BuildOnly && ct.Build != nil && ct.Build.On != "" && (srv == nil || ct.Build.On != srv.Name) {
 			v.BuildOn = ct.Build.On
@@ -230,7 +237,7 @@ func databaseInfo(d *model.Database, view databases.View, job jobs.Status) *apit
 		Volume: d.Volume, Path: d.Path}
 	if view.Engine != "" {
 		info.Managed, info.Host, info.Port, info.Database, info.User, info.Version = view.Managed, view.Host, view.Port, view.Database, view.User, view.Version
-		info.HasPassword = view.HasPassword
+		info.HasPassword, info.Services = view.HasPassword, view.Services
 	}
 	if b := d.Backups; b != nil {
 		bi := &apitypes.BackupInfo{Schedule: b.Schedule, Timezone: b.Timezone, KeepDays: b.KeepDays, Paused: b.Paused,
@@ -279,7 +286,13 @@ func effectiveTriggers(c *model.Common, env *model.Env) *model.Triggers {
 	return c.On
 }
 
-func triggersOf(t *model.Triggers) apitypes.TriggerSummary {
+// fromRegistry says the service is a container run from an image nobody builds: on.image_update is about those only.
+func fromRegistry(in model.Instance) bool {
+	ct, ok := in.Service.Spec.(*model.Container)
+	return ok && ct.Image != "" && ct.Build == nil
+}
+
+func triggersOf(t *model.Triggers, fromRegistry bool) apitypes.TriggerSummary {
 	out := apitypes.TriggerSummary{PushBranches: []string{}, PushPaths: []string{}}
 	if t == nil {
 		out.Manual = true
@@ -291,7 +304,10 @@ func triggersOf(t *model.Triggers) apitypes.TriggerSummary {
 		out.PushPaths = append(out.PushPaths, t.Push.Paths...)
 	}
 	out.Tag, out.PullRequest, out.Workflow, out.Watch = t.Tag, t.PullRequest, t.Workflow, t.Watch
-	out.Manual = !out.Push && out.Tag == "" && !out.PullRequest && out.Workflow == "" && !out.Watch
+	if t.ImageUpdate != nil && fromRegistry {
+		out.ImageUpdate = t.ImageUpdate.Policy
+	}
+	out.Manual = !out.Push && out.Tag == "" && !out.PullRequest && out.Workflow == "" && !out.Watch && out.ImageUpdate == ""
 	return out
 }
 
@@ -413,8 +429,11 @@ func environmentsOf(snap *snapshot, p *model.Project) []apitypes.Environment {
 		if eff == nil {
 			continue
 		}
-		e := apitypes.Environment{Name: name, Kind: apitypes.EnvDeclared, Server: eff.Server, Enabled: eff.Enabled, Gate: eff.Gate,
+		e := apitypes.Environment{Name: name, Kind: apitypes.EnvDeclared, Server: eff.Server, Enabled: eff.Enabled,
 			Services: []string{}, Hosts: []string{}, State: stateOf(name)}
+		if a, gated := model.ApprovalsOf(&model.Common{}, eff); gated {
+			e.Gate, e.Approvals, e.NoSelfApproval = model.GateManual, a.Needed, !a.Self
+		}
 		if decl := p.Environments[name]; decl != nil {
 			e.From, e.Per = decl.From, decl.Per
 			if decl.Per != "" {
@@ -522,6 +541,9 @@ func routeViews(env string, routes []model.Route) []apitypes.RouteView {
 		}
 		if r.Access != nil {
 			v.Allow = nonNil(r.Access.Allow)
+			if b := r.Access.BasicAuth; b != nil {
+				v.BasicAuth = &apitypes.BasicAuthView{Users: nonNil(slices.Sorted(maps.Keys(b.Users))), Except: nonNil(b.Except)}
+			}
 		}
 		out = append(out, v)
 	}

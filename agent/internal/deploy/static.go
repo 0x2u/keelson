@@ -89,7 +89,7 @@ func (s *siteActivator) collect(ctx context.Context, r *Run) ([]string, error) {
 		return sp.From, nil
 	case *model.Files:
 		if len(sp.Steps) > 0 {
-			if err := s.e.runSteps(ctx, r, sp.Steps, false); err != nil {
+			if err := s.e.runSteps(ctx, r, sp.Steps, false, nil); err != nil {
 				return nil, err
 			}
 		}

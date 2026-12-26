@@ -16,7 +16,7 @@ export function HourBars({ values, tone = "accent", tones, titles, height = 32, 
         <div
           key={i}
           title={titles?.[i]}
-          className={cn("flex-1 rounded-[1.5px]", v === 0 || max === 0 ? "bg-line" : FILL[tones?.[i] ?? tone])}
+          className={cn("flex-1 rounded-[2px]", v === 0 || max === 0 ? "bg-line-strong" : FILL[tones?.[i] ?? tone])}
           style={{ height: v === 0 || max === 0 ? 1 : `${Math.max(6, (v / max) * 100)}%` }}
         />
       ))}

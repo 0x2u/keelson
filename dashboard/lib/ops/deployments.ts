@@ -3,7 +3,8 @@ import { refKey } from "@/lib/agent-core";
 import { audited } from "@/lib/ops/audit";
 import { requireScope, type OpsContext } from "@/lib/ops/context";
 import { isHandoff, type Handoff } from "@/lib/handoff-core";
-import { failure, fromError, invalid, ok, type OpResult } from "@/lib/ops/result";
+import { wantsPeople } from "@/lib/approval-core";
+import { failure, forbidden, fromError, invalid, ok, type OpResult } from "@/lib/ops/result";
 
 // The operations on deployments, written once for the pages' actions, the operator API and the MCP. Each one checks the
 // credential's scope, checks its input, asks the agent, and writes the audit line. The agent decides the rest (a gate, a
@@ -86,7 +87,7 @@ export async function deploy(ctx: OpsContext, input: DeployInput): Promise<OpRes
         return fromError(err);
       }
     },
-    (d) => (isHandoff(d) ? `building on ${d.builder.name} (${d.id})` : d.version),
+    (d) => (isHandoff(d) ? `${d.status === "waiting" ? "next to build" : "building"} on ${d.builder.name} (${d.id})` : d.version),
     (d) => (isHandoff(d) ? "handoff_start" : undefined),
   );
 }
@@ -190,8 +191,23 @@ function decision(event: string, path: "POST /v2/deployments/{id}/approve" | "PO
   };
 }
 
-/** Lets a deployment that waits behind a manual gate go on. */
-export const approve = decision("deployment_approve", "POST /v2/deployments/{id}/approve");
+const decideYes = decision("deployment_approve", "POST /v2/deployments/{id}/approve");
+
+/**
+ * Approves a deployment that waits behind a manual gate: it goes on with the last approval the gate needs. Where the gate
+ * counts people, an API token's is refused: whoever holds one would count twice, or approve what they asked for.
+ */
+export async function approve(ctx: OpsContext, input: DecisionInput): Promise<OpResult<Deployment>> {
+  if (ctx.token && ID.test(input.id)) {
+    try {
+      const { approval } = await ctx.agent.get("GET /v2/deployments/{id}", { params: { id: input.id }, fresh: true });
+      if (approval && wantsPeople(approval)) return audited(ctx, "deployment_approve", `deployment ${input.id}`, async () => forbidden("this gate counts people: approve it in the dashboard, signed in"));
+    } catch (err) {
+      return fromError(err);
+    }
+  }
+  return decideYes(ctx, input);
+}
 
 /** Refuses a deployment that waits behind a manual gate: it is cancelled. */
 export const reject = decision("deployment_reject", "POST /v2/deployments/{id}/reject");

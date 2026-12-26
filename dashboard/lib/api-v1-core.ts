@@ -436,7 +436,7 @@ export interface FleetRoute extends RouteBase {
   on: "fleet";
   /** The route is about the dashboard as a whole: a token limited to some servers does not call it. */
   unrestricted?: boolean;
-  run: (token: Pick<ApiToken, "scope" | "servers">, call: Call) => Promise<OpResult<unknown>>;
+  run: (token: Pick<ApiToken, "scope" | "servers" | "projects">, call: Call) => Promise<OpResult<unknown>>;
 }
 
 export type Route = ServerRoute | FleetRoute;

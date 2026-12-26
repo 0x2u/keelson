@@ -17,7 +17,13 @@ platform:
   builds: {parallel: 1, queue: 20}
   labels: {arch: amd64, os: linux}
   allow: [host_steps]                    # monorepo and sqlite-app run a command on the host
-  retention: {deployments: 200, logs: 30d, artifacts: 14d, stats: 30d}
+  retention: {deployments: 200, logs: 30d, artifacts: 14d, stats: 30d, build_cache: 10GiB}
+  image_updates: {every: 24h}            # ask the registries for updates of the images that run here
+  image_scan: {every: 24h}               # look for known vulnerabilities in the images that run here
+  backups:                               # for every database whose own backups name no key or destination
+    recipients: [age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p]   # yours, from age-keygen
+    destinations: [{connection: s3/backups}]
+    server: {schedule: "0 4 * * *", keep: 14}   # and this server itself: its files and its secrets
 
 connections:                        # the non-secret half; the secret half is write-only on this server
   telegram/ops:   {type: telegram, chat_id: "-1001234567890"}
@@ -26,6 +32,8 @@ connections:                        # the non-secret half; the secret half is wr
   registry/ghcr:  {type: registry, host: ghcr.io, username: ci-bot}
   telegram/shop-bot:   {type: telegram, chat_id: "-1001111111111"}
   telegram/shop-alerts: {type: telegram, chat_id: "-1002222222222"}
+  slack_webhook/alerts: {type: slack_webhook}             # the webhook's address is the secret half
+  smtp/alerts:    {type: smtp, host: smtp.example.com, username: alerts@example.com, to: ops@example.com}
   variables/queue: {type: variables, keys: [QUEUE_URL, QUEUE_TOKEN]}
   discord/helper: {type: discord, application_id: "123456789012345678", public_key: 0123abcd}
   s3/backups:     {type: s3, endpoint: https://s3.example.com, region: eu, bucket: backups, access_key_id: AKIA...}
@@ -34,7 +42,7 @@ registries: [registry/ghcr]
 
 notifications:
   events: [deployment.failed, deployment.rolled_back, deployment.rollback_failed, service.down, service.recovered, job.failed]
-  channels: [telegram/ops, webhook/pager, heartbeat/hc]
+  channels: [telegram/ops, webhook/pager, slack_webhook/alerts, smtp/alerts, heartbeat/hc]
   thresholds: {disk_percent: 90, memory_percent: 90, cert_warn_days: 14}
   cooldown: 30m
 

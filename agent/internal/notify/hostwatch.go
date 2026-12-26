@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/0x2u/keelson/agent/internal/store"
 	"github.com/0x2u/keelson/agent/internal/sysinfo"
 )
 
@@ -111,6 +112,13 @@ type HostMonitor struct {
 
 	diskHigh map[uint64]bool // by filesystem
 	memLow   bool
+
+	// forecast says when the disk will be full if it keeps filling as it does (nil: no such trend); a nil func turns
+	// disk.filling off.
+	forecast   func(context.Context) (*store.DiskForecast, error)
+	now        func() time.Time
+	filling    bool
+	forecastAt time.Time // when it was last asked
 }
 
 // NewHostMonitor returns a monitor. paths lists what to measure on each check: the filesystems holding the engine's
@@ -119,7 +127,38 @@ func NewHostMonitor(read HostReader, paths func() []string, emit func(Event), th
 	if log == nil {
 		log = slog.Default()
 	}
-	return &HostMonitor{read: read, paths: paths, emit: emit, thresholds: thresholds, log: log, diskHigh: map[uint64]bool{}}
+	return &HostMonitor{read: read, paths: paths, emit: emit, thresholds: thresholds, log: log, diskHigh: map[uint64]bool{}, now: time.Now}
+}
+
+// FillingDays is how close the day the disk is full must be to be said (disk.filling, and the health page).
+const FillingDays = 7
+
+// forecastEvery is the time between two looks at the trend of the disk: it is worked out from one reading an hour.
+const forecastEvery = time.Hour
+
+// checkForecast raises disk.filling once, and is armed again when the disk has twice that time or no trend.
+func (m *HostMonitor) checkForecast(ctx context.Context) {
+	now := m.now()
+	if m.forecast == nil || now.Sub(m.forecastAt) < forecastEvery {
+		return
+	}
+	m.forecastAt = now
+	f, err := m.forecast(ctx)
+	if err != nil {
+		m.log.Warn("could not work out when the disk is full", "err", err)
+		return
+	}
+	switch {
+	case f == nil || f.FullAt.Sub(now) > 2*FillingDays*24*time.Hour:
+		m.filling = false
+	case !m.filling && f.FullAt.Sub(now) <= FillingDays*24*time.Hour:
+		m.filling = true
+		m.emit(Event{
+			Type: EventDiskFilling, Severity: SeverityWarning,
+			Title:   "The disk will be full " + f.In(now),
+			Message: fmt.Sprintf("It has filled by %s a day over the last days, and %s are free. Clean up, or add disk before then.", bytesText(f.BytesPerDay), bytesText(f.Free)),
+		})
+	}
 }
 
 // Check makes one pass.
@@ -182,6 +221,7 @@ func (m *HostMonitor) Run(ctx context.Context) {
 	defer t.Stop()
 	for {
 		m.Check()
+		m.checkForecast(ctx)
 		select {
 		case <-ctx.Done():
 			return

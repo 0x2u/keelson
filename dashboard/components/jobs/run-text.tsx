@@ -25,14 +25,15 @@ export function lastRunText(run: { status: string; started_at: string } | null |
 
 /**
  * A service's reference as one name, "project/service@env", with the service standing out: the project and the environment
- * are where it lives, the service is what it is.
+ * are where it lives, the service is what it is. On the project's own page (`inProject`) the project goes without saying, and
+ * so does production.
  */
-export function RefName({ value, className }: { value: Ref; className?: string }) {
+export function RefName({ value, inProject = false, className }: { value: Ref; inProject?: boolean; className?: string }) {
   return (
     <span className={cn("min-w-0 [overflow-wrap:anywhere]", className)}>
-      <span className="font-normal text-faint">{value.project}/</span>
+      {!inProject && <span className="font-normal text-faint">{value.project}/</span>}
       {value.service}
-      <span className="font-normal text-muted">@{value.env}</span>
+      {!(inProject && value.env === "production") && <span className="font-normal text-muted">@{value.env}</span>}
     </span>
   );
 }

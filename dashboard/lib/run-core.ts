@@ -1,7 +1,7 @@
 import type { JobRun } from "@/contract/types";
 
 // What the pages say about the runs of a job and of a database: a database's runs are its backups, its restores and its
-// clones in one list, newest first, and this tells them apart.
+// clones in one list, newest first, and this tells the backups from the runs that replaced the data.
 
 /** The id of the element of one run in a list: the target of the toast's link (#run-<id>). */
 export function runAnchor(runId: string): string {
@@ -15,14 +15,14 @@ export function highlightedRun(param: string | string[] | undefined): string | u
 }
 
 /**
- * Whether a run of a database is a restore. The agent records a restore with the trigger "restore", which the contract's
- * `JobRunTrigger` (schedule, manual) does not list: a backup, a clone and a job's run carry the first two.
+ * Whether a run of a database replaced its data: a restore or a clone. The agent records them with the triggers "restore"
+ * and "clone", which the contract's `JobRunTrigger` (schedule, manual) does not list: a backup and a job's run carry those.
  */
-export const isRestoreRun = (run: Pick<JobRun, "trigger">): boolean => (run.trigger as string) === "restore";
+export const isRestoreRun = (run: Pick<JobRun, "trigger">): boolean => ["restore", "clone"].includes(run.trigger as string);
 
 export interface DatabaseRuns {
-  /** Backups and clones: what the destination's copies and the data's replacement came from. */
   backups: JobRun[];
+  /** Restores and clones: the runs that replaced the database's data. */
   restores: JobRun[];
 }
 

@@ -1,0 +1,45 @@
+{
+  "items": [
+    {
+      "detail": "They are on the disk they protect against losing.",
+      "envs": [
+        "production"
+      ],
+      "fix": "Add an s3 connection to backups.destinations, or to platform.backups for every database.",
+      "rule": "backup-on-this-server",
+      "service": "db",
+      "severity": "warning",
+      "title": "The backups stay on this server"
+    },
+    {
+      "detail": "Neither the project nor the server has a notification channel: a failed deployment or a service that is down shows only to who looks.",
+      "envs": [],
+      "fix": "Add a channel in the server's notifications, or notifications.channels in this file.",
+      "rule": "nobody-told",
+      "severity": "warning",
+      "title": "Nobody is told when it breaks"
+    },
+    {
+      "detail": "A new version counts as good once it stays up, whatever it answers, and one that hangs is not noticed. An image with its own HEALTHCHECK is the exception.",
+      "envs": [
+        "production"
+      ],
+      "fix": "Add run.health.path with a page that answers 200 when the service works.",
+      "rule": "no-health",
+      "service": "web",
+      "severity": "info",
+      "title": "No health check"
+    },
+    {
+      "detail": "A leak takes the memory of the whole server, and the kernel may then stop another service.",
+      "envs": [
+        "production"
+      ],
+      "fix": "Add run.resources.memory, above what the service uses at its busiest.",
+      "rule": "no-memory-limit",
+      "service": "web",
+      "severity": "info",
+      "title": "No memory limit"
+    }
+  ]
+}

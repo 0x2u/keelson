@@ -9,6 +9,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import type { CommitInfo } from "@/lib/github-core";
 import type { ProjectView, ServiceView } from "@/contract/types";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 
@@ -62,13 +63,27 @@ export const previewName = (pr: number): string => `pr-${pr}`;
 
 // ---- Push -----------------------------------------------------------------------------------------------------------------
 
+/** The commit a delivery is about. Its time is what the lead time of a change is measured from; its message and author are what people know it by, and a shape GitHub changes there must not refuse the delivery. */
+const HeadCommit = z
+  .object({
+    timestamp: z.string().nullish(),
+    message: z.string().nullish().catch(undefined),
+    author: z.object({ name: z.string().nullish(), username: z.string().nullish() }).nullish().catch(undefined),
+  })
+  .nullish();
+
+/** What a commit is called, from the delivery that tells of it; undefined when it does not say. */
+export function commitTold(head: z.infer<typeof HeadCommit>): CommitInfo | undefined {
+  if (!head?.message?.trim()) return undefined;
+  return { message: head.message.trim(), author: head.author?.username ?? head.author?.name ?? "", date: head.timestamp ?? "" };
+}
+
 export const PushPayload = z.object({
   ref: z.string(),
   after: z.string(),
   deleted: z.boolean().nullish(),
   repository: Repo,
-  /** GitHub sends the time of the pushed commit here; it is what the lead time of a change is measured from. */
-  head_commit: z.object({ timestamp: z.string().nullish() }).nullish(),
+  head_commit: HeadCommit,
   /** The files each commit touched (at most the first 20 commits). Only `on.push.paths` reads them, so a shape GitHub changes must not refuse the delivery: it reads as "not said". */
   commits: z
     .array(z.object({ added: z.array(z.string()).nullish(), modified: z.array(z.string()).nullish(), removed: z.array(z.string()).nullish() }))
@@ -143,7 +158,7 @@ export const WorkflowRunPayload = z.object({
     head_sha: z.string(),
     head_branch: z.string().nullish(),
     head_repository: Repo.nullish(),
-    head_commit: z.object({ timestamp: z.string().nullish() }).nullish(),
+    head_commit: HeadCommit,
   }),
 });
 export type WorkflowRunPayload = z.infer<typeof WorkflowRunPayload>;

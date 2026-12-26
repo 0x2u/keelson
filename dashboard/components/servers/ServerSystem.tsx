@@ -21,7 +21,7 @@ export function BuildSection({ snapshot }: { snapshot: ServerSnapshot }) {
   return (
     <Section title="Build queue" description="Builds of this server's deployments and of other servers' pipelines that build here.">
       <Card>
-        <div className="grid gap-5 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <div className="grid gap-5 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
           <div className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center gap-3">
               <StatusBadge view={{ tone: build.tone, label: build.text, live: build.running > 0 }} />
@@ -52,7 +52,7 @@ export function BuildSection({ snapshot }: { snapshot: ServerSnapshot }) {
           </div>
         </div>
         {busy && (
-          <div className="border-t px-5 py-4">
+          <div className="border-t px-4 py-4">
             <Facts columns={4}>
               {build.limits.map((l) => (
                 <Fact key={l.label} label={l.label}>
@@ -93,7 +93,7 @@ export function StorageSection({ snapshot }: { snapshot: ServerSnapshot }) {
           </TBody>
         </Table>
         {storage.tables.length > 0 && (
-          <p className="rounded-b-xl border-t bg-raised/30 px-5 py-2.5 text-xs text-muted">
+          <p className="rounded-b-xl border-t bg-raised/30 px-4 py-2.5 text-xs text-muted">
             Largest tables of the agent&apos;s database:{" "}
             {storage.tables
               .slice(0, 3)

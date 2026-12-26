@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Op } from "@/contract/types";
 import { AgentClient } from "@/lib/agent";
 import type { OpAuditEntry, OpScope, OpsContext } from "@/lib/ops/context";
-import { setChannels, setThresholds, testNotifications } from "@/lib/ops/notifications";
+import { setChannels, setLinks, setThresholds, testNotifications } from "@/lib/ops/notifications";
 import { CONNECTION_TYPES } from "./connection-types";
 import { FakeAgent } from "./fake-agent";
 
@@ -25,6 +25,7 @@ beforeEach(() => {
   fake.state.configs.server = { content: SERVER, version: 1 };
   fake.state.configs.projects.shop = { content: PROJECT, version: 1 };
   fake.state.capabilities.connection_types = CONNECTION_TYPES;
+  fake.state.capabilities.events = ["deployment.failed", "service.down", "job.failed"];
   fake.state.notificationTest = [];
   fake.requests.length = 0;
 });
@@ -87,7 +88,7 @@ describe("setChannels on the server", () => {
   });
 
   it("refuses a section it cannot read rather than guessing", async () => {
-    fake.state.configs.server = { content: "notifications: &n\n  channels: []\n", version: 1 };
+    fake.state.configs.server = { content: "notifications:\n  channels: []\n  thresholds: 85\n", version: 1 };
     expect(await setChannels(ctx(), { scope: "server", channels: ["telegram/ops"], baseHash: await hashOf("server") })).toMatchObject({ ok: false, error: { code: "invalid", message: expect.stringContaining("Edit the file") } });
     expect(fake.writes).toHaveLength(0);
   });
@@ -133,6 +134,25 @@ describe("setChannels on a project", () => {
   });
 });
 
+describe("setLinks", () => {
+  it("writes where the dashboard is, once, and takes it away again", async () => {
+    const url = "https://keelson.example.com";
+    expect(await setLinks(ctx(), { url, baseHash: await hashOf("server") })).toMatchObject({ ok: true });
+    expect(lastWrite().ops).toEqual([{ op: "set", path: ["notifications", "dashboard_url"], value: url }]);
+    expect(audits).toEqual([{ event: "notifications_links", detail: `fake-1: server alert links (${url})`, actor: "dashboard" }]);
+
+    fake.state.configs.server = { content: `${SERVER}  dashboard_url: ${url}\n`, version: 2 };
+    expect(await setLinks(ctx(), { url, baseHash: await hashOf("server") })).toMatchObject({ ok: true, value: { unchanged: true } });
+    await setLinks(ctx(), { url: null, baseHash: await hashOf("server") });
+    expect(lastWrite().ops).toEqual([{ op: "delete", path: ["notifications", "dashboard_url"] }]);
+  });
+
+  it("needs the scope that changes files", async () => {
+    expect(await setLinks(ctx("deploy"), { url: null, baseHash: "x" })).toMatchObject({ ok: false });
+    expect(fake.writes).toEqual([]);
+  });
+});
+
 describe("setThresholds", () => {
   it("sets the thresholds and the cooldown that changed, deletes the ones put back to the default", async () => {
     const r = await setThresholds(ctx(), { diskPercent: null, memoryPercent: 80, cooldown: "10m", baseHash: await hashOf("server") });
@@ -143,6 +163,13 @@ describe("setThresholds", () => {
       { op: "set", path: ["notifications", "cooldown"], value: "10m" },
     ]);
     expect(audits[0].event).toBe("notifications_thresholds");
+  });
+
+  it("leaves out the events the agent does not know: it would refuse the file", async () => {
+    await setThresholds(ctx(), { events: ["deployment.failed", "image.outdated"], baseHash: await hashOf("server") });
+    expect(lastWrite().ops).toEqual([{ op: "set", path: ["notifications", "events"], value: ["deployment.failed"] }]);
+    const none = await setThresholds(ctx(), { events: ["image.outdated"], baseHash: await hashOf("server") });
+    expect(none).toMatchObject({ ok: false });
   });
 
   it("sets the events of the server, an empty list included", async () => {

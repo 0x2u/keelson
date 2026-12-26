@@ -18,7 +18,7 @@ import { JOB_STATES, jobActionLabel, jobHref, runNowBlocked, type JobRow } from 
  * `history` false leaves the strips out (they read each job's runs from the agent); `edit` adds a row's own control (the
  * project's page puts the pencil of the job's form there).
  */
-export function JobsTable({ serverId, rows, canDeploy, history = true, edit }: { serverId: string; rows: JobRow[]; canDeploy: boolean; history?: boolean; edit?: (row: JobRow) => ReactNode }) {
+export function JobsTable({ serverId, rows, canDeploy, inProject, history = true, edit }: { serverId: string; rows: JobRow[]; canDeploy: boolean; inProject?: boolean; history?: boolean; edit?: (row: JobRow) => ReactNode }) {
   return (
     <>
       <RefreshWhile active={rows.some((r) => r.state === "running")} />
@@ -42,9 +42,9 @@ export function JobsTable({ serverId, rows, canDeploy, history = true, edit }: {
               const words = row.schedule ? describeSchedule(row.schedule) : "On demand";
               return (
                 <TR key={refKey(row.ref)} data-state={row.state}>
-                  <TD className="max-w-80">
+                  <TD className="max-w-44 sm:max-w-80">
                     <RowLink href={jobHref(serverId, row.ref)} aria-label={refKey(row.ref)}>
-                      <RefName value={row.ref} />
+                      <RefName value={row.ref} inProject={inProject} />
                     </RowLink>
                     <p className="mt-0.5 truncate text-xs text-muted">
                       {jobActionLabel(row.action)}

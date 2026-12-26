@@ -2,6 +2,7 @@ import "server-only";
 import { lookup } from "node:dns/promises";
 import https from "node:https";
 import tls from "node:tls";
+import type { SiteOutcome, SiteVisit } from "@/contract/types";
 import type { CertProbe, GetProbe, ResolveFacts } from "@/lib/domain-status-core";
 
 /** Every probe gives up after this long. */
@@ -118,13 +119,32 @@ export function probeCertificate(ip: string, hostname: string, options: ProbeOpt
   return promise;
 }
 
+const REFUSED_CERTIFICATE = /CERT|SELF_SIGNED|UNABLE_TO_(GET|VERIFY)|ALTNAME/;
+
+/** How a visit that got no answer ended, in the words of the agents (sitecheck.outcomeOf). */
+function outcomeOf(code: string): SiteOutcome {
+  if (code === "ENOTFOUND" || code === "ENODATA") return "no_name";
+  if (code === "EAI_AGAIN") return "unresolved";
+  return REFUSED_CERTIFICATE.test(code) || code.startsWith("ERR_SSL") || code.startsWith("ERR_TLS") ? "bad_certificate" : "unreachable";
+}
+
+/** A visit of a site from here, as an agent makes them (POST /v2/sites/visit). The caller guarantees an agent serves `host`. */
+export async function visitSite(host: string, options: ProbeOptions = {}): Promise<SiteVisit> {
+  const start = performance.now();
+  let code = "";
+  const got = await fetchHttps(host, { timeoutMs: 10_000, ...options, userAgent: "keelson-site-check", onError: (c) => (code = c) });
+  const duration_ms = Math.round(performance.now() - start);
+  if (got.kind === "error") return { host, outcome: outcomeOf(code), duration_ms };
+  return { host, outcome: got.status >= 500 ? "error" : "up", status: got.status, duration_ms };
+}
+
 function explainGet(err: NodeJS.ErrnoException): string {
   const code = err.code ?? "";
   if (code === "ENOTFOUND" || code === "EAI_AGAIN") return "the name does not resolve from this dashboard";
   if (code === "ECONNREFUSED") return "connection refused";
   if (code === "ETIMEDOUT" || code === "ETIMEOUT") return "no answer within 5 seconds";
   if (code === "ECONNRESET") return "the connection was reset";
-  if (/CERT|SELF_SIGNED|UNABLE_TO_(GET|VERIFY)|ALTNAME/.test(code)) return `the certificate was not accepted (${code})`;
+  if (REFUSED_CERTIFICATE.test(code)) return `the certificate was not accepted (${code})`;
   return code !== "" ? code : "the request failed";
 }
 
@@ -133,7 +153,7 @@ function explainGet(err: NodeJS.ErrnoException): string {
  * A redirect is reported, not followed. Gives up after five seconds. The caller guarantees `hostname` is declared on the
  * server's agent.
  */
-export function fetchHttps(hostname: string, options: ProbeOptions = {}): Promise<GetProbe> {
+export function fetchHttps(hostname: string, options: ProbeOptions & { userAgent?: string; onError?: (code: string) => void } = {}): Promise<GetProbe> {
   const { promise, resolve } = Promise.withResolvers<GetProbe>();
   const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
   let settled = false;
@@ -145,14 +165,17 @@ export function fetchHttps(hostname: string, options: ProbeOptions = {}): Promis
     resolve(result);
   };
   const req = https.request(
-    { host: hostname, port: options.port ?? 443, path: "/", method: "GET", servername: hostname, agent: false, ...(options.ca ? { ca: options.ca } : {}), headers: { "User-Agent": "keelson-dashboard (domain check)", Accept: "*/*" } },
+    { host: hostname, port: options.port ?? 443, path: "/", method: "GET", servername: hostname, agent: false, ...(options.ca ? { ca: options.ca } : {}), headers: { "User-Agent": options.userAgent ?? "keelson-dashboard (domain check)", Accept: "*/*" } },
     (res) => {
       const location = typeof res.headers.location === "string" ? res.headers.location.slice(0, 120) : undefined;
       finish({ kind: "status", status: res.statusCode ?? 0, ...(location ? { location } : {}) });
     },
   );
   const timer = setTimeout(() => finish({ kind: "error", message: "no answer within 5 seconds" }), timeoutMs);
-  req.once("error", (err: NodeJS.ErrnoException) => finish({ kind: "error", message: explainGet(err) }));
+  req.once("error", (err: NodeJS.ErrnoException) => {
+    if (!settled) options.onError?.(err.code ?? "");
+    finish({ kind: "error", message: explainGet(err) });
+  });
   req.end();
   return promise;
 }

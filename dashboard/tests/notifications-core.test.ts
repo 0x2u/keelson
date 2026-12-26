@@ -11,13 +11,13 @@ import {
   KNOWN_EVENTS,
   orderCards,
   parseRules,
-  readNotifications,
   rulesDraft,
   rulesOps,
   testSummary,
   toggleEvent,
   type NotificationsBlock,
 } from "@/lib/notifications-core";
+import { readNotifications } from "@/lib/notifications-read";
 import { pickerData } from "@/lib/connections-core";
 import { CONNECTION_TYPES } from "./connection-types";
 import { meta, project, snapshot } from "./fixtures";
@@ -82,8 +82,21 @@ describe("reading the notifications section", () => {
     expect(b.channels).toEqual(["telegram/ops"]);
   });
 
+  it("reads the section however its YAML is written, and edits only the key asked for", () => {
+    const written = block("notifications:\n  events:\n    - service.down\n  channels: [telegram/ops]\n  thresholds: {disk_percent: 85}\n# adopted one by one\nobserved:\n  - b42-api\n");
+    expect(written).toMatchObject({ channels: ["telegram/ops"], events: ["service.down"], diskPercent: 85, memoryPercent: null });
+    expect(rulesOps(written, { diskPercent: 90 })).toEqual([{ op: "set", path: ["notifications", "thresholds", "disk_percent"], value: 90 }]);
+    expect(rulesOps(written, { diskPercent: null })).toEqual([
+      { op: "delete", path: ["notifications", "thresholds", "disk_percent"] },
+      { op: "delete", path: ["notifications", "thresholds"] },
+    ]);
+
+    expect(block('notifications: {channels: [telegram/ops], thresholds: {disk_percent: 85, memory_percent: 95}, cooldown: "5m"}\n')).toMatchObject({ channels: ["telegram/ops"], diskPercent: 85, memoryPercent: 95, cooldown: "5m" });
+    expect(block("notifications:\n  channels: &ops\n    - telegram/ops\n  events: [\n    service.down,\n    job.failed,\n  ]\n")).toMatchObject({ channels: ["telegram/ops"], events: ["service.down", "job.failed"] });
+  });
+
   it("refuses what it cannot read instead of guessing", () => {
-    for (const bad of ["notifications: &n\n  channels: []\n", "notifications:\n  channels:\n    - name: x\n", "notifications:\n  channels: *ref\n", "notifications:\n  thresholds:\n    disk_percent: lots\n", "notifications: [a]\n"]) {
+    for (const bad of ["notifications:\n  channels: [telegram/ops\n", "notifications:\n  thresholds: 85\n", "notifications:\n  channels:\n    - name: x\n", "notifications:\n  channels: *ref\n", "notifications:\n  thresholds:\n    disk_percent: lots\n", "notifications: [a]\n"]) {
       const r = readNotifications(bad);
       expect(r.ok, bad).toBe(false);
       if (!r.ok) expect(r.error).toContain("Edit the file");

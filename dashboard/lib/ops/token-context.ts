@@ -29,6 +29,7 @@ export function tokenContext(server: ServerCredentials, token: ApiToken, ip: str
     agent: agentFor(server, agentActorOf(token)),
     server: { id: server.id, name: server.name },
     actor: actorOf(token),
+    token: true,
     scope: token.scope,
     audit: (e) => audit(e.event, e.detail, ip, e.actor),
     sourceFor: sourceFor(server.id),

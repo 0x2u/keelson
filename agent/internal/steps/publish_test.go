@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func tree(t *testing.T, root string, files ...string) {
@@ -288,7 +289,7 @@ func TestActivateSwitchesTheCurrentLinkAtomicallyAndNeverDangles(t *testing.T) {
 	close(stop)
 	wg.Wait()
 
-	if got := listing(t, versions); !slices.Equal(got, []string{"current", "v1", "v2"}) {
+	if got := listing(t, versions); !slices.Equal(got, []string{".older-1", "current", "v1", "v2"}) {
 		t.Errorf("no temporary link is left: %v", got)
 	}
 	if cur, err := Current(versions); err != nil || (cur != "v1" && cur != "v2") {
@@ -364,7 +365,7 @@ func TestPruneKeepsTheNewestTheCurrentAndWhatIsProtected(t *testing.T) {
 	if err := Prune(versions, 2, "v3"); err != nil {
 		t.Fatal(err)
 	}
-	if got := listing(t, versions); !slices.Equal(got, []string{"current", "v2", "v3", "v5", "v6"}) {
+	if got := listing(t, versions); !slices.Equal(got, []string{".older-1", ".older-2", "current", "v2", "v3", "v5", "v6"}) {
 		t.Errorf("kept %v, want the 2 newest (v5, v6), the current (v2), the protected (v3), no leftover", got)
 	}
 	if b, err := os.ReadFile(filepath.Join(versions, "current", "a")); err != nil || string(b) != "out/a" {
@@ -378,5 +379,95 @@ func TestPruneKeepsTheNewestTheCurrentAndWhatIsProtected(t *testing.T) {
 	}
 	if err := Prune(filepath.Join(versions, "missing"), 2); err != nil {
 		t.Errorf("nothing to prune: %v", err)
+	}
+}
+
+// older is what the older links point at, in order.
+func older(versions string) []string {
+	var out []string
+	for _, link := range OlderLinks(versions) {
+		if target, err := os.Readlink(link); err == nil {
+			out = append(out, target)
+		}
+	}
+	return out
+}
+
+func TestTheVersionsBeforeKeepALinkTheOneThatLeavesFirst(t *testing.T) {
+	versions := t.TempDir()
+	publishAll(t, versions, "v1", "v2", "v3", "v4", "v5")
+	for _, step := range []struct {
+		activate string
+		want     []string
+	}{
+		{"v1", []string{"v5", "v4", "v3"}},
+		{"v2", []string{"v1", "v5", "v4"}},
+		{"v3", []string{"v2", "v5", "v4"}},
+		{"v2", []string{"v3", "v5", "v4"}}, // a rollback: the pages of v3 are still open somewhere
+		{"v2", []string{"v5", "v4", "v3"}},
+	} {
+		if err := Activate(versions, step.activate); err != nil {
+			t.Fatal(err)
+		}
+		if got := older(versions); !slices.Equal(got, step.want) {
+			t.Errorf("after %s the older links point at %v, want %v", step.activate, got, step.want)
+		}
+	}
+	if err := Prune(versions, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := Activate(versions, "v5"); err != nil {
+		t.Fatal(err)
+	}
+	if got := older(versions); !slices.Equal(got, []string{"v2"}) {
+		t.Errorf("with one other version left: %v", got)
+	}
+}
+
+func TestAFileANewVersionDoesNotChangeKeepsItsTime(t *testing.T) {
+	ws, versions := t.TempDir(), t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(ws, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mtime := func(version, name string) time.Time {
+		t.Helper()
+		fi, err := os.Stat(filepath.Join(versions, version, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fi.ModTime()
+	}
+	write("same.css", strings.Repeat("a", 200_000))
+	write("changed.js", "one")
+	write("empty", "")
+	if err := PublishVersion(ws, []string{"*"}, versions, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Activate(versions, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	then := time.Now().Add(-time.Hour).Truncate(time.Second).Add(123456789)
+	for _, name := range []string{"same.css", "changed.js", "empty"} {
+		if err := os.Chtimes(filepath.Join(versions, "v1", name), then, then); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("changed.js", "two") // the same size
+	write("new.js", "new")
+	if err := PublishVersion(ws, []string{"*"}, versions, "v2"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"same.css", "empty"} {
+		if got := mtime("v2", name); !got.Equal(then) {
+			t.Errorf("%s did not change and has a new time: %v, want %v", name, got, then)
+		}
+	}
+	for _, name := range []string{"changed.js", "new.js"} {
+		if got := mtime("v2", name); time.Since(got) > time.Minute {
+			t.Errorf("%s changed and must have a new time: %v", name, got)
+		}
 	}
 }

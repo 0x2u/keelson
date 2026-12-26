@@ -60,11 +60,17 @@ export function ConnectionFields({
 }
 
 function OneField({ field, id, value, onChange, error, held }: { field: FormField; id: string; value: string; onChange: (v: string) => void; error?: string; held: boolean }) {
-  const hint = field.env ? (
-    <>
-      Becomes <Code>{field.env}</Code> in a service that uses it.
-    </>
-  ) : undefined;
+  const hint =
+    field.hint || field.env ? (
+      <>
+        {field.hint}
+        {field.env && (
+          <>
+            {field.hint ? " " : null}Becomes <Code>{field.env}</Code> in a service that uses it.
+          </>
+        )}
+      </>
+    ) : undefined;
   if (field.input === "checkbox") {
     return <CheckboxField id={id} label={field.label} hint={hint} checked={value === "true"} onCheckedChange={(checked) => onChange(checked === true ? "true" : "")} />;
   }

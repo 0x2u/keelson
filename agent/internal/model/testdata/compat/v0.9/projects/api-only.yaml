@@ -1,0 +1,29 @@
+# An API and a queue consumer, from a repository, with Redis as a plain container.
+schema: 2
+project: orders-api
+source: {repo: example/orders-api}
+services:
+  api:
+    kind: container
+    build: {dockerfile: Dockerfile}
+    run: {port: 8080, health: {path: /readyz}, soak: 60s}
+    on: {push: {branches: [main]}}
+    gate: manual                         # production waits for an approval in the dashboard, the API or the MCP
+    uses: [{database: db, env: DATABASE_URL}, {connection: variables/queue}]
+    before_activate:
+      - {name: backup, backup: db}
+      - {name: migrate, run: {command: [./api, migrate]}, retry: {attempts: 2, backoff: 10s}}
+  consumer:
+    kind: container
+    build: {dockerfile: Dockerfile}
+    run: {command: [./api, consume], health: {exec: [./api, ping]}}
+    on: {push: {branches: [main]}}
+    uses: [{database: db, env: DATABASE_URL}, {connection: variables/queue}]
+  cache:
+    kind: container
+    image: redis:7-alpine
+    run: {strategy: replace, order: stop_first, volumes: ["cache:/data"], health: {tcp: {port: 6379}}}
+  db: {kind: database, engine: postgres, managed: true, backups: {schedule: "0 3 * * *", keep: 30, destinations: [{connection: s3/backups}]}}
+resources: {volumes: {cache: {}}}
+routes:
+  - {host: api.example.com, to: api, access: {allow: ["203.0.113.0/24"]}}

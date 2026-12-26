@@ -1,11 +1,78 @@
 package main
 
 import (
+	"crypto/tls"
+	"crypto/x509"
+	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 )
+
+// serverCert is the listener's certificate, read again when its files change: `keelson-agent sync-host` renews them
+// while the agent runs. A pair that cannot be read (one file written and not yet the other) leaves the one in use.
+type serverCert struct {
+	certFile, keyFile string
+	// renewed and failed are told what happened to a changed file; both may be nil.
+	renewed func(*x509.Certificate)
+	failed  func(error)
+
+	mu           sync.Mutex
+	cert         *tls.Certificate
+	seen, broken [2]fileStamp
+}
+
+type fileStamp struct {
+	modTime time.Time
+	size    int64
+}
+
+func stamps(files ...string) (out [2]fileStamp) {
+	for i, f := range files {
+		if fi, err := os.Stat(f); err == nil {
+			out[i] = fileStamp{fi.ModTime(), fi.Size()}
+		}
+	}
+	return out
+}
+
+func loadServerCert(certFile, keyFile string) (*serverCert, error) {
+	s := &serverCert{certFile: certFile, keyFile: keyFile, seen: stamps(certFile, keyFile)}
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("the TLS certificate: %w", err)
+	}
+	s.cert = &cert
+	return s, nil
+}
+
+// current returns the certificate to serve with.
+func (s *serverCert) current() *tls.Certificate {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := stamps(s.certFile, s.keyFile)
+	if now == s.seen {
+		return s.cert
+	}
+	cert, err := tls.LoadX509KeyPair(s.certFile, s.keyFile)
+	if err != nil {
+		if now != s.broken && s.failed != nil {
+			s.failed(err)
+		}
+		s.broken = now
+		return s.cert
+	}
+	changed := !cert.Leaf.Equal(s.cert.Leaf)
+	s.cert, s.seen = &cert, now
+	if changed && s.renewed != nil {
+		s.renewed(cert.Leaf)
+	}
+	return s.cert
+}
+
+func (s *serverCert) get(*tls.ClientHelloInfo) (*tls.Certificate, error) { return s.current(), nil }
 
 const (
 	// tlsHandshakeTimeout is how long a new connection has to finish its TLS handshake and send its first request byte.

@@ -33,13 +33,13 @@ export function CopyButton({ value, label = "Copy", className, size = "icon-xs" 
 
 /** A short technical value inline (a version, a host, a path). */
 export function Code({ className, ...props }: ComponentProps<"code">) {
-  return <code className={cn("rounded-md bg-raised px-1.5 py-0.5 font-mono text-[12px] text-fg shadow-[inset_0_0_0_1px_var(--line)]", className)} {...props} />;
+  return <code className={cn("rounded-sm bg-raised px-1 py-0.5 font-mono text-[12px] text-fg", className)} {...props} />;
 }
 
 /** A value on one line with its copy button (a digest, a token shown once, a URL). */
 export function CopyField({ value, label, className, mask }: { value: string; label: string; className?: string; mask?: boolean }) {
   return (
-    <div className={cn("flex h-9 min-w-0 items-center gap-1 rounded-lg bg-sunken pr-1 pl-3 shadow-[inset_0_0_0_1px_var(--line-strong)]", className)}>
+    <div className={cn("flex h-9 min-w-0 items-center gap-1 rounded-md bg-sunken pr-1 pl-3 shadow-[inset_0_0_0_1px_var(--line-strong)]", className)}>
       <code className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg" title={mask ? undefined : value}>
         {mask ? "•".repeat(Math.min(value.length, 32)) : value}
       </code>
@@ -69,5 +69,5 @@ export function CodeBlock({ value, label, title, className, wrap = false, childr
 }
 
 export function Kbd({ className, ...props }: ComponentProps<"kbd">) {
-  return <kbd className={cn("inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] bg-raised px-1 font-mono text-[11px] leading-none text-muted shadow-[inset_0_-1px_0_var(--line-strong),0_0_0_1px_var(--line)]", className)} {...props} />;
+  return <kbd className={cn("inline-flex h-5 min-w-5 items-center justify-center rounded-sm px-1 font-mono text-[11px] leading-none text-muted shadow-[inset_0_0_0_1px_var(--line)]", className)} {...props} />;
 }

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { createApiTokenAction, revokeApiTokenAction, type ApiTokenState, type CreatedToken } from "@/app/api-token-actions";
 import { PasswordField } from "@/components/auth/forms";
 import { ConfirmDialog, StepUpAction } from "@/components/kit/actions";
+import { PickList } from "@/components/security/PickList";
 import { copyWithToast } from "@/components/security/RecoveryCodesDialog";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Code, CodeBlock, CopyField } from "@/components/ui/code";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Callout, EmptyState } from "@/components/ui/feedback";
-import { Checkbox, CheckboxField, ChoiceCards, Field, Segmented, TextField } from "@/components/ui/form";
+import { CheckboxField, ChoiceCards, Field, Segmented, TextField } from "@/components/ui/form";
 import { Tooltip } from "@/components/ui/overlay";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/time";
@@ -27,6 +28,7 @@ export interface ApiTokenView {
   prefix: string;
   scope: ApiScope;
   servers: string[] | null;
+  projects: string[] | null;
   createdAt: number;
   expiresAt: number;
   lastUsedAt: number | null;
@@ -53,7 +55,7 @@ const SCOPE_TONE = { read: "info", deploy: "warning", config: "danger" } as cons
 /** What each scope is called in the short form of a badge and a choice. */
 const SCOPE_SHORT: Record<ApiScope, string> = { read: "read", deploy: "deploy", config: "config" };
 
-export function ApiTokensSection({ tokens, servers, origin }: { tokens: ApiTokenView[]; servers: ServerOption[]; origin: string | null }) {
+export function ApiTokensSection({ tokens, servers, projects, origin }: { tokens: ApiTokenView[]; servers: ServerOption[]; projects: string[]; origin: string | null }) {
   const [created, setCreated] = useState<CreatedToken | null>(null);
   const names = new Map(servers.map((s) => [s.id, s.name]));
 
@@ -61,8 +63,8 @@ export function ApiTokensSection({ tokens, servers, origin }: { tokens: ApiToken
     <Card>
       <CardHeader
         title="API tokens"
-        description="A token is shown once, expires, and can be limited to some servers. It can never manage tokens, restore a database or read a secret."
-        actions={<CreateTokenDialog servers={servers} onCreated={setCreated} />}
+        description="A token is shown once, expires, and can be limited to some servers and projects. It can never manage tokens, restore a database or read a secret."
+        actions={<CreateTokenDialog servers={servers} projects={projects} onCreated={setCreated} />}
       />
       {tokens.length === 0 ? (
         <div className="border-t">
@@ -123,6 +125,7 @@ export function ApiTokensSection({ tokens, servers, origin }: { tokens: ApiToken
                           ))}
                         </span>
                       )}
+                      {t.projects !== null && <span className="mt-1 block text-xs">Only {t.projects.join(", ")}</span>}
                     </TD>
                     <TD className="whitespace-nowrap text-muted">
                       <RelativeTime at={t.createdAt} />
@@ -203,7 +206,7 @@ function RevokeButton({ token }: { token: ApiTokenView }) {
   );
 }
 
-function CreateTokenDialog({ servers, onCreated }: { servers: ServerOption[]; onCreated: (c: CreatedToken) => void }) {
+function CreateTokenDialog({ servers, projects, onCreated }: { servers: ServerOption[]; projects: string[]; onCreated: (c: CreatedToken) => void }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -214,6 +217,7 @@ function CreateTokenDialog({ servers, onCreated }: { servers: ServerOption[]; on
         {open && (
           <CreateForm
             servers={servers}
+            projects={projects}
             onCreated={(c) => {
               setOpen(false);
               onCreated(c);
@@ -225,9 +229,9 @@ function CreateTokenDialog({ servers, onCreated }: { servers: ServerOption[]; on
   );
 }
 
-type Problems = { name?: string; days?: string; password?: string; servers?: string };
+type Problems = { name?: string; days?: string; password?: string; servers?: string; projects?: string };
 
-function CreateForm({ servers, onCreated }: { servers: ServerOption[]; onCreated: (c: CreatedToken) => void }) {
+function CreateForm({ servers, projects, onCreated }: { servers: ServerOption[]; projects: string[]; onCreated: (c: CreatedToken) => void }) {
   const id = useId();
   // Every field is controlled and the form is sent by hand: a form action would reset the fields when it returns, and a
   // refused password must not cost what was typed.
@@ -235,6 +239,10 @@ function CreateForm({ servers, onCreated }: { servers: ServerOption[]; onCreated
   const [scope, setScope] = useState<ApiScope>("read");
   const [limited, setLimited] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
+  const [only, setOnly] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  // A token that edits configuration is not held to a project: its files reach further.
+  const perProject = only && scope !== "config";
   const [days, setDays] = useState(String(DEFAULT_EXPIRY_DAYS));
   const [password, setPassword] = useState("");
   const [state, setState] = useState<ApiTokenState>({});
@@ -249,6 +257,7 @@ function CreateForm({ servers, onCreated }: { servers: ServerOption[]; onCreated
     const parsed = Number(days);
     if (days.trim() === "" || !Number.isInteger(parsed) || parsed < 1 || parsed > MAX_EXPIRY_DAYS) problems.days = `Enter a whole number of days between 1 and ${MAX_EXPIRY_DAYS}`;
     if (limited && chosen.length === 0) problems.servers = "Choose at least one server, or let the token use all of them";
+    if (perProject && picked.length === 0) problems.projects = "Choose at least one project, or let the token use all of them";
     if (password === "") problems.password = "Enter your password";
     setLocal(problems);
     if (Object.keys(problems).length > 0) return;
@@ -257,6 +266,8 @@ function CreateForm({ servers, onCreated }: { servers: ServerOption[]; onCreated
     form.set("scope", scope);
     form.set("limit", limited ? "some" : "all");
     if (limited) for (const s of chosen) form.append("server", s);
+    form.set("limit-projects", perProject ? "some" : "all");
+    if (perProject) for (const p of picked) form.append("project", p);
     form.set("days", days);
     form.set("password", password);
     start(async () => {
@@ -300,22 +311,30 @@ function CreateForm({ servers, onCreated }: { servers: ServerOption[]; onCreated
             className="justify-self-start"
           />
           {limited ? (
-            servers.length === 0 ? (
-              <p className="text-[13px] text-muted">No server yet.</p>
-            ) : (
-              <ul className="grid gap-1 rounded-lg bg-sunken p-2 shadow-[inset_0_0_0_1px_var(--line)] sm:grid-cols-2">
-                {servers.map((s) => (
-                  <li key={s.id}>
-                    <label className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] hover:bg-raised">
-                      <Checkbox checked={chosen.includes(s.id)} onCheckedChange={(next) => setChosen(next === true ? [...chosen, s.id] : chosen.filter((x) => x !== s.id))} aria-label={s.name} />
-                      <span className="font-mono">{s.name}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            )
+            <PickList options={servers.map((s) => ({ value: s.id, label: s.name }))} chosen={chosen} onChange={setChosen} empty="No server yet." />
           ) : (
             <p className="text-xs text-muted">Including servers added later.</p>
+          )}
+        </Field>
+
+        <Field id={`${id}-projects`} label="Projects" group error={local.projects}>
+          <Segmented
+            label="Projects"
+            value={perProject ? "some" : "all"}
+            onChange={(v) => setOnly(v === "some")}
+            options={[
+              { value: "all", label: "All projects" },
+              { value: "some", label: "Only these", disabled: scope === "config" },
+            ]}
+            className="justify-self-start"
+          />
+          {perProject ? (
+            <>
+              <PickList options={projects.map((p) => ({ value: p, label: p }))} chosen={picked} onChange={setPicked} empty="No project yet." />
+              <p className="text-xs text-muted">The token sees and deploys these projects and nothing else: not the server, its other containers or its settings.</p>
+            </>
+          ) : (
+            <p className="text-xs text-muted">{scope === "config" ? "A token that edits configuration cannot be limited to a project." : "A CI job needs only its own."}</p>
           )}
         </Field>
 

@@ -3,31 +3,36 @@ import { StatusText } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { RelativeTime } from "@/components/ui/time";
 import { RowLink, Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
-import { splitRef } from "@/lib/image-ref-core";
+import { splitRef, versionText } from "@/lib/image-ref-core";
 import type { RailItem } from "@/lib/service-view-core";
+import { cn } from "@/lib/utils";
 
 /** How many deployments show before the older ones fold away. */
-const SHOWN = 8;
+const SHOWN = 3;
 
 function Row({ d }: { d: RailItem }) {
   const { tag, digest } = splitRef(d.version);
-  const label = tag ?? (digest ? `@${digest}` : d.version);
+  const label = tag ? versionText(tag) : (digest ? `@${digest}` : d.version);
   return (
     <TR data-serving={d.serving || undefined}>
       <TD>
         <div className="flex min-w-0 items-center gap-2">
-          <RowLink href={d.href} className="truncate font-mono text-[12.5px]" title={d.version}>
+          <RowLink href={d.href} className={cn("font-mono text-[12.5px]", d.title ? "shrink-0" : "truncate")} title={d.version}>
             {label}
           </RowLink>
+          {d.title && (
+            <span className="min-w-0 truncate text-[13px]" title={d.title}>
+              {d.title}
+            </span>
+          )}
           {d.serving && <span className="shrink-0 rounded-sm bg-success-soft px-1.5 text-[11px] leading-[18px] font-medium text-success-text">Serving now</span>}
         </div>
       </TD>
       <TD>
         <StatusText view={d.view} />
       </TD>
-      <TD className="truncate whitespace-nowrap text-muted">
-        {d.trigger}
-        {d.actor && <span className="text-faint"> · {d.actor}</span>}
+      <TD className="truncate whitespace-nowrap text-muted" title={d.trigger}>
+        {d.by ?? d.trigger}
       </TD>
       <TD className="tabular text-right whitespace-nowrap text-muted">{d.took ?? <span className="text-faint">—</span>}</TD>
       <TD className="text-right whitespace-nowrap text-muted">
@@ -41,9 +46,9 @@ function Row({ d }: { d: RailItem }) {
 function Cols() {
   return (
     <colgroup>
-      <col className="w-[34%]" />
-      <col className="w-[22%]" />
-      <col className="w-[22%]" />
+      <col className="w-[46%]" />
+      <col className="w-[18%]" />
+      <col className="w-[14%]" />
       <col className="w-[11%]" />
       <col className="w-[11%]" />
     </colgroup>
@@ -83,7 +88,7 @@ export function DeploymentList({ items }: { items: RailItem[] }) {
       </Table>
       {older.length > 0 && (
         <details className="group border-t">
-          <summary className="flex cursor-pointer list-none items-center justify-center gap-1.5 py-2.5 text-[13px] font-medium text-muted transition-colors outline-none hover:bg-raised/50 hover:text-fg focus-visible:bg-raised/60 [&::-webkit-details-marker]:hidden">
+          <summary className="flex cursor-pointer list-none items-center justify-center gap-1.5 py-2.5 text-[13px] font-medium text-muted transition-colors outline-none hover:bg-sunken hover:text-fg focus-visible:bg-raised/60 [&::-webkit-details-marker]:hidden">
             <span className="group-open:hidden">
               Show {older.length} older {older.length === 1 ? "deployment" : "deployments"}
             </span>

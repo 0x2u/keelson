@@ -6,7 +6,8 @@ import { SlotEditorForm } from "@/components/notifications/SlotEditor";
 import { TestResults } from "@/components/notifications/TestNotificationsButton";
 import { TooltipProvider } from "@/components/ui/overlay";
 import { pickerData } from "@/lib/connections-core";
-import { buildCard, projectSlot, readNotifications, serverSlot } from "@/lib/notifications-core";
+import { buildCard, projectSlot, serverSlot } from "@/lib/notifications-core";
+import { readNotifications } from "@/lib/notifications-read";
 import { CONNECTION_TYPES } from "./connection-types";
 import { project, snapshot } from "./fixtures";
 
@@ -67,6 +68,19 @@ describe("the page", () => {
     expect(out).toContain("Send a test");
     expect(out).toContain("shop/web failed");
     expect(out).toContain("Partly delivered");
+  });
+
+  it("offers the recommended alerts a list chosen by hand leaves out, among those the agent can send", () => {
+    const known = ["service.down", "disk.filling", "site.unreachable", "deployment.succeeded"];
+    const page = (events: string, sendable: string[] | undefined) =>
+      html(createElement(NotificationsOverview, { cards: [buildCard({ snapshot: snapshot(), config: config(`notifications:\n  channels: [telegram/ops]\n${events}`), ...(sendable ? { known: sendable } : {}), history: [], picker })] }));
+    const out = page("  events: [service.down]\n", known);
+    expect(out).toContain("2 recommended alerts are off");
+    expect(out).toContain("Visitors cannot reach a site");
+    expect(out).toContain("Turn them on");
+    expect(page("  events: [service.down]\n", ["service.down", "disk.filling"])).toContain("1 recommended alert is off");
+    expect(page("", known)).not.toContain("recommended alert");
+    expect(page("  events: [service.down]\n", undefined)).not.toContain("recommended alert");
   });
 
   it("offers the library's connection for a channel the server does not hold", () => {

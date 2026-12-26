@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  SIDEBAR_ITEMS,
+  sidebarItems,
   FLEET_TABS,
   activeFleetTab,
   activeProjectName,
@@ -25,11 +27,11 @@ import {
 } from "@/lib/nav-core";
 
 describe("the fleet tabs", () => {
-  it("lists Overview, Projects, Servers, Environments, Activity, Delivery and Settings", () => {
-    expect(FLEET_TABS.map((n) => n.label)).toEqual(["Overview", "Projects", "Servers", "Environments", "Activity", "Delivery", "Settings"]);
+  it("lists Console, Projects, Servers, Environments, Activity, Delivery and Settings", () => {
+    expect(FLEET_TABS.map((n) => n.label)).toEqual(["Console", "Projects", "Servers", "Environments", "Activity", "Delivery", "Settings"]);
   });
 
-  it("lights Overview only on its own page, and a tab for every route nested under it", () => {
+  it("lights Console only on its own page, and a tab for every route nested under it", () => {
     expect(activeFleetTab("/")).toBe("/");
     expect(activeFleetTab("/nope")).toBeNull();
     expect(activeFleetTab("/projects/new")).toBe("/projects");
@@ -96,7 +98,7 @@ describe("addresses", () => {
 describe("project tabs", () => {
   it("has no Pipelines tab, Services at the project's own address, counts and dots only where given", () => {
     const tabs = projectTabs("shop", { services: 3 }, ["config"]);
-    expect(tabs.map((t) => t.id)).toEqual(["services", "environments", "routes", "resources", "connections", "config", "activity"]);
+    expect(tabs.map((t) => t.id)).toEqual(["services", "environments", "activity", "routes", "resources", "connections", "config"]);
     expect(tabs[0]).toEqual({ id: "services", label: "Services", href: "/projects/shop", count: 3, attention: false });
     expect(tabs.find((t) => t.id === "config")).toMatchObject({ href: "/projects/shop/config", attention: true });
     expect(tabs[1]).not.toHaveProperty("count");
@@ -113,8 +115,10 @@ describe("project tabs", () => {
 
 describe("server tabs", () => {
   it("offers a machine that only builds its overview, system and settings", () => {
-    expect(serverTabs("s1").map((t) => t.id)).toEqual(["overview", "containers", "jobs", "databases", "proxy", "traffic", "system", "observed", "config", "settings"]);
+    expect(serverTabs("s1").map((t) => t.id)).toEqual(["overview", "containers", "jobs", "databases", "images", "traffic", "proxy", "system", "observed", "config", "settings"]);
     expect(serverTabs("s1", true).map((t) => t.href)).toEqual(["/servers/s1", "/servers/s1/system", "/servers/s1/settings"]);
+    // Three pages need no headings.
+    expect(serverTabs("s1", true).some((t) => t.group)).toBe(false);
     expect(activeServerTab("/servers/s1/observed", "s1")).toBe("observed");
     expect(activeServerTab("/servers/s1/jobs/nightly", "s1")).toBe("jobs");
     expect(activeServerTab("/servers/s1", "s1")).toBe("overview");
@@ -156,5 +160,20 @@ describe("where a form returns to", () => {
     for (const bad of ["https://evil.test/projects", "//evil.test/projects", "/\\evil.test", "/projects/../..", "/projects/%2e/x/./y", "/projects/a\nb", "/", "/login", "/projectsx", "", undefined, "projects/a", `/projects/${"a".repeat(600)}`]) {
       expect(safeReturnPath(bad), String(bad)).toBeNull();
     }
+  });
+});
+
+describe("the sidebar's lists", () => {
+  const items = Array.from({ length: SIDEBAR_ITEMS + 3 }, (_, i) => ({ key: `p${i}` }));
+
+  it("shows the first ones and says how many are left", () => {
+    expect(sidebarItems(items.slice(0, SIDEBAR_ITEMS), null)).toEqual({ shown: items.slice(0, SIDEBAR_ITEMS), hidden: 0 });
+    expect(sidebarItems(items, "p0")).toEqual({ shown: items.slice(0, SIDEBAR_ITEMS), hidden: 3 });
+  });
+
+  it("always shows the one that is open", () => {
+    const { shown, hidden } = sidebarItems(items, `p${SIDEBAR_ITEMS + 1}`);
+    expect(shown.at(-1)).toEqual({ key: `p${SIDEBAR_ITEMS + 1}` });
+    expect(hidden).toBe(2);
   });
 });

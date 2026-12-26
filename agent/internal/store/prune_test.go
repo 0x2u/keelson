@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/0x2u/keelson/agent/internal/model"
 )
 
 func count(t *testing.T, s *Store, q string, args ...any) int {
@@ -38,8 +40,8 @@ func TestPruneKeepsTheNewestDeploymentsPerReferenceAndWhatMustSurvive(t *testing
 	must(t, s.BeginStep(ctx, "w3", StepBuild, at(3)))
 	must(t, s.AddEvent(ctx, "w3", "error", "boom", at(3)))
 	must(t, s.CreateDeployment(ctx, newDep("w4", web, at(4))))
-	must(t, s.RequestApproval(ctx, "w4", at(4)))
-	must(t, s.Decide(ctx, "w4", DecisionRejected, "bob", at(4)))
+	must(t, s.RequestApproval(ctx, "w4", model.Approvals{Needed: 1, Self: true}, at(4)))
+	mustDecide(t, s, ctx, "w4", DecisionRejected, "bob", at(4))
 	ranAt("w5", StatusRolledBack, 5)
 	ranAt("w6", StatusRunning, 6)
 	must(t, s.CreateDeployment(ctx, newDep("w7", web, at(7)))) // pending

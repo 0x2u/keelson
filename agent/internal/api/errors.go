@@ -12,8 +12,10 @@ import (
 	"github.com/0x2u/keelson/agent/internal/deploy"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/explore"
+	"github.com/0x2u/keelson/agent/internal/imagescan"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/pastlogs"
 	"github.com/0x2u/keelson/agent/internal/postgres"
 	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
@@ -70,7 +72,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, confmgr.ErrNotFound), errors.Is(err, secrets.ErrNotFound),
 		errors.Is(err, deploy.ErrUnknownService), errors.Is(err, deploy.ErrNoPreview), errors.Is(err, deploy.ErrNotObserved),
 		errors.Is(err, deploy.ErrNoContainer), errors.Is(err, databases.ErrUnknownDatabase), errors.Is(err, postgres.ErrUnknownDatabase), errors.Is(err, explore.ErrUnknownTable),
-		errors.Is(err, jobs.ErrUnknownJob), docker.IsNotFound(err):
+		errors.Is(err, jobs.ErrUnknownJob), errors.Is(err, pastlogs.ErrNotFound), errors.Is(err, imagescan.ErrNotFound), docker.IsNotFound(err):
 		writeError(w, apitypes.CodeNotFound, "not found")
 
 	case errors.Is(err, store.ErrBadCursor), errors.Is(err, errBadCursor), errors.Is(err, secrets.ErrBadName), errors.Is(err, docker.ErrInvalidID),
@@ -81,14 +83,15 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeErrorStatus(w, http.StatusRequestEntityTooLarge, apitypes.CodeInvalid, err.Error())
 
 	case errors.Is(err, deploy.ErrBusy), errors.Is(err, deploy.ErrQueueFull), errors.Is(err, jobs.ErrBusy), errors.Is(err, build.ErrBuildQueueFull),
-		errors.Is(err, databases.ErrRestoreBusy), errors.Is(err, databases.ErrTestBusy), errors.Is(err, databases.ErrBackupBusy), errors.Is(err, postgres.ErrBusy):
+		errors.Is(err, databases.ErrRestoreBusy), errors.Is(err, databases.ErrTestBusy), errors.Is(err, databases.ErrBackupBusy), errors.Is(err, databases.ErrServerBackupBusy), errors.Is(err, databases.ErrDrillBusy), errors.Is(err, postgres.ErrBusy):
 		writeError(w, apitypes.CodeBusy, err.Error())
 
-	case errors.Is(err, store.ErrAlreadyDecided), errors.Is(err, store.ErrInvalidTransition), errors.Is(err, store.ErrIdempotencyConflict),
+	case errors.Is(err, store.ErrAlreadyDecided), errors.Is(err, store.ErrAlreadyApproved), errors.Is(err, store.ErrOwnDeployment), errors.Is(err, store.ErrInvalidTransition), errors.Is(err, store.ErrIdempotencyConflict),
 		errors.Is(err, deploy.ErrNoRollbackTarget), errors.Is(err, deploy.ErrNoVersion), errors.Is(err, deploy.ErrNoBuild), errors.Is(err, deploy.ErrBuildOnly), errors.Is(err, deploy.ErrBuiltElsewhere),
 		errors.Is(err, deploy.ErrNotPending), errors.Is(err, deploy.ErrNotFinished), errors.Is(err, deploy.ErrNoKind),
 		errors.Is(err, deploy.ErrNotManaged), errors.Is(err, deploy.ErrManaged), errors.Is(err, deploy.ErrNotControllable),
-		errors.Is(err, databases.ErrEngineNotImplemented), errors.Is(err, postgres.ErrNotProvisioned), errors.Is(err, databases.ErrExists):
+		errors.Is(err, databases.ErrEngineNotImplemented), errors.Is(err, postgres.ErrNotProvisioned), errors.Is(err, databases.ErrExists),
+		errors.Is(err, databases.ErrInUse):
 		writeError(w, apitypes.CodeConflict, err.Error())
 
 	case errors.Is(err, deploy.ErrShuttingDown), errors.Is(err, databases.ErrShuttingDown), errors.Is(err, postgres.ErrShuttingDown):

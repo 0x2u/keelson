@@ -166,6 +166,39 @@ func TestSwitchDeploymentSucceeds(t *testing.T) {
 	}
 }
 
+func TestTheVersionBeforeAnswersForItsFilesUntilItStops(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{}))
+	r.serve(webRef, webV1)
+	before := r.state(webRef).HostPort
+	wantStatus(t, r.deploy(webRef, Request{Tag: "v2"}), store.StatusSucceeded)
+
+	var switched []proxy.Upstream // every description that sends the visitors to the new version, in order
+	for _, d := range r.px.applied {
+		for _, u := range upstreamsOf(d) {
+			if u.Address == fmt.Sprintf("127.0.0.1:%d", r.state(webRef).HostPort) {
+				switched = append(switched, u)
+			}
+		}
+	}
+	if len(switched) != 2 || switched[0].Previous != fmt.Sprintf("127.0.0.1:%d", before) || switched[1].Previous != "" {
+		t.Errorf("the previous version (port %d) is asked for its files from the switch, and no more before it stops: %+v", before, switched)
+	}
+}
+
+func TestAVersionThatIsPutBackIsAskedAlone(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{}))
+	old := r.serve(webRef, webV1)
+	// healthy for the gate (two looks), dead once the proxy points at it
+	r.dk.onStart = func(c *fakeContainer) { c.crashAfter = 2 }
+	wantStatus(t, r.deploy(webRef, Request{Tag: "v2"}), store.StatusRolledBack)
+	if st := r.state(webRef); st.Container != old {
+		t.Fatalf("state %+v", st)
+	}
+	if ups := r.px.upstreams(); len(ups) != 1 || ups[0].Address != fmt.Sprintf("127.0.0.1:%d", r.state(webRef).HostPort) || ups[0].Previous != "" {
+		t.Errorf("the proxy serves %+v", ups)
+	}
+}
+
 func TestFirstDeploymentHasNothingToGoBackTo(t *testing.T) {
 	r := newRig(t, shopYAML(shopOpts{}))
 	d := r.deploy(webRef, Request{Tag: "v1"})
@@ -524,6 +557,28 @@ func TestManualGate(t *testing.T) {
 	}
 }
 
+func TestAGateWithTwoApprovals(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{stagingExtra: "    gate: manual\n    approvals: 2\n    self_approval: false\n"}))
+	ctx := context.Background()
+	id, _, err := r.e.Deploy(ctx, stagingRef, Request{Tag: "v1", Actor: "ana"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.e.Approve(ctx, id, "ana"); !errors.Is(err, store.ErrOwnDeployment) {
+		t.Errorf("who asked approved: %v", err)
+	}
+	if err := r.e.Approve(ctx, id, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if d := r.get(id); d.Status != store.StatusPending || d.WaitingFor != store.WaitApproval || len(r.dk.names()) != 0 {
+		t.Fatalf("after one approval of two: %s waiting for %q, containers %v", d.Status, d.WaitingFor, r.dk.names())
+	}
+	if err := r.e.Approve(ctx, id, "eve"); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, r.await(id), store.StatusSucceeded)
+}
+
 func TestACancelledGateIsCancelled(t *testing.T) {
 	r := newRig(t, shopYAML(shopOpts{stagingExtra: "    gate: manual\n"}))
 	id, _, err := r.e.Deploy(context.Background(), stagingRef, Request{Tag: "v1"})
@@ -848,10 +903,50 @@ func TestOldImagesArePruned(t *testing.T) {
 	}
 }
 
+// An image somebody pulled or tagged by hand is not the agent's to remove, even of a repository it deploys.
+func TestPruningLeavesTheImagesNoDeploymentAskedFor(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{webRun: "      keep_images: 1\n"}))
+	byHand := strings.Replace(webV1, ":v1", ":by-hand", 1)
+	r.dk.images[byHand] = true
+	for _, tag := range []string{"v1", "v2"} {
+		wantStatus(t, r.deploy(webRef, Request{Tag: tag}), store.StatusSucceeded)
+	}
+	r.dk.mu.Lock()
+	defer r.dk.mu.Unlock()
+	if !r.dk.images[byHand] || r.dk.images[webV1] || !r.dk.images[webV2] {
+		t.Errorf("images: %v", r.dk.images)
+	}
+}
+
+func TestRemoveProjectTakesItsContainersAndNoOthers(t *testing.T) {
+	r := newRig(t, shopYAML(shopOpts{}))
+	r.serve(webRef, webV2)
+	r.serve(stagingRef, webV1)
+	other := model.Of("blog", "web", "production")
+	r.serve(other, "ghcr.io/x/blog:1")
+	r.dk.seed("adopted", "nginx:1", nil, 0)
+	if err := r.e.RemoveProject(context.Background(), "shop"); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, c := range r.dk.cs {
+		left = append(left, c.labels[model.LabelProject])
+	}
+	slices.Sort(left)
+	if !slices.Equal(left, []string{"", "blog"}) {
+		t.Errorf("containers left: %q", left)
+	}
+	states, err := r.st.ServiceStates(context.Background(), "")
+	if err != nil || len(states) != 1 || states[0].Ref != other {
+		t.Errorf("states left: %+v %v", states, err)
+	}
+}
+
 func TestPruningKeepsTheImagesOfOtherEnvironments(t *testing.T) {
 	r := newRig(t, shopYAML(shopOpts{webRun: "      keep_images: 1\n"}))
 	r.serve(stagingRef, webV1)
 	r.serve(webRef, webV2)
+	r.succeeded(webRef, webV2)
 	wantStatus(t, r.deploy(webRef, Request{Tag: "v3"}), store.StatusSucceeded)
 	r.dk.mu.Lock()
 	defer r.dk.mu.Unlock()
@@ -1073,7 +1168,7 @@ func TestRecoverResumesWhatWaitedForItsTurn(t *testing.T) {
 	if err := r.st.CreateDeployment(ctx, store.Deployment{ID: gated, Ref: stagingRef, Kind: "container", Version: webV1, Trigger: "api", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.st.RequestApproval(ctx, gated, time.Now()); err != nil {
+	if err := r.st.RequestApproval(ctx, gated, model.Approvals{Needed: 1, Self: true}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

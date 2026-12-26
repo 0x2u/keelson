@@ -2,7 +2,6 @@ package databases
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,7 +14,6 @@ import (
 	"filippo.io/age"
 
 	"github.com/0x2u/keelson/agent/internal/model"
-	"github.com/0x2u/keelson/agent/internal/store"
 )
 
 const (
@@ -36,9 +34,11 @@ type RestoreRequest struct {
 	Database model.Ref
 	Backup   string
 	Identity string
-	// Target is the database to restore into; empty means a new "<database>_restore_<YYYYMMDD>".
+	// Target is the database to restore into; empty means a new "<database>_restore_<YYYYMMDD>". A sqlite file or a volume
+	// is only restored over itself: Target is empty or the service's reference.
 	Target string
-	// Overwrite and Confirm are both needed to restore over the live database: Confirm must be its name.
+	// Overwrite and Confirm are both needed to restore over the live data: Confirm must be the database's name, or the
+	// service's reference for a sqlite file or a volume.
 	Overwrite bool
 	Confirm   string
 }
@@ -59,8 +59,9 @@ type restoreJob struct {
 
 // Restore checks a request and starts the restore in the background. It refuses before any run exists when the
 // request is wrong: an unknown backup, a key that is not an age key, a target that is not a plain name, the live
-// database without overwrite and its name as confirmation, or a restore already running for this database. The run is
-// recorded in the store under the database's reference with the Trigger TriggerRestore.
+// data without overwrite and its confirmation, or a restore already running for this database. A restore over a sqlite
+// file or a volume also refuses when a service that mounts it is being deployed. The run is recorded in the store under
+// the database's reference with the Trigger TriggerRestore.
 func (s *Service) Restore(ctx context.Context, req RestoreRequest) (RestoreStarted, error) {
 	db, err := s.database(req.Database)
 	if err != nil {
@@ -69,62 +70,99 @@ func (s *Service) Restore(ctx context.Context, req RestoreRequest) (RestoreStart
 	if db, err = s.connect(db); err != nil {
 		return RestoreStarted{}, err
 	}
-	if db.Engine != enginePostgres {
-		return RestoreStarted{}, fmt.Errorf("restore of %s: %w: stop the services that use the file, decrypt the backup with age and put it in place of the file (see the manual restore in the documentation)", db.Ref, ErrEngineNotImplemented)
-	}
 	if db.Backups == nil {
 		return RestoreStarted{}, &RequestError{fmt.Sprintf("database %s has no backup section: there is nothing to restore from", db.Ref)}
 	}
-	if _, ok := ParseKey(db.Name, req.Backup); !ok {
+	if !isKeyOf(db, req.Backup) {
 		return RestoreStarted{}, &RequestError{"backup is not the key of a backup of this database"}
 	}
-	id, err := age.ParseX25519Identity(strings.TrimSpace(req.Identity))
+	id, err := parseIdentity(req.Identity)
 	if err != nil {
-		return RestoreStarted{}, &RequestError{"identity must be an age secret key (AGE-SECRET-KEY-1...)"}
+		return RestoreStarted{}, err
 	}
 
 	job := restoreJob{key: req.Backup, identity: id, target: req.Target}
-	if job.target == "" {
-		job.target = defaultTarget(db.Database, s.now())
-	}
-	job.live = job.target == db.Database
-	switch {
-	case job.live:
-		if !req.Overwrite || req.Confirm != db.Database {
-			return RestoreStarted{}, &RequestError{fmt.Sprintf("restoring over the live database needs overwrite: true and confirm: %q", db.Database)}
+	if fileEngine(db.Engine) {
+		job.target, job.live = db.Ref.String(), true
+		if req.Target != "" && req.Target != job.target {
+			return RestoreStarted{}, &RequestError{fmt.Sprintf("a %s database is restored over its own files: leave the target empty", db.Engine)}
 		}
-	case !targetPattern.MatchString(job.target):
-		return RestoreStarted{}, &RequestError{fmt.Sprintf("target must match %s", targetPattern)}
+		if !req.Overwrite || req.Confirm != job.target {
+			return RestoreStarted{}, &RequestError{fmt.Sprintf("restoring over the live data needs overwrite: true and confirm: %q", job.target)}
+		}
+	} else {
+		if job.target == "" {
+			job.target = defaultTarget(db.Database, s.now())
+		}
+		job.live = job.target == db.Database
+		switch {
+		case job.live:
+			if !req.Overwrite || req.Confirm != db.Database {
+				return RestoreStarted{}, &RequestError{fmt.Sprintf("restoring over the live database needs overwrite: true and confirm: %q", db.Database)}
+			}
+		case !targetPattern.MatchString(job.target):
+			return RestoreStarted{}, &RequestError{fmt.Sprintf("target must match %s", targetPattern)}
+		}
 	}
 
-	s.mu.Lock()
-	switch {
-	case s.closed:
-		s.mu.Unlock()
-		return RestoreStarted{}, ErrShuttingDown
-	case s.restoring[db.Ref]:
-		s.mu.Unlock()
-		return RestoreStarted{}, ErrRestoreBusy
-	case s.testing[db.Ref]:
-		s.mu.Unlock()
-		return RestoreStarted{}, ErrTestBusy
-	case s.backups[db.Ref] > 0:
-		s.mu.Unlock()
-		return RestoreStarted{}, fmt.Errorf("restore of %s refused: %w", db.Ref, ErrBackupBusy)
-	}
-	s.restoring[db.Ref] = true
-	s.wg.Add(1)
-	s.mu.Unlock()
-
-	runID := store.NewID()
-	startedAt := s.now()
-	if err := s.store.CreateJobRun(ctx, store.JobRun{ID: runID, Ref: db.Ref, Trigger: TriggerRestore, Status: store.JobRunning, StartedAt: startedAt}); err != nil {
-		s.endRestore(db.Ref)
-		s.wg.Done()
+	unlock, err := s.lockTarget(db.Ref)
+	if err != nil {
 		return RestoreStarted{}, err
 	}
-	go s.runRestore(runID, db, job)
+	done := unlock
+	if fileEngine(db.Engine) {
+		release, err := s.holdServices(ctx, db)
+		if err != nil {
+			unlock()
+			return RestoreStarted{}, err
+		}
+		done = func() { release(); unlock() }
+	}
+	runID, err := s.background(ctx, db.Ref, TriggerRestore, done, func(ctx context.Context, runID string, out func(string)) error {
+		if fileEngine(db.Engine) {
+			return s.restoreFiles(ctx, db, runID, job, out)
+		}
+		return s.restore(ctx, db, job, out)
+	}, "backup", job.key, "target", job.target)
+	if err != nil {
+		return RestoreStarted{}, err
+	}
 	return RestoreStarted{RunID: runID, Target: job.target}, nil
+}
+
+// isKeyOf says a key is that of a backup of this database, taken by its engine.
+func isKeyOf(db resolved, key string) bool {
+	_, ok := ParseKey(db.Name, key)
+	return ok && strings.HasSuffix(key, suffixOf(db.Engine))
+}
+
+func parseIdentity(secret string) (age.Identity, error) {
+	id, err := age.ParseX25519Identity(strings.TrimSpace(secret))
+	if err != nil {
+		return nil, &RequestError{"identity must be an age secret key (AGE-SECRET-KEY-1...)"}
+	}
+	return id, nil
+}
+
+// restoreFiles restores a sqlite file or a volume over its live files.
+func (s *Service) restoreFiles(ctx context.Context, db resolved, runID string, job restoreJob, out func(string)) error {
+	out(fmt.Sprintf("restoring %s over %s", job.key, describeFiles(db)))
+	if err := s.ensureImage(ctx, agentImage, out); err != nil {
+		return err
+	}
+	dir, remove, err := s.stage()
+	if err != nil {
+		return err
+	}
+	defer remove()
+	if err := s.stageFiles(ctx, db, job.key, job.identity, dir, out); err != nil {
+		return err
+	}
+	if err := s.overwriteFiles(ctx, db, runID, dir, out); err != nil {
+		return err
+	}
+	out(fmt.Sprintf("restored %s over %s", job.key, describeFiles(db)))
+	return nil
 }
 
 // defaultTarget names the database a restore creates when none is asked for. The name is made a plain identifier.
@@ -175,33 +213,6 @@ func (o *output) String() string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return strings.Join(o.lines, "\n")
-}
-
-// runRestore runs a restore to its end and records how it went. A restore is not cancelled by a configuration
-// reload: it works with the definition it started with. It is cancelled when the agent shuts down. Its run is not
-// pruned here: the runs of a database's backups share its reference and the scheduler prunes them all.
-func (s *Service) runRestore(runID string, db resolved, job restoreJob) {
-	defer s.wg.Done()
-	defer s.endRestore(db.Ref)
-	ctx, cancel := context.WithTimeout(s.ctx, restoreTimeout)
-	defer cancel()
-
-	var out output
-	err := s.restore(ctx, db, job, out.add)
-	status, detail := store.JobSucceeded, ""
-	if err != nil {
-		status, detail = store.JobFailed, err.Error()
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			detail = fmt.Sprintf("timed out after %s", restoreTimeout)
-		} else if s.ctx.Err() != nil {
-			detail = "cancelled: the agent is shutting down"
-		}
-	}
-	bg := context.Background()
-	if ferr := s.store.FinishJobRun(bg, runID, status, detail, out.String(), s.now()); ferr != nil {
-		s.log.Error("record restore run", "database", db.Ref, "run", runID, "err", ferr)
-	}
-	s.log.Info("restore finished", "database", db.Ref, "run", runID, "backup", job.key, "target", job.target, "status", status, "detail", detail)
 }
 
 // stagedDump is a backup fetched, decrypted and checked, waiting in a private staging directory for pg_restore.

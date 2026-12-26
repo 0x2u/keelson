@@ -2,16 +2,18 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
 	"github.com/0x2u/keelson/agent/internal/model"
 )
 
-// DatabaseEnsurer creates what a database service needs to exist (the role and the database of a managed one) and is
-// idempotent. Main implements it over the manager of the databases.
+// DatabaseEnsurer creates what a database service needs to exist (the role and the database of a managed one), and drops
+// it with everything it holds. Both are idempotent. Main implements it over the manager of the databases.
 type DatabaseEnsurer interface {
 	Ensure(ctx context.Context, ref model.Ref) error
+	Drop(ctx context.Context, ref model.Ref) error
 }
 
 // databaseEnsurer holds the ensurer, which is set once the databases are up, after the engine.
@@ -39,7 +41,7 @@ func newDatabaseActivator(e *Engine) *recordActivator {
 		}
 		// An external database is a server somebody else runs: the agent never creates anything on it, the deployment
 		// only records the definition.
-		if db, ok := in.Service.Spec.(*model.Database); ok && !db.Managed {
+		if notCreatedHere(in) {
 			return nil
 		}
 		if err := d.Ensure(ctx, in.Ref); err != nil {
@@ -48,6 +50,51 @@ func newDatabaseActivator(e *Engine) *recordActivator {
 		return nil
 	}
 	return a
+}
+
+// ensurePreviewDatabases creates the managed databases a preview has of its own, unless an earlier deployment of it did.
+// Each is recorded before it is made: what was created is dropped with the preview, whatever the file says by then.
+func (e *Engine) ensurePreviewDatabases(ctx context.Context, r *Run) error {
+	d := e.dbs.get()
+	if r.Env.PullRequest == 0 || d == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, u := range uses(r.Instance) {
+		if seen[u.Database] || !r.Project.Services[u.Database].ManagedPostgres() {
+			continue
+		}
+		seen[u.Database] = true
+		if err := e.st.AddEnvironmentDatabase(ctx, r.Ref.Project, r.Ref.Env, u.Database); err != nil {
+			return err
+		}
+		if err := d.Ensure(ctx, model.Of(r.Ref.Project, u.Database, r.Ref.Env)); err != nil {
+			return fmt.Errorf("create the database %s of the preview: %w", u.Database, err)
+		}
+		r.Log.Info("%s: the preview uses a database of its own, empty when it was created", u.Database)
+	}
+	return nil
+}
+
+// dropPreviewDatabases drops the databases made for a preview. Its containers are gone by then.
+func (e *Engine) dropPreviewDatabases(ctx context.Context, project, env string) error {
+	names, err := e.st.EnvironmentDatabases(ctx, project, env)
+	if err != nil || len(names) == 0 {
+		return err
+	}
+	d := e.dbs.get()
+	if d == nil {
+		return errors.New("the databases are not up yet")
+	}
+	for _, name := range names {
+		if err := d.Drop(ctx, model.Of(project, name, env)); err != nil {
+			return fmt.Errorf("drop the database %s: %w", name, err)
+		}
+		if err := e.st.RemoveEnvironmentDatabase(ctx, project, env, name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SetDatabaseEnsurer sets what a deployment of a database service creates the database with. Without one a deployment

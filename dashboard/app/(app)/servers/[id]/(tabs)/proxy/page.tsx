@@ -12,8 +12,10 @@ import { canRunServices } from "@/lib/machine-core";
 import { entityMetadata } from "@/lib/metadata";
 import { serverHref } from "@/lib/nav-core";
 import { serverAgent, serverSnapshot } from "@/lib/server-data";
+import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  await requireSession({ role: "read" });
   const { id } = await params;
   const { server } = await serverSnapshot(id);
   return entityMetadata("Proxy", server.name);
@@ -24,6 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * registry. A server with no proxy gets the card that enables it (the agent's status says there is none).
  */
 export default async function ProxyPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireSession({ role: "read" });
   const { id } = await params;
   const snapshot = await serverSnapshot(id);
   if (!canRunServices(snapshot.server)) redirect(serverHref(id));

@@ -44,7 +44,7 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(func() { st.Close() })
 	r := &rig{t: t, dir: t.TempDir(), st: st, logs: &bytes.Buffer{}, now: time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)}
 	r.svc, err = New(Options{
-		Dir: r.dir, CAPEM: testCA, Token: testToken, DeploySecret: testSecret, Ledger: st,
+		Dir: r.dir, CAPEM: testCA, Secrets: func() (string, string) { return testToken, testSecret }, Ledger: st,
 		Log: slog.New(slog.NewTextHandler(&lockedWriter{r}, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Now: r.clock,
 	})
@@ -134,7 +134,7 @@ func TestRedeemHandsOutEverythingOnceAndDeletesTheFile(t *testing.T) {
 
 func TestEmptyDeploySecretIsHandedOutAsEmpty(t *testing.T) {
 	r := newRig(t)
-	r.svc.o.DeploySecret = ""
+	r.svc.o.Secrets = func() (string, string) { return testToken, "" }
 	res, err := r.svc.Redeem(context.Background(), r.code(time.Minute))
 	if err != nil || res.Credentials.DeploySecret != "" || res.Credentials.Token != testToken {
 		t.Errorf("%+v %v", res.Credentials, err)
@@ -501,7 +501,7 @@ func TestStringFormat(t *testing.T) {
 }
 
 func TestNewRequiresWhatItNeeds(t *testing.T) {
-	for _, o := range []Options{{}, {Dir: "d", CAPEM: "c", Token: "t"}, {Dir: "d", Ledger: ledgerFunc(nil), Token: "t"}} {
+	for _, o := range []Options{{}, {Dir: "d", CAPEM: "c", Secrets: func() (string, string) { return "t", "" }}, {Dir: "d", Ledger: ledgerFunc(nil)}} {
 		if _, err := New(o); err == nil {
 			t.Errorf("New(%+v) must fail", o)
 		}

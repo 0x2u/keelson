@@ -46,12 +46,34 @@ type Access struct {
 	Password secrets.Value
 }
 
-// declared returns the identifier of a managed database the projects declare.
+// declared returns the identifier of a managed database the projects declare, or that a preview has of its own.
 func (m *Manager) declared(ref model.Ref) (string, error) {
-	if !m.current().byRef[ref] {
+	st := m.current()
+	if st.byRef[ref] {
+		return Identifier(ref)
+	}
+	if _, preview := model.ParsePreviewEnv(ref.Env); !preview || !st.previews[model.Of(ref.Project, ref.Service, "")] {
 		return "", ErrUnknownDatabase
 	}
-	return Identifier(ref)
+	return m.unshared(ref)
+}
+
+// unshared is the identifier of ref, refused when a declared database has the same one: a preview must neither reach the
+// data of another database nor drop it.
+func (m *Manager) unshared(ref model.Ref) (string, error) {
+	id, err := Identifier(ref)
+	if err != nil {
+		return "", err
+	}
+	for other := range m.current().byRef {
+		if other == ref {
+			continue
+		}
+		if taken, err := Identifier(other); err == nil && taken == id {
+			return "", &ConflictError{Msg: fmt.Sprintf("%s would be named %q, which is the database of %s", ref, id, other)}
+		}
+	}
+	return id, nil
 }
 
 // password reads the password of a role, ErrNotProvisioned when Ensure has not made it yet.
@@ -123,14 +145,14 @@ func (m *Manager) HostURL(ctx context.Context, ref model.Ref) (string, error) {
 // Ensure makes the role and the database of a declared managed database exist, bringing the instance up first, and
 // returns how to reach it. The order is the order in which a crash does the least harm, and every step can be repeated:
 // the instance, the password file, the role and the database. A request repeated after a crash finishes what the first
-// started. It runs under the agent's context, not the caller's: a caller that goes away must not leave a role made and a
-// database not.
-func (m *Manager) Ensure(_ context.Context, ref model.Ref) (Access, error) {
+// started. The caller's context bounds the wait for the operation in progress; the work itself runs under the agent's: a
+// caller that goes away must not leave a role made and a database not.
+func (m *Manager) Ensure(caller context.Context, ref model.Ref) (Access, error) {
 	id, err := m.declared(ref)
 	if err != nil {
 		return Access{}, err
 	}
-	end, err := m.begin()
+	end, err := m.beginWhenFree(caller)
 	if err != nil {
 		return Access{}, err
 	}
@@ -189,15 +211,16 @@ func (m *Manager) fail(what string, err error, secrets ...string) error {
 }
 
 // Drop drops the database and the role of a managed database service (and any database the role made, such as a restore
-// into a new one) and removes the password file. The backups are not touched. The caller confirms with the operator and
-// calls it for a service that left the project files: the reference need not be declared any more. The password file goes
-// last, so a request repeated after a crash finds it and finishes the job.
-func (m *Manager) Drop(_ context.Context, ref model.Ref) error {
-	id, err := Identifier(ref)
+// into a new one) and removes the password file. The backups are not touched. It is called for the database of a preview
+// that goes away: the reference need not be declared any more, and a name another declared database has is refused. The
+// password file goes last, so a request repeated after a crash finds it and finishes the job. The caller's context bounds
+// the wait for the operation in progress.
+func (m *Manager) Drop(caller context.Context, ref model.Ref) error {
+	id, err := m.unshared(ref)
 	if err != nil {
 		return err
 	}
-	end, err := m.begin()
+	end, err := m.beginWhenFree(caller)
 	if err != nil {
 		return err
 	}

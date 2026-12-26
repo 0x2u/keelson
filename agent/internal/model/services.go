@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -39,12 +41,16 @@ type Common struct {
 	// Accepts hints which connection types the dashboard offers first.
 	Accepts []string `yaml:"accepts"`
 	// Gate "manual" makes a deployment wait for an approval.
-	Gate        string       `yaml:"gate"`
+	Gate string `yaml:"gate"`
+	// Approvals is how many people must approve, each once, before a gated deployment starts. Default 1.
+	Approvals *int `yaml:"approvals"`
+	// SelfApproval false refuses the approval of whoever asked for the deployment. Default true.
+	SelfApproval *bool `yaml:"self_approval"`
+
 	Concurrency *Concurrency `yaml:"concurrency"`
 
-	Needs    *yaml.Node `yaml:"needs" reserved:"service.needs"`
-	Replicas *yaml.Node `yaml:"replicas" reserved:"service.replicas"`
-	Extends  *yaml.Node `yaml:"extends" reserved:"service.extends"`
+	Needs   *yaml.Node `yaml:"needs" reserved:"service.needs"`
+	Extends *yaml.Node `yaml:"extends" reserved:"service.extends"`
 }
 
 func (c *Common) common() *Common { return c }
@@ -93,6 +99,9 @@ type Container struct {
 	Image string `yaml:"image"`
 	Build *Build `yaml:"build"`
 	Run   *Run   `yaml:"run"`
+	// Replicas is how many copies of the container run side by side on the server, the visitors shared between them
+	// (run.balance). Default 1.
+	Replicas *int `yaml:"replicas"`
 	// Self marks the dashboard itself: it replaces itself only once the new version is healthy.
 	Self   bool        `yaml:"self"`
 	Docker *DockerOpts `yaml:"docker"`
@@ -103,24 +112,28 @@ type Run struct {
 	// Strategy is switch (blue/green behind the proxy) or replace. Default: switch when a route targets the service.
 	Strategy string `yaml:"strategy"`
 	// Order is for replace: start_first (default) or stop_first, which never runs two instances.
-	Order       string              `yaml:"order"`
-	Port        PortSpec            `yaml:"port"`
-	Publish     []string            `yaml:"publish"`
-	Volumes     []string            `yaml:"volumes"`
-	Network     string              `yaml:"network"`
-	Restart     string              `yaml:"restart"`
-	Command     []string            `yaml:"command"`
-	Entrypoint  []string            `yaml:"entrypoint"`
-	Health      *Health             `yaml:"health"`
-	StopTimeout *Duration           `yaml:"stop_timeout"`
-	Drain       *Duration           `yaml:"drain"`
-	Soak        *Duration           `yaml:"soak"`
-	Canary      *Canary             `yaml:"canary"`
-	Verify      []Verify            `yaml:"verify"`
-	Analysis    *Analysis           `yaml:"analysis"`
-	Log         *LogOpts            `yaml:"log"`
-	KeepImages  *int                `yaml:"keep_images"`
-	Resources   *ContainerResources `yaml:"resources"`
+	Order       string    `yaml:"order"`
+	Port        PortSpec  `yaml:"port"`
+	Publish     []string  `yaml:"publish"`
+	Volumes     []string  `yaml:"volumes"`
+	Network     string    `yaml:"network"`
+	Restart     string    `yaml:"restart"`
+	Command     []string  `yaml:"command"`
+	Entrypoint  []string  `yaml:"entrypoint"`
+	Health      *Health   `yaml:"health"`
+	StopTimeout *Duration `yaml:"stop_timeout"`
+	Drain       *Duration `yaml:"drain"`
+	Soak        *Duration `yaml:"soak"`
+	Canary      *Canary   `yaml:"canary"`
+	// Balance is how the visitors are shared between the replicas: least_conn (default), round_robin or sticky.
+	Balance  string    `yaml:"balance"`
+	Verify   []Verify  `yaml:"verify"`
+	Analysis *Analysis `yaml:"analysis"`
+	// Vulnerabilities refuses an image with known vulnerabilities, before anything of a deployment starts.
+	Vulnerabilities *Vulnerabilities    `yaml:"vulnerabilities"`
+	Log             *LogOpts            `yaml:"log"`
+	KeepImages      *int                `yaml:"keep_images"`
+	Resources       *ContainerResources `yaml:"resources"`
 }
 
 // Health is exactly one probe, or the short form `path:` for an HTTP one.
@@ -178,6 +191,56 @@ type Metric struct {
 	Query string   `yaml:"query"`
 	Max   *float64 `yaml:"max"`
 	Min   *float64 `yaml:"min"`
+}
+
+// Vulnerabilities says what the known vulnerabilities of the image mean for the service.
+type Vulnerabilities struct {
+	// Block refuses to deploy an image with a vulnerability of this severity or worse that a newer package fixes:
+	// critical or high. Absent: nothing is refused.
+	Block string `yaml:"block"`
+	// Ignore are the vulnerabilities that were looked at and accepted.
+	Ignore []AcceptedVulnerability `yaml:"ignore"`
+	// OnError is what a deployment does when the image cannot be checked: fail (the default) or allow.
+	OnError string `yaml:"on_error"`
+}
+
+// AcceptedVulnerability is one the service accepts, and why.
+type AcceptedVulnerability struct {
+	// ID is its public name, such as CVE-2026-1234.
+	ID     string `yaml:"id"`
+	Reason string `yaml:"reason"`
+	// Until is the last day (UTC) it is accepted, such as 2027-03-01. Absent: until the entry is removed.
+	Until string `yaml:"until"`
+}
+
+// The values of Vulnerabilities.Block and OnError.
+const (
+	BlockCritical = "critical"
+	BlockHigh     = "high"
+	OnErrorFail   = "fail"
+	OnErrorAllow  = "allow"
+)
+
+// Acceptance is the entry that names the vulnerability id, whether it still holds or not (see Holds); nil when none does.
+func (v *Vulnerabilities) Acceptance(id string) *AcceptedVulnerability {
+	if v == nil {
+		return nil
+	}
+	for i := range v.Ignore {
+		if strings.EqualFold(v.Ignore[i].ID, id) {
+			return &v.Ignore[i]
+		}
+	}
+	return nil
+}
+
+// Holds says the vulnerability is still accepted at now.
+func (a *AcceptedVulnerability) Holds(now time.Time) bool {
+	if a.Until == "" {
+		return true
+	}
+	last, err := time.Parse(time.DateOnly, a.Until)
+	return err == nil && now.Before(last.AddDate(0, 0, 1))
 }
 
 // LogOpts sets how Docker keeps the container's output.
@@ -304,7 +367,7 @@ type Database struct {
 	Version  int    `yaml:"version"`
 	Network  string `yaml:"network"`
 	SSLMode  string `yaml:"ssl_mode"`
-	// Volume is the named volume of a file-based engine (sqlite).
+	// Volume is the named volume of a file-based engine: what a `volume` database is, or the one a sqlite file is in.
 	Volume  string   `yaml:"volume"`
 	Path    string   `yaml:"path"`
 	Backups *Backups `yaml:"backups"`
@@ -387,3 +450,9 @@ func (s *Service) Common() *Common {
 }
 
 func (s *Service) String() string { return fmt.Sprintf("%s service %q", s.Kind, s.Name) }
+
+// OnHostNetwork reports whether the containers of the service run on the network of the host.
+func (s *Service) OnHostNetwork() bool {
+	c, ok := s.Spec.(*Container)
+	return ok && c.Run != nil && c.Run.Network == "host"
+}

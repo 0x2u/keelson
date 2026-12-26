@@ -1,9 +1,10 @@
 "use server";
 
-import { parseServer, parseSetChannels, parseSetThresholds } from "@/lib/notifications-input";
+import { publicUrl } from "@/lib/env";
+import { parseServer, parseSetChannels, parseSetLinks, parseSetThresholds } from "@/lib/notifications-input";
 import { runOp } from "@/lib/ops/action";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
-import { setChannels, setThresholds, testNotifications, type NotificationsOutcome } from "@/lib/ops/notifications";
+import { setChannels, setLinks, setThresholds, testNotifications, type NotificationsOutcome } from "@/lib/ops/notifications";
 import type { TestResult } from "@/contract/types";
 import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
@@ -33,6 +34,19 @@ export async function setThresholdsAction(raw: unknown): Promise<ActionOutcome<N
   if (!input.ok) return refusal(input.error, "invalid");
   const { serverId, ...rules } = input.value;
   return runOp(serverId, (ctx) => setThresholds(ctx, rules), { refresh: [{ kind: "info" }], paths: PAGE });
+}
+
+/** The address is this dashboard's own, never one the browser names. */
+export async function setAlertLinksAction(raw: unknown): Promise<ActionOutcome<NotificationsOutcome>> {
+  await requireSession();
+  const input = parseSetLinks(raw);
+  if (!input.ok) return refusal(input.error, "invalid");
+  const { serverId, on, baseHash } = input.value;
+  const locked = await stepUpError(stepUp.configEdit([{ op: "set", path: ["notifications", "dashboard_url"] }]), "change what the alerts link to");
+  if (locked) return refusal(locked);
+  const url = publicUrl()?.origin ?? null;
+  if (on && url === null) return refusal("This dashboard does not know its own address: set KEELSON_PUBLIC_URL first.", "invalid");
+  return runOp(serverId, (ctx) => setLinks(ctx, { baseHash, url: on ? url : null }), { refresh: [{ kind: "info" }], paths: PAGE });
 }
 
 export async function testNotificationsAction(raw: unknown): Promise<ActionOutcome<TestResult>> {

@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { Stat, STAT_GROUP } from "@/components/ui/data";
 import { Callout, EmptyState } from "@/components/ui/feedback";
 import { ICONS } from "@/components/ui/icons";
-import { Section } from "@/components/ui/page";
+import { Section, TextLink } from "@/components/ui/page";
 import { TBody, TD, TH, THead, TR, Table } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/time";
 import type { Loaded } from "@/lib/data";
@@ -15,6 +15,23 @@ import { formatBytes } from "@/lib/format";
 import { niceMax } from "@/lib/history-core";
 import { serviceHref } from "@/lib/nav-core";
 import { TRAFFIC_RANGES, compactCount, errorTone, formatMs, formatPercent, perMinute, trafficGap, trafficRangeSeconds } from "@/lib/traffic-core";
+import { cn } from "@/lib/utils";
+
+/** The last day in three figures, for a page that is about something else; nothing when the traffic is not known. `href` has the rest. */
+export async function TrafficGlance({ traffic, href }: { traffic: Promise<Loaded<Traffic>>; href: string }) {
+  const { data: t } = await traffic;
+  if (!t || trafficGap(t)) return null;
+  const tone = errorTone(t.totals, t.alert_percent);
+  return (
+    <Section title="Last 24 hours" actions={<TextLink href={href} className="text-[13px]">Metrics</TextLink>}>
+      <div className={cn(STAT_GROUP, "grid-cols-3 lg:grid-cols-3")}>
+        <Stat label="Requests" value={compactCount(t.totals.requests)} />
+        <Stat label="Server errors" tone={tone === "danger" || tone === "warning" ? tone : undefined} value={formatPercent(t.totals.error_percent)} />
+        <Stat label="Response time, p95" value={formatMs(t.totals.p95_ms, t.totals.requests)} />
+      </div>
+    </Section>
+  );
+}
 
 /**
  * What the proxy served over a range, from the access log the agent reads: the totals, requests per minute, the share of 5xx

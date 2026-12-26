@@ -1,15 +1,18 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
+import { MayLink } from "@/components/kit/access";
 import type { Crumb } from "@/lib/nav-core";
 import { cn } from "@/lib/utils";
 
 export type { Crumb };
 
 /**
- * The head of a page: where it is (`crumbs`, the path above the current place), the title with its state beside it, one
- * line of facts (`meta`), and the page's actions at the right.
+ * The head of a page: a bar that stays at the top while the page scrolls, so that the state of what is open and the actions on
+ * it are always at hand. It says where the page is (`crumbs`, the path above it), the title with its state beside it, a line of
+ * facts (`meta`), and holds the actions at the right. `description` is under the bar, and scrolls away.
  */
 export function PageHeader({
+  icon,
   title,
   status,
   description,
@@ -18,6 +21,7 @@ export function PageHeader({
   crumbs,
   className,
 }: {
+  icon?: ReactNode;
   title: ReactNode;
   status?: ReactNode;
   description?: ReactNode;
@@ -26,40 +30,45 @@ export function PageHeader({
   crumbs?: Crumb[];
   className?: string;
 }) {
+  // The last step is the page itself: the title says it.
+  const above = crumbs?.filter((c, i) => c.href !== undefined || i < crumbs.length - 1) ?? [];
   return (
-    <header data-slot="page-header" className={cn("mb-8", className)}>
-      {crumbs && crumbs.length > 0 && (
-        <nav aria-label="Breadcrumb" className="mb-3">
-          <ol className="flex flex-wrap items-center gap-1.5 text-[13px] text-faint">
-            {crumbs.map((c, i) => (
-              <li key={`${i}-${c.label}`} className="flex items-center gap-1.5">
-                {i > 0 && <span aria-hidden>/</span>}
-                {c.href ? (
-                  <Link href={c.href} className="rounded-sm text-muted transition-colors hover:text-fg">
-                    {c.label}
-                  </Link>
-                ) : (
-                  <span aria-current="page" className="text-fg">
-                    {c.label}
-                  </span>
+    <>
+      <header data-slot="page-header" className={cn("z-30 -mx-4 mb-5 border-b bg-canvas px-4 py-2 md:-mx-6 md:px-6 lg:sticky lg:top-0", className)}>
+        <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {icon}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                {above.length > 0 && (
+                  <nav aria-label="Breadcrumb">
+                    <ol className="flex flex-wrap items-center gap-1.5 text-[13px] text-faint">
+                      {above.map((c, i) => (
+                        <li key={`${i}-${c.label}`} className="flex items-center gap-1.5">
+                          {c.href ? (
+                            <MayLink href={c.href} className="rounded-sm text-muted transition-colors hover:text-fg">
+                              {c.label}
+                            </MayLink>
+                          ) : (
+                            <span className="text-muted">{c.label}</span>
+                          )}
+                          <span aria-hidden>/</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </nav>
                 )}
-              </li>
-            ))}
-          </ol>
-        </nav>
-      )}
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <h1 className="truncate text-2xl leading-8 font-semibold text-fg">{title}</h1>
-            {status}
+                <h1 className={cn("truncate text-[15px] leading-6 font-semibold text-fg", above.length > 0 && "-ml-1")}>{title}</h1>
+                {status}
+              </div>
+              {meta && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-5 text-muted [&_svg]:size-3.5 [&_svg]:text-faint">{meta}</div>}
+            </div>
           </div>
-          {description && <div className="mt-1 max-w-3xl text-sm leading-6 text-muted">{description}</div>}
-          {meta && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted [&_svg]:size-3.5 [&_svg]:text-faint">{meta}</div>}
+          {actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </div>
-        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
-      </div>
-    </header>
+      </header>
+      {description && <div className="-mt-1 mb-5 max-w-3xl text-[13px] leading-5 text-muted">{description}</div>}
+    </>
   );
 }
 
@@ -73,7 +82,7 @@ export function MetaItem({ icon, children, className }: { icon?: ReactNode; chil
   );
 }
 
-/** A block of a page with its heading. Sections stack with `space-y-10` in the page. */
+/** A block of a page with its heading. Sections stack in a `PageBody`. */
 export function Section({
   title,
   description,
@@ -93,10 +102,10 @@ export function Section({
   return (
     <section id={id} aria-labelledby={headingId} className={cn("", className)}>
       {(title || actions) && (
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
+        <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-80">
             {title && (
-              <h2 id={headingId} className="text-[15px] font-semibold text-fg">
+              <h2 id={headingId} className="text-[13px] leading-5 font-semibold text-fg">
                 {title}
               </h2>
             )}
@@ -112,7 +121,7 @@ export function Section({
 
 /** The column of a page: sections separated evenly. */
 export function PageBody({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("space-y-10", className)} {...props} />;
+  return <div className={cn("space-y-6", className)} {...props} />;
 }
 
 /** A link inside text. */

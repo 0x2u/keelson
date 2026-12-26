@@ -2,10 +2,10 @@ import "server-only";
 import { cache } from "react";
 import { agentFor, all, type AgentClient } from "@/lib/agent";
 import { load, loadServer } from "@/lib/data";
-import { fleetSnapshot } from "@/lib/fleet-cache";
 import type { HistoryRange, TrafficRange } from "@/contract/types";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { notFound } from "next/navigation";
+import { visibleSnapshot } from "@/lib/visible";
 
 // What the pages of one server read. The fleet cache holds the snapshot (info, system, projects, services, deployments,
 // proxy, observed, connections) and keeps it fresh from the server's event stream: a page reads it, it does not fan out.
@@ -15,9 +15,9 @@ import { notFound } from "next/navigation";
 /** The agent client of a registered server (a 404 for an unknown one). Create nothing else: the client holds only the shared ETag cache. */
 export const serverAgent = cache((id: string): AgentClient => agentFor(loadServer(id)));
 
-/** The snapshot of a server from the fleet cache; a 404 for a server that is not registered. */
+/** The snapshot of a server from the fleet cache; as the account may see it; a 404 for a server that is not registered. */
 export const serverSnapshot = cache(async (id: string): Promise<ServerSnapshot> => {
-  const snapshot = await fleetSnapshot(id);
+  const snapshot = await visibleSnapshot(id);
   if (!snapshot) notFound();
   return snapshot;
 });
@@ -28,8 +28,25 @@ export const serverHostHistory = cache((id: string, range: HistoryRange) => load
 /** What the proxy served over a range, from its access log: every host, or those of one service ("project/service@env"). */
 export const serverTraffic = cache((id: string, range: TrafficRange, service?: string) => load(serverAgent(id).get("GET /v2/traffic", { query: { range, ...(service ? { service } : {}) } })));
 
+/** The CPU and memory of a service's container over the last day ("project/service@env"); its last point is what it takes now. */
+export const serviceStats = cache((id: string, service: string) => load(serverAgent(id).get("GET /v2/services/{ref}/stats", { params: { ref: service }, query: { range: "24h" } })));
+
 /** What Docker keeps on the host: images, containers, volumes, build cache. */
 export const serverDisk = cache((id: string) => load(serverAgent(id).get("GET /v2/system/disk", {})));
+
+/** The images that run on the server and what the scan of each found. */
+export const serverImages = cache((id: string) => serverAgent(id).get("GET /v2/system/images", {}));
+
+/** The images that run on the server and what their registries have now. */
+export const serverImageUpdates = cache((id: string) => load(serverAgent(id).get("GET /v2/system/image-updates", {})));
+
+/** The known vulnerabilities of one image in use. */
+export const serverImage = cache((id: string, image: string) => load(serverAgent(id).get("GET /v2/system/images/{id}", { params: { id: image } })));
+
+/** The backups of the server itself: the schedule, the last run, what the destinations hold. */
+export const serverBackups = cache((id: string) => load(serverAgent(id).get("GET /v2/server/backups", { fresh: true })));
+/** The recovery drill that runs, else the last one. */
+export const recoveryDrill = cache((id: string) => load(serverAgent(id).get("GET /v2/server/recovery-drill", { fresh: true })));
 
 /** The latest successful proofs of the server (key, restore, alert). */
 export const serverProofs = cache((id: string) => load(serverAgent(id).get("GET /v2/proofs", {})));

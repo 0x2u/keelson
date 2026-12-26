@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import { RetentionList } from "@/components/settings/RetentionList";
 import { MetaItem, PageBody, PageHeader } from "@/components/ui/page";
 import { loadRetentionPage } from "@/lib/retention-load";
+import { requireSession } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Retention" };
 export const dynamic = "force-dynamic";
 
 export default async function RetentionPage() {
+  await requireSession();
   const views = await loadRetentionPage();
   return (
     <>

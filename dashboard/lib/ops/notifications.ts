@@ -1,6 +1,7 @@
 import type { ConfigOutcome, Op, TestResult } from "@/contract/types";
 import { splitConnectionRef, typesForSlot } from "@/lib/connections-core";
-import { channelsOps, CERT_DAYS_RANGE, durationSeconds, NOTIFICATIONS_SLOT, PERCENT_RANGE, readNotifications, rulesOps, type ChannelsChange, type NotificationsBlock, type RulesChange } from "@/lib/notifications-core";
+import { channelsOps, CERT_DAYS_RANGE, durationSeconds, linksOps, NOTIFICATIONS_SLOT, PERCENT_RANGE, rulesOps, type ChannelsChange, type NotificationsBlock, type RulesChange } from "@/lib/notifications-core";
+import { readNotifications } from "@/lib/notifications-read";
 import { audited } from "@/lib/ops/audit";
 import { requireScope, type OpsContext } from "@/lib/ops/context";
 import { patchConfig } from "@/lib/ops/config";
@@ -86,6 +87,21 @@ async function checkChannels(ctx: OpsContext, channels: readonly string[]): Prom
   return ok(unique);
 }
 
+/**
+ * The events the agent of this server can send. One from before an event exists refuses a file that names it, and the forms start
+ * from the list of the latest: what it does not know is left out.
+ */
+async function knownEvents<T extends string[] | null | undefined>(ctx: OpsContext, events: T): Promise<OpResult<T>> {
+  if (!events || events.length === 0) return ok(events);
+  try {
+    const known = new Set((await ctx.agent.get("GET /v2/capabilities", {})).events);
+    const sent = events.filter((e) => known.has(e));
+    return sent.length > 0 ? ok(sent as T) : invalid("events", "The agent of this server sends none of these events yet. Update it first.");
+  } catch (err) {
+    return fromError(err);
+  }
+}
+
 export interface SetChannelsInput extends Target {
   /** The connections ("telegram/ops") that get the events. Empty: a server has none, a project follows the server's. */
   channels: string[];
@@ -107,7 +123,9 @@ export async function setChannels(ctx: OpsContext, input: SetChannelsInput): Pro
       if (bad) return bad;
       const channels = await checkChannels(ctx, input.channels);
       if (!channels.ok) return channels;
-      const change: ChannelsChange = { channels: channels.value, ...(input.events === undefined ? {} : { events: input.events }) };
+      const events = await knownEvents(ctx, input.events);
+      if (!events.ok) return events;
+      const change: ChannelsChange = { channels: channels.value, ...(events.value === undefined ? {} : { events: events.value }) };
       return edit(ctx, input, (block) => channelsOps(input.scope, block, change));
     },
     (o) => (o.unchanged ? "(unchanged)" : `(${input.channels.length === 0 ? "none" : input.channels.join(", ")})`),
@@ -141,10 +159,38 @@ export async function setThresholds(ctx: OpsContext, input: SetThresholdsInput):
       if (outOfRange(input.memoryPercent, PERCENT_RANGE)) return invalid("memoryPercent", `The memory threshold is a whole number between ${PERCENT_RANGE.min} and ${PERCENT_RANGE.max}.`);
       if (outOfRange(input.certWarnDays, CERT_DAYS_RANGE)) return invalid("certWarnDays", `The certificate warning is a whole number of days between ${CERT_DAYS_RANGE.min} and ${CERT_DAYS_RANGE.max}.`);
       if (typeof input.cooldown === "string" && durationSeconds(input.cooldown) === null) return invalid("cooldown", "Not a duration. A number and a unit, for example 90s, 5m, 1h30m or 7d.");
-      const change: RulesChange = { events: input.events, diskPercent: input.diskPercent, memoryPercent: input.memoryPercent, certWarnDays: input.certWarnDays, cooldown: input.cooldown };
+      const events = await knownEvents(ctx, input.events);
+      if (!events.ok) return events;
+      const change: RulesChange = { events: events.value, diskPercent: input.diskPercent, memoryPercent: input.memoryPercent, certWarnDays: input.certWarnDays, cooldown: input.cooldown };
       return edit(ctx, target, (block) => rulesOps(block, change));
     },
     (o) => (o.unchanged ? "(unchanged)" : ""),
+  );
+}
+
+export interface SetLinksInput extends Omit<Target, "scope" | "project"> {
+  /** Where the dashboard answers; null: messages link nowhere. */
+  url: string | null;
+}
+
+/** Says where the dashboard is, so that each message a server sends links to the page of what it is about. */
+export async function setLinks(ctx: OpsContext, input: SetLinksInput): Promise<OpResult<NotificationsOutcome>> {
+  return audited(
+    ctx,
+    "notifications_links",
+    "server alert links",
+    async () => {
+      const refused = requireScope(ctx, "config");
+      if (refused) return refused;
+      const target: Target = { scope: "server", baseHash: input.baseHash, comment: input.comment };
+      const bad = badTarget(target);
+      if (bad) return bad;
+      const result = await edit(ctx, target, (block) => linksOps(block, input.url));
+      // An agent from before the key refuses a file that has it.
+      if (!result.ok && input.url !== null && /dashboard_url/.test(JSON.stringify(result.error)) && /unknown/i.test(JSON.stringify(result.error))) return failure("conflict", "The agent of this server is too old to link its messages. Update it first.", 409);
+      return result;
+    },
+    (o) => (o.unchanged ? "(unchanged)" : input.url === null ? "(none)" : `(${input.url})`),
   );
 }
 

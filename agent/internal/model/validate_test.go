@@ -3,6 +3,7 @@ package model
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func has(is Issues, code, fragment string) bool {
@@ -29,7 +30,15 @@ func TestProjectRefusals(t *testing.T) {
 		{"no kind", head + "services:\n  a: {image: x}\n", CodeRequired, "needs a kind"},
 		{"unknown kind", head + "services:\n  a: {kind: lambda}\n", CodeUnknown, `unknown kind "lambda"`},
 		{"reserved kind", head + "services:\n  a: {kind: process}\n", CodeReserved, "planned but not implemented"},
-		{"reserved key", head + "services:\n  a: {kind: container, image: x, replicas: 3}\n", CodeReserved, `"service.replicas"`},
+		{"reserved key", head + "services:\n  a: {kind: container, image: x, extends: web}\n", CodeReserved, `"service.extends"`},
+		{"replicas zero", head + "services:\n  a: {kind: container, image: x, replicas: 0}\n", CodeBadValue, "between 1 and 20"},
+		{"replicas too many", head + "services:\n  a: {kind: container, image: x, replicas: 21}\n", CodeBadValue, "between 1 and 20"},
+		{"replicas on fixed ports", head + "services:\n  a: {kind: container, image: x, replicas: 2, run: {publish: [\"80:80\"]}}\n", CodeConflict, "several containers cannot share"},
+		{"replicas on the host network", head + "services:\n  a: {kind: container, image: x, replicas: 2, run: {network: host, port: {host: [3000, 3001]}}}\n", CodeConflict, "same port of the host"},
+		{"replicas stop first", head + "services:\n  a: {kind: container, image: x, replicas: 2, run: {order: stop_first}}\n", CodeConflict, "two containers of the service at once"},
+		{"replicas of the dashboard", head + "services:\n  a: {kind: container, image: x, self: true, replicas: 2}\n", CodeConflict, "one container"},
+		{"replicas of a site", head + "services:\n  a: {kind: static, from: [\"a/**\"], replicas: 2}\n", CodeUnknownKey, "replicas"},
+		{"balance unknown", head + "services:\n  a: {kind: container, image: x, replicas: 2, run: {balance: random}}\n", CodeBadValue, "least_conn, round_robin or sticky"},
 		{"container without image", head + "services:\n  a: {kind: container}\n", CodeRequired, "`image` or a `build`"},
 		{"image digest", head + "services:\n  a: {kind: container, image: \"x@sha256:abc\"}\n", CodeBadValue, "repository"},
 		{"switch without port", head + "services:\n  a: {kind: container, image: x, run: {strategy: switch}}\n", CodeRequired, "run.port"},
@@ -93,6 +102,9 @@ func TestProjectRefusals(t *testing.T) {
 		{"sqlite file at the root", head + "services:\n  d: {kind: database, engine: sqlite, path: /app.db}\n", CodeBadValue, "root of the server"},
 		{"sqlite path with a colon", head + "services:\n  d: {kind: database, engine: sqlite, path: \"/srv/a:b/app.db\"}\n", CodeBadValue, "':'"},
 		{"sqlite with a host", head + "services:\n  d: {kind: database, engine: sqlite, path: /srv/app.db, host: h}\n", CodeConflict, "is a file"},
+		{"volume database without a volume", head + "services:\n  d: {kind: database, engine: volume}\n", CodeRequired, "volume"},
+		{"volume database of an undeclared volume", head + "services:\n  d: {kind: database, engine: volume, volume: data}\n", CodeReference, `volume "data" is not declared`},
+		{"volume database with a path", head + "resources: {volumes: {data: {}}}\nservices:\n  d: {kind: database, engine: volume, volume: data, path: app.db}\n", CodeConflict, "files of the volume"},
 		{"backup destination both", head + "services:\n  d: {kind: database, engine: postgres, managed: true, backups: {schedule: \"@daily\", destinations: [{local: /a, connection: s3/x}]}}\n", CodeConflict, "not both"},
 		{"backup to telegram", head + "services:\n  d: {kind: database, engine: postgres, managed: true, backups: {schedule: \"@daily\", destinations: [{connection: telegram/x}]}}\n", CodeBadValue, "cannot receive backups"},
 		{"trigger schedule reserved", head + "services:\n  a: {kind: container, image: x, on: {schedule: \"0 3 * * 1\"}}\n", CodeReserved, "schedule"},
@@ -101,6 +113,9 @@ func TestProjectRefusals(t *testing.T) {
 		{"watch with build steps", head + "source: {dir: /srv/t}\nservices:\n  s: {kind: static, from: [\"**\"], on: {watch: true}, before_build: [{name: b, host: [make]}]}\n", CodeConflict, "as they are"},
 		{"watch with files steps", head + "source: {dir: /srv/t}\nservices:\n  f: {kind: files, steps: [{name: m, host: [make]}], publish: [{target: local, from: [\"*\"]}], on: {watch: true}}\n", CodeConflict, "as they are"},
 		{"pipeline cache reserved", head + "services:\n  a: {kind: container, image: x, cache: [{key: k}]}\n", CodeReserved, "pipeline.cache"},
+		{"approvals without a gate", head + "services:\n  a: {kind: container, image: x, approvals: 2}\n", CodeConflict, "gate: manual"},
+		{"self approval without a gate", head + "environments:\n  production: {self_approval: false}\nservices:\n  a: {kind: container, image: x}\n", CodeConflict, "gate: manual"},
+		{"no approvals", head + "services:\n  a: {kind: container, image: x, gate: manual, approvals: 0}\n", CodeBadValue, "between 1 and 10"},
 		{"gate value", head + "services:\n  a: {kind: container, image: x, gate: sometimes}\n", CodeBadValue, "manual"},
 		{"source reserved provider", head + "source: {provider: gitlab, repo: a/b}\n", CodeReserved, "gitlab"},
 		{"source nothing", head + "source: {branch: main}\n", CodeRequired, "repo or a dir"},
@@ -283,8 +298,14 @@ func TestServerRefusals(t *testing.T) {
 		{"channel wrong type", "schema: 2\nconnections:\n  s3/b: {type: s3, bucket: b, access_key_id: k}\nnotifications: {channels: [s3/b]}\n", CodeBadValue, "cannot be a notification channel"},
 		{"unknown event", "schema: 2\nnotifications: {events: [deployment.exploded]}\n", CodeUnknown, "unknown event"},
 		{"app event", "schema: 2\nnotifications: {events: [app.down]}\n", CodeUnknown, "unknown event"},
+		{"dashboard address", "schema: 2\nnotifications: {dashboard_url: \"https://me:secret@keelson.example.com\"}\n", CodeBadValue, "not the address of a dashboard"},
 		{"threshold", "schema: 2\nnotifications: {thresholds: {disk_percent: 150}}\n", CodeBadValue, "between 1 and 100"},
 		{"duplicate certificate", "schema: 2\nplatform:\n  proxy:\n    certificates:\n      - {name: a, cert_file: /a, key_file: /b}\n      - {name: a, cert_file: /a, key_file: /b}\n", CodeDuplicate, "twice"},
+		{"backup key of the server", "schema: 2\nplatform: {backups: {recipients: [ssh-ed25519]}}\n", CodeBadValue, "not an age public key"},
+		{"backup destination of the server", "schema: 2\nplatform: {backups: {destinations: [{connection: telegram/x}]}}\n", CodeBadValue, "cannot receive backups"},
+		{"backups of the server without a key", "schema: 2\nplatform: {backups: {server: {schedule: \"@daily\"}}}\n", CodeRequired, "only kept encrypted"},
+		{"backups of the server without a schedule", "schema: 2\nplatform: {backups: {server: {keep: 3}}}\n", CodeRequired, "need a `schedule`"},
+		{"backups of the server to nowhere", "schema: 2\nplatform: {backups: {destinations: [{connection: s3/x}], server: {schedule: \"@daily\"}}}\n", CodeReference, "not defined in this file"},
 		{"retention too small", "schema: 2\nplatform: {retention: {logs: 1m}}\n", CodeBadValue, "at least 1h"},
 	}
 	for _, c := range cases {
@@ -352,6 +373,61 @@ func TestCheckAcrossDocuments(t *testing.T) {
 	elsewhere := project(head + "environments:\n  production: {server: node-b}\nservices:\n  a:\n    kind: container\n    image: x\n    before_activate: [{name: s, host: [ls]}]\n")
 	if is := (&Config{Server: server(""), Projects: []*Project{elsewhere}}).Check(); len(is) != 0 {
 		t.Errorf("an environment on another server is that server's business: %v", is)
+	}
+}
+
+// A backup of the server that stays on it is accepted with a warning: the file is in force, the warning is told.
+func TestServerBackupsThatStayOnTheMachine(t *testing.T) {
+	const doc = "schema: 2\nplatform: {backups: {recipients: [age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p], server: {schedule: \"@daily\"}}}\n"
+	s, is := ParseServer([]byte(doc), "server.yaml")
+	if s == nil || is.Errors() != 0 || !has(is, CodeRequired, "stay on this machine") {
+		t.Fatalf("want the file and one warning, got %v %v", s, is)
+	}
+	if b := s.BackupPlan().Server; b.KeepCount() != DefaultBackupKeep || b.Location() != time.UTC {
+		t.Errorf("defaults: %d %v", b.KeepCount(), b.Location())
+	}
+}
+
+func TestADatabaseBacksUpWithTheKeyOfItsServer(t *testing.T) {
+	const own, shared = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p", "age1lggyhqrw2nlhcxprm67z43rta597azn8gknawjehu9d9dl0jq3yqqvfafg"
+	ps, is := ParseProjects([]byte(head+"services:\n"+
+		"  bare: {kind: database, engine: postgres, managed: true, backups: {schedule: \"@daily\"}}\n"+
+		"  own: {kind: database, engine: postgres, managed: true, backups: {schedule: \"@daily\", recipients: ["+own+"], destinations: [{local: /srv/b}]}}\n"+
+		"  none: {kind: database, engine: postgres, managed: true}\n"), "t.yaml")
+	if ps == nil {
+		t.Fatal(is)
+	}
+	config := func(platform string) *Config {
+		s, is := ParseServer([]byte("schema: 2\nserver: node-a\n"+platform+"connections:\n  s3/b: {type: s3, bucket: b, access_key_id: k}\n"), "server.yaml")
+		if s == nil {
+			t.Fatal(is)
+		}
+		return &Config{Server: s, Projects: ps}
+	}
+	keyless := config("")
+	if is := keyless.Check(); !has(is, CodeRequired, "every one fails") || !has(is, CodeRequired, "default directory") {
+		t.Errorf("a backup with no key at all: %v", is)
+	}
+	with := config("platform: {backups: {recipients: [" + shared + "], destinations: [{connection: s3/b}]}}\n")
+	if is := with.Check(); len(is) != 0 {
+		t.Errorf("the server's key and destination serve: %v", is)
+	}
+	backups := map[string]*Backups{}
+	for _, in := range with.Instances() {
+		backups[in.Ref.Service] = in.Service.Spec.(*Database).Backups
+	}
+	if b := backups["bare"]; len(b.Recipients) != 1 || b.Recipients[0] != shared || len(b.Destinations) != 1 || b.Destinations[0].Connection != "s3/b" {
+		t.Errorf("bare: %+v", b)
+	}
+	if b := backups["own"]; b.Recipients[0] != own || b.Destinations[0].Local != "/srv/b" {
+		t.Errorf("own: %+v", b)
+	}
+	if backups["none"] != nil {
+		t.Errorf("a database without backups got some: %+v", backups["none"])
+	}
+	// The file is not changed by it: without the server's section the key is gone again.
+	if b := keyless.Instances()[0].Service.Spec.(*Database).Backups; len(b.Recipients) != 0 {
+		t.Errorf("the defaults leaked into the project: %+v", b)
 	}
 }
 

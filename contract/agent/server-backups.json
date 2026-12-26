@@ -1,0 +1,11 @@
+{
+  "destinations": [
+    "local:/work/data/backups"
+  ],
+  "items": [],
+  "keep": 14,
+  "off_server": false,
+  "recipients": 1,
+  "running": false,
+  "scheduled": false
+}

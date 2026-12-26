@@ -23,7 +23,8 @@ import (
 // Run runs a command on the host and returns what it printed. It is hostexec.Run in production.
 type Run func(ctx context.Context, argv ...string) (string, error)
 
-// Checker works out the report and keeps it for TTL: looking for operating system updates takes seconds.
+// Checker works out the report and keeps it for TTL. The packages of the system are looked at apart, in the background (see
+// Watch): that takes seconds.
 type Checker struct {
 	// Root is the filesystem to read: "/" on a machine, a folder in a test.
 	Root string
@@ -36,6 +37,8 @@ type Checker struct {
 	mu   sync.Mutex
 	at   time.Time
 	last apitypes.HostHealth
+	// system are the package checks of the last look (see Refresh), nil before the first one ended.
+	system []apitypes.HostCheck
 }
 
 // New is a Checker for this machine. KEELSON_HOST_ROOT names another folder to read instead of "/" (scripts/capture-contract.sh
@@ -48,9 +51,27 @@ func New() *Checker {
 	return &Checker{Root: root, Run: runHost, Now: time.Now, TTL: 5 * time.Minute}
 }
 
+// The bounds of one command: a package manager that hangs or floods must not take the agent with it.
+const (
+	commandTimeout = 90 * time.Second
+	maxOutput      = 1 << 20
+)
+
+var errTooMuch = errors.New("printed more than the agent reads")
+
 func runHost(ctx context.Context, argv ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
 	var out strings.Builder
-	err := hostexec.Run(ctx, argv, "", []string{"LC_ALL=C"}, func(line string) { out.WriteString(line + "\n") })
+	truncated := false
+	err := hostexec.Run(ctx, argv, "", []string{"LC_ALL=C"}, func(line string) {
+		if truncated = truncated || out.Len()+len(line) >= maxOutput; !truncated {
+			out.WriteString(line + "\n")
+		}
+	})
+	if truncated {
+		err = errTooMuch // a count made from a part of the output would be too low
+	}
 	return out.String(), err
 }
 
@@ -75,8 +96,12 @@ func (c *Checker) Report(ctx context.Context, host sysinfo.Host) apitypes.HostHe
 	}
 	e := exposure{listeners: listeners, listenErr: listenErr, containers: containers, containerErr: containerErr, ufw: ufw, sshPorts: ssh.ports}
 	checks := []apitypes.HostCheck{e.dockerPorts(), e.openServices(), e.amplification(), e.openPorts(), containerEscape(containers, containerErr)}
-	checks = append(checks, c.updates(ctx)...)
-	checks = append(checks, c.reboot(), sshCheck(ssh, sshErr), firewallCheck(ufw, e.publicBeyondWeb()))
+	system := c.system
+	if system == nil {
+		system = notLooked()
+	}
+	checks = append(checks, system...)
+	checks = append(checks, sshCheck(ssh, sshErr), firewallCheck(ufw, e.publicBeyondWeb()))
 	checks = append(checks, diskCheck(host.Disk), memoryCheck(host.Memory))
 	c.at = c.Now()
 	c.last = apitypes.HostHealth{CheckedAt: c.at.UTC(), Checks: checks}
@@ -147,75 +172,6 @@ func memoryCheck(m *sysinfo.Memory) apitypes.HostCheck {
 		return check("memory", title, apitypes.HostCheckWarn, detail, fix)
 	}
 	return check("memory", title, apitypes.HostCheckOK, detail, "")
-}
-
-func (c *Checker) reboot() apitypes.HostCheck {
-	const title = "Restart needed"
-	if _, ok, _ := c.read("var/run/reboot-required"); !ok {
-		if _, ok, _ := c.read("run/reboot-required"); !ok {
-			return check("reboot", title, apitypes.HostCheckOK, "No update is waiting for a restart.", "")
-		}
-	}
-	detail := "An update is waiting for a restart of the machine."
-	if fi, err := os.Stat(c.path("var/run/reboot-required")); err == nil {
-		if days := int(c.Now().Sub(fi.ModTime()).Hours() / 24); days >= 1 {
-			detail = fmt.Sprintf("An update has been waiting %d day%s for a restart: until then the old kernel or libraries run, with what the update fixes.", days, plural(days))
-		}
-	}
-	if pkgs, ok, _ := c.read("var/run/reboot-required.pkgs"); ok {
-		if names := strings.Fields(pkgs); len(names) > 0 {
-			sort.Strings(names)
-			detail += " Packages: " + strings.Join(names[:min(len(names), 5)], ", ") + "."
-		}
-	}
-	return check("reboot", title, apitypes.HostCheckWarn, detail, "Restart the machine in a quiet moment: services with a restart policy come back by themselves.")
-}
-
-var instLine = regexp.MustCompile(`^Inst (\S+) .*\(([^)]*)\)`)
-
-// updates counts the packages a simulated upgrade would install, and the ones that come from a security archive.
-func (c *Checker) updates(ctx context.Context) []apitypes.HostCheck {
-	const title = "Operating system updates"
-	if _, ok, _ := c.read("var/lib/dpkg/status"); !ok {
-		return []apitypes.HostCheck{check("updates", title, apitypes.HostCheckUnknown, "Not a Debian or Ubuntu system: Keelson only knows apt.", "")}
-	}
-	out, err := c.Run(ctx, "apt-get", "-s", "-o", "Debug::NoLocking=true", "upgrade")
-	if err != nil && out == "" {
-		return []apitypes.HostCheck{check("updates", title, apitypes.HostCheckUnknown, "apt-get could not be run: "+err.Error()+".", "")}
-	}
-	total, security := 0, 0
-	for _, line := range strings.Split(out, "\n") {
-		m := instLine.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		total++
-		if strings.Contains(strings.ToLower(m[2]), "security") {
-			security++
-		}
-	}
-	res := []apitypes.HostCheck{}
-	switch {
-	case security > 0:
-		res = append(res, check("updates", title, apitypes.HostCheckWarn, fmt.Sprintf("%d package updates are waiting, %d of them security updates (as of the last `apt update`).", total, security),
-			"Run `apt-get update && apt-get upgrade` on the machine."))
-	case total > 0:
-		res = append(res, check("updates", title, apitypes.HostCheckOK, fmt.Sprintf("%d package updates are waiting, none of them security updates (as of the last `apt update`).", total), ""))
-	default:
-		res = append(res, check("updates", title, apitypes.HostCheckOK, "No package update is waiting (as of the last `apt update`).", ""))
-	}
-	const auto = "Automatic security updates"
-	conf, ok, err := c.read("etc/apt/apt.conf.d/20auto-upgrades")
-	switch {
-	case err != nil:
-		res = append(res, check("auto-updates", auto, apitypes.HostCheckUnknown, "The agent may not read the apt configuration.", ""))
-	case ok && regexp.MustCompile(`(?m)^\s*APT::Periodic::Unattended-Upgrade\s+"1"`).MatchString(conf):
-		res = append(res, check("auto-updates", auto, apitypes.HostCheckOK, "unattended-upgrades is switched on.", ""))
-	default:
-		res = append(res, check("auto-updates", auto, apitypes.HostCheckInfo, "Security updates are not installed by themselves: the check above says when some wait.",
-			"Install `unattended-upgrades` and run `dpkg-reconfigure -plow unattended-upgrades`."))
-	}
-	return res
 }
 
 // sshConfig is what the checks read of sshd's settings: the first value of each keyword, as sshd keeps it, and its ports.

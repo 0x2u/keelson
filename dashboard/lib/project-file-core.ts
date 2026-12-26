@@ -1,3 +1,4 @@
+import { targetKeys, type BackupTarget } from "@/lib/service-edit-core";
 import type { ServiceDraft, Probe, Step } from "@/lib/stack-detect-core";
 
 // The text of a project file (schema 2) written from the services the wizard proposes. The key order and the flow style are
@@ -26,6 +27,12 @@ export interface ProjectSpec {
   hosts: Readonly<Record<string, string>>;
   /** The connection chosen for each type a service needs ("discord" → "discord/helper"); null or missing means none yet. */
   connections: Readonly<Record<string, string | null | undefined>>;
+  /** The key and destinations of the databases' backups; absent, they are the server's own. */
+  backup?: BackupTarget;
+  /** Gives the project a network of its own: every new project, on an agent that knows the key. */
+  privateNetwork?: boolean;
+  /** Tries the migrations on a copy of the database first, on an agent that can. */
+  rehearsal?: boolean;
   /** A first line saying where the proposal comes from. */
   origin?: string;
 }
@@ -50,6 +57,9 @@ export function flow(v: Flow): string {
   }
   return scalar(v, true);
 }
+
+/** What gives a project a network of its own. */
+export const PRIVATE_NETWORK = "network: private";
 
 const probe = (p: Probe): Flow => p;
 
@@ -85,7 +95,7 @@ function serviceLines(s: ServiceDraft, spec: ProjectSpec): string[] {
   if (s.kind === "database") {
     out.push(`    engine: ${s.engine ?? "postgres"}`);
     if (s.managed === true) out.push("    managed: true");
-    if (s.backups !== undefined) out.push(`    backups: ${flow(s.backups)}`);
+    if (s.backups !== undefined) out.push(`    backups: ${flow({ ...s.backups, ...targetKeys(spec.backup) } as Flow)}`);
     return out;
   }
   if (s.image !== undefined) out.push(`    image: ${scalar(s.image)}`);
@@ -111,7 +121,9 @@ function serviceLines(s: ServiceDraft, spec: ProjectSpec): string[] {
   if (uses.length > 0) out.push("    uses:", ...uses.map((u) => `      - ${flow(u)}`));
   if (s.secrets.length > 0) out.push(`    secrets: ${flow(s.secrets)}`);
   if (s.beforeActivate !== undefined && s.beforeActivate.length > 0) {
-    out.push("    before_activate:", ...s.beforeActivate.map((a) => `      - ${flow({ name: a.name, run: { command: a.command } })}`));
+    // Only the platform's own database can be copied.
+    const rehearsed = spec.rehearsal === true && (s.usesDatabase ?? []).length > 0;
+    out.push("    before_activate:", ...s.beforeActivate.map((a) => `      - ${flow({ name: a.name, ...(rehearsed ? { rehearse: true } : {}), run: { command: a.command } })}`));
   }
   return out;
 }
@@ -132,6 +144,7 @@ export function renderProject(spec: ProjectSpec): string {
   const lines: string[] = [];
   if (spec.origin !== undefined) lines.push(`# ${spec.origin}`);
   lines.push("schema: 2", `project: ${scalar(spec.project)}`);
+  if (spec.privateNetwork) lines.push(PRIVATE_NETWORK);
   if (spec.source !== undefined) lines.push(`source: ${flow("repo" in spec.source ? { repo: spec.source.repo, branch: spec.source.branch } : { dir: spec.source.dir })}`);
   lines.push("services:");
   for (const s of spec.services) lines.push(...serviceLines(s, spec));

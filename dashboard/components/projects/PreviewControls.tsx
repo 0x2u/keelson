@@ -46,7 +46,7 @@ export function CreatePreviewButton({ serverId, project, templates, canDeploy }:
   if (templates.length === 0) return null;
   return (
     <>
-      <GatedButton canDeploy={canDeploy} variant="primary" size="sm" onClick={() => setOpen(true)}>
+      <GatedButton needs="deploy" canDeploy={canDeploy} variant="primary" size="sm" onClick={() => setOpen(true)}>
         <PlusIcon /> New preview
       </GatedButton>
       <Dialog open={open} onOpenChange={(next) => !op.pending && setOpen(next)}>
@@ -99,7 +99,7 @@ export function DeletePreviewButton({ serverId, project, name, canDeploy }: { se
   const op = useOpAction();
   return (
     <>
-      <GatedButton canDeploy={canDeploy} variant="danger-ghost" size="xs" onClick={() => setOpen(true)} aria-label={`Delete the preview ${name}`}>
+      <GatedButton needs="deploy" canDeploy={canDeploy} variant="danger-ghost" size="xs" onClick={() => setOpen(true)} aria-label={`Delete the preview ${name}`}>
         <Trash2Icon /> Delete
       </GatedButton>
       <ConfirmDialog

@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { KeelsonTile } from "@/components/ui/brand";
+import { KeelsonMark } from "@/components/ui/brand";
 import { Button } from "@/components/ui/button";
 
 export default function NotFound() {
   return (
     <main id="main" className="flex min-h-dvh flex-col items-center justify-center gap-6 px-6 text-center">
-      <KeelsonTile size="lg" />
+      <KeelsonMark className="size-8" />
       <div>
         <p className="font-mono text-sm text-faint">404</p>
         <h1 className="mt-1 text-2xl font-semibold">Nothing here</h1>

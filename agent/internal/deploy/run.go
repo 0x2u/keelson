@@ -16,7 +16,7 @@ import (
 // planned is the rail of every deployment, whatever the kind of service: the steps a record plans up front, so that a
 // reader sees the whole path. A step a deployment does not go through is skipped, with the reason.
 var planned = []string{
-	store.StepSource, store.StepBeforeBuild, store.StepBuild, store.StepBeforeActivate,
+	store.StepSource, store.StepBeforeBuild, store.StepBuild, store.StepScan, store.StepBeforeActivate,
 	store.StepActivate, store.StepVerify, store.StepAfterActivate, store.StepLive,
 }
 
@@ -104,6 +104,9 @@ func (e *Engine) drive(ctx context.Context, r *Run) (string, error) {
 			return store.StatusFailed, fmt.Errorf("refused: %w", err)
 		}
 	} else {
+		if err := e.ensurePreviewDatabases(ctx, r); err != nil {
+			return store.StatusFailed, err
+		}
 		inputs, err := e.resolveInputs(in, true)
 		if err != nil {
 			var blocked *BlockedError
@@ -137,7 +140,7 @@ func (e *Engine) drive(ctx context.Context, r *Run) (string, error) {
 	case r.Rollback || !res.Build:
 		e.skip(r, store.StepBeforeBuild, "nothing is built")
 	default:
-		if err := e.stage(r, store.StepBeforeBuild, func() error { return e.runSteps(ctx, r, rec.BeforeBuild, false) }); err != nil {
+		if err := e.stage(r, store.StepBeforeBuild, func() error { return e.runSteps(ctx, r, rec.BeforeBuild, false, nil) }); err != nil {
 			return store.StatusFailed, err
 		}
 	}
@@ -150,6 +153,11 @@ func (e *Engine) drive(ctx context.Context, r *Run) (string, error) {
 	// The image is built and recorded: a server that only builds is done, and the image leaves for the server that runs it.
 	if in.BuildOnly {
 		return e.finishBuildOnly(ctx, r), nil
+	}
+
+	// scan: an image the service refuses goes no further, before anything runs or changes.
+	if err := e.scanGate(ctx, r); err != nil {
+		return store.StatusFailed, err
 	}
 
 	// before_activate: a backup, a migration. A rollback replays only the steps that ask for it.
@@ -229,42 +237,55 @@ func (e *Engine) aroundActivation(ctx context.Context, r *Run, name string, rec 
 		e.skip(r, name, "")
 		return nil
 	}
-	return e.stage(r, name, func() error { return e.runSteps(ctx, r, list, true) })
+	return e.stage(r, name, func() error {
+		if name == store.StepBeforeActivate && !r.Rollback {
+			if err := e.rehearse(ctx, r, list); err != nil {
+				return err
+			}
+		}
+		return e.runSteps(ctx, r, list, true, nil)
+	})
 }
 
 // runSteps runs the steps of a recipe one after the other through the step runner. The runner receives what one step may
 // see: the variables of the service, those of what it uses when the step runs around the activation (a migration needs
-// the database URL), and only the secrets the step lists.
-func (e *Engine) runSteps(ctx context.Context, r *Run, list []model.Step, around bool) error {
+// the database URL), and only the secrets the step lists. With copies, the steps run on those instead of the
+// databases they are the copies of (see rehearse).
+func (e *Engine) runSteps(ctx context.Context, r *Run, list []model.Step, around bool, copies []copied) error {
 	if e.o.Steps == nil {
 		return errors.New("this agent has no step runner")
 	}
 	sc := r.a.StepContext(r)
+	on := ""
+	if copies != nil {
+		on = " (rehearsal)"
+	}
 	for n, st := range list {
 		name := st.Name
 		if name == "" {
 			name = fmt.Sprintf("step %d", n+1)
 		}
-		r.Log.Info("step %q: starting", name)
+		r.Log.Info("step %q%s: starting", name, on)
 		started := e.now()
 		req := steps.Request{
 			Ref: r.Ref, Deployment: r.ID, Step: st, Version: r.Version,
 			Env: r.Inputs.stepEnv(st, around), Produced: r.produced,
 		}
 		if around {
-			req.Image, req.Network, req.Volumes = sc.Image, sc.Network, sc.Volumes
+			req.Image, req.Network, req.ExtraNetworks, req.Volumes = sc.Image, sc.Network, sc.ExtraNetworks, sc.Volumes
 		} else {
 			if r.Workspace == "" && st.Run != nil {
 				return fmt.Errorf("step %q needs the source of the deployment, which this deployment has none of", name)
 			}
 			req.Workspace = r.Workspace
 		}
+		onCopies(req.Env, copies)
 		out := newLineWriter(r.Log, "["+name+"]")
 		err := e.o.Steps.Run(ctx, req, out)
 		out.flush()
 		switch {
 		case err == nil:
-			r.Log.Info("step %q: done in %s", name, e.now().Sub(started).Round(1e6))
+			r.Log.Info("step %q%s: done in %s", name, on, e.now().Sub(started).Round(1e6))
 			if st.Run != nil && st.Run.Image.Build != "" {
 				if r.produced == nil {
 					r.produced = map[string]string{}
@@ -363,6 +384,7 @@ func (e *Engine) finishRun(r *Run, a Activator, id string, dep store.Deployment,
 	}
 	e.event(id, level, "deployment %s", status)
 	if done, err := e.st.GetDeployment(bg, id); err == nil {
+		e.durations.observe(done)
 		e.emitFinished(done)
 	}
 	e.announce(id)

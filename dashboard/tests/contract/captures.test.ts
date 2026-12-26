@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { endpoints } from "../../../contract/endpoints";
 import { golden, goldenNames, requests } from "./golden";
+import { KNOWN_EVENTS } from "@/lib/notifications-core";
 import { loadShapes } from "./shape";
 
 // What a real agent answered (contract/agent, written by scripts/capture-contract.sh) must fit the generated types of
@@ -27,6 +28,8 @@ const endpointOf = (request: string): string => {
 const notCaptured: Record<string, string> = {
   "GET /v2/services/{ref}/live": "reads the live database, which the capture does not run",
   "GET /v2/services/{ref}/explore": "reads the live database, which the capture does not run",
+  "GET /v2/services/{ref}/logs/past/{id}": "needs a container that a deployment replaced, and the capture deploys one version that serves (the agent's own test checks its type)",
+  "GET /v2/system/images/{id}": "needs an image the scanner looked at, and the capture has no scanner (the agent's own test checks its type)",
   "GET /v2/connections/{type}/{name}/fingerprint": "needs the stored secrets of a connection",
 };
 
@@ -55,6 +58,11 @@ describe("the captures of the agent's answers", () => {
   it("does not list a read endpoint as not captured when it is", () => {
     const covered = new Set(Object.values(asked).map(endpointOf));
     expect(Object.keys(notCaptured).filter((key) => covered.has(key))).toEqual([]);
+  });
+
+  // An event missing here cannot be chosen, and choosing the others stops it.
+  it("offers every event the agent can send", () => {
+    expect(KNOWN_EVENTS.map((e) => e.value).toSorted()).toEqual(golden<{ events: string[] }>("capabilities").events.toSorted());
   });
 
   it("is checked by a checker that finds what is wrong", () => {

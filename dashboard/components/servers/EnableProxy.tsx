@@ -88,7 +88,7 @@ export function EnableProxy({ serverId, serverName, canDeploy, tab, children }: 
           <div data-testid="enable-proxy-done" className="space-y-2">
             <p>{done.summary.detail}</p>
             <p className="font-medium text-fg">Next:</p>
-            <ol className="list-decimal space-y-1 pl-5">
+            <ol className="list-decimal space-y-1 pl-4">
               {done.steps.map((step) => (
                 <li key={step}>{step}</li>
               ))}
@@ -108,7 +108,7 @@ export function EnableProxy({ serverId, serverName, canDeploy, tab, children }: 
       <Card data-testid="enable-proxy-card">
         <CardHeader title={CARD_TITLE} description={`${serverName} serves nothing on a domain yet.`} className="pt-5" />
         <CardBody>
-          <ul className="list-disc space-y-1.5 pl-5 text-[13px] leading-5 text-muted">
+          <ul className="list-disc space-y-1.5 pl-4 text-[13px] leading-5 text-muted">
             {whatHappens(tab).map((line) => (
               <li key={line}>{line}</li>
             ))}

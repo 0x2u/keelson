@@ -100,7 +100,7 @@ export function ProposalFile({
         <p className="border-t px-4 py-2 text-xs text-muted">Nothing is written on the server before you press Create.</p>
       </Card>
 
-      <div className="grid min-w-0 gap-4 xl:sticky xl:top-24">
+      <div className="grid min-w-0 gap-4 xl:sticky xl:top-20">
         {side}
         <CheckPanel
           current={current}

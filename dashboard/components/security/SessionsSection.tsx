@@ -28,6 +28,7 @@ const METHOD: Record<string, string> = {
   "password+totp": "Password + authenticator",
   "password+recovery": "Password + recovery code",
   passkey: "Passkey",
+  sso: "Single sign-on",
 };
 
 const NO_IP = "Not available: the dashboard is not behind a trusted proxy, so it cannot tell clients apart.";

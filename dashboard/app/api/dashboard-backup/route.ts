@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { makeCopy, recordBackup } from "@/lib/dashboard-backup";
-import { clientInfo, currentSession } from "@/lib/session";
+import { hasSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import { dashboardCopy } from "@/lib/step-up-core";
 
@@ -13,12 +13,12 @@ export const dynamic = "force-dynamic";
  * session, as everything that can leave this machine with credentials in it.
  */
 export async function POST() {
-  if (!(await currentSession())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!(await hasSession())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const locked = await stepUpError(dashboardCopy(), "downloading a copy of the dashboard's database");
   if (locked) return NextResponse.json({ error: locked }, { status: 403 });
   const copy = makeCopy();
   try {
-    audit("dashboard_backup", `${copy.size} bytes`, (await clientInfo()).ip);
+    await record("dashboard_backup", `${copy.size} bytes`);
     recordBackup(Date.now());
   } catch (err) {
     copy.discard();

@@ -1,19 +1,28 @@
 import "server-only";
+import { ANY_PROJECT, maySee } from "@/lib/accounts-core";
 import { agentFor, type StreamKey, type StreamOptions } from "@/lib/agent";
 import { AgentError } from "@/lib/agent-core";
-import { hasSession } from "@/lib/session";
-import { getCredentials } from "@/lib/servers";
+import { parseRef } from "@/lib/api-v1-core";
+import { sessionAccount, sessionSignal } from "@/lib/session";
+import { getCredentials, type ServerCredentials } from "@/lib/servers";
 
 /** The query parameters of each stream that may pass through from the browser: nothing else reaches the agent. */
 const ALLOWED_QUERY: Record<StreamKey, readonly string[]> = {
   "GET /v2/events": ["project", "service", "env"],
-  "GET /v2/services/{ref}/logs": ["tail", "since", "stream"],
-  "GET /v2/services/{ref}/stats/stream": [],
+  "GET /v2/services/{ref}/logs": ["tail", "since", "stream", "replica"],
+  "GET /v2/services/{ref}/stats/stream": ["replica"],
   "GET /v2/deployments/{id}/events": ["after"],
 };
 
 function json(status: number, error: string): Response {
   return Response.json({ error }, { status });
+}
+
+/** The project a stream is about, by what its address names; none for the events of a whole server. */
+async function projectOf(server: ServerCredentials, params: Record<string, string>): Promise<string | undefined> {
+  if (params.ref !== undefined) return parseRef(params.ref)?.project;
+  if (params.id !== undefined) return (await agentFor(server).get("GET /v2/deployments/{id}", { params: { id: params.id }, fresh: true })).project;
+  return undefined;
 }
 
 /**
@@ -22,7 +31,8 @@ function json(status: number, error: string): Response {
  * through request.signal, and a browser that reconnects resumes with the Last-Event-ID it saw, which is passed on.
  */
 export async function proxyAgentStream<K extends StreamKey>(request: Request, serverId: string, key: K, opts: Pick<StreamOptions<K>, "params">): Promise<Response> {
-  if (!(await hasSession())) return json(401, "unauthorized");
+  const account = await sessionAccount({ role: "read", project: ANY_PROJECT });
+  if (!account) return json(401, "unauthorized");
   const server = getCredentials(serverId);
   if (!server) return json(404, "server not found");
 
@@ -35,7 +45,13 @@ export async function proxyAgentStream<K extends StreamKey>(request: Request, se
   const lastEventId = request.headers.get("last-event-id") ?? undefined;
 
   try {
-    const upstream = await agentFor(server).stream(key, { ...opts, query, lastEventId, signal: request.signal } as unknown as StreamOptions<K>);
+    // An account held to some projects follows those: a stream of anything else is as unknown to it as one that does not exist.
+    if (account.projects !== null) {
+      const project = await projectOf(server, (opts.params ?? {}) as Record<string, string>);
+      if (project === undefined || !maySee(account, project)) return json(404, "not found");
+    }
+    const signal = await sessionSignal(request.signal);
+    const upstream = await agentFor(server).stream(key, { ...opts, query, lastEventId, signal } as unknown as StreamOptions<K>);
     // undici and the DOM declare the same web stream with different types.
     const body = upstream.body as unknown as ReadableStream<Uint8Array>;
     return new Response(body, {

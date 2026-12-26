@@ -309,8 +309,8 @@ func (e *Engine) removeAudited(ctx context.Context, row store.Environment, actio
 }
 
 // destroyEnv removes everything of a generated environment. The route goes first (the proxy stops sending visitors),
-// then what each service made, then the state and the row, then the images, so that a failure part way leaves a row to
-// retry from. The caller holds the lock of the generated environments.
+// then what each service made, then its databases, then the state and the row, then the images, so that a failure part way
+// leaves a row to retry from. The caller holds the lock of the generated environments.
 func (e *Engine) destroyEnv(ctx context.Context, row store.Environment) error {
 	cfg := e.config()
 	var instances []Instance
@@ -377,10 +377,16 @@ func (e *Engine) destroyEnv(ctx context.Context, row store.Environment) error {
 	if err := e.removeEnvLeftovers(ctx, row, states, instances); err != nil {
 		return err
 	}
+	if err := e.dropPreviewDatabases(ctx, row.Project, row.Name); err != nil {
+		return err
+	}
 	for _, st := range states {
 		if err := e.st.DeleteServiceState(ctx, st.Ref); err != nil {
 			return err
 		}
+	}
+	for ref := range refs {
+		e.forgetLogs(ref)
 	}
 	if err := e.st.DeleteEnvironment(ctx, row.Project, row.Name); err != nil {
 		return err

@@ -1,7 +1,6 @@
 import {
   ArchiveIcon,
   ArrowUpRightIcon,
-  ChevronDownIcon,
   CloudIcon,
   ContainerIcon,
   HeartPulseIcon,
@@ -34,6 +33,8 @@ export function GithubMark({ className }: { className?: string }) {
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
   telegram: SendIcon,
+  slack: MessageSquareIcon,
+  slack_webhook: MessageSquareIcon,
   discord: MessageSquareIcon,
   webhook: WebhookIcon,
   heartbeat: HeartPulseIcon,
@@ -92,36 +93,6 @@ export function Term({ children }: { children: ReactNode }) {
 }
 
 /**
- * A fold: a summary that opens what is under it. A native <details>, so the content is in the page from the start (and
- * found by the browser's search) and the keyboard works with nothing added.
- */
-export function Disclosure({ summary, hint, children, className, contentClassName, defaultOpen, variant = "card", ...props }: Omit<ComponentProps<"details">, "children"> & { summary: ReactNode; hint?: ReactNode; children: ReactNode; contentClassName?: string; defaultOpen?: boolean; variant?: "card" | "inline" }) {
-  if (variant === "inline") {
-    return (
-      <details className={cn("group/fold", className)} open={defaultOpen} {...props}>
-        <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-sm text-[13px] text-muted transition-colors outline-none select-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
-          <ChevronDownIcon aria-hidden className="size-4 -rotate-90 transition-transform group-open/fold:rotate-0" />
-          {summary}
-        </summary>
-        <div className={cn("pt-4", contentClassName)}>{children}</div>
-      </details>
-    );
-  }
-  return (
-    <details className={cn("group/fold rounded-xl bg-surface shadow-card", className)} open={defaultOpen} {...props}>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-xl px-5 py-4 outline-none select-none focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0">
-          <span className="block text-[15px] font-semibold text-fg">{summary}</span>
-          {hint && <span className="mt-0.5 block text-[13px] leading-5 text-muted">{hint}</span>}
-        </span>
-        <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-faint transition-transform group-open/fold:rotate-180" />
-      </summary>
-      <div className={cn("border-t px-5 py-5", contentClassName)}>{children}</div>
-    </details>
-  );
-}
-
-/**
  * A service this dashboard talks to (GitHub, Cloudflare, the manual GitHub parts): its mark, its name with where it stands,
  * what it is for, then its content and a bar of actions.
  */
@@ -136,7 +107,7 @@ export function IntegrationCard({
 }: Omit<ComponentProps<"div">, "title"> & { title: ReactNode; status: StatusView; description: ReactNode; footer?: ReactNode }) {
   return (
     <Card className={cn("overflow-hidden", className)} data-status={status.tone} {...rest}>
-      <div className="flex flex-wrap items-start gap-4 px-5 pt-5 pb-4 sm:px-6">
+      <div className="flex flex-wrap items-start gap-4 px-4 pt-5 pb-4 sm:px-6">
         <div className="min-w-0 flex-1 basis-60">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h2 className="text-base font-semibold text-fg">{title}</h2>
@@ -145,8 +116,8 @@ export function IntegrationCard({
           <div className="mt-1 max-w-3xl text-[13px] leading-5 text-muted">{description}</div>
         </div>
       </div>
-      <div className="grid gap-5 px-5 pb-5 sm:px-6">{children}</div>
-      {footer && <div className="flex flex-wrap items-center gap-2 border-t bg-raised/40 px-5 py-3 sm:px-6">{footer}</div>}
+      <div className="grid gap-5 px-4 pb-5 sm:px-6">{children}</div>
+      {footer && <div className="flex flex-wrap items-center gap-2 border-t bg-raised/40 px-4 py-3 sm:px-6">{footer}</div>}
     </Card>
   );
 }

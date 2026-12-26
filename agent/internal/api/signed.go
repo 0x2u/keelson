@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -44,6 +45,9 @@ func Sign(secret string, ts int64, nonce, method, requestURI string, body []byte
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
+// pendingSignatureKey marks a request signed with the deploy secret of a rotation that waits for its confirmation.
+type pendingSignatureKey struct{}
+
 // verifySigned authenticates a POST with its HMAC signature. On success the
 // request body is restored for the handler.
 func (s *Server) verifySigned(w http.ResponseWriter, r *http.Request, next http.Handler) {
@@ -76,7 +80,7 @@ func (s *Server) verifySigned(w http.ResponseWriter, r *http.Request, next http.
 
 	// An artifact archive is not read here: the signature covers the request without it, and the handler checks the
 	// archive against the SHA-256 that the signed query announces.
-	streamed := isArtifactImport(r) || isAgentUpdate(r)
+	streamed := isArtifactImport(r) || isAgentUpdate(r) || isDashboardBackup(r)
 	var body []byte
 	if !streamed {
 		limit := int64(maxSignedBody)
@@ -89,10 +93,18 @@ func (s *Server) verifySigned(w http.ResponseWriter, r *http.Request, next http.
 			return
 		}
 	}
-	want, _ := hex.DecodeString(Sign(s.d.DeploySecret, ts, nonce, r.Method, r.URL.RequestURI(), body))
-	if !hmac.Equal(got, want) {
+	signedWith := func(secret string) bool {
+		want, _ := hex.DecodeString(Sign(secret, ts, nonce, r.Method, r.URL.RequestURI(), body))
+		return hmac.Equal(got, want)
+	}
+	current, pending := s.creds.Secrets()
+	withPending := pending != "" && signedWith(pending)
+	if !withPending && !signedWith(current) {
 		deny("bad signature")
 		return
+	}
+	if withPending {
+		r = r.WithContext(context.WithValue(r.Context(), pendingSignatureKey{}, true))
 	}
 
 	// Only a valid signature is recorded, so unauthenticated traffic cannot
@@ -141,6 +153,11 @@ func isArtifactImport(r *http.Request) bool {
 // isAgentUpdate says the request carries the agent's new binary as its body.
 func isAgentUpdate(r *http.Request) bool {
 	return r.Method == http.MethodPut && r.URL.Path == apitypes.Prefix+"/server/update"
+}
+
+// isDashboardBackup says the request carries the copy of a dashboard's data as its body.
+func isDashboardBackup(r *http.Request) bool {
+	return r.Method == http.MethodPut && r.URL.Path == apitypes.Prefix+"/server/dashboard-backup"
 }
 
 // diskFull says whether a database error is the disk running out of room (SQLITE_FULL).

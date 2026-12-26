@@ -36,6 +36,14 @@ groups:
           summary: "Less than 10% free on {{ $labels.path }} of {{ $labels.instance }}"
           description: "A full disk stops deployments and makes the agent refuse signed requests."
 
+      - alert: KeelsonImageVulnerable
+        # Only what an update fixes: the others are nothing you can act on. Needs platform.image_scan.
+        expr: sum by (instance, image) (keelson_image_vulnerabilities{severity="critical", fixable="true"}) > 0
+        for: 1d
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.image }} has {{ $value }} critical vulnerabilities that an update fixes"
+
   - name: keelson-services
     rules:
       - alert: KeelsonServiceDown
@@ -53,6 +61,36 @@ groups:
         annotations:
           summary: "The last deployment of {{ $labels.service }} of {{ $labels.project }} ({{ $labels.environment }}) did not succeed"
           description: "It failed or was rolled back: the previous version serves, if the service is up. The alert ends with the next successful deployment."
+
+  - name: keelson-http
+    rules:
+      - alert: KeelsonHighErrorRatio
+        # Counted by the proxy, so the application needs no instrumentation. The second line leaves out the hosts with
+        # almost no visitors, where one error is a high ratio: less than one request every ten seconds.
+        expr: >
+          sum by (instance, host, project, environment, service) (rate(keelson_http_requests_total{code="5xx", host!=""}[5m]))
+          / sum by (instance, host, project, environment, service) (rate(keelson_http_requests_total{host!=""}[5m])) > 0.05
+          and sum by (instance, host, project, environment, service) (rate(keelson_http_requests_total{host!=""}[5m])) > 0.1
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the requests to {{ $labels.host }} fail on {{ $labels.instance }}"
+
+      - alert: KeelsonSlowRequests
+        expr: >
+          histogram_quantile(0.95, sum by (instance, host, le) (rate(keelson_http_request_duration_seconds_bucket{host!=""}[10m]))) > 2
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "One request in twenty to {{ $labels.host }} takes more than {{ $value | humanizeDuration }}"
+
+      - alert: KeelsonAccessLogNotRead
+        expr: keelson_proxy_access_log_up == 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The agent on {{ $labels.instance }} does not read the proxy's access log"
+          description: "The requests of its services are not counted: the alerts on errors and latency cannot fire. The Traffic page says why."
 
   - name: keelson-jobs
     rules:

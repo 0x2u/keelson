@@ -31,7 +31,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const NOW = 1_700_000_000_000;
 const make = (over: Partial<{ name: string; scope: "read" | "deploy"; servers: string[] | null; days: number }> = {}, now = NOW) =>
-  tokens.createApiToken({ name: "ci", scope: "read", servers: null, days: 30, ...over }, now);
+  tokens.createApiToken({ name: "ci", scope: "read", servers: null, projects: null, days: 30, ...over }, now);
 
 describe("the token", () => {
   it("is kst_ and 43 base64url characters of 32 random bytes, different every time", () => {
@@ -153,10 +153,16 @@ describe("what a token may do", () => {
 });
 
 describe("a new token's values", () => {
-  const input = { name: "ci", scope: "read", servers: null as string[] | null, days: DEFAULT_EXPIRY_DAYS };
+  const input = { name: "ci", scope: "read", servers: null as string[] | null, projects: null as string[] | null, days: DEFAULT_EXPIRY_DAYS };
 
   it("accepts the defaults, trims the name, and reads an empty server list as all", () => {
-    expect(validateNewToken({ ...input, name: "  ci  ", servers: [] })).toEqual({ ok: true, values: { name: "ci", scope: "read", servers: null, days: 30 } });
+    expect(validateNewToken({ ...input, name: "  ci  ", servers: [] })).toEqual({ ok: true, values: { name: "ci", scope: "read", servers: null, projects: null, days: 30 } });
+  });
+
+  it("limits a token to projects unless it edits configuration, which reaches further", () => {
+    expect(validateNewToken({ ...input, scope: "deploy", projects: ["shop", "shop"] })).toMatchObject({ ok: true, values: { projects: ["shop"] } });
+    expect(validateNewToken({ ...input, scope: "config", projects: ["shop"] }).ok).toBe(false);
+    expect(validateNewToken({ ...input, projects: ["../x"] }).ok).toBe(false);
   });
 
   it("requires an expiry of 1 to 365 whole days", () => {

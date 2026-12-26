@@ -1,10 +1,10 @@
 "use server";
 
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { updateCheckEnabled } from "@/lib/env";
 import { dashboardVersion } from "@/lib/agent-binaries";
 import { releaseCheck } from "@/lib/release-check";
-import { clientInfo, requireSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import { dashboardUpdate } from "@/lib/step-up-core";
 import { updaterState, writeUpdateRequest } from "@/lib/updater";
@@ -32,6 +32,6 @@ export async function requestUpdateAction(version: string): Promise<RequestUpdat
   } catch {
     return { ok: false, error: "Could not write the update request: the folder shared with the host is not writable. Re-run the install command on the host." };
   }
-  audit("dashboard_update_requested", `${dashboardVersion()} -> ${verdict.version}`, (await clientInfo()).ip);
+  await record("dashboard_update_requested", `${dashboardVersion()} -> ${verdict.version}`);
   return { ok: true, version: verdict.version, requestedAt: now.getTime() };
 }

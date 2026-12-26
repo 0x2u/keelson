@@ -229,7 +229,7 @@ export interface PreviewTemplate {
   services: { name: string; kind: ServiceKind }[];
 }
 
-/** The templates of the project, with the services a preview made from each would have. A preview holds no database or job of its own to deploy. */
+/** The templates of the project, with the services a preview made from each would have. A preview has no job, and its database comes with the service that uses it: neither is deployed. */
 export function previewTemplates(pl: Placement): PreviewTemplate[] {
   return pl.project.environments
     .filter((e) => e.kind === "template")

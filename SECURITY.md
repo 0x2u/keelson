@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Keelson is pre-1.0. Only the latest 0.x release gets security fixes, so please update before reporting if you can.
+The latest release gets security fixes; earlier ones do not. Updating inside a major version does not ask you to change your files or scripts ([Versions and compatibility](docs/stability.md)), so please update before reporting if you can.
 
 ## Reporting a vulnerability
 

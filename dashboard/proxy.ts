@@ -3,7 +3,9 @@ import { clientIpConfig, clientIpFrom, clientIpKnowable } from "@/lib/client-ip"
 import { GITHUB_FORM_PAGES, contentSecurityPolicy, newNonce } from "@/lib/csp";
 import { allowedIpsSpec, secureCookies, setupRequired } from "@/lib/env";
 import { parseAllowlist, type Allowlist } from "@/lib/ip-allow";
-import { HOP_HEADERS, hopHtml, hopTarget, hopped } from "@/lib/same-site-hop";
+import { RETURN_COOKIE, RETURN_SECONDS, returnPath } from "@/lib/return-path";
+import { HOP_HEADERS, hopHtml, hopTarget, hopped, isCrossSiteVisit, unhopped } from "@/lib/same-site-hop";
+import { isStatusPath } from "@/lib/status-page-core";
 import { SESSION_COOKIE, isValidSessionToken } from "@/lib/session-token";
 
 // Parsed once per process: a malformed KEELSON_ALLOWED_IPS fails loudly on the first request.
@@ -20,17 +22,17 @@ function configuredAllowlist(): Allowlist | null {
 const RELAY_ROUTES = /^\/api\/relay\/(enrol|connect|binary|response\/[0-9a-f]{1,64}|request\/[0-9a-f]{1,64}\/body)$/;
 
 /**
- * Reachable without a session: the sign-in pages, the first-run setup page (it answers only while no password exists: its
- * page and its action check that again, and the action needs the one-time token), the steps of a passkey sign-in, GitHub's
+ * Reachable without a session: the sign-in pages, the page where a new account sets its password (its action needs the one-time link), the first-run setup page (it answers only while no password exists: its
+ * page and its action check that again, and the action needs the one-time token), the steps of a passkey sign-in and of one at the identity provider, GitHub's
  * webhook (it carries its own HMAC signature), the REST API (every route under /api/v1 checks its own bearer token), the
  * routes machines that connect out to the dashboard use (each checks an enrolment code or the machine's credential), the
  * install script a server fetches before it has any credential (it holds no secret: the code is an argument the operator
- * types) and the return from GitHub's App creation. That last one is only let through here because the session cookie is
+ * types), the status pages the operator published and the return from GitHub's App creation. That last one is only let through here because the session cookie is
  * SameSite=Strict and does not accompany a navigation from github.com: its handler requires the session itself, after one
  * same-site hop.
  */
 export function isPublic(pathname: string): boolean {
-  return pathname === "/login" || pathname === "/login/verify" || pathname === "/setup" || pathname === "/install" || pathname === "/api/webhooks/github" || pathname === "/api/github/app/callback" || pathname.startsWith("/api/auth/passkey/login/") || isApiV1(pathname) || RELAY_ROUTES.test(pathname);
+  return pathname === "/login" || pathname === "/login/verify" || pathname === "/welcome" || pathname === "/setup" || pathname === "/install" || pathname === "/api/webhooks/github" || pathname === "/api/github/app/callback" || pathname.startsWith("/api/auth/passkey/login/") || pathname === "/api/auth/sso/start" || pathname === "/api/auth/sso/callback" || isStatusPath(pathname) || isApiV1(pathname) || RELAY_ROUTES.test(pathname);
 }
 
 /** The page GitHub returns to after the App is installed (the manifest's setup URL). */
@@ -41,6 +43,12 @@ function isInstallReturn(url: URL): boolean {
 /** A path inside /api/v1, with no dot segment that could lead out of it. */
 function isApiV1(pathname: string): boolean {
   return pathname.startsWith("/api/v1/") && !/(^|\/)(\.|%2e){1,2}(\/|$)/i.test(pathname) && !pathname.includes("\\");
+}
+
+/** Remembers the page a sign-in should end on (lib/return-path.ts). Lax: the identity provider's site sends the browser back. */
+function remember(response: NextResponse, asked: string | null): void {
+  const path = returnPath(asked);
+  if (path !== "/") response.cookies.set(RETURN_COOKIE, path, { httpOnly: true, sameSite: "lax", secure: secureCookies(), path: "/", maxAge: RETURN_SECONDS });
 }
 
 /**
@@ -65,6 +73,10 @@ export async function proxy(request: NextRequest) {
   const forwarded = new Headers(request.headers);
   forwarded.set("x-nonce", nonce);
   forwarded.set("x-pathname", pathname);
+  // The page a sign-in comes back to when the session turns out to be over (requireSession).
+  const isPage = request.method === "GET" && !pathname.startsWith("/api/");
+  forwarded.delete("x-asked");
+  if (isPage) forwarded.set("x-asked", pathname + request.nextUrl.search);
   forwarded.set("content-security-policy", csp);
 
   // Setup mode (no admin password exists yet): no session can exist, and the only page that answers is the setup page.
@@ -81,19 +93,30 @@ export async function proxy(request: NextRequest) {
     } else {
       response = NextResponse.redirect(new URL("/setup", request.url));
     }
+  } else if (pathname === "/login" && request.method === "GET" && request.nextUrl.searchParams.has("next")) {
+    const login = new URL(request.nextUrl);
+    const next = login.searchParams.get("next");
+    login.searchParams.delete("next");
+    response = NextResponse.redirect(login);
+    remember(response, next);
+  } else if (loggedIn && isPage && hopped(request.nextUrl)) {
+    response = NextResponse.redirect(new URL(unhopped(request.nextUrl), request.url));
   } else if (loggedIn || isPublic(pathname)) {
     // The login pages are never redirected from here: the cookie may be signed yet revoked,
     // and only the page can tell (it checks the database), so a redirect here could loop.
     response = NextResponse.next({ request: { headers: forwarded } });
-  } else if (isInstallReturn(request.nextUrl) && !hopped(request.nextUrl)) {
-    // GitHub sends the operator back here after installing the App: a cross-site navigation, which carries no
-    // SameSite=Strict cookie. One hop through this dashboard's own page brings the cookie back; a real sign-out
-    // goes through the hop too and is then redirected to the sign-in as usual.
+  } else if (!pathname.startsWith("/api/") && !hopped(request.nextUrl) && (isInstallReturn(request.nextUrl) || isCrossSiteVisit(request.method, request.headers))) {
+    // A page opened from another site (a link in an alert, a commit check, GitHub after installing the App): a navigation
+    // that carries no SameSite=Strict cookie. One hop through this dashboard's own page brings the cookie back; somebody
+    // really signed out goes through the hop too and is then sent to the sign-in as usual. Only opening a page is served
+    // this way: a page changes nothing by being opened, and everything that does is a POST, for which the cookie stays Strict.
     response = new NextResponse(hopHtml(hopTarget(request.nextUrl)), { status: 200, headers: HOP_HEADERS });
   } else if (pathname.startsWith("/api/")) {
     response = NextResponse.json({ error: "unauthorized" }, { status: 401 });
   } else {
     response = NextResponse.redirect(new URL("/login", request.url));
+    // Only what somebody opened: the browser also fetches pages ahead of a click, which nobody asked to come back to.
+    if (request.method === "GET" && (request.headers.get("sec-fetch-dest") ?? "document") === "document") remember(response, pathname + request.nextUrl.search);
   }
 
   response.headers.set("Content-Security-Policy", csp);

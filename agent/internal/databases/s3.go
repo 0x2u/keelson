@@ -21,8 +21,11 @@ import (
 )
 
 const (
-	// maxS3Put is the largest object one PUT can carry on S3. Multipart upload is not implemented.
+	// maxS3Put is the largest object one PUT can carry on S3: a larger one goes in parts (putParts), of s3PartSize unless
+	// that makes more than maxS3Parts.
 	maxS3Put      = 5 << 30
+	s3PartSize    = 512 << 20
+	maxS3Parts    = 10000
 	maxErrorBody  = 2048
 	emptySHA256   = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 	algorithmV4   = "AWS4-HMAC-SHA256"
@@ -59,6 +62,8 @@ type s3Client struct {
 	signer   signer
 	hc       *http.Client
 	now      func() time.Time
+	// maxPut and partSize are maxS3Put and s3PartSize, but in tests.
+	maxPut, partSize int64
 }
 
 // s3Config is the non-secret half of an s3 connection, as the destination uses it.
@@ -119,7 +124,7 @@ func newS3(d s3Config, secret string, hc *http.Client) *s3Client {
 	return &s3Client{
 		endpoint: *u, bucket: d.Bucket, prefix: d.Prefix,
 		signer: signer{accessKey: d.AccessKeyID, secretKey: secret, region: d.Region, service: "s3"},
-		hc:     hc, now: time.Now,
+		hc:     hc, now: time.Now, maxPut: maxS3Put, partSize: s3PartSize,
 	}
 }
 
@@ -181,9 +186,10 @@ func s3Error(method string, resp *http.Response) error {
 	if xml.Unmarshal(b, &e) == nil && e.Code != "" {
 		err = &s3StatusError{status: resp.StatusCode, msg: fmt.Sprintf("s3 %s: %s %s: %s", method, resp.Status, e.Code, e.Message)}
 	}
-	// Only a PUT carries If-None-Match, so these answers mean the key is taken (412), or is being written by
-	// another request at this very moment (409 ConditionalRequestConflict on AWS).
-	if method == http.MethodPut && (resp.StatusCode == http.StatusPreconditionFailed || resp.StatusCode == http.StatusConflict && e.Code == "ConditionalRequestConflict") {
+	// Only what creates an object (a PUT, or the POST that ends an upload in parts) carries If-None-Match, so these answers
+	// mean the key is taken (412), or is being written by another request at this very moment (409
+	// ConditionalRequestConflict on AWS).
+	if (method == http.MethodPut || method == http.MethodPost) && (resp.StatusCode == http.StatusPreconditionFailed || resp.StatusCode == http.StatusConflict && e.Code == "ConditionalRequestConflict") {
 		return fmt.Errorf("%w: %w", ErrExists, err)
 	}
 	return err
@@ -199,42 +205,17 @@ func (c *s3Client) Put(ctx context.Context, key, src string) error {
 	if err != nil {
 		return err
 	}
-	if info.Size() > maxS3Put {
-		return fmt.Errorf("the backup is %d bytes: more than the 5 GiB one S3 upload can carry", info.Size())
-	}
-	h := sha256.New()
-	if _, err := io.Copy(h, &ctxReader{ctx, f}); err != nil {
-		return err
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	// If-None-Match: * makes the store refuse the PUT when the key exists (412), so a backup never replaces an
-	// object. AWS S3 honors it; a store that does not know the header ignores it and keeps last-writer-wins, so
-	// there the guarantee is only as good as the store's.
-	create := http.Header{"If-None-Match": {"*"}}
-	sum := hex.EncodeToString(h.Sum(nil))
-	var resp *http.Response
-	for attempt := 0; ; attempt++ {
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
+	if info.Size() > c.maxPut {
+		if err := c.putParts(ctx, key, f, info.Size()); err != nil {
 			return err
 		}
-		resp, err = c.request(ctx, http.MethodPut, c.objectKey(key), nil, create, io.NopCloser(&ctxReader{ctx, f}), info.Size(), sum)
-		if err == nil {
-			break
-		}
-		// A store that answers 5xx, or a connection that drops, is worth another try; a refusal (403, 412, 4xx) is not, and
-		// the run's own timeout bounds the whole upload.
-		if attempt+1 >= putAttempts || !retryablePut(err) || ctx.Err() != nil {
+	} else {
+		resp, err := c.send(ctx, http.MethodPut, c.objectKey(key), nil, createOnly, f, info.Size())
+		if err != nil {
 			return err
 		}
-		select {
-		case <-ctx.Done():
-			return err
-		case <-time.After(putBackoff << (2 * attempt)):
-		}
+		resp.Body.Close()
 	}
-	resp.Body.Close()
 
 	head, err := c.request(ctx, http.MethodHead, c.objectKey(key), nil, nil, nil, 0, emptySHA256)
 	if err != nil {
@@ -245,6 +226,38 @@ func (c *s3Client) Put(ctx context.Context, key, src string) error {
 		return fmt.Errorf("verify the upload: the store reports %d bytes, %d were sent", head.ContentLength, info.Size())
 	}
 	return nil
+}
+
+// createOnly makes the store refuse the request when the key exists (412), so a backup never replaces an object. AWS S3
+// honors it; a store that does not know the header ignores it and keeps last-writer-wins, so there the guarantee is only
+// as good as the store's.
+var createOnly = http.Header{"If-None-Match": {"*"}}
+
+// send makes a request that carries size bytes of body, with their hash, and tries it again when the store fails or the
+// connection drops. A refusal (403, 412, 4xx) is final, and the run's own timeout bounds the whole.
+func (c *s3Client) send(ctx context.Context, method, objectKey string, query url.Values, extra http.Header, body io.ReadSeeker, size int64) (*http.Response, error) {
+	h := sha256.New()
+	if _, err := io.Copy(h, &ctxReader{ctx, body}); err != nil {
+		return nil, err
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	for attempt := 0; ; attempt++ {
+		if _, err := body.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		resp, err := c.request(ctx, method, objectKey, query, extra, io.NopCloser(&ctxReader{ctx, body}), size, sum)
+		if err == nil {
+			return resp, nil
+		}
+		if attempt+1 >= putAttempts || !retryablePut(err) || ctx.Err() != nil {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(putBackoff << (2 * attempt)):
+		}
+	}
 }
 
 func (c *s3Client) Get(ctx context.Context, key, dst string) error {

@@ -1,4 +1,4 @@
-import type { HistoryRange, HostPoint } from "@/contract/types";
+import type { DiskForecast, HistoryRange, HostPoint } from "@/contract/types";
 
 /** The windows the agent keeps history for; the same three serve the host, a service's stats and its availability. */
 export const RANGES: readonly HistoryRange[] = ["24h", "7d", "30d"];
@@ -95,4 +95,17 @@ export function coverage(points: { time: string }[], from: number, to: number, s
 /** The points that carry a value, as the chart's `pick` needs them. */
 export function withValue<P extends HostPoint>(points: P[], key: "load" | "mem_percent" | "disk_percent"): P[] {
   return points.filter((p) => typeof p[key] === "number");
+}
+
+const DAY_MS = 86_400_000;
+
+/** How loud the forecast of the disk is: a warning within a week (as the agent alerts), a note within a month, nothing after. */
+export function forecastTone(f: DiskForecast, now: number): "warning" | "info" | undefined {
+  const days = (Date.parse(f.full_at) - now) / DAY_MS;
+  return days <= 7 ? "warning" : days <= 30 ? "info" : undefined;
+}
+
+export function forecastTitle(f: DiskForecast, now: number): string {
+  const days = Math.floor((Date.parse(f.full_at) - now) / DAY_MS);
+  return `At this pace the disk is full in ${days < 1 ? "less than a day" : days === 1 ? "1 day" : `${days} days`}`;
 }

@@ -380,6 +380,17 @@ func (j *Job) AlertThreshold() int { return j.sched().alertThreshold() }
 // Realert is how long a continuing failure streak waits before the alert is sent again; 0 means never.
 func (j *Job) Realert() time.Duration { return j.sched().realert() }
 
+// Location is the timezone of the schedule, UTC when none is given.
+func (b *ServerBackups) Location() *time.Location { return jobLocation(b.Timezone) }
+
+// KeepCount is how many of the newest backups of the server are kept.
+func (b *ServerBackups) KeepCount() int {
+	if b.Keep == nil {
+		return DefaultBackupKeep
+	}
+	return *b.Keep
+}
+
 // Cron is the schedule of the backups.
 func (b *Backups) Cron() string { return b.Schedule }
 

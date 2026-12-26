@@ -1,4 +1,5 @@
 import { CheckIcon } from "lucide-react";
+import { STEP, STEP_TONE } from "@/components/ui/steps";
 import { cn } from "@/lib/utils";
 
 const STEPS = ["Password", "Recovery file", "Second factor"] as const;
@@ -15,12 +16,7 @@ export function SetupSteps({ current }: { current: 1 | 2 | 3 }) {
           <li key={label} aria-current={now ? "step" : undefined} className="flex min-w-0 flex-1 items-center gap-2">
             <span
               aria-hidden
-              className={cn(
-                "tabular flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold transition-colors",
-                now && "bg-accent text-on-accent shadow-[0_0_0_4px_var(--accent-soft)]",
-                done && "bg-success-soft text-success-text",
-                !now && !done && "bg-raised text-faint shadow-[inset_0_0_0_1px_var(--line-strong)]",
-              )}
+              className={cn(STEP, STEP_TONE[now ? "current" : done ? "done" : "todo"])}
             >
               {done ? <CheckIcon className="size-3.5" strokeWidth={3} /> : step}
             </span>
@@ -28,7 +24,7 @@ export function SetupSteps({ current }: { current: 1 | 2 | 3 }) {
               {label}
               {done && <span className="sr-only"> (done)</span>}
             </span>
-            {step < STEPS.length && <span aria-hidden className={cn("h-px min-w-3 flex-1", done ? "bg-success/50" : "bg-line-strong")} />}
+            {step < STEPS.length && <span aria-hidden className="h-px min-w-3 flex-1 bg-line-strong" />}
           </li>
         );
       })}

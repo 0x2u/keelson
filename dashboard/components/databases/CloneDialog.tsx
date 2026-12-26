@@ -9,16 +9,17 @@ import { ConfirmDialog, DisabledWithReason, GatedButton, showOutcomeToast } from
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/form";
 import { refKey } from "@/lib/agent-core";
-import { databaseRunToast } from "@/lib/database-view-core";
+import { stopText } from "@/lib/database-restore-core";
+import { databaseRunToast, isFileEngine } from "@/lib/database-view-core";
 
 const NO_SOURCE = "No other database of the same engine on this server to copy from";
 
 /**
- * Replaces the data of this database with a copy of another one's, dumped now. The target's reference is typed out first:
+ * Replaces the data of this database with a copy of another one's, taken now. The target's reference is typed out first:
  * a clone is not undone, and it needs an unlocked session. `sources` are the other databases of the same engine on this
- * server.
+ * server; `stops` the services stopped while files are replaced.
  */
-export function CloneDialog({ serverId, service, sources, canDeploy }: { serverId: string; service: Ref; sources: { ref: Ref; label: string }[]; canDeploy: boolean }) {
+export function CloneDialog({ serverId, service, engine, stops, sources, canDeploy }: { serverId: string; service: Ref; engine: string; stops: readonly string[]; sources: { ref: Ref; label: string }[]; canDeploy: boolean }) {
   const router = useRouter();
   const field = useId();
   const target = refKey(service);
@@ -73,7 +74,7 @@ export function CloneDialog({ serverId, service, sources, canDeploy }: { serverI
         open={open}
         onOpenChange={onOpenChange}
         title={`Replace ${target} with a copy?`}
-        description={`The data of ${target} is replaced by a copy of the database you choose, dumped now. What is in ${target} and not in the copy is lost, and services connected to it see the change.`}
+        description={`The data of ${target} is replaced by a copy of the database you choose, taken now. What is in ${target} and not in the copy is lost. ${isFileEngine(engine) ? stopText(stops) : "Services connected to it see the change."}`}
         confirmLabel="Replace with a copy"
         destructive
         typeToConfirm={target}

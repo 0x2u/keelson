@@ -142,9 +142,10 @@ func buildConfig(d Desired) map[string]any {
 	return out
 }
 
-// gracePeriod is how long the connections of a replaced configuration may go on: well beyond the drain of a deployment,
-// short enough that the instances a day of deployments replaces do not pile up.
-const gracePeriod = "5m"
+// gracePeriod is how long the requests of a replaced configuration may go on, those to every other site included: long
+// enough for a large download or an event stream, short enough that the instances a day of deployments replaces do not
+// pile up. WebSockets are not requests any more: see streamCloseDelay.
+const gracePeriod = "1h"
 
 // serverName is the Caddy HTTP server the agent owns.
 const serverName = "keelson"

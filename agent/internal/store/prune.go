@@ -85,6 +85,9 @@ func (s *Store) Prune(ctx context.Context, p RetentionPolicy, now time.Time) (Pr
 			return out, fmt.Errorf("prune host stats: %w", err)
 		}
 	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM host_disk WHERE ts < ?`, ms(now.Add(-diskKept))); err != nil {
+		return out, fmt.Errorf("prune the disk's history: %w", err)
+	}
 	if p.ServerEvents > 0 {
 		if err := run(&out.ServerEvents, `DELETE FROM server_events WHERE time < ?`, ms(now.Add(-p.ServerEvents))); err != nil {
 			return out, fmt.Errorf("prune server events: %w", err)

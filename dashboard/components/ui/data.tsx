@@ -54,13 +54,13 @@ export const STAT_GROUP = "grid grid-cols-2 gap-px overflow-hidden rounded-xl bg
 /** A number that matters, with its label, an optional hint and an optional chart under it. Goes in a STAT_GROUP block. */
 export function Stat({ label, value, unit, hint, tone, chart, className }: { label: ReactNode; value: ReactNode; unit?: ReactNode; hint?: ReactNode; tone?: Tone; chart?: ReactNode; className?: string }) {
   return (
-    <div className={cn("relative flex min-w-0 flex-col overflow-hidden p-4", className)}>
+    <div className={cn("relative flex min-w-0 flex-col overflow-hidden px-4 py-3.5", className)}>
       <div className="flex items-center gap-2 text-xs text-muted">
         {tone && <span className={cn("size-1.5 rounded-full", FILL[tone])} />}
         {label}
       </div>
       <div className="mt-1.5 flex items-baseline gap-1">
-        <span className="tabular text-2xl font-semibold text-fg">{value}</span>
+        <span className="tabular text-xl leading-7 font-semibold tracking-tight text-fg">{value}</span>
         {unit && <span className="text-[13px] text-muted">{unit}</span>}
       </div>
       {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
@@ -69,13 +69,19 @@ export function Stat({ label, value, unit, hint, tone, chart, className }: { lab
   );
 }
 
-/** How full something is (disk, memory): a bar in the tone of the level. `label` is read by screen readers. */
-export function Meter({ value, max = 100, tone, label, className, size = "md" }: { value: number; max?: number; tone?: Tone; label: string; className?: string; size?: "sm" | "md" }) {
+/**
+ * How full something is (disk, memory): a gauge, grey while the level is normal and in the tone of its state when it is not.
+ * `limit` marks where normal ends, so that a level is read against its range. `label` is read by screen readers.
+ */
+export function Meter({ value, max = 100, tone, limit, label, className, size = "md" }: { value: number; max?: number; tone?: Tone; limit?: number; label: string; className?: string; size?: "sm" | "md" }) {
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   const t: Tone = tone ?? (ratio >= 0.9 ? "danger" : ratio >= 0.75 ? "warning" : "success");
+  // A level that is fine is only a level: grey, not a green light.
+  const fill = t === "success" ? "bg-muted/70" : FILL[t];
   return (
-    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} className={cn("w-full overflow-hidden rounded-full bg-sunken shadow-[inset_0_0_0_1px_var(--line)]", size === "sm" ? "h-1" : "h-1.5", className)}>
-      <div className={cn("h-full rounded-full transition-[width] duration-500", FILL[t])} style={{ width: `${ratio * 100}%` }} />
+    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} className={cn("relative w-full bg-raised-strong", size === "sm" ? "h-1.5" : "h-2", className)}>
+      <div className={cn("h-full transition-[width] duration-500", fill)} style={{ width: `${ratio * 100}%` }} />
+      {limit !== undefined && max > 0 && <span aria-hidden className="absolute -inset-y-0.5 w-px bg-fg/45" style={{ left: `${Math.min(1, limit / max) * 100}%` }} />}
     </div>
   );
 }
@@ -99,7 +105,7 @@ export function Sparkline({ values, max, tone = "accent", height = 40, className
     <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={label} className={cn("block h-10 w-full overflow-visible", className)} style={{ height }}>
       <defs>
         <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor={STROKE[tone]} stopOpacity="0.28" />
+          <stop offset="0%" stopColor={STROKE[tone]} stopOpacity="0.16" />
           <stop offset="100%" stopColor={STROKE[tone]} stopOpacity="0" />
         </linearGradient>
       </defs>

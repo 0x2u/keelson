@@ -21,10 +21,10 @@ afterEach(() => {
   fake.autoFinish(true);
 });
 
-function ctx(over: { scope?: OpScope; actor?: string } = {}): OpsContext {
+function ctx(over: { scope?: OpScope; actor?: string; token?: true } = {}): OpsContext {
   audits = [];
   const actor = over.actor ?? "dashboard";
-  return { agent: new AgentClient(fake.connection(), pool, actor), server: { id: "s1", name: "fake-1" }, actor, scope: over.scope ?? "deploy", audit: (e) => audits.push(e) };
+  return { agent: new AgentClient(fake.connection(), pool, actor), server: { id: "s1", name: "fake-1" }, actor, ...(over.token ? { token: true as const } : {}), scope: over.scope ?? "deploy", audit: (e) => audits.push(e) };
 }
 
 const web = { project: "shop", service: "web", env: "production" };
@@ -152,10 +152,30 @@ describe("a deployment behind a gate", () => {
 
   it("goes on when approved, with the comment, and says who decided", async () => {
     const id = await pending();
-    const r = await approve(ctx({ actor: "token:lead" }), { id, comment: " ship it " });
+    const r = await approve(ctx({ actor: "token:lead", token: true }), { id, comment: " ship it " });
     expect(r).toMatchObject({ ok: true, value: { status: "succeeded", approval: { decision: "approved: ship it", decided_by: "token:lead" } } });
     expect(JSON.parse(fake.writes.at(-1)?.body ?? "")).toEqual({ comment: "ship it" });
     expect(audits).toEqual([{ event: "deployment_approve", detail: `fake-1: deployment ${id}`, actor: "token:lead" }]);
+  });
+
+  it("counts people where the gate does: an API token is nobody, and nothing reaches the agent", async () => {
+    const svc = fake.state.projects.flatMap((p) => p.services).find((s) => s.service === "web" && s.env === "staging");
+    if (!svc) throw new Error("setup");
+    svc.approvals = 2;
+    try {
+      const id = await pending();
+      fake.requests.length = 0;
+      expect(await approve(ctx({ actor: "token:lead", token: true }), { id })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+      expect(fake.writes).toEqual([]);
+      expect(audits[0].event).toBe("deployment_approve_failed");
+      expect(await approve(ctx({ actor: "ana" }), { id })).toMatchObject({ ok: true, value: { status: "pending", approval: { needed: 2, approvals: [{ by: "ana" }] } } });
+      expect(await approve(ctx({ actor: "ana" }), { id })).toMatchObject({ ok: false, error: { code: "conflict" } });
+      expect(await approve(ctx({ actor: "bob" }), { id })).toMatchObject({ ok: true, value: { status: "succeeded" } });
+      // One token may still stop what should not go out.
+      expect(await reject(ctx({ actor: "token:lead", token: true }), { id: await pending() })).toMatchObject({ ok: true, value: { status: "cancelled" } });
+    } finally {
+      delete svc.approvals;
+    }
   });
 
   it("is cancelled when rejected", async () => {

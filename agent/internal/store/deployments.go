@@ -37,6 +37,7 @@ const (
 	StepSource         = "source"
 	StepBeforeBuild    = "before_build"
 	StepBuild          = "build"
+	StepScan           = "scan"
 	StepBeforeActivate = "before_activate"
 	StepActivate       = "activate"
 	StepVerify         = "verify"
@@ -593,6 +594,29 @@ func (s *Store) Succeeded(ctx context.Context, ref model.Ref, n int) ([]Deployme
 	return s.queryDeployments(ctx,
 		`SELECT `+depColumns+` FROM deployments WHERE project = ? AND service = ? AND env = ? AND status = ? ORDER BY started_at DESC, id DESC LIMIT ?`,
 		ref.Project, ref.Service, ref.Env, StatusSucceeded, n)
+}
+
+// VersionsOf returns every version of an image repository this server deployed, tried to, built or received, for any
+// service, with the detail of the deployment when there is one: what the agent may have put on the engine itself.
+func (s *Store) VersionsOf(ctx context.Context, repo string) ([]Deployment, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT version, detail FROM deployments WHERE substr(version, 1, length(?1) + 1) IN (?1 || ':', ?1 || '@')
+		 UNION SELECT version, '' FROM versions WHERE substr(version, 1, length(?1) + 1) IN (?1 || ':', ?1 || '@')`, repo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Deployment
+	for rows.Next() {
+		var d Deployment
+		var detail string
+		if err := rows.Scan(&d.Version, &detail); err != nil {
+			return nil, err
+		}
+		d.Detail = json.RawMessage(detail)
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }
 
 // ChangeDeployments returns the deployments one change caused, in the order they were created.

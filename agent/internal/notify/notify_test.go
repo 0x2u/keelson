@@ -39,10 +39,11 @@ func testPlan(name string, events []string, senders ...Sender) *plan {
 func TestEventTypesAreTheNamesOfTheModel(t *testing.T) {
 	consts := []string{
 		EventDeploymentSucceeded, EventDeploymentFailed, EventDeploymentRolledBack, EventDeploymentRollbackFailed, EventDeploymentPendingApproval,
-		EventServiceDown, EventServiceRecovered, EventJobFailed, EventJobRecovered, EventJobMissed,
+		EventServiceDown, EventServiceDegraded, EventServiceRecovered, EventJobFailed, EventJobRecovered, EventJobMissed,
 		EventCertificateExpiring, EventCertificateRenewed, EventProxyDrifted, EventEngineDown, EventEngineRecovered,
-		EventDiskHigh, EventDiskRecovered, EventMemoryLow, EventAgentStarted, EventDashboardUnreachable, EventDashboardRecovered,
-		EventTrafficErrors, EventTrafficRecovered,
+		EventDiskHigh, EventDiskRecovered, EventDiskFilling, EventMemoryLow, EventAgentStarted, EventDashboardUnreachable, EventDashboardRecovered,
+		EventTrafficErrors, EventTrafficRecovered, EventImageOutdated, EventImageVulnerable, EventServerUnreachable, EventServerRecovered,
+		EventSiteUnreachable, EventSiteRecovered,
 	}
 	known := model.KnownEvents()
 	if len(consts) != len(known) {

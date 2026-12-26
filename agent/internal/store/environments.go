@@ -149,6 +149,36 @@ func (s *Store) EvictionOrder(ctx context.Context, project, template, except str
 	return out, rows.Err()
 }
 
+// AddEnvironmentDatabase records that an instance has a database of its own, for it to be dropped with the instance.
+func (s *Store) AddEnvironmentDatabase(ctx context.Context, project, env, database string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO environment_databases (project, env, database) VALUES (?,?,?)`, project, env, database)
+	return err
+}
+
+// EnvironmentDatabases lists the databases made for an instance and not dropped yet.
+func (s *Store) EnvironmentDatabases(ctx context.Context, project, env string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT database FROM environment_databases WHERE project = ? AND env = ? ORDER BY database`, project, env)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out = append(out, name)
+	}
+	return out, rows.Err()
+}
+
+// RemoveEnvironmentDatabase forgets a database that was dropped.
+func (s *Store) RemoveEnvironmentDatabase(ctx context.Context, project, env, database string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM environment_databases WHERE project = ? AND env = ? AND database = ?`, project, env, database)
+	return err
+}
+
 // DeleteEnvironment forgets an instance. Deleting what is not there is a no-op.
 func (s *Store) DeleteEnvironment(ctx context.Context, project, name string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM environments WHERE project = ? AND name = ?`, project, name)

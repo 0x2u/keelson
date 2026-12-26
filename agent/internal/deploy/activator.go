@@ -77,6 +77,9 @@ type Serving struct {
 	// Container and HostPort say where a container service listens; empty and zero for the other kinds.
 	Container string
 	HostPort  int
+	// Replicas are the containers of a service that has several, nil for one that has one. What is above is then said of
+	// the one that serves best: the service is down when none does.
+	Replicas []Replica
 }
 
 // Healthy is true when the version serves and nothing says it should not.
@@ -88,7 +91,9 @@ func (s Serving) Healthy() bool {
 type StepContext struct {
 	Image   string
 	Network string
-	Volumes []string
+	// ExtraNetworks are joined besides Network.
+	ExtraNetworks []string
+	Volumes       []string
 }
 
 // Undo is how a version that was made to serve goes back, or becomes final. The activator returns it from Activate.
@@ -221,8 +226,11 @@ type Run struct {
 	a Activator
 	// produced names the images the steps of the deployment built, by step name.
 	produced map[string]string
-	// live is where the new container of a container service listens, once it is up: what the soak watches.
-	live target
+	// live is where the new containers of a container service listen (one, or one per replica), once they are up: what the
+	// soak watches.
+	live []target
+	// visitors judges the new version by what its visitors get; nil when they do not judge it.
+	visitors *visitorGate
 	// rolloutSaved is when the roll out (Detail.Rollout) was last written: its progress is written at most every
 	// rolloutEvery.
 	rolloutSaved time.Time
@@ -256,6 +264,9 @@ type Detail struct {
 	Digest   string `json:"digest,omitempty"`
 	Built    bool   `json:"built,omitempty"`
 	Strategy string `json:"strategy,omitempty"`
+	// Follows is the tag the file named when an image update took the service past it: a deployment that names no
+	// version keeps what serves while the file still names that tag.
+	Follows string `json:"follows,omitempty"`
 	// Container is the name of the container that serves after the deployment.
 	Container string `json:"container,omitempty"`
 	HostPort  int    `json:"host_port,omitempty"`

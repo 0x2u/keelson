@@ -18,6 +18,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
+	"github.com/0x2u/keelson/agent/internal/pastlogs"
 	"github.com/0x2u/keelson/agent/internal/proxy"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/steps"
@@ -31,12 +32,16 @@ type fakeContainer struct {
 	id, name, image string
 	labels          map[string]string
 	env             []string
-	ports           []docker.Port
-	running         bool
-	exitCode        int
-	health          string
-	created         int64
-	logs            []string
+	// digest is the image a container was made from, when a tag of the fake registry has moved.
+	digest   string
+	ports    []docker.Port
+	running  bool
+	exitCode int
+	health   string
+	created  int64
+	logs     []string
+	// networks are the one it started on ("" is the shared bridge), then the ones it joined.
+	networks []string
 	// crashAfter, when set, makes the container exit at the first inspection after that many: a version that passes the
 	// health gate and dies while it is watched.
 	crashAfter, inspects int
@@ -57,12 +62,22 @@ type fakeDocker struct {
 	failOp map[string]error
 	// pullErr makes the pull of a reference fail.
 	pullErr map[string]error
+	// networks are those the engine asked for, with their labels; networkErr makes that fail.
+	networks   map[string]map[string]string
+	networkErr error
 	// imageEnv is the environment each image sets, by image id.
 	imageEnv map[string][]string
+	// imageIDs overrides the id of a reference: a tag that moved to another image.
+	imageIDs map[string]string
+	// published is the digest a tag names in the registry, and pulled what it named when it was last pulled; a tag in
+	// neither names fakeDigest of itself.
+	published, pulled map[string]string
+	// now is the clock the engine under test reads, for the start time of the containers.
+	now func() time.Time
 }
 
 func newFakeDocker() *fakeDocker {
-	return &fakeDocker{cs: map[string]*fakeContainer{}, images: map[string]bool{}, port: 40000, failOp: map[string]error{}, pullErr: map[string]error{}}
+	return &fakeDocker{cs: map[string]*fakeContainer{}, images: map[string]bool{}, published: map[string]string{}, pulled: map[string]string{}, now: time.Now, port: 40000, failOp: map[string]error{}, pullErr: map[string]error{}}
 }
 
 var errNotFound = &docker.Error{Status: 404, Message: "no such container"}
@@ -78,6 +93,16 @@ func (f *fakeDocker) find(key string) *fakeContainer {
 		}
 	}
 	return nil
+}
+
+// ImageID matches what Inspect says of a container of the same reference.
+func (f *fakeDocker) ImageID(_ context.Context, ref string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if id := f.imageIDs[ref]; id != "" {
+		return id, nil
+	}
+	return "img-" + ref, nil
 }
 
 func (f *fakeDocker) ImageEnv(_ context.Context, id string) ([]string, error) {
@@ -168,13 +193,13 @@ func (f *fakeDocker) Inspect(_ context.Context, id string) (*docker.Detail, erro
 			c.running, c.exitCode = false, 137
 		}
 	}
-	started := time.Now().Add(-time.Hour)
+	started := f.now().Add(-time.Hour)
 	status := "exited"
 	if c.running {
 		status = "running"
 	}
 	return &docker.Detail{
-		ID: c.id, Name: c.name, Image: c.image, ImageID: "img-" + c.image,
+		ID: c.id, Name: c.name, Image: c.image, ImageID: c.imageID(),
 		State:  docker.State{Status: status, Running: c.running, ExitCode: c.exitCode, StartedAt: &started, Health: c.health},
 		Ports:  slices.Clone(c.ports),
 		Env:    slices.Clone(c.env),
@@ -185,6 +210,17 @@ func (f *fakeDocker) Inspect(_ context.Context, id string) (*docker.Detail, erro
 func (f *fakeDocker) ImageRepoDigests(_ context.Context, id string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if image, digest, ok := strings.Cut(id, "#"); ok {
+		repo, _ := splitImage(strings.TrimPrefix(image, "img-"))
+		return []string{repo + "@" + digest}, nil
+	}
+	// "repository:tag@digest" is the engine's "repository@digest".
+	if strings.Contains(id, "@") && !f.images[id] {
+		repo, digest := splitImage(id)
+		if f.images[repo+"@"+digest] {
+			return []string{repo + "@" + digest}, nil
+		}
+	}
 	if !f.images[id] {
 		for _, c := range f.cs {
 			if "img-"+c.image == id {
@@ -195,7 +231,15 @@ func (f *fakeDocker) ImageRepoDigests(_ context.Context, id string) ([]string, e
 		return nil, &docker.Error{Status: 404, Message: "no such image"}
 	}
 	repo, _ := splitImage(id)
-	return []string{repo + "@" + fakeDigest(id)}, nil
+	return []string{repo + "@" + f.digestOf(id)}, nil
+}
+
+// imageID tells apart the containers of one tag made before and after it moved.
+func (c *fakeContainer) imageID() string {
+	if c.digest != "" {
+		return "img-" + c.image + "#" + c.digest
+	}
+	return "img-" + c.image
 }
 
 func (f *fakeDocker) ListByLabel(_ context.Context, label string) ([]docker.Container, error) {
@@ -243,7 +287,28 @@ func (f *fakeDocker) Pull(_ context.Context, repo, ref, _ string, _ func(string)
 		return err
 	}
 	f.images[full] = true
+	if d := f.published[full]; d != "" {
+		f.pulled[full] = d
+	}
 	return nil
+}
+
+// publish moves a tag of the fake registry to another image.
+func (f *fakeDocker) publish(ref, digest string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.published[ref] = digest
+}
+
+// digestOf is the digest the engine knows a reference by. The caller holds the lock.
+func (f *fakeDocker) digestOf(ref string) string {
+	if _, d, ok := strings.Cut(ref, "@"); ok {
+		return d
+	}
+	if d := f.pulled[ref]; d != "" {
+		return d
+	}
+	return fakeDigest(ref)
 }
 
 func (f *fakeDocker) Create(_ context.Context, spec docker.ContainerSpec) (string, error) {
@@ -256,7 +321,10 @@ func (f *fakeDocker) Create(_ context.Context, spec docker.ContainerSpec) (strin
 		return "", &docker.Error{Status: 409, Message: "name in use"}
 	}
 	f.seq++
-	c := &fakeContainer{id: fmt.Sprintf("id%d", f.seq), name: spec.Name, image: spec.Image, labels: spec.Labels, env: spec.Env, created: int64(f.seq)}
+	c := &fakeContainer{id: fmt.Sprintf("id%d", f.seq), name: spec.Name, image: spec.Image, labels: spec.Labels, env: spec.Env, created: int64(f.seq), digest: f.pulled[spec.Image], networks: append([]string{spec.NetworkMode}, spec.ExtraNetworks...)}
+	if _, d, ok := strings.Cut(spec.Image, "@"); ok {
+		c.digest = d
+	}
 	for _, p := range spec.Ports {
 		var private int
 		fmt.Sscan(p.ContainerPort, &private)
@@ -350,6 +418,23 @@ func (f *fakeDocker) Remove(_ context.Context, id string) error {
 	return nil
 }
 
+// EnsureNetwork records the networks the engine asked for.
+func (f *fakeDocker) EnsureNetwork(_ context.Context, name string, labels map[string]string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.networkErr != nil {
+		return false, f.networkErr
+	}
+	if _, ok := f.networks[name]; ok {
+		return false, nil
+	}
+	if f.networks == nil {
+		f.networks = map[string]map[string]string{}
+	}
+	f.networks[name] = labels
+	return true, nil
+}
+
 func (f *fakeDocker) RemoveThrowaway(ctx context.Context, id string) error { return f.Remove(ctx, id) }
 
 func (f *fakeDocker) Wait(context.Context, string) (int, error) { return 0, nil }
@@ -408,6 +493,13 @@ func (f *fakeDocker) RemoveImage(_ context.Context, ref string) error {
 	f.calls = append(f.calls, "rmi "+ref)
 	delete(f.images, ref)
 	return nil
+}
+
+func (f *fakeDocker) PruneBuildCache(_ context.Context, keep int64) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fmt.Sprintf("build prune %d", keep))
+	return 4096, f.failOp["build prune"]
 }
 
 func (f *fakeDocker) Info(context.Context) (*docker.EngineInfo, error) {
@@ -575,6 +667,8 @@ type rig struct {
 	bd  *fakeBuilder
 	em  *recordingEmitter
 	cfg *model.Config
+	// past is where the logs of removed containers go.
+	past *pastlogs.Store
 }
 
 // A project with one routed service whose health check is the container staying up, and whose soak and drain are short.
@@ -629,8 +723,9 @@ func newRig(t *testing.T, project string) *rig {
 	}
 	r := &rig{t: t, st: st, dk: newFakeDocker(), px: &fakeProxy{}, sr: &fakeSteps{fail: map[string]error{}, hold: map[string]chan struct{}{}, entered: make(chan string, 16)}, em: &recordingEmitter{}, cfg: loadConfig(t, project)}
 	r.bd = &fakeBuilder{dk: r.dk}
+	r.past = pastlogs.New(filepath.Join(dir, "logs"))
 	r.e = New(Options{
-		Docker: r.dk, Store: st, Secrets: sec, Steps: r.sr, Proxy: r.px, Builder: r.bd, Emitter: r.em,
+		Docker: r.dk, PastLogs: r.past, Store: st, Secrets: sec, Steps: r.sr, Proxy: r.px, Builder: r.bd, Emitter: r.em,
 		DataDir: dir, Log: engineTestLog(), Server: "node-a",
 	}, r.cfg)
 	r.e.PollEvery = time.Millisecond
@@ -649,7 +744,7 @@ func (r *rig) deploy(ref model.Ref, req Request) store.Deployment {
 	return r.await(id)
 }
 
-// await waits for a deployment to end.
+// await waits for a deployment to end, and for its turn to: the end is announced just before the service is free again.
 func (r *rig) await(id string) store.Deployment {
 	r.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -658,7 +753,21 @@ func (r *rig) await(id string) store.Deployment {
 	if err != nil {
 		r.t.Fatalf("await %s: %v", id, err)
 	}
+	for r.holds(d.Ref, id) {
+		if ctx.Err() != nil {
+			r.t.Fatalf("%s ended and still holds the turn of %s", id, d.Ref)
+		}
+		time.Sleep(100 * time.Microsecond)
+	}
 	return d
+}
+
+// holds says the deployment has the turn of its service.
+func (r *rig) holds(ref model.Ref, id string) bool {
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	s := r.e.slots[ref]
+	return s != nil && s.running == id
 }
 
 // get reads a deployment.

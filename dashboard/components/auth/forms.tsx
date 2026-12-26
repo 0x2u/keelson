@@ -8,6 +8,7 @@ import { useActionState, useState, type ReactNode } from "react";
 import { login, verifySecondFactor, type LoginState } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { Field, Input, TextField, describeField } from "@/components/ui/form";
+import { returnPath } from "@/lib/return-path";
 
 /** A password input with show/hide. Controlled: the form keeps the value. */
 export function PasswordField({
@@ -72,12 +73,23 @@ function Or() {
   );
 }
 
-export function LoginForm({ showPasskey }: { showPasskey: boolean }) {
+/** `named`: the dashboard has more accounts than its owner's, so the form asks whose password this is. */
+export function LoginForm({ showPasskey, named, user: known = "", sso = null }: { showPasskey: boolean; named: boolean; user?: string; sso?: { name: string; only: boolean } | null }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(login, {});
+  const [user, setUser] = useState(known);
   const [password, setPassword] = useState("");
   const [missing, setMissing] = useState(false);
   return (
     <div className="grid gap-5">
+      {sso && (
+        <>
+          {/* A plain link: the answer is a redirect to another site. */}
+          <Button asChild variant={sso.only ? "primary" : "secondary"} size="lg" className="w-full">
+            <a href="/api/auth/sso/start">Continue with {sso.name}</a>
+          </Button>
+          <Or />
+        </>
+      )}
       <form
         action={action}
         noValidate
@@ -90,10 +102,24 @@ export function LoginForm({ showPasskey }: { showPasskey: boolean }) {
           }
         }}
       >
+        {named && (
+          <TextField
+            id="login"
+            name="login"
+            label="Username"
+            hint="Leave it empty for the owner's account."
+            value={user}
+            onChange={(e) => setUser(e.target.value)}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            autoFocus={known === "" && !sso}
+          />
+        )}
         <PasswordField
           id="password"
           name="password"
-          label="Password"
+          label={sso?.only ? "Owner's password" : "Password"}
           error={missing && password === "" ? "Enter your password" : state.error}
           value={password}
           onChange={(next) => {
@@ -101,9 +127,9 @@ export function LoginForm({ showPasskey }: { showPasskey: boolean }) {
             setMissing(false);
           }}
           autoComplete="current-password"
-          autoFocus
+          autoFocus={(!named || known !== "") && !sso?.only}
         />
-        <Button type="submit" variant="primary" size="lg" loading={pending} className="w-full">
+        <Button type="submit" variant={sso?.only ? "secondary" : "primary"} size="lg" loading={pending} className="w-full">
           Sign in
         </Button>
       </form>
@@ -199,9 +225,9 @@ export function PasskeyLoginButton() {
     try {
       const optionsJSON = (await postJson("/api/auth/passkey/login/options")) as PublicKeyCredentialRequestOptionsJSON;
       const response = await startAuthentication({ optionsJSON });
-      await postJson("/api/auth/passkey/login/verify", { response });
-      // The session cookie is set: go to the app and render with it.
-      router.replace("/");
+      const verified = (await postJson("/api/auth/passkey/login/verify", { response })) as { next?: string };
+      // The session cookie is set: go to the page that was asked for and render with it.
+      router.replace(returnPath(verified.next));
       router.refresh();
       return;
     } catch (err) {

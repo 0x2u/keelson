@@ -6,11 +6,13 @@ import {
   describeOps,
   joinWords,
   newStep,
+  rolloutErrors,
   rolloutForm,
   rolloutOps,
   serviceSource,
   splitWords,
   stepErrors,
+  triggerErrors,
   triggerForm,
   triggerOps,
   type ServiceSource,
@@ -78,12 +80,56 @@ describe("the triggers form", () => {
     const form = triggerForm(s);
     expect(triggerOps(s, form.draft, { ...form.draft, push: false })).toEqual([{ op: "delete", path: ["environments", "staging", "on"] }]);
     const site = source("site", "production", "static");
+    const strict: ServiceSource = { ...s, env: "production", envRaw: undefined, raw: { ...s.raw, gate: "manual", approvals: 2, self_approval: false } };
+    const f3 = triggerForm(strict);
+    expect(f3.draft).toMatchObject({ gate: true, approvals: "2", selfApproval: false });
+    expect(triggerOps(strict, f3.draft, { ...f3.draft, approvals: "3" })).toEqual([{ op: "set", path: ["services", "web", "approvals"], value: 3 }]);
+    // Without the gate, the other two would have the file refused.
+    expect(triggerOps(strict, f3.draft, { ...f3.draft, gate: false }).map((o) => [o.op, o.path[2]])).toEqual([["delete", "gate"], ["delete", "approvals"], ["delete", "self_approval"]]);
+    for (const approvals of ["0", "11", "", "two"]) expect(triggerErrors({ ...f3.draft, approvals })).toHaveProperty("approvals");
     const f2 = triggerForm(site);
     expect(f2.canWatch).toBe(true);
     expect(triggerOps(site, f2.draft, { ...f2.draft, watch: true, gate: true })).toEqual([
       { op: "set", path: ["services", "site", "on"], value: { watch: true } },
       { op: "set", path: ["services", "site", "gate"], value: "manual" },
     ]);
+  });
+});
+
+describe("the image updates of a service", () => {
+  const web = (on?: unknown): ServiceSource => ({ service: "web", env: "production", kind: "container", raw: { kind: "container", image: "nginx:1.29.3", ...(on ? { on } : {}) }, databases: [], routed: true, imageUpdates: true });
+
+  it("is offered to a container of a registry only, by an agent that can", () => {
+    expect(triggerForm(web()).canUpdate).toBe(true);
+    expect(triggerForm(source("web")).canUpdate).toBe(false);
+    expect(triggerForm({ ...web(), imageUpdates: false }).canUpdate).toBe(false);
+    // What the file already says stays editable whatever the agent told.
+    expect(triggerForm({ ...web({ image_update: { policy: "patch" } }), imageUpdates: false }).canUpdate).toBe(true);
+  });
+
+  it("writes the policy with only what was given, and leaves the other triggers alone", () => {
+    const s = web({ push: { branches: ["main"] } });
+    const { draft } = triggerForm(s);
+    expect(triggerOps(s, draft, { ...draft, imagePolicy: "patch", windowDays: ["sun", "sat"], windowFrom: "03:00", windowTo: "05:00", timezone: " Europe/Paris " })).toEqual([
+      { op: "set", path: ["services", "web", "on", "image_update"], value: { policy: "patch", window: { days: ["sat", "sun"], from: "03:00", to: "05:00", timezone: "Europe/Paris" } } },
+    ]);
+  });
+
+  it("does not rewrite a policy the form did not touch, and removes one turned off", () => {
+    const s = web({ image_update: { policy: "minor", min_age: "48h" } });
+    const { draft } = triggerForm(s);
+    expect(draft).toMatchObject({ imagePolicy: "minor", minAge: "48h", windowDays: [] });
+    expect(triggerOps(s, draft, { ...draft, gate: true })).toEqual([{ op: "set", path: ["services", "web", "gate"], value: "manual" }]);
+    expect(triggerOps(s, draft, { ...draft, imagePolicy: "" })).toEqual([{ op: "delete", path: ["services", "web", "on"] }]);
+  });
+
+  it("says at the field what the agent would refuse", () => {
+    const { draft } = triggerForm(web({ image_update: { policy: "patch" } }));
+    expect(triggerErrors({ ...draft, windowFrom: "3h" })).toHaveProperty("window");
+    expect(triggerErrors({ ...draft, windowFrom: "03:00", windowTo: "03:00" })).toHaveProperty("window");
+    expect(triggerErrors({ ...draft, timezone: "Paris", minAge: "2 days" })).toMatchObject({ timezone: expect.any(String), minAge: expect.any(String) });
+    expect(triggerErrors({ ...draft, windowFrom: "23:00", windowTo: "01:00", timezone: "Europe/Paris", minAge: "48h" })).toEqual({});
+    expect(triggerErrors({ ...draft, imagePolicy: "", windowFrom: "3h" })).toEqual({});
   });
 });
 
@@ -131,6 +177,36 @@ describe("the roll out form", () => {
     ]);
     expect(rolloutOps(s, form, form.draft, { ...form.draft, steps: { ...form.draft.steps, before_activate: [] } })).toEqual([{ op: "delete", path: ["services", "web", "before_activate"] }]);
     expect(describeOps(s, ops)).toEqual(["Set before_activate to 2 steps", "Set after_activate to 1 step"]);
+  });
+
+  it("sets what an image is refused for, and keeps what was accepted when it is turned off", () => {
+    const rollout = (run: Record<string, unknown>, block: "" | "critical" | "high") => {
+      const s = serviceSource({ services: { web: { kind: "container", run } } }, "web", "production", "container", true)!;
+      const form = rolloutForm(s);
+      return rolloutOps(s, form, form.draft, { ...form.draft, block });
+    };
+    const path = ["services", "web", "run", "vulnerabilities"];
+    expect(rollout({}, "critical")).toEqual([{ op: "set", path: [...path, "block"], value: "critical" }]);
+    expect(rollout({ vulnerabilities: { block: "critical", on_error: "allow" } }, "")).toEqual([{ op: "delete", path }]);
+    expect(rollout({ vulnerabilities: { block: "high", ignore: [{ id: "CVE-1", reason: "x" }] } }, "")).toEqual([{ op: "delete", path: [...path, "block"] }]);
+  });
+
+  it("sets how many containers run it, on the service, and how the visitors are shared", () => {
+    const at = (raw: Record<string, unknown>) => serviceSource({ services: { web: { kind: "container", ...raw } } }, "web", "production", "container", true)!;
+    const plain = at({ run: { port: 3000 } });
+    const form = rolloutForm(plain);
+    expect(form.draft).toMatchObject({ replicas: "", balance: "" });
+    expect(rolloutOps(plain, form, form.draft, { ...form.draft, replicas: "3", balance: "sticky" })).toEqual([
+      { op: "set", path: ["services", "web", "replicas"], value: 3 },
+      { op: "set", path: ["services", "web", "run", "balance"], value: "sticky" },
+    ]);
+    const three = at({ replicas: 3, run: { balance: "sticky" } });
+    const draft = rolloutForm(three).draft;
+    expect(draft).toMatchObject({ replicas: "3", balance: "sticky" });
+    for (const one of ["", "1"]) expect(rolloutOps(three, rolloutForm(three), draft, { ...draft, replicas: one })).toEqual([{ op: "delete", path: ["services", "web", "replicas"] }]);
+    expect(rolloutErrors(draft)).toEqual({});
+    for (const bad of ["0", "21", "2.5", "two", "-1"]) expect(rolloutErrors({ ...draft, replicas: bad }), bad).toHaveProperty("replicas");
+    expect(rolloutErrors({ ...draft, order: "stop_first" })).toHaveProperty("replicas");
   });
 
   it("says what a step lacks before it is sent", () => {

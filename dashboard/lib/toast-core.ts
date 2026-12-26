@@ -33,13 +33,14 @@ export function deploymentToast(kind: DeployKind, o: { deploymentId: string; ser
 
 /**
  * After a commit of a service that builds on another server was handed to its builder: no deployment of the serving server
- * exists yet, so the toast says what is happening (a build) and links to the one deployment there is, the builder's.
+ * exists yet, so the toast says what is happening (a build, or its turn to come) and links to the builder's deployment when
+ * there is one, else to the handoff itself.
  */
 export function handoffToast(h: Handoff): OutcomeToast {
   return {
-    title: startedText(h),
-    description: `${h.serving.name} keeps serving what it serves until the image is ready`,
-    action: { label: "View build", href: deploymentHref(h.builder.deployment_id ?? "", h.builder.id) },
+    title: h.status === "waiting" ? `${h.sha.slice(0, 7)} is next` : startedText(h),
+    description: h.status === "waiting" ? `Built on ${h.builder.name} when the build in progress is over` : `${h.serving.name} keeps serving what it serves until the image is ready`,
+    action: h.builder.deployment_id ? { label: "View build", href: deploymentHref(h.builder.deployment_id, h.builder.id) } : { label: "Follow it", href: deploymentHref(h.id) },
     duration: ACTION_TOAST_MS,
   };
 }

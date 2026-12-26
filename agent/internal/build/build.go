@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
@@ -103,12 +104,16 @@ type Builder struct {
 	platformEng Engine
 	http        *http.Client
 	slots       *slots
+	// gate is held by every build for as long as it uses the build cache, and whole by what removes from it (see Idle).
+	gate sync.RWMutex
+	// built has a value when a build ended since the cache was last looked at (see KeepCache).
+	built chan struct{}
 }
 
 // NewBuilder returns a Builder that builds with eng: up to parallel builds at once, up to queue more waiting for a slot
 // (see Acquire).
 func NewBuilder(eng Engine, parallel, queue int) *Builder {
-	return &Builder{eng: eng, http: defaultHTTPClient(), slots: newSlots(parallel, queue)}
+	return &Builder{eng: eng, http: defaultHTTPClient(), slots: newSlots(parallel, queue), built: make(chan struct{}, 1)}
 }
 
 // UsePlatformEngine sets the engine that builds when the service asks for a platform (build.platform): the engine's
@@ -153,6 +158,16 @@ func (b *Builder) Build(ctx context.Context, req Request, emit Emit) (ref string
 	}
 	cfg := req.Config
 	ref = req.Ref()
+
+	// Before the timeout starts: waiting for a prune to end is not the build's time.
+	b.gate.RLock()
+	defer func() {
+		b.gate.RUnlock()
+		select {
+		case b.built <- struct{}{}:
+		default:
+		}
+	}()
 
 	ctx, cancel := context.WithTimeout(ctx, cfg.TimeoutFor())
 	defer cancel()
@@ -200,7 +215,7 @@ func (b *Builder) Build(ctx context.Context, req Request, emit Emit) (ref string
 	}
 	if err := b.run(ctx, eng, docker.BuildOptions{
 		Tag: ref, Dockerfile: cfg.DockerfilePath(), Target: cfg.Target, Args: args,
-		Labels:      map[string]string{"org.opencontainers.image.revision": req.SHA},
+		Labels:      map[string]string{"org.opencontainers.image.revision": req.SHA, model.LabelBuilt: "true"},
 		MemoryBytes: cfg.MemoryBytes(), CPUs: cfg.CPUCount(), Network: req.BuildNetwork(), Platform: cfg.Platform,
 	}, produce, log); err != nil {
 		return fail(err)

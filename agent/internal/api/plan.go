@@ -23,7 +23,7 @@ func planOf(svc *model.Service, buildOn string, routed bool) *apitypes.ServicePl
 		if spec.Build != nil {
 			p.Build = buildPlanOf(spec.Build, buildOn)
 		}
-		p.Rollout = rolloutPlanOf(spec.Run, routed)
+		p.Rollout = rolloutPlanOf(spec, routed)
 	case *model.Static:
 		recipe = &spec.Recipe
 	case *model.Files:
@@ -65,7 +65,8 @@ func buildPlanOf(b *model.Build, on string) *apitypes.BuildPlan {
 	return out
 }
 
-func rolloutPlanOf(r *model.Run, routed bool) *apitypes.RolloutPlan {
+func rolloutPlanOf(ct *model.Container, routed bool) *apitypes.RolloutPlan {
+	r := ct.Run
 	strategy := r.EffectiveStrategy(routed)
 	out := &apitypes.RolloutPlan{Strategy: strategy, Canary: []int{}, Verify: []string{}}
 	if strategy == model.StrategyReplace {
@@ -73,6 +74,9 @@ func rolloutPlanOf(r *model.Run, routed bool) *apitypes.RolloutPlan {
 	} else {
 		out.Soak = model.FormatDuration(r.SoakFor(strategy))
 		out.Drain = model.FormatDuration(r.DrainFor(strategy))
+	}
+	if n := ct.Copies(); n > 1 {
+		out.Replicas, out.Balance = n, r.BalancePolicy()
 	}
 	if r == nil {
 		return out

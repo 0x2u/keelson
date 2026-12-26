@@ -37,4 +37,12 @@ describe("host health", () => {
     ]);
     expect(securityLines(health(check("docker-ports", "unknown", "exposure")))[0]).toMatchObject({ tone: "muted", text: "Cannot tell" });
   });
+
+  it("says up to date only when the packages were looked at and nothing waits", () => {
+    const system = (status: HostCheck["status"]) => securityLines(health(check("updates", status), check("firewall", "ok")))[1];
+    expect(system("ok")).toMatchObject({ tone: "success", text: "Up to date" });
+    expect(system("info")).toMatchObject({ tone: "info", text: "Updates waiting" });
+    expect(system("unknown")).toMatchObject({ tone: "muted", text: "Updates unknown" });
+    expect(system("warn")).toMatchObject({ tone: "warning", text: "Title updates", count: 1 });
+  });
 });

@@ -82,3 +82,25 @@ func TestStatsHistoryAveragesBucketsButKeepsThePeak(t *testing.T) {
 		t.Errorf("second bucket: %+v", pts[1])
 	}
 }
+
+func TestLatestUsageIsTheLastCycleOnlyWhileItIsFresh(t *testing.T) {
+	st := open(t)
+	if got, err := st.LatestUsage(ctx, t0); got != nil || err != nil {
+		t.Errorf("nothing sampled: %+v %v", got, err)
+	}
+	must(t, st.AddStats(ctx, []StatSample{sample(0, web, "web-a", 10, 100), sample(0, pg, "db", 5, 50)}))
+	must(t, st.AddStats(ctx, []StatSample{
+		sample(30*time.Second, web, "web-a", 10, 100), sample(30*time.Second, web, "web-b", 20, 200),
+		sample(30*time.Second, model.Ref{}, "portainer", 90, 900),
+	}))
+	got, err := st.LatestUsage(ctx, t0)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("the services of the last cycle, without a container that is nobody's nor one that stopped: %+v %v", got, err)
+	}
+	if u := got[0]; u.Ref != web || u.CPUPercent != 30 || u.MemUsage != 300 || u.MemLimit != 1000 {
+		t.Errorf("both versions of a switch are added up: %+v", u)
+	}
+	if got, _ := st.LatestUsage(ctx, t0.Add(time.Minute)); got != nil {
+		t.Errorf("a sampling that stopped must not read as a constant usage: %+v", got)
+	}
+}

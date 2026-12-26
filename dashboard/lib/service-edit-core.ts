@@ -342,8 +342,20 @@ export function newServiceErrors(d: NewServiceDraft): NewServiceErrors {
   return out;
 }
 
+/** Who can read a backup and where it goes. No key: the server's own (`platform.backups`). No destination: the server's, or the agent's default directory. */
+export interface BackupTarget {
+  recipients: string[];
+  destinations: Raw[];
+}
+
+/** What a target adds to a `backups` section: nothing for what the server gives by itself. */
+export const targetKeys = (target: BackupTarget | undefined) => ({
+  ...(target && target.recipients.length > 0 ? { recipients: target.recipients } : {}),
+  ...(target && target.destinations.length > 0 ? { destinations: target.destinations as Record<string, string>[] } : {}),
+});
+
 /** The service as the file will write it under `services.<name>`. */
-export function newServiceValue(d: NewServiceDraft): Raw {
+export function newServiceValue(d: NewServiceDraft, target?: BackupTarget): Raw {
   const run = intOrUndefined(d.port) ? { run: { port: Number(d.port.trim()) } } : {};
   switch (d.kind) {
     case "image":
@@ -355,7 +367,7 @@ export function newServiceValue(d: NewServiceDraft): Raw {
     case "job":
       return jobValue(d.job);
     case "database": {
-      const backups = d.nightly ? { backups: { schedule: DEFAULT_BACKUP_SCHEDULE } } : {};
+      const backups = d.nightly ? { backups: { schedule: DEFAULT_BACKUP_SCHEDULE, ...targetKeys(target) } } : {};
       if (d.engine === "sqlite") return { kind: "database", engine: "sqlite", path: d.path.trim(), ...backups };
       if (d.engine === "postgres-managed") return { kind: "database", engine: "postgres", managed: true, ...backups };
       return { kind: "database", engine: "postgres", host: d.host.trim(), ...(intOrUndefined(d.dbPort) ? { port: Number(d.dbPort.trim()) } : {}), database: d.database.trim(), user: d.user.trim(), ...backups };

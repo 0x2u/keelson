@@ -15,7 +15,7 @@ export function SettingsPageSkeleton({ label, cards, grid }: { label: string; ca
       </div>
       <div className={cn("grid gap-4", grid && "md:grid-cols-2")}>
         {cards.map((height, i) => (
-          <div key={i} className={cn("rounded-xl bg-surface p-5 shadow-card", height)}>
+          <div key={i} className={cn("rounded-xl bg-surface p-4 shadow-card", height)}>
             <div className="flex items-center gap-3">
               <Skeleton className="size-8 rounded-lg" />
               <div className="flex-1 space-y-2">

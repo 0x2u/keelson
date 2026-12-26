@@ -3,16 +3,20 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/hostcheck"
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/notify"
+	"github.com/0x2u/keelson/agent/internal/store"
 )
 
 const (
@@ -30,8 +34,18 @@ func (s *Server) serverRoutes(h map[string]http.HandlerFunc) {
 	h["GET /v2/info"] = s.info
 	h["GET /v2/system"] = s.system
 	h["GET /v2/system/disk"] = s.systemDisk
+	h["POST /v2/system/cleanup"] = s.systemCleanup
 	h["GET /v2/system/health"] = s.systemHealth
 	h["GET /v2/system/history"] = s.systemHistory
+	h["GET /v2/system/image-updates"] = s.systemImageUpdates
+	h["GET /v2/system/images"] = s.systemImages
+	h["GET /v2/system/images/{id}"] = s.systemImage
+	h["GET /v2/server/backups"] = s.serverBackups
+	h["PUT /v2/server/dashboard-backup"] = s.storeDashboardBackup
+	h["POST /v2/server/backups"] = s.backupServer
+	h["POST /v2/server/backups/restore"] = s.restoreServer
+	h["GET /v2/server/recovery-drill"] = s.recoveryDrill
+	h["POST /v2/server/recovery-drill"] = s.startRecoveryDrill
 	h["GET /v2/capabilities"] = s.capabilities
 	h["GET /v2/metrics"] = s.metrics
 	h["GET /v2/events"] = s.events
@@ -66,6 +80,9 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.LastEventSeq = seq
+	if s.d.Certificates != nil {
+		out.Certificates = s.d.Certificates()
+	}
 	writeJSON(w, r, http.StatusOK, out)
 }
 
@@ -104,6 +121,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 	ret := cfg.Server.RetentionPolicy()
 	out.Storage = apitypes.Storage{Retention: apitypes.Retention{
 		Deployments: ret.Deployments, LogsSeconds: int64(ret.Logs.Seconds()), ArtifactsSeconds: int64(ret.Artifacts.Seconds()), StatsSeconds: int64(ret.Stats.Seconds()),
+		BuildCacheBytes: ret.BuildCache,
 	}}
 	tables, err := s.d.Store.TableSizes(c)
 	if err != nil {
@@ -162,7 +180,9 @@ func (s *Server) systemDisk(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.dfData, s.dfAt = diskOf(du), s.now()
+	out := diskOf(du)
+	out.Cleanup = s.cleanupPlan(c, du)
+	s.dfData, s.dfAt = out, s.now()
 	writeJSON(w, r, http.StatusOK, s.dfData)
 }
 
@@ -202,7 +222,12 @@ func (s *Server) systemHistory(w http.ResponseWriter, r *http.Request) {
 	if points == nil {
 		points = points[:0:0]
 	}
-	writeJSON(w, r, http.StatusOK, apitypes.HostHistory{CPUs: s.host().CPUs, StepSeconds: int64(step.Seconds()), Points: points})
+	forecast, err := s.d.Store.DiskForecast(c, s.now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, apitypes.HostHistory{CPUs: s.host().CPUs, StepSeconds: int64(step.Seconds()), Points: points, DiskForecast: forecast})
 }
 
 func (s *Server) capabilities(w http.ResponseWriter, r *http.Request) {
@@ -324,7 +349,30 @@ func (s *Server) systemHealth(w http.ResponseWriter, r *http.Request) {
 			root = info.RootDir
 		}
 	}
-	writeJSON(w, r, http.StatusOK, s.hostCheck.Report(c, s.host(root, "/")))
+	report := s.hostCheck.Report(c, s.host(root, "/"))
+	if s.d.Images != nil {
+		st := s.d.Images.State()
+		if check, ok := imagesCheck(st, s.acceptedFixable(c, st.Images)); ok {
+			report.Checks = append(slices.Clip(report.Checks), check)
+		}
+	}
+	if f, err := s.d.Store.DiskForecast(c, s.now()); err == nil && f != nil {
+		report.Checks = append(slices.Clip(report.Checks), diskForecastCheck(f, s.now()))
+	}
+	if s.d.Databases != nil {
+		report.Checks = append(slices.Clip(report.Checks), serverBackupCheck(s.d.Databases.ServerBackupState(), len(s.d.Config.Current().Projects)))
+	}
+	writeJSON(w, r, http.StatusOK, report)
+}
+
+// diskForecastCheck says when the disk is full if it keeps filling as it does: a warning when that is close.
+func diskForecastCheck(f *store.DiskForecast, now time.Time) apitypes.HostCheck {
+	c := apitypes.HostCheck{ID: "disk-forecast", Category: apitypes.HostCategoryResources, Title: "Disk space ahead", Status: apitypes.HostCheckInfo,
+		Detail: fmt.Sprintf("The disk that holds the agent's data fills by %.1f GiB a day and will be full %s.", float64(f.BytesPerDay)/(1<<30), f.In(now))}
+	if f.FullAt.Sub(now) <= notify.FillingDays*24*time.Hour {
+		c.Status, c.Fix = apitypes.HostCheckWarn, "Clean the disk up, look for what grows (logs, volumes, backups kept here), or add disk."
+	}
+	return c
 }
 
 // containerFacts is what the host checks need of each running container: what it publishes, and what lets it reach past itself.

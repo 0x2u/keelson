@@ -2,8 +2,10 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -25,9 +27,12 @@ import (
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/explore"
 	"github.com/0x2u/keelson/agent/internal/hostcheck"
+	"github.com/0x2u/keelson/agent/internal/imagescan"
+	"github.com/0x2u/keelson/agent/internal/imagewatch"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/notify"
+	"github.com/0x2u/keelson/agent/internal/pastlogs"
 	"github.com/0x2u/keelson/agent/internal/postgres"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -104,6 +109,8 @@ type fakeEngine struct {
 	calls []string
 	// err is returned by every operation when set.
 	err error
+	// stopErr is what StopService answers.
+	stopErr error
 	// stale marks the services reported stale.
 	stale map[model.Ref]bool
 	// lastDeploy is the request of the last Deploy.
@@ -112,7 +119,23 @@ type fakeEngine struct {
 	adoptErr error
 	// unsynced makes the proxy report that it does not serve what the agent generates.
 	unsynced bool
+	// unused are the images a clean up may remove, durations what the deployments took.
+	unused    []docker.StoredImage
+	durations []deploy.DurationCounts
 }
+
+func (f *fakeEngine) UnusedImages(context.Context, []docker.StoredImage) ([]docker.StoredImage, error) {
+	return f.unused, nil
+}
+
+func (f *fakeEngine) CleanUp(_ context.Context, _ []docker.StoredImage, ids []string, cache bool) (deploy.Cleaned, error) {
+	if err := f.call(fmt.Sprintf("cleanup %v %v", ids, cache)); err != nil {
+		return deploy.Cleaned{}, err
+	}
+	return deploy.Cleaned{Images: len(ids), ImageBytes: 100, CacheBytes: 200}, nil
+}
+
+func (f *fakeEngine) Durations() []deploy.DurationCounts { return f.durations }
 
 func (f *fakeEngine) call(s string) error {
 	f.mu.Lock()
@@ -175,7 +198,7 @@ func (f *fakeEngine) StartService(_ context.Context, ref model.Ref) error {
 	return f.call("start " + ref.String())
 }
 func (f *fakeEngine) StopService(_ context.Context, ref model.Ref) error {
-	return f.call("stop " + ref.String())
+	return cmp.Or(f.call("stop "+ref.String()), f.stopErr)
 }
 func (f *fakeEngine) RestartService(_ context.Context, ref model.Ref) error {
 	return f.call("restart " + ref.String())
@@ -213,6 +236,15 @@ func (f *fakeEngine) RemovePreview(ctx context.Context, project, template string
 		return err
 	}
 	return f.st.DeleteEnvironment(ctx, project, model.PreviewEnvName(pr))
+}
+func (f *fakeEngine) RemoveProject(_ context.Context, project string) error {
+	return f.call("remove " + project)
+}
+func (f *fakeEngine) ImagePlans(context.Context) ([]deploy.ImagePlan, error) {
+	return []deploy.ImagePlan{{
+		Ref: webImage.UsedBy[0].Ref, Policy: "patch", Status: apitypes.PolicyScheduled, Version: "web:v2.0.1@sha256:" + strings.Repeat("d", 64),
+		At: time.Date(2026, 12, 26, 3, 0, 0, 0, time.UTC),
+	}}, f.err
 }
 func (f *fakeEngine) Observed(context.Context) ([]deploy.ObservedContainer, error) {
 	return []deploy.ObservedContainer{{Name: "legacy", ID: "c-legacy", Image: "redis:7", State: "running", Status: "Up"}, {Name: "ghost", Missing: true}}, f.err
@@ -257,7 +289,11 @@ func (f *fakeEngine) ImportVersion(_ context.Context, ref model.Ref, version str
 	return err
 }
 
-type fakeDocker struct{ block bool }
+type fakeDocker struct {
+	block bool
+	// logLines is what a container wrote; two lines when nil.
+	logLines []docker.LogLine
+}
 
 func (f *fakeDocker) Info(context.Context) (*docker.EngineInfo, error) {
 	return &docker.EngineInfo{Name: "docker", Version: "27", OSType: "linux", Arch: "amd64", RootDir: "/var/lib/docker", Running: 1}, nil
@@ -283,7 +319,11 @@ func (f *fakeDocker) Inspect(_ context.Context, id string) (*docker.Detail, erro
 		Mounts: []docker.Mount{{Type: "volume", Name: "data", Destination: "/data"}}}, nil
 }
 func (f *fakeDocker) Logs(ctx context.Context, id string, opt docker.LogOptions, fn func(docker.LogLine) error) error {
-	for _, l := range []docker.LogLine{{Time: time.Now(), Stream: "stdout", Line: "hello"}, {Time: time.Now(), Stream: "stderr", Line: "oops"}} {
+	lines := f.logLines
+	if lines == nil {
+		lines = []docker.LogLine{{Time: time.Now(), Stream: "stdout", Line: "hello"}, {Time: time.Now(), Stream: "stderr", Line: "oops"}}
+	}
+	for _, l := range lines {
 		if err := fn(l); err != nil {
 			return err
 		}
@@ -322,6 +362,8 @@ func (f *fakeJobs) Runs(ctx context.Context, ref model.Ref, cursor string, limit
 	return f.st.JobRuns(ctx, ref, cursor, limit)
 }
 
+const serverBackupKey = "_server/test-20260101T040000Z.tar.gz.age"
+
 type fakeDatabases struct{ st *store.Store }
 
 func (f *fakeDatabases) Backups(context.Context, model.Ref) ([]databases.Backup, error) {
@@ -353,6 +395,43 @@ func (f *fakeDatabases) VerifyKey(_ context.Context, _ model.Ref, identity, _ st
 	}
 	return databases.KeyCheck{Reason: databases.ReasonWrongKey}, nil
 }
+func (f *fakeDatabases) ServerBackupState() apitypes.ServerBackups {
+	at := time.Now().UTC()
+	run := &apitypes.ServerBackupRun{StartedAt: at, EndedAt: at, OK: true, Key: serverBackupKey, SizeBytes: 9, Projects: 1}
+	return apitypes.ServerBackups{Scheduled: true, Schedule: "0 4 * * *", Keep: 14, Recipients: 1, Destinations: []string{"s3/backups"}, OffServer: true, LastRun: run, LastSuccess: run, Items: []apitypes.ServerBackup{}}
+}
+func (f *fakeDatabases) ServerBackups(context.Context) (apitypes.ServerBackups, error) {
+	out := f.ServerBackupState()
+	out.Items = append(out.Items, apitypes.ServerBackup{Key: serverBackupKey, Server: "test", CreatedAt: time.Now().UTC(), SizeBytes: 9})
+	return out, nil
+}
+func (f *fakeDatabases) StoreDashboardBackup(_ context.Context, p apitypes.DashboardBackupParams, body io.Reader) (apitypes.DashboardBackup, error) {
+	b, err := io.ReadAll(body)
+	if err != nil {
+		return apitypes.DashboardBackup{}, err
+	}
+	return apitypes.DashboardBackup{Key: fmt.Sprintf("_dashboard/%s:%d:%s", p.Name, p.Keep, b), SizeBytes: int64(len(b)), Destinations: []string{"s3/backups"}, OffServer: true}, nil
+}
+func (f *fakeDatabases) RecoveryDrill() apitypes.RecoveryDrill {
+	at := time.Now().UTC()
+	return apitypes.RecoveryDrill{StartedAt: &at, EndedAt: &at, Lines: []apitypes.RecoveryLine{{Kind: apitypes.RecoveryServer, State: apitypes.RecoveryLost, Detail: "never backed up"}}}
+}
+func (f *fakeDatabases) StartRecoveryDrill(identity string) (apitypes.RecoveryDrill, error) {
+	if identity != identityKey {
+		return apitypes.RecoveryDrill{}, &databases.RequestError{Msg: "not a key"}
+	}
+	at := time.Now().UTC()
+	return apitypes.RecoveryDrill{Running: true, StartedAt: &at, Lines: []apitypes.RecoveryLine{}}, nil
+}
+func (f *fakeDatabases) BackupServer(context.Context) (apitypes.ServerBackupRun, error) {
+	return *f.ServerBackupState().LastRun, nil
+}
+func (f *fakeDatabases) RestoreServer(_ context.Context, q apitypes.ServerRestoreRequest, _ string) (apitypes.ServerRestore, []string, error) {
+	if q.Identity != identityKey {
+		return apitypes.ServerRestore{}, nil, &databases.RequestError{Msg: "this key does not open the backup"}
+	}
+	return apitypes.ServerRestore{Server: "test", TakenAt: time.Now().UTC(), Projects: []apitypes.RestoredProject{{Name: "shop", State: apitypes.RestoredNew}}, Kept: []string{}, Connections: []string{}, Serving: []apitypes.ServedVersion{}, Issues: []model.Issue{}, Applied: q.Apply}, []string{"shop"}, nil
+}
 func (f *fakeDatabases) Explore(context.Context, model.Ref) (apitypes.DatabaseOverview, error) {
 	return apitypes.DatabaseOverview{Engine: "postgres", ServerVersion: "16.1", Tables: []apitypes.ExploreTable{{Schema: "public", Name: "customers", Kind: apitypes.TableKindTable, Rows: 2, RowCount: apitypes.RowsEstimated}}}, nil
 }
@@ -367,6 +446,45 @@ func (f *fakeDatabases) ExploreRows(_ context.Context, _ model.Ref, q apitypes.E
 	return apitypes.ExploreRows{Schema: "public", Table: "customers", Columns: []apitypes.ExploreColumn{{Name: "email"}}, Rows: [][]apitypes.ExploreCell{{{Value: &email}}}, Revealed: q.Reveal}, nil
 }
 
+// fakeImages has one image, scanned, with one critical vulnerability an update fixes; state changes what it answers.
+type fakeImages struct{ state func(*imagescan.State) }
+
+var webImage = imagescan.Report{
+	ID: strings.Repeat("a", 64), Image: "web:v2", OS: "alpine 3.23", ScannedAt: time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC),
+	Found: map[imagescan.Severity]int{imagescan.Critical: 3}, Fixable: map[imagescan.Severity]int{imagescan.Critical: 1},
+	UsedBy: []imagescan.User{{Container: "shop-web-2", Ref: webRef}, {Container: "tool"}},
+}
+
+func (f *fakeImages) State() imagescan.State {
+	st := imagescan.State{Enabled: true, Every: 24 * time.Hour, Images: []imagescan.Report{webImage}}
+	if f.state != nil {
+		f.state(&st)
+	}
+	return st
+}
+
+func (f *fakeImages) Report(id string) (imagescan.Report, error) {
+	if id != webImage.ID {
+		return imagescan.Report{}, imagescan.ErrNotFound
+	}
+	r := webImage
+	r.Findings = []imagescan.Finding{{ID: "CVE-1", Severity: imagescan.Critical, Package: "openssl", Installed: "3.0", Fixed: "3.1"}}
+	r.Truncated = true
+	return r, nil
+}
+
+// fakeImageUpdates has an image with an update, one run by digest and one of no registry.
+type fakeImageUpdates struct{}
+
+func (fakeImageUpdates) State() imagewatch.State {
+	at := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)
+	return imagewatch.State{Enabled: true, Every: 24 * time.Hour, Images: []imagewatch.Image{
+		{ID: webImage.ID, Name: "web:v2", UsedBy: webImage.UsedBy, CheckedAt: at, Rebuilt: true, Newer: "v3"},
+		{ID: strings.Repeat("b", 64), Name: "db@sha256:" + strings.Repeat("b", 64), Pinned: true},
+		{ID: strings.Repeat("c", 64), Name: "tool:here", CheckedAt: at, Unlisted: true},
+	}}
+}
+
 type fakePostgres struct{}
 
 func (fakePostgres) Status(context.Context) (postgres.Status, error) {
@@ -374,7 +492,15 @@ func (fakePostgres) Status(context.Context) (postgres.Status, error) {
 }
 func (fakePostgres) RotatePassword(context.Context, model.Ref) error { return nil }
 
-type fakeNotifier struct{ records []notify.Record }
+type fakeNotifier struct {
+	records []notify.Record
+	told    []notify.Event
+}
+
+func (f *fakeNotifier) Tell(e notify.Event) []string {
+	f.told = append(f.told, e)
+	return []string{"telegram/ops"}
+}
 
 func (f *fakeNotifier) Events(int) []notify.Record { return f.records }
 func (f *fakeNotifier) Test(context.Context) ([]notify.ChannelResult, error) {
@@ -451,7 +577,7 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	r.deps = Deps{
 		Token: testToken, DeploySecret: testSecret, Version: "test", Logger: slog.New(slog.NewTextHandler(r.logs, nil)),
 		Store: st, Config: mgr, Secrets: sec, Engine: r.eng, Docker: r.docker, Jobs: &fakeJobs{st: st}, Databases: &fakeDatabases{st: st},
-		Postgres: fakePostgres{}, Notifier: r.notes, DataDir: t.TempDir(),
+		Postgres: fakePostgres{}, Notifier: r.notes, DataDir: t.TempDir(), PastLogs: pastlogs.New(filepath.Join(t.TempDir(), "logs")), Images: &fakeImages{}, ImageUpdates: fakeImageUpdates{}, Sites: fakeSites{},
 		OnConnectionsChanged: func() { r.changed++ },
 		Host:                 func(...string) sysinfo.Host { return sysinfo.Host{CPUs: 4} },
 		// An empty folder as the machine: nothing is run and nothing of the test machine is read.

@@ -50,6 +50,7 @@ const (
 	StepSource         StepName = "source"
 	StepBeforeBuild    StepName = "before_build"
 	StepBuild          StepName = "build"
+	StepScan           StepName = "scan"
 	StepBeforeActivate StepName = "before_activate"
 	StepActivate       StepName = "activate"
 	StepVerify         StepName = "verify"

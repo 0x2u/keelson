@@ -30,7 +30,7 @@ func TestACanaryKeepsABrowserOnItsVersionWithACookieKeyedByTheStep(t *testing.T)
 
 func TestTheWeightsOfACanaryAddUpToTheShareAndAreSpreadOverTheCycle(t *testing.T) {
 	for _, percent := range []int{1, 10, 20, 25, 33, 50, 60, 90, 99} {
-		ups, weights := canaryPool("stable", "new", percent)
+		ups, weights := canaryPool([]string{"stable"}, []string{"new"}, percent)
 		if len(ups) != len(weights) {
 			t.Fatalf("%d%%: %d upstreams, %d weights", percent, len(ups), len(weights))
 		}
@@ -70,13 +70,13 @@ func TestTheWeightsOfACanaryAddUpToTheShareAndAreSpreadOverTheCycle(t *testing.T
 	}
 }
 
-func TestAnUpstreamWithoutACanaryIsExactlyWhatItWas(t *testing.T) {
+func TestAnUpstreamWithoutACanaryChoosesNoVersion(t *testing.T) {
 	cfg, err := BuildConfig(Desired{Vhosts: []Vhost{{ID: "web", Hosts: []string{"a.example.com"}, Rules: []Rule{{Handler: Upstream{Address: "127.0.0.1:1"}}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, _ := json.Marshal(cfg)
-	for _, word := range []string{"load_balancing", "selection_policy", "cookie"} {
+	for _, word := range []string{"selection_policy", "cookie"} {
 		if strings.Contains(string(got), word) {
 			t.Errorf("an upstream with no canary must not mention %q: %s", word, got)
 		}

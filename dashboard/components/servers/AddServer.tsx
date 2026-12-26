@@ -31,13 +31,13 @@ const WAYS = [
 export function AddServer({ prefill, enrol, thisMachine }: { prefill?: InstallPrefill; enrol?: string; thisMachine?: { resume: ConnectRun | null } }) {
   const prefilled = prefill !== undefined && Object.values(prefill).some((v) => v !== undefined);
   return (
-    <div className="mx-auto grid max-w-3xl gap-6">
+    <div className="mx-auto grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-6">
       {thisMachine && <UseThisMachine resume={thisMachine.resume} />}
       <ConnectServer thisMachine={thisMachine !== undefined} />
       <Collapsible.Root defaultOpen={enrol !== undefined || prefilled} asChild>
-        <section data-testid="add-server-advanced" className="grid gap-6">
+        <section data-testid="add-server-advanced" className="grid grid-cols-[minmax(0,1fr)] gap-6">
           <Collapsible.Trigger asChild>
-            <button type="button" className="group flex w-full items-center justify-between gap-4 rounded-xl bg-surface px-5 py-4 text-left shadow-card transition-colors outline-none hover:bg-raised/60 focus-visible:ring-2 focus-visible:ring-accent">
+            <button type="button" className="group flex w-full items-center justify-between gap-4 rounded-xl bg-surface px-4 py-4 text-left shadow-card transition-colors outline-none hover:bg-raised/60 focus-visible:ring-2 focus-visible:ring-accent">
               <span>
                 <span className="block text-[14px] font-semibold">Advanced</span>
                 <span className="mt-0.5 block text-[13px] text-muted">Reach the agent from this dashboard (SSH, a code, an address), run it yourself, or connect a computer that builds.</span>

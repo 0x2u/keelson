@@ -26,7 +26,7 @@ export const DURATION_KEYS = ["logs", "artifacts", "stats"] as const;
 export type DurationKey = (typeof DURATION_KEYS)[number];
 
 export const DURATION_LABELS: Record<DurationKey, { label: string; help: string }> = {
-  logs: { label: "Logs", help: "How long the log lines of services and deployments are kept." },
+  logs: { label: "Logs", help: "How long the logs of deployments and jobs, and the past logs of containers, are kept." },
   artifacts: { label: "Artifacts", help: "How long the versions of static and files services and the staged artifacts are kept." },
   stats: { label: "Stats", help: "How long the resource history of containers and of the machine is kept." },
 };

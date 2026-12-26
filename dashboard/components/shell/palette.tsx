@@ -1,16 +1,18 @@
 "use client";
 
 import { Command } from "cmdk";
-import { ArrowRightIcon, BellIcon, CornerDownLeftIcon, KeyboardIcon, LogOutIcon, MonitorIcon, MoonIcon, SearchIcon, SunIcon, ZapIcon, type LucideIcon } from "lucide-react";
+import { ArrowRightIcon, BellIcon, KeyboardIcon, LogOutIcon, MonitorIcon, MoonIcon, SearchIcon, SunIcon, ZapIcon, type LucideIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { logout } from "@/app/actions";
+import { useAccess } from "@/components/kit/access";
 import { useFleetStream } from "@/components/kit/live";
 import { Kbd } from "@/components/ui/code";
 import { Dialog, DialogBody, DialogContent, DialogHeader } from "@/components/ui/dialog";
 import { ICONS } from "@/components/ui/icons";
+import { reachable } from "@/lib/access-core";
 import { OPEN_NOTIFICATIONS_EVENT } from "@/lib/inbox-core";
 import {
   RECENT_KEY,
@@ -74,6 +76,7 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const search = useSearchParams();
   const { setTheme } = useTheme();
+  const access = useAccess();
   const [isOpen, setOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -140,7 +143,7 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
   }, [setPalette, router, shortcuts]);
 
   const context = useMemo(() => contextOf(pathname, search), [pathname, search]);
-  const registry = useMemo(() => buildRegistry(index), [index]);
+  const registry = useMemo(() => buildRegistry(index).filter((e) => e.href === undefined || reachable(access, e.href)), [index, access]);
   const groups = useMemo(() => (query.trim() === "" ? initialGroups(registry, context, recent) : groupRanked(rank(registry, query, { context, recent }))), [registry, context, recent, query]);
 
   const choose = useCallback(
@@ -183,18 +186,18 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
       {children}
       <DialogPrimitive.Root open={isOpen} onOpenChange={setPalette}>
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
-          <DialogPrimitive.Content className="fixed top-[14vh] left-1/2 z-50 w-[calc(100%-2rem)] max-w-[640px] -translate-x-1/2 overflow-hidden rounded-2xl bg-overlay shadow-pop outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out">
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/25 dark:bg-black/40 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+          <DialogPrimitive.Content className="fixed top-[14vh] left-1/2 z-50 w-[calc(100%-2rem)] max-w-[600px] -translate-x-1/2 overflow-hidden rounded-xl bg-overlay shadow-pop outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out">
             <DialogPrimitive.Title className="sr-only">Search</DialogPrimitive.Title>
             <DialogPrimitive.Description className="sr-only">Jump to a project, service, environment, server, connection or domain, or start an action.</DialogPrimitive.Description>
             <Command shouldFilter={false} loop label="Search" className="flex max-h-[min(560px,70vh)] flex-col">
               <div className="flex items-center gap-3 border-b px-4">
-                <SearchIcon className="size-[18px] shrink-0 text-faint" aria-hidden />
+                <SearchIcon className="size-4 shrink-0 text-faint" aria-hidden />
                 <Command.Input
                   value={query}
                   onValueChange={setQuery}
                   placeholder="Search or run an action: deploy, roll back, promote…"
-                  className="h-14 min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-faint"
+                  className="h-12 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-faint"
                 />
                 <Kbd>esc</Kbd>
               </div>
@@ -209,11 +212,11 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
                           key={`${group}:${entry.id}`}
                           value={`${group}:${entry.id}`}
                           onSelect={() => choose(entry)}
-                          className="group flex h-10 cursor-default items-center gap-3 rounded-lg px-3 text-[13px] text-fg outline-none select-none data-[selected=true]:bg-raised"
+                          className="group flex h-9 cursor-default items-center gap-3 rounded-md px-3 text-[13px] text-fg outline-none select-none data-[selected=true]:bg-raised-strong"
                         >
                           <Icon className="size-4 shrink-0 text-faint group-data-[selected=true]:text-fg" aria-hidden />
                           <span className="truncate">{entry.label}</span>
-                          {entry.hint !== undefined && <span className="ml-auto truncate pl-3 text-xs text-faint">{entry.hint}</span>}
+                          {entry.hint !== undefined && <span className="ml-auto truncate pl-3 text-xs text-faint group-data-[selected=true]:text-fg">{entry.hint}</span>}
                           {entry.shortcut !== undefined && (
                             <span className={`${entry.hint === undefined ? "ml-auto" : "ml-2"} flex shrink-0 gap-1`}>
                               {entry.shortcut.map((k, i) => (
@@ -221,7 +224,6 @@ export function PaletteProvider({ children }: { children: ReactNode }) {
                               ))}
                             </span>
                           )}
-                          <CornerDownLeftIcon className="hidden size-3.5 shrink-0 text-faint group-data-[selected=true]:block" aria-hidden />
                         </Command.Item>
                       );
                     })}

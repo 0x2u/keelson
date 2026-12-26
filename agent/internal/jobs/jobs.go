@@ -35,13 +35,15 @@ const (
 	shutdownGraceMax = 30 * time.Second
 )
 
-// Triggers of a run recorded by the scheduler. The databases record their restores under the same reference with the
-// trigger TriggerRestore: those are not runs of the job and the scheduler leaves them out of its judgements.
+// Triggers of a run recorded by the scheduler. The databases record their restores and clones under the same reference
+// with the triggers TriggerRestore and TriggerClone: those are not runs of the job and the scheduler leaves them out of
+// its judgements.
 const (
 	TriggerSchedule = "schedule"
 	TriggerManual   = "manual"
 	TriggerCatchUp  = "catch-up"
 	TriggerRestore  = "restore"
+	TriggerClone    = "clone"
 )
 
 // Kinds of action a job reports in its Status.
@@ -66,6 +68,9 @@ type Env interface {
 	// Secret returns the value of one secret of the project as the service ref would receive it, whether or not the
 	// service lists it in `secrets:`: the token of an HTTP action's `bearer.secret`.
 	Secret(ctx context.Context, ref model.Ref, name string) (string, error)
+	// Networks are what a container of the job joins, the one it starts on ("" is the engine's shared bridge) and the
+	// others, once they exist.
+	Networks(ctx context.Context, ref model.Ref) (network string, extra []string, err error)
 }
 
 // Backups runs the backup of a database service: what a database's `backups.schedule` fires.
@@ -535,6 +540,11 @@ func (s *Scheduler) perform(ctx context.Context, e *entry, runID string, out *ta
 		Step:       model.Step{Name: e.ref.Service, Action: e.action, Timeout: model.D(e.timeout), Secrets: e.secrets, Retry: e.retry},
 		Env:        env,
 	}
+	if e.action.Run != nil {
+		if req.Network, req.ExtraNetworks, err = s.env.Networks(ctx, e.ref); err != nil {
+			return err
+		}
+	}
 	return s.runner.Run(ctx, req, out)
 }
 
@@ -657,7 +667,8 @@ func (s *Scheduler) alertFailure(e *entry, streak int, detail, output string) {
 	})
 }
 
-// runsOf returns the newest runs of a job, leaving out the restores a database recorded under the same reference.
+// runsOf returns the newest runs of a job, leaving out the restores and clones a database recorded under the same
+// reference.
 func (s *Scheduler) runsOf(ctx context.Context, ref model.Ref, limit int) ([]store.JobRun, error) {
 	page, err := s.store.JobRuns(ctx, ref, "", keepRuns)
 	if err != nil {
@@ -665,7 +676,7 @@ func (s *Scheduler) runsOf(ctx context.Context, ref model.Ref, limit int) ([]sto
 	}
 	out := make([]store.JobRun, 0, limit)
 	for _, r := range page.Items {
-		if r.Trigger == TriggerRestore {
+		if r.Trigger == TriggerRestore || r.Trigger == TriggerClone {
 			continue
 		}
 		if out = append(out, r); len(out) == limit {

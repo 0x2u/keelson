@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { MayLink } from "@/components/kit/access";
 import { StatusText } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Code } from "@/components/ui/code";
@@ -56,9 +56,9 @@ export function UsedConnections({ items }: { items: UsedConnection[] }) {
                 <StatusText view={STATUS[c.status]} />
                 {c.detail && <p className="mt-0.5 text-xs text-muted">{c.detail}</p>}
                 {c.kind === "connection" && c.status !== "ok" && (
-                  <Link href="/settings/connections" className="text-xs font-medium text-accent-text underline-offset-4 hover:underline">
+                  <MayLink href="/settings/connections" fallback={null} className="text-xs font-medium text-accent-text underline-offset-4 hover:underline">
                     Open the library
-                  </Link>
+                  </MayLink>
                 )}
               </TD>
             </TR>

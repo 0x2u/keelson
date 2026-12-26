@@ -16,14 +16,14 @@ export default function Loading() {
       <div className="grid gap-4 lg:grid-cols-2" aria-hidden>
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="rounded-xl bg-surface shadow-card">
-            <div className="flex items-center gap-3 px-5 pt-4 pb-3">
+            <div className="flex items-center gap-3 px-4 pt-4 pb-3">
               <Skeleton className="size-8 rounded-lg" />
               <Skeleton className="h-4 w-28" />
               <Skeleton className="ml-auto h-5 w-20 rounded-full" />
             </div>
             <div className="divide-y border-t">
               {[0, 1].map((j) => (
-                <div key={j} className="flex items-center gap-3 px-5 py-3.5">
+                <div key={j} className="flex items-center gap-3 px-4 py-3.5">
                   <Skeleton className="size-2 rounded-full" />
                   <Skeleton className="h-3.5 w-20" />
                   <Skeleton className="h-5 w-24 rounded-md" />

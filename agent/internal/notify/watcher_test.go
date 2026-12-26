@@ -192,3 +192,48 @@ func TestEventTypesAreTheConfiguredNames(t *testing.T) {
 		t.Errorf("types must match the names users put in `events`: %s", rec.types())
 	}
 }
+
+func TestAServiceShortOfReplicasIsSaidOnceAndIsNoOutage(t *testing.T) {
+	few := up
+	few.Short = "Only 2 of its 3 replicas serve"
+	src := &fakeSource{}
+	w, rec, clock := newWatcher(src, 2)
+	w.SetCooldown(5 * time.Minute)
+	sink := &fakeAvailability{}
+	w.record = sink
+	check(t, w, src, up)
+	check(t, w, src, few)
+	if len(rec.events) != 0 {
+		t.Fatalf("one look is not enough: %s", rec.types())
+	}
+	check(t, w, src, few)
+	check(t, w, src, few)
+	if rec.types() != "service.degraded:web" || rec.events[0].Severity != SeverityWarning || !strings.Contains(rec.events[0].Message, "2 of its 3") {
+		t.Fatalf("%s %+v", rec.types(), rec.events)
+	}
+	check(t, w, src, up)
+	if rec.types() != "service.degraded:web,service.recovered:web" {
+		t.Fatalf("%s", rec.types())
+	}
+	check(t, w, src, few)
+	check(t, w, src, few)
+	if len(rec.events) != 2 {
+		t.Errorf("a replica that flaps is said once per cooldown: %s", rec.types())
+	}
+	*clock = clock.Add(6 * time.Minute)
+	check(t, w, src, few)
+	if len(rec.events) != 3 {
+		t.Errorf("still short once the cooldown is over: %s", rec.types())
+	}
+	if strings.Contains(sink.log(), "down") {
+		t.Errorf("a service that serves was recorded as down: %s", sink.log())
+	}
+	// Then the last ones die: one message for the outage, one for its end, none for the replicas it says the same of.
+	check(t, w, src, exited)
+	check(t, w, src, exited)
+	check(t, w, src, up)
+	check(t, w, src, up)
+	if got := rec.types(); !strings.HasSuffix(got, "service.degraded:web,service.down:web,service.recovered:web") {
+		t.Errorf("%s", got)
+	}
+}

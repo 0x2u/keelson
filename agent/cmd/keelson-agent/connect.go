@@ -24,6 +24,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/0x2u/keelson/agent/internal/api"
+	"github.com/0x2u/keelson/agent/internal/credentials"
 	"github.com/0x2u/keelson/agent/internal/install"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/relay"
@@ -86,20 +87,26 @@ func connectCmd(ctx context.Context, args []string) error {
 	socket := sock.path
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	stk, err := startStack(ctx, stackConfig{socket: socket, configDir: dir.config(), dataDir: dir.dataDir(), secret: secret, version: version, log: log})
+	// What a rotation replaced wins over the files.
+	creds, err := credentials.Open(dir.dataDir(), credentials.Set{Token: token, DeploySecret: secret, RelayCredential: m.Credential}, nil)
+	if err != nil {
+		return err
+	}
+	stk, err := startStack(ctx, stackConfig{socket: socket, configDir: dir.config(), dataDir: dir.dataDir(), secret: creds.Current().DeploySecret, version: version, log: log})
 	if err != nil {
 		return err
 	}
 	defer stk.close()
 	deps := stk.apiDeps()
-	deps.Token = token
+	deps.Credentials = creds
+	deps.OnRotated = func() { stk.sec.SetDeploySecret([]byte(creds.Current().DeploySecret)) }
 	handler, err := api.New(deps)
 	if err != nil {
 		return err
 	}
 
 	runErr := relay.Run(ctx, relay.Options{
-		Dashboard: m.Dashboard, Credential: m.Credential, Name: m.Name, Handler: handler,
+		Dashboard: m.Dashboard, Candidates: creds.RelayCandidates, Accepted: creds.RelayAccepted, Name: m.Name, Handler: handler,
 		Logf: func(format string, a ...any) { say(format, a...) },
 	})
 	stk.beginShutdown()

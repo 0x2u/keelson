@@ -8,10 +8,10 @@ import { currentlyBusy } from "@/lib/agent-busy";
 import { parseAgentTarget } from "@/lib/agent-binaries-core";
 import { readAgentUpdate } from "@/lib/agent-update";
 import { refusal, updateOffer, type PollResult, type StartResult } from "@/lib/agent-update-core";
-import { audit } from "@/lib/auth/store";
+import { record } from "@/lib/auth/record";
 import { canRunServices } from "@/lib/machine-core";
 import { getCredentials } from "@/lib/servers";
-import { clientInfo, requireSession } from "@/lib/session";
+import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
 
@@ -83,7 +83,7 @@ export async function startAgentUpdateAction(serverId: string, opts: { force?: b
     if (err instanceof AgentError && err.status === 409) return { ok: false, error: err.message, code: "unavailable" };
     return refused(`The agent did not take the update: ${describe(err)}`);
   }
-  audit("agent_update_requested", `${server.name}: ${running} -> ${carried}`, (await clientInfo()).ip);
+  await record("agent_update_requested", `${server.name}: ${running} -> ${carried}`);
   return { ok: true, version: carried, requestedAt, baseline: update?.started_at ?? null };
 }
 

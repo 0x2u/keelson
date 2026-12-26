@@ -1,5 +1,5 @@
 import { CloudOffIcon } from "lucide-react";
-import Link from "next/link";
+import { MayLink } from "@/components/kit/access";
 import { Callout, EmptyState } from "@/components/ui/feedback";
 import { cantTell } from "@/lib/attention-core";
 
@@ -24,9 +24,9 @@ export function CantTell({ servers, what }: { servers: Unanswered[]; what: strin
           {servers.map((s, i) => (
             <span key={s.id}>
               {i > 0 && ", "}
-              <Link href={`/servers/${encodeURIComponent(s.id)}`} className="font-medium text-accent-text hover:underline">
+              <MayLink href={`/servers/${encodeURIComponent(s.id)}`} className="font-medium text-accent-text hover:underline">
                 Open {s.name}
-              </Link>
+              </MayLink>
             </span>
           ))}
         </>

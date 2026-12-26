@@ -122,6 +122,16 @@ export function liveRestore(): StepUp {
   return need("Restoring over the live database replaces its data.");
 }
 
+/** A status page published or changed: anyone reads it. */
+export function statusPageChange(): StepUp {
+  return need("A status page is public: what it says is shown to anyone with its address.");
+}
+
+/** A backup of a server put back: its file, its projects and its secrets decide what runs. */
+export function serverRestore(): StepUp {
+  return need("Restoring a server replaces its configuration and its secrets.");
+}
+
 /** A database's data replaced by a copy of another's. */
 export function databaseClone(target: string, from: string): StepUp {
   return need(`Cloning ${from} over ${target} replaces the data of ${target}.`);
@@ -150,6 +160,16 @@ export function dashboardUpdate(version: string): StepUp {
 /** Updating the agent of a server: the program that holds root-equivalent access to it is replaced by the one this dashboard sends, and restarted. */
 export function agentSelfUpdate(server: string, version: string): StepUp {
   return need(`Updating the agent of "${server}" to ${version} replaces the program that deploys to it and restarts it.`);
+}
+
+/** New credentials for a server: the old ones stop working, for whatever else of the operator's used them too. */
+export function rotateCredentials(server: string): StepUp {
+  return need(`Rotating the credentials of "${server}" replaces what this dashboard and your scripts use to reach it.`);
+}
+
+/** "Revoke all access": every other session and every API token stops. */
+export function revokeEverything(): StepUp {
+  return need("Revoking all access signs every other session out and stops every API token.");
 }
 
 /** Moving the dashboard to another address: the name every browser, agent and webhook reaches it by changes, and the old one stops working. */

@@ -1,12 +1,14 @@
 import "server-only";
-import type { Capability, ConfigDocument, ConfigVersion, Deployment, DeploymentSummary, SecretInfo } from "@/contract/types";
+import type { Capability, ConfigDocument, ConfigVersion, Deployment, DeploymentSummary, ReviewItem, SecretInfo } from "@/contract/types";
+import { mayRole } from "@/lib/accounts-core";
 import { agentFor, all, type AgentClient } from "@/lib/agent";
 import { isNotFound } from "@/lib/agent-core";
-import { fleetSnapshots } from "@/lib/fleet-cache";
 import type { ServerSnapshot } from "@/lib/fleet-cache-core";
 import { pickPlacement } from "@/lib/project-view-core";
 import { groupProjects, type FleetProject, type Placement, type ProjectEnvironment } from "@/lib/projects-core";
 import { getCredentials } from "@/lib/servers";
+import { currentAccount } from "@/lib/session";
+import { visibleSnapshots } from "@/lib/visible";
 
 // The reads of the project, service and deployment pages. What the fleet cache holds (projects, services, the latest
 // deployments, connections) comes from it; what it does not (a file, its history, a service's deployments and secrets, the
@@ -21,7 +23,7 @@ export interface FleetView {
 }
 
 export async function loadFleet(): Promise<FleetView> {
-  const snapshots = await fleetSnapshots();
+  const snapshots = await visibleSnapshots();
   return {
     snapshots,
     projects: groupProjects(snapshots),
@@ -71,6 +73,13 @@ export async function loadProjectFile(serverId: string, project: string): Promis
     orFallback(client.get("GET /v2/projects/{project}/config/versions", { params: { project }, query: { limit: 50 } }).then((p) => p.items), []),
   ]);
   return doc ? { doc, versions } : undefined;
+}
+
+/** What a review of the project's setup finds; undefined when the server could not say (an agent from before it, or no answer). */
+export async function loadProjectReview(serverId: string, project: string): Promise<ReviewItem[] | undefined> {
+  const client = clientOf(serverId);
+  if (!client) return undefined;
+  return orFallback(client.get("GET /v2/projects/{project}/review", { params: { project }, fresh: true }).then((r): ReviewItem[] | undefined => r.items), undefined);
 }
 
 // --- A project's secrets and the registry ------------------------------------------------------------------------------------
@@ -138,14 +147,19 @@ export interface ProjectContext {
   placement: Placement;
   snapshot: ServerSnapshot;
   canDeploy: boolean;
+  /** Whether the project's file and its secrets are the account's to change: an admin, on a server that takes writes. */
+  canEdit: boolean;
+  /** The account's half of that, for a page that shows another copy of the project. */
+  canEditFiles: boolean;
 }
 
 /** The project by name, on the server asked for (`?server=`) or the first that holds it; else the fleet, to say which servers did not answer. */
 export async function loadProjectContext(name: string, serverId?: string): Promise<ProjectContext | { missing: FleetView }> {
-  const fleet = await loadFleet();
+  const [fleet, account] = await Promise.all([loadFleet(), currentAccount()]);
   const project = fleet.projects.find((p) => p.name === name);
   const placement = project && pickPlacement(project, serverId);
   const snapshot = placement && snapshotOf(fleet, placement.server.id);
   if (!project || !placement || !snapshot) return { missing: fleet };
-  return { fleet, project, placement, snapshot, canDeploy: snapshot.server.canDeploy };
+  const canEditFiles = account !== null && mayRole(account, "admin");
+  return { fleet, project, placement, snapshot, canEditFiles, canDeploy: snapshot.server.canDeploy, canEdit: snapshot.server.canDeploy && canEditFiles };
 }
