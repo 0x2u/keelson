@@ -83,6 +83,12 @@ export class Fail extends Error {
   }
 }
 
+/** The name of the preview of a path's pull request. Like the agent, it takes the number alone. */
+function previewOf(pr: string): string {
+  if (!/^[1-9]\d*$/.test(pr)) throw new Fail("invalid", "the pull request is a number");
+  return `pr-${pr}`;
+}
+
 const STATUS: Record<ErrorCode, number> = { invalid: 400, unauthorized: 401, forbidden: 403, not_found: 404, changed: 409, busy: 409, conflict: 409, unavailable: 503, internal: 500 };
 
 export interface RecordedRequest {
@@ -931,19 +937,21 @@ export class FakeAgent {
       return { stopped: p.services.map((s) => ({ project: s.project, service: s.service, env: s.env })), volumes: p.volumes, volume_policy: policy };
     },
     "PUT /v2/projects/{project}/environments/{pr}": ({ params, body }) => {
+      const name = previewOf(params.pr);
       const p = this.state.projects.find((x) => x.name === params.project);
       if (!p) throw new Fail("not_found", "not found");
       const template = p.environments.find((e) => e.kind === "template" && (!body.template || e.name === body.template));
       if (!template) throw new Fail("not_found", "this project has no such template");
-      const created = !p.environments.some((e) => e.name === params.pr);
-      const instance: Environment = { name: params.pr, kind: "instance", enabled: true, template: template.name, key: params.pr.replace(/^pr-/, ""), services: Object.keys(body.services), hosts: [], state: "live", created_at: iso(Date.now()), expires_at: iso(Date.now() + 24 * HOUR) };
-      p.environments = [...p.environments.filter((e) => e.name !== params.pr), instance];
+      const created = !p.environments.some((e) => e.name === name);
+      const instance: Environment = { name, kind: "instance", enabled: true, template: template.name, key: params.pr, services: Object.keys(body.services), hosts: [], state: "live", created_at: iso(Date.now()), expires_at: iso(Date.now() + 24 * HOUR) };
+      p.environments = [...p.environments.filter((e) => e.name !== name), instance];
       this.emit("environment.updated", { project: p.name }, instance);
       return { ...instance, created, deployments: [] } satisfies EnvironmentResult;
     },
     "DELETE /v2/projects/{project}/environments/{pr}": ({ params }) => {
+      const name = previewOf(params.pr);
       const p = this.state.projects.find((x) => x.name === params.project);
-      const e = p?.environments.find((x) => x.name === params.pr && x.kind === "instance");
+      const e = p?.environments.find((x) => x.name === name && x.kind === "instance");
       if (!p || !e) throw new Fail("not_found", "not found");
       p.environments = p.environments.filter((x) => x !== e);
       this.emit("environment.removed", { project: p.name }, { project: p.name, name: e.name });

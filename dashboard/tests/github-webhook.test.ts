@@ -282,7 +282,7 @@ describe("a pull request", () => {
   it("creates the preview with every service at the head commit, and records it under the preview's name", async () => {
     const out = await handle("pull_request", pull("opened"));
     expect(out.body).toMatchObject({ results: [{ target: "pr-12", outcome: "deployed", detail: `created at ${SHA.slice(0, 7)}` }] });
-    const put = fake.writes.find((w) => w.method === "PUT" && w.path === "/v2/projects/shop/environments/pr-12")!;
+    const put = fake.writes.find((w) => w.method === "PUT" && w.path === "/v2/projects/shop/environments/12")!;
     expect(JSON.parse(put.body)).toEqual({ template: "preview", services: { web: { sha: SHA, branch: "feature" }, worker: { sha: SHA, branch: "feature" } } });
     expect(fake.state.projects[0]!.environments.some((e) => e.name === "pr-12" && e.kind === "instance")).toBe(true);
     expect(recentPreviewDeliveries("s1", "shop")[0]).toMatchObject({ env: "pr-12", service: "*", outcome: "deployed", sha: SHA });
