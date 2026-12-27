@@ -3,12 +3,12 @@ import { HostChart } from "@/components/servers/HostHistory";
 import { NoChart, ServiceChart, type ChartAbout } from "@/components/servers/StatsHistory";
 import { TrafficChart } from "@/components/traffic/TrafficView";
 import type { Range } from "@/lib/history-core";
-import { METRICS, type Subject, type Widget } from "@/lib/monitoring-core";
+import { METRICS, type ChartMetric, type Subject, type Widget } from "@/lib/monitoring-core";
 import { serverHostHistory, serverTraffic, serviceStats } from "@/lib/server-data";
 import { trafficGap } from "@/lib/traffic-core";
 
 /** One chart of the monitoring page, read from the agent of its server; in its place, why there is nothing to draw. */
-export async function MonitorChart({ widget: w, subject, range }: { widget: Widget; subject: Subject; range: Range }) {
+export async function MonitorChart({ widget: w, subject, range }: { widget: Widget & { metric: ChartMetric }; subject: Subject; range: Range }) {
   const about: ChartAbout = { label: subject.label, href: subject.href };
   const none = (why: ReactNode) => (
     <NoChart title={METRICS[w.metric].label} about={about}>

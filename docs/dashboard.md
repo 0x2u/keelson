@@ -163,9 +163,18 @@ The agent looks every six hours, and soon after a change of the packages. It doe
 
 ## Monitoring
 
-Charts of your servers: load, memory, disk, requests, errors and response time, over a day, a week or a month. The page fills itself and refreshes every minute. A server keeps its load, memory, disk and CPU for one day unless its file says more: set [`platform.retention.stats`](./reference/configuration.md) to `30d` to fill the longer charts. Traffic is kept for a month.
+What is happening now, on one page that fills itself:
 
-**Customize** arranges it: drag a chart to move it, make it wide, remove it, or **Add charts** of a server or a service (CPU, memory, traffic). Each account has its own page. *Start over* brings back the first one.
+- **Services**: which ones are live, with their CPU and memory.
+- **Sites, seen from outside**: up or not, and how fast they answer.
+- **Needs a look**: the open alarms.
+- **Live logs**: the lines of all your services as they are written, each with the name of its service. Filter by word or by service, or pause. It follows 16 services per server at most, the running ones.
+- **Deployments**, **Failed requests** and **Jobs and backups**.
+- **Charts** of each server: load, memory, disk, requests, errors and response time, over a day, a week or a month.
+
+A server keeps its load, memory, disk and CPU for one day unless its file says more: set [`platform.retention.stats`](./reference/configuration.md) to `30d` to fill the longer charts. Traffic is kept for a month.
+
+**Customize** arranges the page: drag a panel to move it, change its width, remove it, or **Add panels** for everything, one server or one service (its log, CPU, memory, traffic). A page holds 4 live logs at most. Each account has its own page, with the projects it may see. *Start over* brings back the first one.
 
 ## Activity
 

@@ -111,7 +111,8 @@ export interface Alarm {
   unit?: string;
 }
 
-const nameOf = (r: Ref): string => `${r.project}/${r.service}${r.env === "production" ? "" : `@${r.env}`}`;
+/** "shop/web", with the environment when it is not production. */
+export const nameOf = (r: Ref): string => `${r.project}/${r.service}${r.env === "production" ? "" : `@${r.env}`}`;
 
 /** The key of a unit: one service, in one environment, on one server. */
 export const unitKey = (serverId: string, r: Ref): string => `${serverId}:${r.project}/${r.service}@${r.env}`;

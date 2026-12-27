@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
-- **A *Monitoring* page.** The load, memory, disk, requests, errors and response time of every server on one page, with nothing to set up. *Customize* adds the charts of a service, and moves, widens or removes them. Each account has its own page ([how](docs/dashboard.md#monitoring)).
+- **A *Monitoring* page**, with nothing to set up. The live log of all your services as one, which services and sites are up, the open alarms, the last deployments, the failed requests, the jobs and backups, and the charts of every server. *Customize* adds the log or the charts of one service, and moves, widens or removes panels. Each account has its own page ([how](docs/dashboard.md#monitoring)).
 
 ## [1.0.0] - 2026-12-27
 

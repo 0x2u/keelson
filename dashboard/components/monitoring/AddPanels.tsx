@@ -4,10 +4,10 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { CheckboxField, SelectField } from "@/components/ui/form";
-import { MAX_WIDGETS, METRICS, subjectKey, widgetKey, widgetOf, type Metric, type Subject, type Widget } from "@/lib/monitoring-core";
+import { EVERYTHING, MAX_LOGS, MAX_WIDGETS, METRICS, logsOf, subjectKey, widgetKey, widgetOf, type Metric, type Subject, type Widget } from "@/lib/monitoring-core";
 
-/** Chooses what to watch, then its measures: those that are already on the page are ticked and stay. */
-export function AddCharts({ open, onOpenChange, subjects, board, onAdd }: { open: boolean; onOpenChange: (open: boolean) => void; subjects: Subject[]; board: readonly Widget[]; onAdd: (added: Widget[]) => void }) {
+/** Chooses what to watch, then what to see of it: what is already on the page is ticked and stays. */
+export function AddPanels({ open, onOpenChange, subjects, board, onAdd }: { open: boolean; onOpenChange: (open: boolean) => void; subjects: Subject[]; board: readonly Widget[]; onAdd: (added: Widget[]) => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="sm">
@@ -28,11 +28,12 @@ function Choice({ subjects, board, onAdd }: { subjects: Subject[]; board: readon
   const on = new Set(board.map(widgetKey));
   const missing = (s: Subject) => s.metrics.filter((m) => !on.has(widgetKey(widgetOf(s, m))));
   const [subject, setSubject] = useState<Subject | undefined>(() => subjects.find((s) => missing(s).length > 0) ?? subjects[0]);
-  // Every measure is ticked at first: one click adds them all.
+  // Everything is ticked at first: one click adds it all.
   const [off, setOff] = useState<ReadonlySet<Metric>>(new Set());
   if (!subject) return null;
   const chosen = missing(subject).filter((m) => !off.has(m));
-  const room = MAX_WIDGETS - board.length;
+  const full = board.length + chosen.length > MAX_WIDGETS;
+  const logs = logsOf(board) + Number(chosen.includes("logs")) > MAX_LOGS;
   return (
     <form
       onSubmit={(e) => {
@@ -40,7 +41,7 @@ function Choice({ subjects, board, onAdd }: { subjects: Subject[]; board: readon
         onAdd(chosen.map((m) => widgetOf(subject, m)));
       }}
     >
-      <DialogHeader title="Add charts" />
+      <DialogHeader title="Add panels" />
       <DialogBody className="space-y-4">
         <SelectField
           id="monitor-subject"
@@ -50,9 +51,9 @@ function Choice({ subjects, board, onAdd }: { subjects: Subject[]; board: readon
             setSubject(subjects.find((s) => subjectKey(s) === key));
             setOff(new Set());
           }}
-          options={subjects.map((s) => ({ value: subjectKey(s), label: s.label, hint: s.hint ?? "Server" }))}
+          options={subjects.map((s) => ({ value: subjectKey(s), label: s.label, hint: s.server === EVERYTHING ? undefined : (s.hint ?? "Server") }))}
         />
-        <div role="group" aria-label="Charts" className="grid gap-3">
+        <div role="group" aria-label="Panels" className="grid gap-3">
           {subject.metrics.map((m) => {
             const present = on.has(widgetKey(widgetOf(subject, m)));
             return (
@@ -73,14 +74,14 @@ function Choice({ subjects, board, onAdd }: { subjects: Subject[]; board: readon
             );
           })}
         </div>
-        {chosen.length > room && <p className="text-[13px] text-danger-text">The page holds {MAX_WIDGETS} charts at most: remove some first.</p>}
+        {(full || logs) && <p className="text-[13px] text-danger-text">{logs ? `The page holds ${MAX_LOGS} live logs at most. “Everything” follows every service in one.` : `The page holds ${MAX_WIDGETS} panels at most: remove some first.`}</p>}
       </DialogBody>
       <DialogFooter>
         <DialogClose asChild>
           <Button variant="ghost">Cancel</Button>
         </DialogClose>
-        <Button type="submit" variant="primary" disabled={chosen.length === 0 || chosen.length > room}>
-          {chosen.length > 1 ? `Add ${chosen.length} charts` : "Add"}
+        <Button type="submit" variant="primary" disabled={chosen.length === 0 || full || logs}>
+          {chosen.length > 1 ? `Add ${chosen.length} panels` : "Add"}
         </Button>
       </DialogFooter>
     </form>
