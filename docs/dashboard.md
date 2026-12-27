@@ -161,6 +161,12 @@ The agent looks every six hours, and soon after a change of the packages. It doe
 | Arch | `checkupdates` (package `pacman-contrib`) | the running kernel is no longer installed |
 | Alpine | `apk version -l '<'` | a newer kernel in `/lib/modules` |
 
+## Monitoring
+
+Charts of your servers: load, memory, disk, requests, errors and response time, over a day, a week or a month. The page fills itself and refreshes every minute. A server keeps its load, memory, disk and CPU for one day unless its file says more: set [`platform.retention.stats`](./reference/configuration.md) to `30d` to fill the longer charts. Traffic is kept for a month.
+
+**Customize** arranges it: drag a chart to move it, make it wide, remove it, or **Add charts** of a server or a service (CPU, memory, traffic). Each account has its own page. *Start over* brings back the first one.
+
 ## Activity
 
 Everything that happened, newest first: deployments, jobs, backups, alerts, changes and sign-ins, with who did each. Filter it by server, project, person or period. The filters are in the address, so you can share them.

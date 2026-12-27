@@ -65,7 +65,7 @@ describe("the links the navigation offers", () => {
     const held = { role: "deploy", limited: true } as const;
     for (const href of ["/", "/projects", "/servers/s1", "/servers/s1/jobs", "/settings/security?x=1"]) expect(reachable(viewer, href), href).toBe(true);
     for (const href of ["/settings", "/settings/connections", "/servers/new", "/projects/new?server=s1", "/servers/s1/config", "/servers/s1/update"]) expect(reachable(viewer, href), href).toBe(false);
-    for (const href of ["/projects/shop", "/activity", "/servers/s1/jobs/clean?x"]) expect(reachable(held, href), href).toBe(true);
+    for (const href of ["/projects/shop", "/monitoring", "/activity", "/servers/s1/jobs/clean?x"]) expect(reachable(held, href), href).toBe(true);
     for (const href of ["/", "/servers", "/servers/s1", "/servers/s1/jobs", "/delivery", "/settings"]) expect(reachable(held, href), href).toBe(false);
     expect(reachable({ role: "admin", limited: false }, "/settings/backup")).toBe(true);
   });

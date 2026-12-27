@@ -20,6 +20,7 @@ export const FLEET_TABS: NavEntry[] = [
   { href: "/projects", label: "Projects" },
   { href: "/servers", label: "Servers" },
   { href: "/environments", label: "Environments" },
+  { href: "/monitoring", label: "Monitoring" },
   { href: "/activity", label: "Activity" },
   { href: "/delivery", label: "Delivery" },
   { href: "/settings", label: "Settings" },

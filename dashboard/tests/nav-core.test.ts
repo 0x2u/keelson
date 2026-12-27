@@ -27,8 +27,8 @@ import {
 } from "@/lib/nav-core";
 
 describe("the fleet tabs", () => {
-  it("lists Console, Projects, Servers, Environments, Activity, Delivery and Settings", () => {
-    expect(FLEET_TABS.map((n) => n.label)).toEqual(["Console", "Projects", "Servers", "Environments", "Activity", "Delivery", "Settings"]);
+  it("lists Console, Projects, Servers, Environments, Monitoring, Activity, Delivery and Settings", () => {
+    expect(FLEET_TABS.map((n) => n.label)).toEqual(["Console", "Projects", "Servers", "Environments", "Monitoring", "Activity", "Delivery", "Settings"]);
   });
 
   it("lights Console only on its own page, and a tab for every route nested under it", () => {

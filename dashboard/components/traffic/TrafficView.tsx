@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Traffic, TrafficRange } from "@/contract/types";
 import { ChartsSkeleton } from "@/components/servers/ServerSkeleton";
-import { Chart, RangeNav } from "@/components/servers/StatsHistory";
+import { Chart, RangeNav, type ChartAbout } from "@/components/servers/StatsHistory";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Stat, STAT_GROUP } from "@/components/ui/data";
@@ -13,6 +13,7 @@ import { RelativeTime } from "@/components/ui/time";
 import type { Loaded } from "@/lib/data";
 import { formatBytes } from "@/lib/format";
 import { niceMax } from "@/lib/history-core";
+import type { TrafficMetric } from "@/lib/monitoring-core";
 import { serviceHref } from "@/lib/nav-core";
 import { TRAFFIC_RANGES, compactCount, errorTone, formatMs, formatPercent, perMinute, trafficGap, trafficRangeSeconds } from "@/lib/traffic-core";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,18 @@ export async function TrafficGlance({ traffic, href }: { traffic: Promise<Loaded
       </div>
     </Section>
   );
+}
+
+/** One measure of what the proxy served; `traffic` has points (see trafficGap). `to` is now, in milliseconds. */
+export function TrafficChart({ metric, traffic: t, range, to, about }: { metric: TrafficMetric; traffic: Traffic; range: TrafficRange; to: number; about?: ChartAbout }) {
+  const step = t.step_seconds;
+  const shared = { points: t.points, about, from: to - trafficRangeSeconds(range) * 1000, to, gap: step * 3 * 1000, range };
+  if (metric === "requests") {
+    const rpm = (p: { requests: number }) => perMinute(p.requests, step);
+    return <Chart title="Requests per minute" pick={(p) => ({ avg: rpm(p), peak: rpm(p) })} max={niceMax(Math.max(...t.points.map(rpm)), 1)} format={compactCount} {...shared} />;
+  }
+  if (metric === "errors") return <Chart title="Errors (5xx)" pick={(p) => ({ avg: p.error_percent, peak: p.error_percent })} max={niceMax(Math.max(t.alert_percent, ...t.points.map((p) => p.error_percent)), 1)} format={formatPercent} {...shared} />;
+  return <Chart title="Latency (median, p95 pale)" pick={(p) => ({ avg: p.p50_ms, peak: p.p95_ms })} max={niceMax(Math.max(...t.points.map((p) => p.p95_ms)), 10)} format={(v) => formatMs(v)} {...shared} />;
 }
 
 /**
@@ -63,14 +76,7 @@ export async function TrafficView({ traffic, range, href, hosts, description }: 
   }
 
   const to = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
-  const from = to - trafficRangeSeconds(range) * 1000;
-  const step = t.step_seconds;
-  const shared = { from, to, gap: step * 3 * 1000, range };
   const tone = errorTone(t.totals, t.alert_percent);
-  const rpm = t.points.map((p) => perMinute(p.requests, step));
-  const peakRpm = Math.max(...rpm);
-  const peakErr = Math.max(...t.points.map((p) => p.error_percent));
-  const peakP95 = Math.max(...t.points.map((p) => p.p95_ms));
 
   return (
     <Section title="Traffic" description={description} actions={nav}>
@@ -87,9 +93,9 @@ export async function TrafficView({ traffic, range, href, hosts, description }: 
         <Stat label="Sent" value={<span className="tabular">{formatBytes(t.totals.bytes)}</span>} hint={`${compactCount(t.totals.status_4xx)} answers 4xx, ${compactCount(t.totals.status_3xx)} 3xx`} />
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
-        <Chart title="Requests per minute" points={t.points} pick={(p) => ({ avg: perMinute(p.requests, step), peak: perMinute(p.requests, step) })} max={niceMax(peakRpm, 1)} format={compactCount} {...shared} />
-        <Chart title="Errors (5xx)" points={t.points} pick={(p) => ({ avg: p.error_percent, peak: p.error_percent })} max={niceMax(Math.max(peakErr, t.alert_percent), 1)} format={formatPercent} {...shared} />
-        <Chart title="Latency (median, p95 pale)" points={t.points} pick={(p) => ({ avg: p.p50_ms, peak: p.p95_ms })} max={niceMax(peakP95, 10)} format={(v) => formatMs(v)} {...shared} />
+        <TrafficChart metric="requests" traffic={t} range={range} to={to} />
+        <TrafficChart metric="errors" traffic={t} range={range} to={to} />
+        <TrafficChart metric="latency" traffic={t} range={range} to={to} />
       </div>
 
       {hosts && t.hosts.length > 0 && (

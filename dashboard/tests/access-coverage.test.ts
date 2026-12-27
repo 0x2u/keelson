@@ -42,6 +42,7 @@ const ACTIONS: Record<string, string> = {
   "inbox-actions.ts:markAllReadAction": OWN,
   "inbox-actions.ts:markReadAction": OWN,
   "inbox-actions.ts:dismissAction": OWN,
+  "monitoring-actions.ts:saveMonitoringAction": OWN,
   "step-up-actions.ts:unlockAction": OWN,
   "step-up-actions.ts:unlockStatusAction": OWN,
 };
@@ -53,6 +54,7 @@ const PAGES: Record<string, string> = {
   "projects/page.tsx": OWN,
   "environments/page.tsx": OWN,
   "activity/page.tsx": OWN,
+  "monitoring/page.tsx": OWN,
   "deployments/[id]/page.tsx": OWN,
   "settings/appearance/page.tsx": OWN,
   "settings/security/page.tsx": OWN,

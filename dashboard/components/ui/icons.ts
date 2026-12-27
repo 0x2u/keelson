@@ -1,4 +1,5 @@
 import {
+  ChartSplineIcon,
   ActivityIcon,
   ArchiveRestoreIcon,
   BellIcon,
@@ -64,6 +65,7 @@ export const ICONS = {
   proxy: NetworkIcon,
   activity: ActivityIcon,
   delivery: GaugeIcon,
+  monitoring: ChartSplineIcon,
   history: HistoryIcon,
   logs: ScrollTextIcon,
   config: FileCode2Icon,
