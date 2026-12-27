@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **An S3 bucket in three pastes.** Paste its address and the two halves of its key: the region and the bucket are read from the address, and your servers are already ticked ([how](docs/reference/databases.md#backups)).
+- **The *Test* button works on an S3 bucket.** A server writes, reads and deletes a small file in it, and the answer names the field to look at. It runs by itself when you add the bucket. Update the agents along with the dashboard.
+
 ### Fixed
 - **A connection can be given to a server that the dashboard reaches directly.** *Settings, Connections* only offered the servers that connect out, so an S3 bucket or a bot could not be sent to the others.
 - **A restore test works on your own PostgreSQL, whatever the rights of its user.** It failed with *permission denied to create database*. The backup is now restored in a temporary container when the user may not create a database. Update the agent.

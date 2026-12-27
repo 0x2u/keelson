@@ -426,7 +426,7 @@ func (s *stack) apiDeps() api.Deps {
 		Store: s.st, Config: s.mgr, Secrets: s.sec,
 		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, MySQL: s.mysql, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, Counters: s.recorder, HostCheck: s.hostCheck, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates, Sites: sitecheck.New(),
 		OnConnectionsChanged: s.reloadConnections,
-		ProbeConnection:      probeConnection(s.conns, s.log),
+		ProbeConnection:      probeConnection(s.conns, s.dbs.TestDestination, s.log),
 		Clone:                s.dbs.Clone,
 		RemoveVolume:         s.admin.RemoveVolume,
 		RemoveNetwork: func(ctx context.Context, project string) error {

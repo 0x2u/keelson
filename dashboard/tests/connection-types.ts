@@ -17,7 +17,7 @@ export const CONNECTION_TYPES: ConnectionType[] = [
     name: "s3",
     summary: "an S3-compatible bucket",
     scope: "agent",
-    probe: false,
+    probe: true,
     slots: ["backup_destination", "publish", "service"],
     fields: [text("endpoint", { kind: "url" }), text("region"), text("bucket", { required: true }), text("prefix"), text("access_key_id", { required: true }), secret("secret_access_key")],
   },

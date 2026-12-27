@@ -17,9 +17,9 @@ const probeTimeout = 10 * time.Second
 
 // probeConnection tests a connection for POST /v2/connections/{type}/{name}/test: a type that is probed (Telegram, a
 // Slack webhook, smtp) has the test message sent through it, with the sender alerts go out with, so the answer is about
-// the whole path and not only the credentials. Every other type is unsupported, and so is an smtp connection with no
+// the whole path and not only the credentials. bucket tests an s3 one, with the client backups go out with. Every other type is unsupported, and so is an smtp connection with no
 // recipient. The answer is a class of failure, never the text of an error.
-func probeConnection(conns connections, log *slog.Logger) func(ctx context.Context, connection string) apitypes.ConnectionTestResult {
+func probeConnection(conns connections, bucket func(ctx context.Context, connection string) apitypes.ConnectionTestResult, log *slog.Logger) func(ctx context.Context, connection string) apitypes.ConnectionTestResult {
 	return func(ctx context.Context, connection string) apitypes.ConnectionTestResult {
 		typ, _, _ := strings.Cut(connection, "/")
 		if t, ok := model.ConnectionTypeByName(typ); !ok || !t.Probe {
@@ -27,6 +27,9 @@ func probeConnection(conns connections, log *slog.Logger) func(ctx context.Conte
 		}
 		ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 		defer cancel()
+		if typ == "s3" {
+			return bucket(ctx, connection)
+		}
 		err := notify.SendTest(ctx, conns.cfg(), conns, connection)
 		switch {
 		case err == nil:

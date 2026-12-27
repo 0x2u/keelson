@@ -790,7 +790,7 @@
         }
       ],
       "name": "s3",
-      "probe": false,
+      "probe": true,
       "scope": "agent",
       "slots": [
         "backup_destination",

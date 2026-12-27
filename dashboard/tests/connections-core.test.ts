@@ -232,10 +232,10 @@ describe("the rows of the page", () => {
   });
 
   it("orders by type then name and marks a type the dashboard cannot test", () => {
-    const rows = connectionRows([stored({ type: "s3", name: "b", fields: {}, secretNames: [], assigned: [] }), stored({ id: "c2", name: "a", assigned: [] }), stored({ id: "c3", name: "z", assigned: [] })], CONNECTION_TYPES, presences);
-    expect(rows.map((r) => r.ref)).toEqual(["s3/b", "telegram/a", "telegram/z"]);
+    const rows = connectionRows([stored({ type: "registry", name: "b", fields: {}, secretNames: [], assigned: [] }), stored({ id: "c2", name: "a", assigned: [] }), stored({ id: "c3", name: "z", assigned: [] })], CONNECTION_TYPES, presences);
+    expect(rows.map((r) => r.ref)).toEqual(["registry/b", "telegram/a", "telegram/z"]);
     expect(rows[0].testable).toBe(false);
-    expect(rows[0].missing).toEqual(["access_key_id", "bucket", "secret_access_key"]);
+    expect(rows[0].missing).toEqual(["host", "password", "username"]);
   });
 });
 

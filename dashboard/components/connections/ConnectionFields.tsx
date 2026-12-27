@@ -9,6 +9,7 @@ import { CheckboxField, Field, Input, Switch, Textarea, TextField, describeField
 import type { ConnectionType } from "@/contract/types";
 import type { Draft, VariableRow } from "@/lib/connection-form-core";
 import { formModel, type FormField } from "@/lib/connections-core";
+import { withS3Address } from "@/lib/s3-address-core";
 
 /**
  * The fields of a connection's form, generated from the registry's description of its type: a type the agent adds later has
@@ -33,6 +34,12 @@ export function ConnectionFields({
   const form = formModel(type);
   if (form.free === "variables") return <VariableRows rows={draft.rows} onChange={(rows) => onChange({ ...draft, rows })} errors={errors} idBase={idBase} />;
   const set = (name: string, value: string) => onChange({ ...draft, values: { ...draft.values, [name]: value } });
+  // The address of a bucket fills the other fields once it is there whole: pasted, or typed and left.
+  const setAddress = (value: string) => {
+    const pasted = value.length > (draft.values.endpoint ?? "").length + 1;
+    onChange({ ...draft, values: pasted ? withS3Address({ ...draft.values, endpoint: value }, true) : { ...draft.values, endpoint: value } });
+  };
+  const isAddress = (f: FormField) => type.name === "s3" && f.name === "endpoint";
   const plain = form.fields.filter((f) => !f.secret);
   const secret = form.fields.filter((f) => f.secret);
   return (
@@ -40,7 +47,16 @@ export function ConnectionFields({
       {plain.length > 0 && (
         <div className="grid gap-4">
           {plain.map((f) => (
-            <OneField key={f.name} field={f} id={`${idBase}-${f.name}`} value={draft.values[f.name] ?? ""} onChange={(v) => set(f.name, v)} error={errors[f.name]} held={false} />
+            <OneField
+              key={f.name}
+              field={f}
+              id={`${idBase}-${f.name}`}
+              value={draft.values[f.name] ?? ""}
+              onChange={(v) => (isAddress(f) ? setAddress(v) : set(f.name, v))}
+              onBlur={isAddress(f) ? () => onChange({ ...draft, values: withS3Address(draft.values) }) : undefined}
+              error={errors[f.name]}
+              held={false}
+            />
           ))}
         </div>
       )}
@@ -59,7 +75,7 @@ export function ConnectionFields({
   );
 }
 
-function OneField({ field, id, value, onChange, error, held }: { field: FormField; id: string; value: string; onChange: (v: string) => void; error?: string; held: boolean }) {
+function OneField({ field, id, value, onChange, onBlur, error, held }: { field: FormField; id: string; value: string; onChange: (v: string) => void; onBlur?: () => void; error?: string; held: boolean }) {
   const hint =
     field.hint || field.env ? (
       <>
@@ -83,6 +99,7 @@ function OneField({ field, id, value, onChange, error, held }: { field: FormFiel
       error={error}
       value={value}
       onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
       optional={!field.required}
       type={field.input === "url" ? "url" : "text"}
       inputMode={field.input === "number" ? "numeric" : undefined}

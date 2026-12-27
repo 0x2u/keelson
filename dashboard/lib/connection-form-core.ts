@@ -1,5 +1,6 @@
 import type { ConnectionType } from "@/contract/types";
 import { formModel, nameIssues, validateFields, validateSecrets, type FieldIssue } from "@/lib/connections-core";
+import { withS3Address } from "@/lib/s3-address-core";
 
 // The state of the form that adds or edits a connection, and what it becomes when it is sent. The form is generated from the
 // registry (formModel); this keeps what the person typed and turns it into the operation's input, with the same checks the
@@ -65,10 +66,11 @@ export function submission(type: ConnectionType, draft: Draft, mode: "create" | 
     }
     if (seen.size === 0) issues.push({ field: "", message: "Add at least one variable." });
   } else {
+    const values = type.name === "s3" ? withS3Address(draft.values) : draft.values;
     for (const f of form.fields) {
-      const value = (draft.values[f.name] ?? "").trim();
+      const value = (values[f.name] ?? "").trim();
       if (value === "") continue;
-      (f.secret ? secrets : fields)[f.name] = f.secret ? (draft.values[f.name] ?? "") : value;
+      (f.secret ? secrets : fields)[f.name] = f.secret ? (values[f.name] ?? "") : value;
     }
   }
 

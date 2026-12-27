@@ -88,9 +88,11 @@ type ProbeFailure string
 
 // The classes of failure of a test.
 const (
-	ProbeTimeout     ProbeFailure = "timeout"
-	ProbeRefused     ProbeFailure = "refused"
-	ProbeRejected    ProbeFailure = "rejected"
+	ProbeTimeout  ProbeFailure = "timeout"
+	ProbeRefused  ProbeFailure = "refused"
+	ProbeRejected ProbeFailure = "rejected"
+	// ProbeMissing is an address that answers and has no such thing: the bucket of an s3 connection.
+	ProbeMissing     ProbeFailure = "missing"
 	ProbeUnsupported ProbeFailure = "unsupported"
 	ProbeOther       ProbeFailure = "other"
 )

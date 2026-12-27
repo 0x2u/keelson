@@ -128,6 +128,8 @@ platform:
 1. a [key](#encryption), without which no backup is made;
 2. a destination **outside the server**, such as an S3 bucket. The default is a folder on the same disk, which does not help if the server is lost.
 
+For a bucket: *Settings*, *Connections*, *Add a connection*, `s3`. Paste the address your provider shows and the two halves of the key: the region and the bucket are read from the address (AWS, Cloudflare R2, Backblaze, Scaleway, Wasabi, OVHcloud, Hetzner). Keelson then writes, reads and deletes a test file from one of your servers. The key must be allowed to do all three.
+
 ```yaml
 backups:
   schedule: "0 3 * * *"

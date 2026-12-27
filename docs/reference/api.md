@@ -288,7 +288,7 @@ The secret key of a restore is never stored. See [Databases](./databases.md).
 | `PUT /v2/connections/{type}/{name}` | signed | Write the secret fields of a connection (write-only). |
 | `DELETE /v2/connections/{type}/{name}` | signed | Delete the secret half; refused while a service uses it. |
 | `GET /v2/connections/{type}/{name}/fingerprint` | read | A keyed hash of the connection's secrets, to compare servers. |
-| `POST /v2/connections/{type}/{name}/test` | signed | Test the connection without changing it: a `telegram`, `slack_webhook` or `smtp` one sends a test message. |
+| `POST /v2/connections/{type}/{name}/test` | signed | Test the connection without changing it: a `telegram`, `slack_webhook` or `smtp` one sends a test message, an `s3` one writes, reads and deletes a small file. |
 
 See [Scopes](./environment.md#scopes) and [Connections](./connections.md).
 

@@ -21,7 +21,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 | **Updates** | One-click update of the dashboard, on Debian | One-click update of an agent |
 | **Certificates** | A first Let's Encrypt certificate | Its renewal, also after a restart of the server |
 | **Alerts** | Telegram | Slack and mail servers |
-| **Backups** | PostgreSQL 16, and S3 with MinIO | S3 at AWS, R2, Backblaze or Scaleway |
+| **Backups** | PostgreSQL 16, and S3 with MinIO and Cloudflare R2 | S3 at AWS, Backblaze or Scaleway |
 | **Sign-in** | Password, authenticator app | A physical security key, single sign-on with each provider |
 | **Servers** | Agents that call the dashboard, and certificates on both sides | A private network, a Cloudflare Tunnel, SSH or `sudo` with a password |
 | **Metrics** | Prometheus | Mimir, VictoriaMetrics, Thanos |

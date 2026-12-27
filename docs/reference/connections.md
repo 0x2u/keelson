@@ -88,4 +88,4 @@ Fields of other types reach the service only if you name a variable for them.
 | `PUT /v2/connections/{type}/{name}` | signed | `{"secrets": {"token": "..."}}`. Give them all the first time; later, only those that change. |
 | `DELETE /v2/connections/{type}/{name}` | signed | Deletes the secret half; refused while a service uses it. |
 | `GET /v2/connections/{type}/{name}/fingerprint` | read | A keyed hash of the secrets, to compare servers without revealing them. |
-| `POST /v2/connections/{type}/{name}/test` | signed | Tests it (Telegram, Slack webhook and mail send a message). Answers `ok`, or why not: `timeout`, `refused`, `rejected`, `unsupported`, `other`. |
+| `POST /v2/connections/{type}/{name}/test` | signed | Tests it. Telegram, Slack webhook and mail send a message; `s3` writes, reads and deletes a small file. Answers `ok`, or why not: `timeout`, `refused`, `rejected`, `missing` (no such bucket), `unsupported`, `other`. |
