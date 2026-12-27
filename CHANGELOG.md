@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.13] - 2026-12-27
+
 ### Fixed
 - **A pull request gets its preview when the project has a database or a job.** The dashboard asked the preview for every service of production, and the agent refused (*the environment has no service db*). The agent now lists what a preview deploys. *New preview* asks for one version, the same for every service. Update the agents along with the dashboard.
 - **A preview can have a service that is not built from your code**, such as a Redis or a ready-made image. The preview of a pull request was refused as soon as there was one (*a source goes with the commit it holds*). Update the agents.
@@ -428,7 +430,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.12...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.13...HEAD
+[1.0.0-rc.13]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.12...v1.0.0-rc.13
 [1.0.0-rc.12]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.11...v1.0.0-rc.12
 [1.0.0-rc.11]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.10...v1.0.0-rc.11
 [1.0.0-rc.10]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.9...v1.0.0-rc.10
