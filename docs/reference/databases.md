@@ -190,7 +190,7 @@ On the database's page, choose a backup and paste your secret key. The key is us
 
 If a safety backup fails, nothing is replaced.
 
-**Check that your backups work.** *Test restore* puts one into a temporary place, compares it with the live data, and deletes it. Do it once in a while.
+**Check that your backups work.** *Test restore* puts one into a temporary place, compares it with the live data, and deletes it. Do it once in a while. If the user of your own PostgreSQL may not create a database, the test runs in a temporary PostgreSQL container: you have no right to grant.
 
 ### Restoring a file or a volume
 

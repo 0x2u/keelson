@@ -202,21 +202,34 @@ func (s *Service) restoreTest(ctx context.Context, db resolved, t store.RestoreT
 		}
 		s.clearScratch(t.ID)
 	}()
-	if err := s.createDatabase(ctx, db, d, t.Scratch); err != nil {
-		return nil, fmt.Errorf("create the scratch database: %w", err)
-	}
-	if _, err := s.load(ctx, db, d, t.Scratch, false); err != nil {
-		return nil, err
-	}
-	backup, backupCapped, err := s.tableCounts(ctx, db, d, t.Scratch)
+	backup, backupCapped, err := s.restoredCounts(ctx, db, d, t.Scratch)
 	if err != nil {
-		return nil, fmt.Errorf("count the rows of the restored database: %w", err)
+		return nil, err
 	}
 	live, liveCapped, err := s.tableCounts(ctx, db, d, db.Database)
 	if err != nil {
 		return nil, fmt.Errorf("count the rows of the live database: %w", err)
 	}
 	return mergeCounts(backup, live, backupCapped, liveCapped), nil
+}
+
+// restoredCounts restores the staged dump into the scratch database and counts the rows of its tables. On a server where the
+// role may not create a database, the dump is restored into a PostgreSQL of its own instead.
+func (s *Service) restoredCounts(ctx context.Context, db resolved, d stagedDump, scratch string) ([]tableCount, bool, error) {
+	if err := s.createDatabase(ctx, db, d, scratch); err != nil {
+		if s.cannotCreateDatabase(ctx, db, d.image) {
+			return s.countAside(ctx, db, d)
+		}
+		return nil, false, fmt.Errorf("create the scratch database: %w", err)
+	}
+	if _, err := s.load(ctx, db, d, scratch, false); err != nil {
+		return nil, false, err
+	}
+	counts, capped, err := s.tableCounts(ctx, db, d, scratch)
+	if err != nil {
+		return nil, false, fmt.Errorf("count the rows of the restored database: %w", err)
+	}
+	return counts, capped, nil
 }
 
 func (s *Service) clearScratch(id string) {
@@ -231,6 +244,11 @@ type tableCount struct {
 	rows int64
 }
 
+// tableCountQuery prints "schema.table|rows" for each table of a PostgreSQL database, one more than is counted at most.
+var tableCountQuery = `select table_schema || '.' || table_name || '|' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text ` +
+	`from information_schema.tables where table_schema not in ('pg_catalog', 'information_schema', 'pg_toast') and table_type = 'BASE TABLE' ` +
+	`order by (table_schema || '.' || table_name) collate "C" limit ` + strconv.Itoa(maxTestTables+1)
+
 // tableCounts counts the rows of every table of a database, at most maxTestTables of them, in the byte order of their
 // names. capped says there were more: only the first ones are returned.
 func (s *Service) tableCounts(ctx context.Context, db resolved, d stagedDump, dbname string) (counts []tableCount, capped bool, err error) {
@@ -238,15 +256,18 @@ func (s *Service) tableCounts(ctx context.Context, db resolved, d stagedDump, db
 		counts, total, err := s.mysqlCounts(ctx, db, dbname, maxTestTables)
 		return counts, total > len(counts), err
 	}
-	query := `select table_schema || '.' || table_name || '|' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text ` +
-		`from information_schema.tables where table_schema not in ('pg_catalog', 'information_schema', 'pg_toast') and table_type = 'BASE TABLE' ` +
-		`order by (table_schema || '.' || table_name) collate "C" limit ` + strconv.Itoa(maxTestTables+1)
 	cmd := append([]string{"psql"}, conn(db, dbname)...)
-	cmd = append(cmd, "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", query)
+	cmd = append(cmd, "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", tableCountQuery)
 	lines, err := s.pg(ctx, db, d.image, nil, cmd)
 	if err != nil {
 		return nil, false, err
 	}
+	counts, capped = parseTableCounts(lines)
+	return counts, capped, nil
+}
+
+// parseTableCounts reads what tableCountQuery printed.
+func parseTableCounts(lines []string) (counts []tableCount, capped bool) {
 	for _, l := range lines {
 		name, rows, ok := cutLast(strings.TrimSpace(l), "|")
 		n, perr := strconv.ParseInt(rows, 10, 64)
@@ -256,9 +277,9 @@ func (s *Service) tableCounts(ctx context.Context, db resolved, d stagedDump, db
 		counts = append(counts, tableCount{name, n})
 	}
 	if len(counts) > maxTestTables {
-		return counts[:maxTestTables], true, nil
+		return counts[:maxTestTables], true
 	}
-	return counts, false, nil
+	return counts, false
 }
 
 // mergeCounts lines up the tables of the restored backup and of the live database by name. A table that only one of them has

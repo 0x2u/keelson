@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 - **A connection can be given to a server that the dashboard reaches directly.** *Settings, Connections* only offered the servers that connect out, so an S3 bucket or a bot could not be sent to the others.
+- **A restore test works on your own PostgreSQL, whatever the rights of its user.** It failed with *permission denied to create database*. The backup is now restored in a temporary container when the user may not create a database. Update the agent.
 
 ## [1.0.0-rc.9] - 2026-12-27
 

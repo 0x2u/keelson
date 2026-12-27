@@ -115,7 +115,8 @@ func TestRealDockerThrowawayContainersLeaveNoVolumeBehind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projects, issues := model.ParseProjects([]byte(fmt.Sprintf(`schema: 2
+	instancesOf := func(user string) []model.Instance {
+		projects, issues := model.ParseProjects([]byte(fmt.Sprintf(`schema: 2
 project: shop
 services:
   db:
@@ -123,7 +124,7 @@ services:
     engine: postgres
     host: %s
     database: shop
-    user: shop
+    user: %s
     network: %s
     version: 16
     uses: [{connection: postgres/main}]
@@ -131,11 +132,12 @@ services:
       schedule: "0 3 * * *"
       recipients: ["%s"]
       destinations: [{local: %s}]
-`, server, network, id.Recipient(), backups)), "shop.yaml")
-	if projects == nil {
-		t.Fatalf("project: %+v", issues)
+`, server, user, network, id.Recipient(), backups)), "shop.yaml")
+		if projects == nil {
+			t.Fatalf("project: %+v", issues)
+		}
+		return (&model.Config{Projects: projects}).Instances()
 	}
-	instances := (&model.Config{Projects: projects}).Instances()
 	st, err := store.Open(filepath.Join(dir, "a.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +145,7 @@ services:
 	defer st.Close()
 	eng := &countingEngine{Admin: docker.NewAdmin("/var/run/docker.sock")}
 	svc := New(Options{Store: st, Engine: eng, Connections: conns, DataDir: filepath.Join(dir, "data"), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	svc.Reload(instances, nil)
+	svc.Reload(instancesOf("shop"), nil)
 	defer svc.Shutdown(time.Minute)
 	ctx := context.Background()
 	if err := svc.ensureImage(ctx, image, nil); err != nil {
@@ -243,6 +245,32 @@ services:
 	t.Logf("dangling volumes after a restore: %d", len(danglingVolumes(t)))
 	if got := newVolumes(before, danglingVolumes(t)); len(got) != 0 {
 		t.Errorf("a restore leaked volumes: %v", got)
+	}
+
+	// A restore test, first beside the live database, then in a PostgreSQL of its own, for a role that may only read.
+	dockerOut(t, "exec", server, "psql", "-U", "shop", "-d", "shop", "-c", "create role reader login password 'kv-secret'; grant select on users to reader")
+	for _, user := range []string{"shop", "reader"} {
+		svc.Reload(instancesOf(user), nil)
+		eng.creates.Store(0)
+		started, err := svc.StartRestoreTest(ctx, RestoreTestRequest{Database: shopRef, Identity: id.String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc.wg.Wait()
+		tests, err := svc.RestoreTests(ctx, shopRef, 1)
+		if err != nil || len(tests) != 1 || tests[0].ID != started.ID {
+			t.Fatalf("%+v %v", tests, err)
+		}
+		if got := tests[0]; got.Status != store.TestPassed || fmt.Sprint(tablesString(got.Tables)) != "[public.users:42/42]" {
+			t.Errorf("as %s: %s %s %v", user, got.Status, got.Error, tablesString(got.Tables))
+		}
+		t.Logf("a restore test as %s: %d containers", user, eng.creates.Load())
+		if got := newVolumes(before, danglingVolumes(t)); len(got) != 0 {
+			t.Errorf("a restore test as %s leaked volumes: %v", user, got)
+		}
+	}
+	if got := dockerOut(t, "exec", server, "psql", "-U", "shop", "-d", "shop", "-Atc", "select count(*) from pg_database where datname like 'shop_rt_%'"); got != "0" {
+		t.Errorf("%s scratch databases left", got)
 	}
 	// No throwaway container is left either.
 	if left := dockerOut(t, "ps", "-a", "-q", "--filter", "label=keelson.job=true"); left != "" {

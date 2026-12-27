@@ -81,6 +81,8 @@ type fakeEngine struct {
 	probe     []string
 	probeCode int
 	createOut []string // when set, creating the database fails with it
+	noCreate  bool     // the role has no right to create a database
+	asideOut  *result  // what the PostgreSQL of a restore test's own prints
 	restoreOK bool
 	counts    []string
 	// databases are the databases created and not dropped; tables are what psql prints for the row counts of a database,
@@ -213,6 +215,10 @@ func (f *fakeEngine) Create(_ context.Context, spec docker.ContainerSpec) (strin
 func kind(spec docker.ContainerSpec) string {
 	joined := strings.Join(spec.Cmd, " ")
 	switch {
+	case spec.Cmd[0] == "sh":
+		return "postgres aside"
+	case strings.Contains(joined, "rolcreatedb"):
+		return "psql role"
 	case strings.Contains(joined, "--recover"):
 		return "recover"
 	case spec.Cmd[0] == "sqlite-snapshot" || spec.Cmd[0] == "sqlite-restore" || strings.HasPrefix(spec.Cmd[0], "volume-"):
@@ -439,6 +445,13 @@ func (f *fakeEngine) Start(_ context.Context, id string) error {
 		f.mu.Lock()
 		f.databases[quoted(spec)] = true
 		f.mu.Unlock()
+	case "psql role":
+		res = result{0, []string{fmt.Sprintf("rolcreatedb=%t", !f.noCreate)}}
+	case "postgres aside":
+		if _, err := os.Stat(filepath.Join(bindDir(spec), "dump")); err != nil {
+			return err
+		}
+		res = *f.asideOut
 	case "psql drop":
 		if f.dropCode != 0 {
 			res = result{f.dropCode, []string{"ERROR:  database is being accessed by other users"}}

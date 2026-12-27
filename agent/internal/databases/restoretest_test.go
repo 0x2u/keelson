@@ -253,6 +253,48 @@ func TestAFailingRestoreDropsTheScratchDatabaseAndProvesNothing(t *testing.T) {
 	}
 }
 
+func TestARoleThatCannotCreateADatabaseHasItsBackupTestedInAPostgreSQLOfItsOwn(t *testing.T) {
+	denied := []string{"FEHLER:  keine Berechtigung, um Datenbank zu erzeugen"} // a server answers in its own language
+	live := []string{"public.users|40"}
+
+	t.Run("passes", func(t *testing.T) {
+		h := newHarness(t, "version: 16", "")
+		h.seed(testNow.AddDate(0, 0, -1), h.id)
+		h.eng.createOut, h.eng.noCreate, h.eng.tables["shop"] = denied, true, live
+		h.eng.asideOut = &result{0, []string{"public.users|42"}}
+		got, err := h.startTest(RestoreTestRequest{Identity: h.id.String()})
+		if err != nil || got.Status != store.TestPassed || fmt.Sprint(tablesString(got.Tables)) != "[public.users:42/40]" {
+			t.Fatalf("%+v %v %v", got, tablesString(got.Tables), err)
+		}
+		spec := h.eng.specsOf("postgres aside")[0]
+		if spec.NetworkMode != "none" || spec.Image != "postgres:16-alpine" || strings.Contains(fmt.Sprintf("%+v", spec), "pa55word") {
+			t.Errorf("a PostgreSQL that nothing reaches and that knows nothing of the live one: %+v", spec)
+		}
+		if len(h.proofs()) != 1 || len(h.stagingLeft()) != 0 || len(h.eng.removed) != len(h.eng.specs) {
+			t.Errorf("proofs %v, staging %v, %d containers of %d removed", h.proofs(), h.stagingLeft(), len(h.eng.removed), len(h.eng.specs))
+		}
+	})
+	t.Run("fails when the dump does not load", func(t *testing.T) {
+		h := newHarness(t, "version: 16", "")
+		h.seed(testNow.AddDate(0, 0, -1), h.id)
+		h.eng.createOut, h.eng.noCreate = denied, true
+		h.eng.asideOut = &result{1, []string{`pg_restore: error: could not execute query: ERROR:  extension "vector" is not available`}}
+		got, err := h.startTest(RestoreTestRequest{Identity: h.id.String()})
+		if err != nil || got.Status != store.TestFailed || !strings.Contains(got.Error, `"vector" is not available`) || len(h.proofs()) != 0 {
+			t.Fatalf("%+v %v", got, err)
+		}
+	})
+	t.Run("another refusal is told as it is", func(t *testing.T) {
+		h := newHarness(t, "version: 16", "")
+		h.seed(testNow.AddDate(0, 0, -1), h.id)
+		h.eng.createOut = []string{"ERROR:  could not create directory: No space left on device"}
+		got, err := h.startTest(RestoreTestRequest{Identity: h.id.String()})
+		if err != nil || got.Status != store.TestFailed || !strings.Contains(got.Error, "No space left") || h.rec.has("run postgres aside") {
+			t.Fatalf("%+v %v %v", got, err, h.rec.list())
+		}
+	})
+}
+
 func TestARestoreThatFailsBeforeAnythingIsCreatedHasNothingToDrop(t *testing.T) {
 	t.Run("wrong key", func(t *testing.T) {
 		h := newHarness(t, "version: 16", "")
