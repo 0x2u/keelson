@@ -487,7 +487,7 @@ export interface ConnectionType {
   fields: ConnField[];
   /** Slots are the places of a file that accept this type: "notifications", "backup_destination", "registry", "service" (any service's uses), "route_dns", "source". */
   slots: string[];
-  /** Probe says the connection can be tested: the agent sends the test message through it. */
+  /** Probe says the connection can be tested: the agent sends the test message through it, or a test object to a bucket. */
   probe: boolean;
   /** Free marks the type whose fields are the operator's own variables (variables, token). */
   free?: boolean;
@@ -1757,6 +1757,8 @@ export type ProbeFailure =
   | 'timeout'
   | 'refused'
   | 'rejected'
+  /** ProbeMissing is an address that answers and has no such thing: the bucket of an s3 connection. */
+  | 'missing'
   | 'unsupported'
   | 'other';
 

@@ -55,7 +55,7 @@ type ConnectionType struct {
 	// Slots are the places of a file that accept this type: "notifications", "backup_destination", "registry",
 	// "service" (any service's uses), "route_dns", "source".
 	Slots []string `json:"slots"`
-	// Probe says the connection can be tested: the agent sends the test message through it.
+	// Probe says the connection can be tested: the agent sends the test message through it, or a test object to a bucket.
 	Probe bool `json:"probe"`
 	// Free marks the type whose fields are the operator's own variables (variables, token).
 	Free bool `json:"free,omitempty"`
@@ -106,7 +106,7 @@ var connectionTypes = func() map[string]ConnectionType {
 		{Name: "heartbeat", Summary: "an outside dead-man switch pinged at an interval", Scope: ScopeAgent,
 			Slots:  []string{"notifications"},
 			Fields: []ConnField{s("url", req, kind(FieldURL)), s("every", kind(FieldDuration))}},
-		{Name: "s3", Summary: "an S3-compatible bucket", Scope: ScopeAgent,
+		{Name: "s3", Summary: "an S3-compatible bucket", Scope: ScopeAgent, Probe: true,
 			Slots: []string{"backup_destination", "publish", "service"},
 			Fields: []ConnField{s("endpoint", kind(FieldURL), env("S3_ENDPOINT")), s("region", env("S3_REGION")), s("bucket", req, env("S3_BUCKET")), s("prefix", env("S3_PREFIX")),
 				s("access_key_id", req, env("S3_ACCESS_KEY")), {Name: "secret_access_key", Secret: true, Required: true, Kind: FieldString, Env: "S3_SECRET_KEY"}}},

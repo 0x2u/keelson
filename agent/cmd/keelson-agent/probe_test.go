@@ -27,7 +27,7 @@ func TestProbeConnectionSendsTheTestMessage(t *testing.T) {
 	defer tg.Close()
 
 	r := newRig(t, "schema: 2\nkind: server\nconnections:\n  telegram/ops: {type: telegram, chat_id: '1', api_url: "+tg.URL+"}\n  telegram/lost: {type: telegram, chat_id: '1', api_url: "+tg.URL+"}\n  webhook/pager: {type: webhook, url: https://example.com}\n  smtp/app: {type: smtp, host: smtp.example.com}\n", nil)
-	probe := probeConnection(r.conns, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	probe := probeConnection(r.conns, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	if err := r.sec.PutConnection("telegram/ops", map[string]string{"token": "good"}); err != nil {
 		t.Fatal(err)

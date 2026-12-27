@@ -427,14 +427,27 @@ describe("test", () => {
     expect(store.get("smtp", "alerts")?.lastTest).toBeUndefined();
   });
 
+  it("has a server that holds a bucket try it, and says which field to look at", async () => {
+    const bucket = { type: "s3", name: "backups", fields: { bucket: "x", region: "auto", access_key_id: "a" }, secrets: { secret_access_key: "BUCKET-SECRET" } };
+    await createConnection(ctx(), { ...bucket, name: "nowhere" });
+    expect(await testConnection(ctx(), { type: "s3", name: "nowhere" })).toMatchObject({ ok: true, value: { reason: "unsupported", detail: expect.stringContaining("Assign it to a server") as string } });
+    await createConnection(ctx(), { ...bucket, servers: ["s1"] });
+    expect(await testConnection(ctx({ fetch: noFetch }), { type: "s3", name: "backups" })).toMatchObject({ ok: true, value: { ok: true, detail: "vps-1 wrote, read and deleted a test file." } });
+    one.state.connectionTest = { ok: false, reason: "missing" };
+    const r = await testConnection(ctx(), { type: "s3", name: "backups" });
+    expect(r).toMatchObject({ ok: true, value: { ok: false, reason: "missing", detail: "The test failed: there is no bucket of this name at this endpoint." } });
+    expect(store.get("s3", "backups")?.lastTest).toMatchObject({ ok: false, reason: "missing" });
+    expect(JSON.stringify([r, audits])).not.toContain("BUCKET-SECRET");
+  });
+
   it("says the test is not available for the other types, without calling anything or recording a result", async () => {
-    await createConnection(ctx(), { type: "s3", name: "b", fields: { bucket: "x", access_key_id: "a" }, secrets: { secret_access_key: "s" } });
+    await createConnection(ctx(), { type: "registry", name: "b", fields: { host: "x", username: "a" }, secrets: { password: "s" } });
     const fetcher = (async () => {
       throw new Error("must not be called");
     }) as typeof fetch;
-    const r = await testConnection(ctx({ fetch: fetcher }), { type: "s3", name: "b" });
-    expect(r).toMatchObject({ ok: true, value: { ok: false, reason: "unsupported", detail: "Test not available for s3 connections." } });
-    expect(store.get("s3", "b")?.lastTest).toBeUndefined();
+    const r = await testConnection(ctx({ fetch: fetcher }), { type: "registry", name: "b" });
+    expect(r).toMatchObject({ ok: true, value: { ok: false, reason: "unsupported", detail: "Test not available for registry connections." } });
+    expect(store.get("registry", "b")?.lastTest).toBeUndefined();
     expect(audits[0].event).toBe("connection_test");
   });
 

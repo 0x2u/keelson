@@ -11,6 +11,7 @@ import type {
   ConfigDocument,
   ConfigOutcome,
   ConfigVersion,
+  ConnectionTestResult,
   ConnectionView,
   Deployment,
   DeploymentSummary,
@@ -190,6 +191,8 @@ export class FakeAgent {
     /** What POST /v2/notifications/test answers, and the records of GET /v2/notifications/history (newest first). */
     notificationTest: [] as ChannelResult[],
     notificationHistory: [] as NotificationRecord[],
+    /** What the test of a connection answers. */
+    connectionTest: { ok: true } as ConnectionTestResult,
     /** What a service's log stream replays, whatever the service. */
     logs: [] as LogLine[],
     /** What GET /v2/server/observed lists: the containers Keelson shows and does not manage. */
@@ -1067,7 +1070,7 @@ export class FakeAgent {
       if (!known) throw new Fail("not_found", "not found");
       return { name: `${params.type}/${params.name}`, fingerprint: known.fingerprint ?? "", updated_at: known.updated_at ?? iso(NOW) };
     },
-    "POST /v2/connections/{type}/{name}/test": () => ({ ok: true }),
+    "POST /v2/connections/{type}/{name}/test": () => this.state.connectionTest,
 
     "GET /v2/traffic": ({ query }) => this.traffic(query),
     "GET /v2/server/proxy": () => ({

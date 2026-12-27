@@ -43,9 +43,18 @@ const sameFields = (a: Readonly<Record<string, string>>, b: Readonly<Record<stri
 async function sendTest(type: string, name: string): Promise<void> {
   const r = await testConnectionAction({ type, name }).catch(() => null);
   if (!r?.ok) toastActionError(`Could not test ${type}/${name}`, r?.error ?? "The request failed before the dashboard answered.");
-  else if (r.value.ok) toast.success("Test message sent", { description: r.value.detail });
+  else if (r.value.ok) toast.success(type === "s3" ? "The bucket works" : "Test message sent", { description: r.value.detail });
   else toast.error(`${type}/${name} failed its test`, { description: r.value.detail });
 }
+
+/** The types tested as soon as they are added. */
+const TESTED_AT_ONCE: Record<string, string> = { slack_webhook: "Add and send a test", s3: "Add and test" };
+
+/** The servers ticked at first: a bucket is for the backups of every server, the other types say nothing of who needs them. */
+const firstServers = (type: string, servers: readonly AssignableServer[], assignTo?: string[]): string[] => assignTo ?? (type === "s3" ? servers.filter((s) => s.reachable).map((s) => s.id) : []);
+
+/** The name proposed for a type: a bucket is there for the backups. */
+const firstName = (type: string): string => (type === "s3" ? "backups" : "");
 
 /**
  * Adds or edits a connection. The form is generated from the registry's description of the type; a secret already held is
@@ -58,8 +67,8 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
   const creating = props.mode === "create";
   const [typeName, setTypeName] = useState(creating ? (props.initialType ?? (props.types.find((t) => t.name === "telegram") ?? props.types[0])?.name ?? "") : props.type.name);
   const type = creating ? props.types.find((t) => t.name === typeName) : props.type;
-  const [draft, setDraft] = useState<Draft>(() => (props.mode === "edit" ? draftOf(props.row, props.type) : emptyDraft()));
-  const [chosen, setChosen] = useState<string[]>(creating ? (props.assignTo ?? []) : []);
+  const [draft, setDraft] = useState<Draft>(() => (props.mode === "edit" ? draftOf(props.row, props.type) : { ...emptyDraft(), name: firstName(typeName) }));
+  const [chosen, setChosen] = useState<string[]>(creating ? firstServers(typeName, props.servers, props.assignTo) : []);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -75,7 +84,8 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
   const pickType = (v: string) => {
     setTypeName(v);
     setManual(false);
-    setDraft({ ...emptyDraft(), name: draft.name });
+    setDraft({ ...emptyDraft(), name: draft.name === firstName(typeName) ? firstName(v) : draft.name });
+    if (creating) setChosen(firstServers(v, props.servers, props.assignTo));
     setErrors({});
     setSubmitted(false);
     setFailure(null);
@@ -170,7 +180,7 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
       }
       if (result?.ok) {
         reportOutcome(creating ? `Added ${ref}` : `Saved ${ref}`, result.value);
-        if (creating && type.name === "slack_webhook") await sendTest(type.name, name);
+        if (creating && Object.hasOwn(TESTED_AT_ONCE, type.name) && (type.name !== "s3" || chosen.length > 0)) await sendTest(type.name, name);
         props.onDone?.(ref);
         props.onClose();
         router.refresh();
@@ -274,7 +284,7 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
               Cancel
             </Button>
             <Button type="submit" variant="primary" loading={pending}>
-              {pending ? "Saving…" : creating ? (type.name === "slack_webhook" ? "Add and send a test" : "Add connection") : "Save"}
+              {pending ? "Saving…" : creating ? (TESTED_AT_ONCE[type.name] ?? "Add connection") : "Save"}
             </Button>
           </DialogFooter>
         </form>

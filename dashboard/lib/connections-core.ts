@@ -77,6 +77,9 @@ const MULTILINE_FIELDS: Record<string, true> = { private_key: true };
 const FIELD_HINTS: Record<string, string> = {
   "telegram.thread_id": "The number of a topic of a forum group; empty writes to the group itself.",
   "slack_webhook.url": "The incoming webhook's address, from your Slack app's Incoming Webhooks page. Anyone who has it can write to the channel.",
+  "s3.endpoint": "Paste the address your provider shows for the bucket. The region and the bucket are read from it.",
+  "s3.region": "R2: auto. A store without regions: leave it empty.",
+  "s3.prefix": "A folder of the bucket. Give each server its own if two of them run a project of the same name.",
   "smtp.port": "587 by default. 465 is encrypted from the start; the others use STARTTLS.",
   "smtp.from": "The sender's address. The username when it is one.",
   "smtp.to": "Who receives the alerts, separated by commas. Needed to use it as a notification channel.",
@@ -411,7 +414,7 @@ export interface ConnectionRow {
 }
 
 /** The types the dashboard can test: the registry's `probe` flag says what the agent probes, which is not the same question. */
-export const TESTABLE_TYPES: readonly string[] = ["telegram", "slack_webhook", "webhook", "smtp"];
+export const TESTABLE_TYPES: readonly string[] = ["telegram", "slack_webhook", "webhook", "smtp", "s3"];
 
 /**
  * The rows of the Connections page: one per connection of the library, with its state on each server it is assigned to and
@@ -471,7 +474,7 @@ export function foreignConnections(stored: readonly StoredConnection[], servers:
 export function describeTest(t: LastTest | undefined): string {
   if (!t) return "Never tested";
   if (t.ok) return "Passed";
-  const why: Record<ProbeFailure, string> = { timeout: "timed out", refused: "could not connect", rejected: "was rejected", unsupported: "is not available for this type", other: "failed" };
+  const why: Record<ProbeFailure, string> = { timeout: "timed out", refused: "could not connect", rejected: "was rejected", missing: "found no such bucket", unsupported: "is not available for this type", other: "failed" };
   return `Test ${why[t.reason ?? "other"]}`;
 }
 

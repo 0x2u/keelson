@@ -328,6 +328,7 @@ const FAILURE_TEXT: Record<ProbeFailure, string> = {
   timeout: "timed out",
   refused: "could not connect",
   rejected: "was rejected",
+  missing: "was not found",
   unsupported: "cannot be tested",
   other: "failed",
 };

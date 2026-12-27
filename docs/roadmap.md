@@ -29,7 +29,6 @@ These actions need root. Each will be a named action, never a free command. It i
 | **Cloudflare** | Open its token page with the right permissions, then paste one token. |
 | **GitHub without a public address** | Sign in with a one-time code. |
 | **AI assistant** | Choose the tool, get the token and the settings to paste. |
-| **S3** | Presets for AWS, Cloudflare R2, Backblaze and Scaleway, with a test. |
 | **Second factor** | One guided screen. |
 | **Settings as a form** | Edit the common keys of a project without YAML. |
 

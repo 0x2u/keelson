@@ -483,18 +483,18 @@ function probeSlackWebhook(doFetch: typeof fetch, secrets: Record<string, string
 }
 
 /**
- * Mail is sent by the agents, so the test is theirs too: the first server holding the connection that can, sends the test
- * message with the code its alerts go out with, from where they will go out. A sentence instead of a result says why no
- * test could run.
+ * Mail and backups are sent by the agents, so their tests are theirs too: the first server holding the connection that can,
+ * sends the test message or writes the test file with the code the real ones go out with, from where they will go out. A
+ * sentence instead of a result says why no test could run.
  */
 async function probeThroughServer(ctx: LibraryContext, stored: StoredConnection): Promise<{ result: ConnectionTestResult; from: string } | { why: string }> {
-  if (!stored.fields.to) return { why: "Add a recipient (`to`) to send a test message: without one this connection is only for services." };
-  let why = "Assign it to a server first: the test message is sent from there.";
+  if (stored.type === "smtp" && !stored.fields.to) return { why: "Add a recipient (`to`) to send a test message: without one this connection is only for services." };
+  let why = "Assign it to a server first: the test runs from there.";
   for (const server of ctx.servers.filter((s) => stored.assigned.includes(s.id))) {
     try {
       const result = await server.agent.send("POST /v2/connections/{type}/{name}/test", { params: { type: stored.type, name: stored.name } });
       if (result.reason !== "unsupported") return { result, from: server.name };
-      why = `${server.name} runs an agent too old to send a test message. Update it.`;
+      why = `${server.name} runs an agent too old for this test. Update it.`;
     } catch (err) {
       if (!(err instanceof AgentError)) throw err;
       why = `${server.name} could not run the test: ${describe(err)}`;
@@ -507,13 +507,22 @@ const WHY: Record<ProbeFailure, string> = {
   timeout: "it did not answer in time",
   refused: "it could not be reached",
   rejected: "it refused the message or the credentials",
+  missing: "there is nothing at this address",
   unsupported: "this type has no test",
   other: "it answered something unexpected",
 };
 
+/** Why a bucket failed its test: which field to look at. */
+const WHY_BUCKET: Partial<Record<ProbeFailure, string>> = {
+  refused: "nothing answers at this endpoint",
+  rejected: "the bucket refused the key. Check both halves, and that it may read, write and delete in this bucket",
+  missing: "there is no bucket of this name at this endpoint",
+  other: "the store answered something unexpected. Check the endpoint and the region; the agent's log says more",
+};
+
 /**
  * Sends a test message through a connection: a Telegram bot writes to its chat and a webhook (Slack's included) receives a
- * test, from the dashboard with the secrets it holds; mail is sent by a server that holds the connection. Any other type
+ * test, from the dashboard with the secrets it holds; mail is sent, and a bucket written, by a server that holds the connection. Any other type
  * answers that the test is not available: it is a result, not a failure. The result of a test that ran is kept with the
  * connection.
  */
@@ -529,11 +538,11 @@ export async function testConnection(ctx: LibraryContext, input: { type: string;
     const doFetch = ctx.fetch ?? fetch;
     let probe: ConnectionTestResult;
     let what: string;
-    if (input.type === "smtp") {
+    if (input.type === "smtp" || input.type === "s3") {
       const sent = await probeThroughServer(ctx, c.value.stored);
       if ("why" in sent) return ok({ ok: false, reason: "unsupported", detail: sent.why });
       probe = sent.result;
-      what = `${sent.from} sent the test message`;
+      what = input.type === "s3" ? `${sent.from} wrote, read and deleted a test file` : `${sent.from} sent the test message`;
     } else if (input.type === "telegram") {
       probe = await probeTelegram(doFetch, c.value.stored, secrets);
       what = "The bot sent the test message";
@@ -544,9 +553,10 @@ export async function testConnection(ctx: LibraryContext, input: { type: string;
       probe = await probeWebhook(doFetch, c.value.stored, secrets);
       what = "The webhook accepted the test event";
     }
+    const why = (input.type === "s3" ? WHY_BUCKET[probe.reason ?? "other"] : undefined) ?? WHY[probe.reason ?? "other"];
     const test: LastTest = { at: Date.now(), ok: probe.ok, ...(probe.reason ? { reason: probe.reason } : {}) };
     ctx.store.recordTest(input.type, input.name, test);
-    return ok({ ...probe, detail: probe.ok ? `${what}.` : `The test failed: ${WHY[probe.reason ?? "other"]}.` });
+    return ok({ ...probe, detail: probe.ok ? `${what}.` : `The test failed: ${why}.` });
   })();
   ctx.audit(
     result.ok
