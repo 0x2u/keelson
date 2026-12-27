@@ -298,11 +298,13 @@ export interface SetupFacts {
   alertsUntested: string[];
   /** Databases that have no backup yet, by name; the first one's reference opens its page. */
   noBackup: { name: string; ref: { project: string; service: string; env: string } }[];
+  /** Servers whose databases have backups that never leave them, and how many each has. */
+  backupsHere: { server: { id: string; name: string }; databases: number }[];
   /** The newer release, when there is one. */
   update: { tag: string } | null;
 }
 
-export const NO_SETUP: SetupFacts = { secondFactorOff: false, alertsUntested: [], noBackup: [], update: null };
+export const NO_SETUP: SetupFacts = { secondFactorOff: false, alertsUntested: [], noBackup: [], backupsHere: [], update: null };
 
 const suggestion = (id: string, title: string, href: string, detail?: string): InboxItem => ({ id: `setup:${id}`, kind: "setup", severity: "info", title, ...(detail ? { detail } : {}), at: null, href, resolved: false, setup: true, notable: false });
 
@@ -313,6 +315,9 @@ function setupItems(f: SetupFacts): InboxItem[] {
   if (f.noBackup.length > 0) {
     const first = f.noBackup[0];
     out.push(suggestion("no-backup", f.noBackup.length === 1 ? `${first.name} has no backup yet` : `${f.noBackup.length} databases have no backup yet`, serviceHref(first.ref), "Back one up and test its restore"));
+  }
+  for (const { server, databases } of f.backupsHere) {
+    out.push(suggestion(`backups-here:${server.id}`, `The backups of ${databases === 1 ? "one database" : `${databases} databases`} stay on ${server.name}`, serverTabHref(server.id, "databases"), "Send them to a bucket too: they would be lost with its disk"));
   }
   if (f.update) out.push(suggestion(`update:${f.update.tag}`, `Keelson ${f.update.tag} is available`, "/settings"));
   return out;

@@ -14,7 +14,7 @@ import { KEY_FILE } from "@/lib/age-key-core";
 import { AGE_RECIPIENT } from "@/lib/service-edit-core";
 
 /** The key and destination of the databases of a server whose backups name none (`platform.backups`). */
-export function BackupDefaultsCard({ serverId, baseHash, recipients, destination, connections, canDeploy }: { serverId: string; baseHash: string; recipients: string[]; destination: string; connections: string[]; canDeploy: boolean }) {
+export function BackupDefaultsCard({ serverId, baseHash, recipients, destination, written, connections, canDeploy }: { serverId: string; baseHash: string; recipients: string[]; destination: string; written: string; connections: string[]; canDeploy: boolean }) {
   const save = useOpAction();
   const [keys, setKeys] = useState(recipients);
   const [made, setMade] = useState("");
@@ -25,7 +25,7 @@ export function BackupDefaultsCard({ serverId, baseHash, recipients, destination
   const options = [
     { value: "local", label: "This server's disk" },
     ...[...new Set([...connections, ...(destination !== "local" && destination !== "file" ? [destination] : [])])].map((c) => ({ value: c, label: c })),
-    ...(destination === "file" ? [{ value: "file", label: "As the server's file says" }] : []),
+    ...(destination === "file" ? [{ value: "file", label: written }] : []),
   ];
   return (
     <Card id="backups">

@@ -53,6 +53,9 @@ export function destinationChoice(destinations: readonly Raw[]): string {
   return only || "file";
 }
 
+/** The destinations a file lists, in words, when they are more than one choice of the form. */
+export const destinationsText = (destinations: readonly Raw[]): string => destinations.map((d) => text(d.connection) || `This server's disk (${text(d.local)})`).join(" and ");
+
 /** The backups of the server itself, as `platform.backups.server` of its file writes them; undefined when it asks for none. */
 export function serverBackupSection(doc: unknown): Raw | undefined {
   const backups = isMap(doc) && isMap(doc.platform) ? doc.platform.backups : undefined;

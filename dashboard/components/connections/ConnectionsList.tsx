@@ -35,8 +35,8 @@ const needsLook = (r: ConnectionRow): boolean => r.missing.length > 0 || r.serve
  * they hold the current secrets, who uses it, and its last test; filtered by type or name. Then what servers hold that the
  * library does not know.
  */
-export function ConnectionsList({ page }: { page: ConnectionsPage }) {
-  const [dialog, setDialog] = useState<Dialog | null>(null);
+export function ConnectionsList({ page, adding }: { page: ConnectionsPage; adding?: string }) {
+  const [dialog, setDialog] = useState<Dialog | null>(adding ? { kind: "create" } : null);
   const [type, setType] = useState(ALL);
   const [query, setQuery] = useState("");
   const row = dialog && dialog.kind !== "create" ? page.rows.find((r) => r.ref === dialog.ref) : undefined;
@@ -192,7 +192,7 @@ export function ConnectionsList({ page }: { page: ConnectionsPage }) {
         )}
       </PageBody>
 
-      {dialog?.kind === "create" && <ConnectionDialog mode="create" types={page.types} servers={page.servers} github={page.github} onClose={close} />}
+      {dialog?.kind === "create" && <ConnectionDialog mode="create" types={page.types} servers={page.servers} initialType={adding} github={page.github} onClose={close} />}
       {dialog?.kind === "edit" && row && rowType && <ConnectionDialog mode="edit" type={rowType} row={row} onClose={close} />}
       {dialog?.kind === "servers" && row && <ServersDialog row={row} servers={page.servers} onClose={close} />}
       {dialog?.kind === "delete" && row && <DeleteConnectionDialog row={row} onClose={close} />}

@@ -9,6 +9,7 @@ import { GithubConnectForm } from "@/components/connections/GithubConnectForm";
 import { TelegramConnect } from "@/components/connections/TelegramConnect";
 import { TypeIcon } from "@/components/connections/parts";
 import { reportOutcome } from "@/components/connections/report";
+import { sendBackups } from "@/components/connections/send-backups";
 import { StepUpAction, toastActionError } from "@/components/kit/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
@@ -39,12 +40,13 @@ const sameFields = (a: Readonly<Record<string, string>>, b: Readonly<Record<stri
   return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
 };
 
-/** Says how the test of a connection just added went. The connection is kept either way. */
-async function sendTest(type: string, name: string): Promise<void> {
+/** Says how the test of a connection just added went, and whether it passed. The connection is kept either way. */
+async function sendTest(type: string, name: string): Promise<boolean> {
   const r = await testConnectionAction({ type, name }).catch(() => null);
   if (!r?.ok) toastActionError(`Could not test ${type}/${name}`, r?.error ?? "The request failed before the dashboard answered.");
   else if (r.value.ok) toast.success(type === "s3" ? "The bucket works" : "Test message sent", { description: r.value.detail });
   else toast.error(`${type}/${name} failed its test`, { description: r.value.detail });
+  return Boolean(r?.ok && r.value.ok);
 }
 
 /** The types tested as soon as they are added. */
@@ -69,6 +71,7 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
   const type = creating ? props.types.find((t) => t.name === typeName) : props.type;
   const [draft, setDraft] = useState<Draft>(() => (props.mode === "edit" ? draftOf(props.row, props.type) : { ...emptyDraft(), name: firstName(typeName) }));
   const [chosen, setChosen] = useState<string[]>(creating ? firstServers(typeName, props.servers, props.assignTo) : []);
+  const [sendsBackups, setSendsBackups] = useState(true);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -180,7 +183,10 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
       }
       if (result?.ok) {
         reportOutcome(creating ? `Added ${ref}` : `Saved ${ref}`, result.value);
-        if (creating && Object.hasOwn(TESTED_AT_ONCE, type.name) && (type.name !== "s3" || chosen.length > 0)) await sendTest(type.name, name);
+        if (creating && Object.hasOwn(TESTED_AT_ONCE, type.name) && (type.name !== "s3" || chosen.length > 0)) {
+          // A bucket that does not work must not become a destination: every backup would then fail.
+          if ((await sendTest(type.name, name)) && type.name === "s3" && sendsBackups) for (const s of props.servers.filter((x) => chosen.includes(x.id))) await sendBackups(s, ref);
+        }
         props.onDone?.(ref);
         props.onClose();
         router.refresh();
@@ -276,6 +282,15 @@ export function ConnectionDialog(props: ConnectionDialogProps) {
                   ))}
                 </div>
               </Field>
+            )}
+            {creating && type.name === "s3" && chosen.length > 0 && (
+              <CheckboxField
+                id={`${base}-backups`}
+                label="Send their backups there"
+                hint="Every backup that stays on the disk of these servers, and those of the databases you add later. A copy stays on the disk."
+                checked={sendsBackups}
+                onCheckedChange={(on) => setSendsBackups(on === true)}
+              />
             )}
             {creating && type.scope === "dashboard" && <p className="text-xs text-muted">The dashboard uses this one itself: it is never sent to a server.</p>}
           </DialogBody>

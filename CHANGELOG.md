@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 - **An S3 bucket in three pastes.** Paste its address and the two halves of its key: the region and the bucket are read from the address, and your servers are already ticked ([how](docs/reference/databases.md#backups)).
 - **The *Test* button works on an S3 bucket.** A server writes, reads and deletes a small file in it, and the answer names the field to look at. It runs by itself when you add the bucket. Update the agents along with the dashboard.
+- **Your backups leave the server in one click.** When you add a bucket, *Send their backups there* adds it to every backup that stays on the disk of your servers, and to the databases you add later. For a bucket you already have, the *Databases* page of a server and the bell say which backups stay on it, with the button.
 
 ### Fixed
 - **A connection can be given to a server that the dashboard reaches directly.** *Settings, Connections* only offered the servers that connect out, so an S3 bucket or a bot could not be sent to the others.

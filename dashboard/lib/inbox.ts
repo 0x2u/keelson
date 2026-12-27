@@ -24,6 +24,7 @@ import {
   type SetupFacts,
 } from "@/lib/inbox-core";
 import { canRunServices } from "@/lib/machine-core";
+import { localBackups } from "@/lib/offsite-core";
 import { releaseCheckSoon } from "@/lib/release-check";
 import { serverAgent, serverProofs } from "@/lib/server-data";
 import { visibleFleet } from "@/lib/visible-core";
@@ -187,8 +188,12 @@ function setupFacts(snapshots: readonly ServerSnapshot[], alertsUntested: string
       if (svc.enabled && svc.database && !svc.database.backups?.last_run) noBackup.push({ name: `${svc.project}/${svc.service}${svc.env === "production" ? "" : `@${svc.env}`}`, ref: { project: svc.project, service: svc.service, env: svc.env } });
     }
   }
+  const backupsHere = snapshots.flatMap((s) => {
+    const databases = s.reach === "up" && canRunServices(s.server) ? localBackups(servicesOf(s)).length : 0;
+    return databases > 0 ? [{ server: { id: s.server.id, name: s.server.name }, databases }] : [];
+  });
   const release = releaseCheckSoon();
-  return { ...NO_SETUP, secondFactorOff, alertsUntested, noBackup, update: release.status === "newer" && release.latest ? { tag: release.latest.tag } : null };
+  return { ...NO_SETUP, secondFactorOff, alertsUntested, noBackup, backupsHere, update: release.status === "newer" && release.latest ? { tag: release.latest.tag } : null };
 }
 
 /** What the bell shows, about what the account may see: the fleet is followed whole, whoever asks. */
