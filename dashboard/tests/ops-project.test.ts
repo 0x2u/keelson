@@ -75,7 +75,10 @@ describe("previews", () => {
   const services = { web: { tag: "pr-7" } };
   it("refuses a name that is not a preview's, an empty service list and an ambiguous request", async () => {
     const c = ctx("deploy");
-    expect(await putPreview(c, { project: "shop", name: "PR 7", services })).toMatchObject({ ok: false, error: { issues: [{ path: "name" }] } });
+    for (const name of ["PR 7", "pr-0", "pr-07", "feature", "pr-1234567"]) {
+      expect(await putPreview(c, { project: "shop", name, services })).toMatchObject({ ok: false, error: { issues: [{ path: "name" }] } });
+      expect(await deletePreview(c, { project: "shop", name })).toMatchObject({ ok: false, error: { issues: [{ path: "name" }] } });
+    }
     expect(await putPreview(c, { project: "shop", name: "pr-7", services: {} })).toMatchObject({ ok: false, error: { issues: [{ path: "services" }] } });
     expect(await putPreview(c, { project: "shop", name: "pr-7", services: { web: { tag: "a", sha: "abc1234" } } })).toMatchObject({ ok: false, error: { issues: [{ path: "services.web" }] } });
     expect(fake.writes).toHaveLength(0);

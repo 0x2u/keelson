@@ -5,6 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Fixed
+- **Pull requests get their previews.** The dashboard gave the agent the name of the preview where it expects the number of the pull request, so opening, updating or closing a pull request did nothing (*the pull request is a number*). It was found on the first real pull request. Update the dashboard.
 - **A preview never listens on a port of production.** The preview of a service with `run.network: host` was given the ports of production: it failed, or took the port the next deployment of production needed. It now has [a network of its own](docs/reference/previews.md#what-a-preview-does-not-get). Update the agents before you add previews to such a service.
 - **The agent no longer warns about its own secret files.** Each start of a normal install logged *secret file is accessible by other users; chmod 600 it*. Following that advice kept the agent from starting.
 

@@ -101,7 +101,7 @@ A container that is not built from your code runs the image its file names, what
 
 - **A first deployment that fails** removes the preview. A later one that fails keeps the previous version.
 - A new push updates the preview and extends its life.
-- Previews send no notification: the pull request shows the result.
+- Previews send no notification, and nothing is written on the pull request. The address and the result are in *Environments*.
 - Pull requests from forks are not built.
 - Each preview gets its own certificate. To use one for all, add a wildcard certificate to [`platform.proxy`](./proxy.md#platformproxy) and name it in the routes.
 
