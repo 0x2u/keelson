@@ -20,12 +20,22 @@ export interface LogRow {
   text: string;
   /** The container that wrote it, for a service that runs several. */
   replica?: string;
+  /** The service that wrote it, where several are read as one log; `ms` is its time, to put them in order. */
+  source?: string;
+  ms?: number;
+}
+
+/** A colour of its own for each service, near enough the text's to be read on both themes. */
+function hue(source: string): string {
+  let h = 0;
+  for (const c of source) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `color-mix(in oklab, var(--term-fg) 50%, hsl(${h} 85% 50%))`;
 }
 
 /** What marks the text searched for in a line; null for no search. */
 export const highlight = (text: string): RegExp | null => (text ? new RegExp(`(${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "i") : null);
 
-export const plainText = (row: LogRow): string => `${row.time ? `${row.time} ` : ""}${row.replica ? `[${replicaLabel(row.replica)}] ` : ""}${row.stderr ? "[stderr] " : ""}${row.text}`;
+export const plainText = (row: LogRow): string => `${row.time ? `${row.time} ` : ""}${row.source ? `${row.source} ` : ""}${row.replica ? `[${replicaLabel(row.replica)}] ` : ""}${row.stderr ? "[stderr] " : ""}${row.text}`;
 
 /** `dated` puts the day before the time, for lines that may be weeks apart. */
 export const LogRowLine = memo(function LogRowLine({ row, pattern, wrap, timestamps, dated = false }: { row: LogRow; pattern: RegExp | null; wrap: boolean; timestamps: boolean; dated?: boolean }) {
@@ -35,6 +45,11 @@ export const LogRowLine = memo(function LogRowLine({ row, pattern, wrap, timesta
       {timestamps && (
         <span className="shrink-0 text-term-faint select-none" title={row.time}>
           {row.time ? (dated ? row.time.slice(5, 19).replace("T", " ") : row.time.slice(11, 23)) : "\u00a0".repeat(dated ? 14 : 12)}
+        </span>
+      )}
+      {row.source && (
+        <span className="w-24 shrink-0 truncate select-none sm:w-36" style={{ color: hue(row.source) }} title={row.source}>
+          {row.source}
         </span>
       )}
       {row.replica && (

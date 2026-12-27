@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/form";
 import { Tooltip } from "@/components/ui/overlay";
-import type { LogLine } from "@/contract/types";
 import { stripAnsi } from "@/lib/ansi-core";
+import { SeenLines, type SourcedLine } from "@/lib/log-lines-core";
 import { cn } from "@/lib/utils";
 
 /** Lines kept in memory: the oldest are dropped beyond this, and the viewer says so. */
@@ -27,7 +27,7 @@ interface Buffer {
 
 const EMPTY: Buffer = { rows: [], dropped: 0 };
 
-function isLogLine(data: unknown): data is LogLine {
+function isLogLine(data: unknown): data is SourcedLine {
   return typeof data === "object" && data !== null && "line" in data && "stream" in data && typeof data.line === "string";
 }
 
@@ -50,9 +50,10 @@ function Toggle({ on, onClick, icon, label }: { on: boolean; onClick: () => void
 /**
  * The log of a container: the tail, then the new lines as they come, through the dashboard's stream proxy (`url`). A terminal
  * panel with a filter, follow, wrap, times and pause; the stream stops while the tab is hidden and resumes without repeating
- * what was already shown. `name` names the download. `compact` is the panel of the console: one bar, and as high as there is room.
+ * what was already shown. `name` names the download. `compact` is a panel: one bar, and as high as there is room.
+ * `merged` is the log of several services, each line under the name of its own.
  */
-export function LiveLogs({ url, name, compact = false }: { url: string; name: string; compact?: boolean }) {
+export function LiveLogs({ url, name, compact = false, merged = false }: { url: string; name: string; compact?: boolean; merged?: boolean }) {
   const [buffer, setBuffer] = useState<Buffer>(EMPTY);
   const [filter, setFilter] = useState("");
   const { panel, follow, setFollow, measure } = useFollow<HTMLDivElement>();
@@ -65,10 +66,8 @@ export function LiveLogs({ url, name, compact = false }: { url: string; name: st
   const pending = useRef<LogRow[]>([]);
   const pendingDropped = useRef(0);
   const nextId = useRef(0);
-  // After a reconnect the agent replays the tail: lines up to the newest one already shown are skipped.
-  const lastMs = useRef<number | null>(null);
-  const lastKeys = useRef<Set<string>>(new Set());
-  const replaying = useRef(false);
+  // After a reconnect the tail comes again: the lines already shown are skipped, for each service of its own.
+  const seen = useRef(new Map<string, SeenLines>());
 
   const visible = usePageVisible();
   const { status, reconnect, reconnecting } = useEventStream(
@@ -80,21 +79,11 @@ export function LiveLogs({ url, name, compact = false }: { url: string; name: st
         return;
       }
       if (event !== "log" || !isLogLine(data)) return;
-      const key = `${data.replica ?? ""}|${data.stream}|${data.line}`;
-      const ms = Date.parse(data.time);
-      if (!Number.isNaN(ms)) {
-        if (replaying.current && lastMs.current !== null) {
-          if (ms < lastMs.current || (ms === lastMs.current && lastKeys.current.has(key))) return;
-          replaying.current = false;
-        }
-        // Replicas write at the same time: a line may come after a newer one of another.
-        if (lastMs.current === null || ms > lastMs.current) {
-          lastMs.current = ms;
-          lastKeys.current = new Set();
-        }
-        if (ms === lastMs.current) lastKeys.current.add(key);
-      }
-      pending.current.push({ id: nextId.current++, time: data.time, stderr: data.stream === "stderr", text: stripAnsi(data.line), ...(data.replica ? { replica: data.replica } : {}) });
+      const source = data.source ?? "";
+      let lines = seen.current.get(source);
+      if (!lines) seen.current.set(source, (lines = new SeenLines()));
+      if (!lines.add(data)) return;
+      pending.current.push({ id: nextId.current++, time: data.time, stderr: data.stream === "stderr", text: stripAnsi(data.line), ...(data.replica ? { replica: data.replica } : {}), ...(data.source ? { source: data.source, ms: Date.parse(data.time) } : {}) });
       if (pending.current.length > MAX_LINES) {
         const excess = pending.current.length - MAX_LINES;
         pending.current.splice(0, excess);
@@ -104,10 +93,6 @@ export function LiveLogs({ url, name, compact = false }: { url: string; name: st
     TERMINAL,
     { enabled: visible, autoReconnect: true },
   );
-
-  useEffect(() => {
-    if (status === "disconnected" || !visible) replaying.current = true;
-  }, [status, visible]);
 
   // Batch incoming lines: a chatty container must not cause a render per line.
   useEffect(() => {
@@ -124,6 +109,8 @@ export function LiveLogs({ url, name, compact = false }: { url: string; name: st
       setHeld(0);
       setBuffer((prev) => {
         const all = prev.rows.length === 0 ? batch : [...prev.rows, ...batch];
+        // Several services: each sends its last lines when it opens, and they are read as one log.
+        if (batch.some((r) => r.ms !== undefined)) all.sort((a, b) => (a.ms ?? 0) - (b.ms ?? 0));
         const over = Math.max(0, all.length - MAX_LINES);
         return { rows: over > 0 ? all.slice(over) : all, dropped: prev.dropped + batchDropped + over };
       });
@@ -134,7 +121,7 @@ export function LiveLogs({ url, name, compact = false }: { url: string; name: st
   const needle = filter.trim();
   const shown = useMemo(() => {
     const lowered = needle.toLowerCase();
-    return lowered ? buffer.rows.filter((r) => r.text.toLowerCase().includes(lowered)) : buffer.rows;
+    return lowered ? buffer.rows.filter((r) => r.text.toLowerCase().includes(lowered) || r.source?.toLowerCase().includes(lowered)) : buffer.rows;
   }, [buffer.rows, needle]);
   const pattern = useMemo(() => highlight(needle), [needle]);
 
@@ -147,9 +134,7 @@ export function LiveLogs({ url, name, compact = false }: { url: string; name: st
 
   function startOver() {
     clear();
-    lastMs.current = null;
-    lastKeys.current = new Set();
-    replaying.current = false;
+    seen.current = new Map();
     setStreamError(undefined);
     setFollow(true);
     reconnect();
@@ -215,7 +200,7 @@ export function LiveLogs({ url, name, compact = false }: { url: string; name: st
             </p>
           )}
           {shown.length === 0 ? (
-            <p className="px-1 text-term-faint">{!empty ? "No line matches the filter." : status === "connecting" || reconnecting ? "Waiting for logs…" : "This container has written no logs."}</p>
+            <p className="px-1 text-term-faint">{!empty ? "No line matches the filter." : status === "connecting" || reconnecting ? "Waiting for logs…" : merged ? "Nothing written yet." : "This container has written no logs."}</p>
           ) : (
             shown.map((row) => <LogRowLine key={row.id} row={row} pattern={pattern} wrap={wrap} timestamps={timestamps} />)
           )}
