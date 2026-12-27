@@ -6,6 +6,7 @@ export const FLEET_ICONS: Record<string, (typeof ICONS)[keyof typeof ICONS]> = {
   "/projects": ICONS.project,
   "/servers": ICONS.server,
   "/environments": ICONS.environment,
+  "/monitoring": ICONS.monitoring,
   "/activity": ICONS.activity,
   "/delivery": ICONS.delivery,
   "/settings": ICONS.settings,

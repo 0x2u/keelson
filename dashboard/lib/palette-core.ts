@@ -83,6 +83,7 @@ export const GO_TO: { id: string; label: string; href: string; keywords: string 
   { id: "projects", label: "Projects", href: "/projects", keywords: "services environments production staging" },
   { id: "environments", label: "Environments", href: environmentsHref(), keywords: "versions production staging promote previews drift" },
   { id: "servers", label: "Servers", href: "/servers", keywords: "agents hosts machines builds storage observed" },
+  { id: "monitoring", label: "Monitoring", href: "/monitoring", keywords: "charts graphs metrics cpu memory disk load traffic requests errors latency" },
   { id: "delivery", label: "Delivery", href: "/delivery", keywords: "dora frequency failure lead time recovery" },
   { id: "activity", label: "Activity", href: "/activity", keywords: "history deployments audit log events" },
   { id: "connections", label: "Connections", href: "/settings/connections", keywords: "telegram bot webhook s3 destination github cloudflare secrets library" },

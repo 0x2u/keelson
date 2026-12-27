@@ -139,6 +139,7 @@ const NO_UNLOCK: Record<string, string> = {
   "github-actions.ts:removeGithubAppAction": "removes the App, with the webhook secret that came with it: deliveries stop being believed; only takes access away",
   "github-actions.ts:removeWebhookSecretAction": "removes the secret: deliveries signed with it are refused; only takes access away",
   // dashboard-side settings that start nothing by themselves
+  "monitoring-actions.ts:saveMonitoringAction": "arranges the charts this account looks at: the dashboard's own bookkeeping",
   "inbox-actions.ts:markAllReadAction": "moves this operator's read cursor in the dashboard's database: nothing on a server or in its configuration changes",
   "inbox-actions.ts:markReadAction": "marks one notification read: the dashboard's own bookkeeping",
   "inbox-actions.ts:dismissAction": "puts a setup suggestion away: the dashboard's own bookkeeping",

@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **A *Monitoring* page.** The load, memory, disk, requests, errors and response time of every server on one page, with nothing to set up. *Customize* adds the charts of a service, and moves, widens or removes them. Each account has its own page ([how](docs/dashboard.md#monitoring)).
+
 ## [1.0.0] - 2026-12-27
 
 The first stable version. **From now on, updating inside 1.x never asks you to change a file, a script or an alert** ([the promise](docs/stability.md)).

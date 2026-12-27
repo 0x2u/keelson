@@ -580,6 +580,13 @@ export const migrations: string[] = [
     PRIMARY KEY (server_id, host, started_at)
   );
   `,
+  `
+  -- The charts each account put on its monitoring page (lib/monitoring-core.ts), as JSON; no row = the page as it comes.
+  CREATE TABLE monitoring_boards (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    widgets    TEXT NOT NULL
+  );
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */
