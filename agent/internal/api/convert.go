@@ -135,12 +135,12 @@ func statsOf(st docker.Stats) apitypes.StatsSample {
 		MemPercent: st.MemPercent, NetRxBytes: st.NetRx, NetTxBytes: st.NetTx, Pids: int(st.PIDs)}
 }
 
-func postgresOf(st platformdb.Status) apitypes.PostgresStatus {
+func (s *Server) postgresOf(st platformdb.Status) apitypes.PostgresStatus {
 	out := apitypes.PostgresStatus{
 		Exists: st.Exists, State: st.State, Running: st.Running, Health: st.Health, Container: st.Container, Image: st.Image,
 		Major: st.Major, ServerVersion: st.ServerVersion, SizeBytes: st.SizeBytes, Volume: st.Volume, Network: st.Network,
 		Host: st.Host, Port: st.Port, MemoryBytes: st.MemoryBytes, SettingsCurrent: st.SettingsCurrent,
-		Databases: make([]apitypes.PostgresDatabase, 0, len(st.Databases)), Newer: st.Newer,
+		Databases: managedDatabases(st), Newer: st.Newer, UpdateAvailable: s.updateAvailable(st), Update: updateOf(st.Update),
 	}
 	if u := st.Upgrade; u != nil {
 		out.Upgrade = &apitypes.PostgresUpgrade{
@@ -151,11 +151,39 @@ func postgresOf(st platformdb.Status) apitypes.PostgresStatus {
 	if p := st.Previous; p != nil {
 		out.Previous = &apitypes.PostgresPrevious{Version: p.Version, Volume: p.Volume, SizeBytes: p.SizeBytes, LeftAt: p.LeftAt.UTC()}
 	}
-	for _, d := range st.Databases {
-		// A database whose reference has no valid identifier has no name inside the instance: the user is the same.
-		out.Databases = append(out.Databases, apitypes.PostgresDatabase{Ref: d.Ref, Database: d.Name, User: d.Name})
+	return out
+}
+
+func (s *Server) mysqlOf(st platformdb.Status) apitypes.MySQLStatus {
+	out := apitypes.MySQLStatus{
+		Exists: st.Exists, State: st.State, Running: st.Running, Health: st.Health, Container: st.Container, Image: st.Image,
+		ServerVersion: st.ServerVersion, SizeBytes: st.SizeBytes, Volume: st.Volume, Network: st.Network,
+		Host: st.Host, Port: st.Port, MemoryBytes: st.MemoryBytes, SettingsCurrent: st.SettingsCurrent,
+		Databases: managedDatabases(st), UpdateAvailable: s.updateAvailable(st), Update: updateOf(st.Update),
+	}
+	for i := range out.Databases {
+		out.Databases[i].User = platformdb.MySQL.User(out.Databases[i].User)
 	}
 	return out
+}
+
+func managedDatabases(st platformdb.Status) []apitypes.PostgresDatabase {
+	out := make([]apitypes.PostgresDatabase, 0, len(st.Databases))
+	for _, d := range st.Databases {
+		// A database whose reference has no valid identifier has no name inside the instance: the user is the same.
+		out = append(out, apitypes.PostgresDatabase{Ref: d.Ref, Database: d.Name, User: d.Name})
+	}
+	return out
+}
+
+func updateOf(u *platformdb.Update) *apitypes.DatabaseServerUpdate {
+	if u == nil {
+		return nil
+	}
+	return &apitypes.DatabaseServerUpdate{
+		From: u.From, To: u.To, Phase: apitypes.DatabaseServerUpdatePhase(u.Phase), Error: u.Error,
+		StartedAt: u.StartedAt.UTC(), EndedAt: timeOrNil(u.EndedAt), AwaySeconds: u.AwaySeconds,
+	}
 }
 
 func keyCheckOf(c databases.KeyCheck) apitypes.KeyCheck {

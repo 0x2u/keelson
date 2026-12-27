@@ -4,7 +4,7 @@ import { AgentClient } from "@/lib/agent";
 import { KEY_PROBLEM } from "@/lib/database-restore-core";
 import type { OpAuditEntry, OpScope, OpsContext } from "@/lib/ops/context";
 import { backupDatabase, cloneDatabase, exploreRows, restoreDatabase, restoreTest, restoreTestStatus, rotatePassword, verifyKey } from "@/lib/ops/databases";
-import { upgradePostgres } from "@/lib/ops/postgres";
+import { updateDatabaseServer, upgradePostgres } from "@/lib/ops/postgres";
 import { FakeAgent } from "./fake-agent";
 import { ago, MIN, service } from "./fixtures";
 
@@ -265,6 +265,17 @@ describe("exploreRows", () => {
 
   it("answers an unknown table as the agent does", async () => {
     expect(await exploreRows(ctx(), { ref: db, request: { table: "nope" } })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+});
+
+describe("updateDatabaseServer", () => {
+  it("asks for the update of the server of that engine, with the config scope", async () => {
+    const c = ctx();
+    expect(await updateDatabaseServer(c, "mysql")).toMatchObject({ ok: true, value: { container: "keelson-mysql", update: { phase: "downloading" } } });
+    expect(await updateDatabaseServer(c, "postgres")).toMatchObject({ ok: true, value: { container: "keelson-postgres", update: { phase: "downloading" } } });
+    expect(audits.map((a) => a.event)).toEqual(["mysql_update", "postgres_update"]);
+    expect(await updateDatabaseServer(ctx({ scope: "deploy" }), "mysql")).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(fake.writes).toHaveLength(2);
   });
 });
 

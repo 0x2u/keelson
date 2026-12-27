@@ -380,3 +380,28 @@ func TestHasAsksForAnImageByTagOrDigest(t *testing.T) {
 		t.Error("an image without a name is in no registry")
 	}
 }
+
+// What the registry said yesterday must not make an image pulled today look out of date.
+func TestAContainerMadeOfANewerImageThanTheAnswerAsksAgain(t *testing.T) {
+	r := newRig(t)
+	name := r.reg.host + "/web:latest"
+	r.reg.digests = map[string]string{"web:latest": sha("1")}
+	r.run("web", name, "a", "1")
+	if im := r.look(t)[0]; im.Rebuilt {
+		t.Fatalf("up to date at first: %+v", im)
+	}
+	// The tag moves, and its image is deployed before the registry is asked again.
+	r.reg.digests["web:latest"] = sha("2")
+	r.at = r.at.Add(time.Hour)
+	r.eng.list = nil
+	r.run("web again", name, "b", "2")
+	r.eng.list[0].Created = r.at.Unix()
+	if im := r.look(t)[0]; im.Rebuilt {
+		t.Errorf("the image that was just deployed has an update: %+v", im)
+	}
+	asked := len(r.reg.asked)
+	r.look(t)
+	if len(r.reg.asked) != asked {
+		t.Error("the registry is asked at every look")
+	}
+}

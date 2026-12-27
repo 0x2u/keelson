@@ -4,13 +4,17 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/apitypes"
 	"github.com/0x2u/keelson/agent/internal/databases"
+	"github.com/0x2u/keelson/agent/internal/imagewatch"
 	"github.com/0x2u/keelson/agent/internal/jobs"
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/platformdb"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
 
@@ -29,6 +33,9 @@ func (s *Server) databaseRoutes(h map[string]http.HandlerFunc) {
 	h["POST /v2/services/{ref}/clone"] = s.cloneDatabase
 	h["POST /v2/services/{ref}/rotate-password"] = s.rotatePassword
 	h["GET /v2/server/postgres"] = s.postgresStatus
+	h["POST /v2/server/postgres/update"] = s.updatePostgres
+	h["GET /v2/server/mysql"] = s.mysqlStatus
+	h["POST /v2/server/mysql/update"] = s.updateMySQL
 	h["POST /v2/server/postgres/upgrade"] = s.upgradePostgres
 	h["POST /v2/server/postgres/revert"] = s.revertPostgres
 	h["DELETE /v2/server/postgres/previous"] = s.dropPreviousPostgres
@@ -423,7 +430,7 @@ func (s *Server) postgresStatus(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, postgresOf(st))
+	writeJSON(w, r, http.StatusOK, s.postgresOf(st))
 }
 
 // postgresTimeout bounds a change of the instance that is waited for: it stops, and starts on other data.
@@ -443,7 +450,55 @@ func (s *Server) changePostgres(w http.ResponseWriter, r *http.Request, status i
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, status, postgresOf(st))
+	writeJSON(w, r, status, s.postgresOf(st))
+}
+
+func (s *Server) updatePostgres(w http.ResponseWriter, r *http.Request) {
+	if s.d.Postgres == nil {
+		unavailable(w, "the managed PostgreSQL")
+		return
+	}
+	s.changePostgres(w, r, http.StatusAccepted, "", s.d.Postgres.StartUpdate)
+}
+
+func (s *Server) mysqlStatus(w http.ResponseWriter, r *http.Request) {
+	s.answerMySQL(w, r, http.StatusOK, nil)
+}
+
+func (s *Server) updateMySQL(w http.ResponseWriter, r *http.Request) {
+	s.answerMySQL(w, r, http.StatusAccepted, func(c context.Context) error { return s.d.MySQL.StartUpdate(c) })
+}
+
+// answerMySQL answers the status of the managed MySQL, once change is done when there is one.
+func (s *Server) answerMySQL(w http.ResponseWriter, r *http.Request, status int, change func(context.Context) error) {
+	if s.d.MySQL == nil {
+		unavailable(w, "the managed MySQL")
+		return
+	}
+	c, cancel := contextWithTimeout(r, probeTimeout)
+	defer cancel()
+	if change != nil {
+		if err := change(c); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		noteAudit(r, "")
+	}
+	st, err := s.d.MySQL.Status(c)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, status, s.mysqlOf(st))
+}
+
+// updateAvailable says the registry has another image than the one a managed database server runs, for its tag.
+func (s *Server) updateAvailable(st platformdb.Status) bool {
+	if s.d.ImageUpdates == nil || st.ImageID == "" {
+		return false
+	}
+	id := strings.TrimPrefix(st.ImageID, "sha256:")
+	return slices.ContainsFunc(s.d.ImageUpdates.State().Images, func(im imagewatch.Image) bool { return im.ID == id && im.Name == st.Image && im.Rebuilt })
 }
 
 func (s *Server) upgradePostgres(w http.ResponseWriter, r *http.Request) {

@@ -22,6 +22,8 @@ type record struct {
 	Pending string `json:"pending,omitempty"`
 	// Upgrade is the last upgrade, or the one that runs.
 	Upgrade *Upgrade `json:"upgrade,omitempty"`
+	// Update is the last update to a newer image, or the one that was replacing the container.
+	Update *Update `json:"update,omitempty"`
 }
 
 // Previous are the data the instance ran on before an upgrade (or before going back on one).

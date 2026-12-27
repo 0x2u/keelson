@@ -19,7 +19,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 | **Systems** | Debian 12 and 13, on amd64 and arm64 | Other distributions. SELinux in enforcing mode, rootless Docker and Podman are not supported. |
 | **Deployments** | Push to deploy, builds on another server, rollback | Previews from a real pull request, automatic image updates on a real server |
 | **Updates** | One-click update of the dashboard, on Debian | One-click update of an agent |
-| **Certificates** | A first Let's Encrypt certificate | Its renewal, also after a restart of the server |
+| **Certificates** | A Let's Encrypt certificate and its renewal | Its renewal after a restart of the server |
 | **Alerts** | Telegram | Slack and mail servers |
 | **Backups** | PostgreSQL 16, and S3 with MinIO and Cloudflare R2 | S3 at AWS, Backblaze or Scaleway |
 | **Sign-in** | Password, authenticator app | A physical security key, single sign-on with each provider |

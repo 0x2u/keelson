@@ -97,6 +97,8 @@ export const AGENT_ACTIONS: Record<string, AgentAction> = {
   "database.read": action("Data read", "info", "backup", "Read the data of", "Could not read the data of"),
   "database.clone": action("Database clone", "warning", "backup", "Cloned", "Could not clone"),
   "database.rotate_password": action("Database password rotated", "warning", "security", "Rotated the password of", "Could not rotate the password of"),
+  "postgres.update": action("PostgreSQL update", "info", "change", "Started an update of PostgreSQL", "Could not start an update of PostgreSQL"),
+  "mysql.update": action("MySQL update", "info", "change", "Started an update of MySQL", "Could not start an update of MySQL"),
   "postgres.upgrade": action("PostgreSQL upgrade", "warning", "change", "Started an upgrade of PostgreSQL", "Could not start an upgrade of PostgreSQL"),
   "postgres.revert": action("PostgreSQL put back", "warning", "change", "Put PostgreSQL back on its earlier data", "Could not put PostgreSQL back on its earlier data"),
   "postgres.drop_previous": action("Old PostgreSQL data deleted", "warning", "change", "Deleted the data from before the upgrade of PostgreSQL", "Could not delete the data from before the upgrade of PostgreSQL"),

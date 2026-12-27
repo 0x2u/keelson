@@ -1,6 +1,7 @@
 package platformdb
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -30,12 +32,21 @@ type host struct {
 	log []string
 	// answer says what a throwaway container prints and its exit code; nil answers as a healthy server.
 	answer func(spec docker.ContainerSpec) ([]string, int, bool)
+	// images is the version each tag names on this machine, 16.4 for one it does not say; registry what a pull brings; sick
+	// the versions that exit as soon as they start.
+	images, registry map[string]string
+	sick             map[string]bool
 }
 
 type box struct {
 	spec    docker.ContainerSpec
 	running bool
+	// version is the image it was made of.
+	version string
 }
+
+// version is what a tag names. The caller holds the lock.
+func (h *host) version(image string) string { return cmp.Or(h.images[image], "16.4") }
 
 func (b *box) volume() string {
 	for _, bind := range b.spec.Binds {
@@ -47,7 +58,7 @@ func (b *box) volume() string {
 }
 
 func newHost(t *testing.T) *host {
-	return &host{t: t, containers: map[string]*box{}, volumes: map[string]int{}}
+	return &host{t: t, containers: map[string]*box{}, volumes: map[string]int{}, images: map[string]string{}}
 }
 
 func missing() error { return &docker.Error{Status: http.StatusNotFound, Message: "no such container"} }
@@ -58,7 +69,7 @@ func (h *host) Create(_ context.Context, spec docker.ContainerSpec) (string, err
 	if h.containers[spec.Name] != nil {
 		return "", fmt.Errorf("the name %s is taken", spec.Name)
 	}
-	h.containers[spec.Name] = &box{spec: spec}
+	h.containers[spec.Name] = &box{spec: spec, version: h.version(spec.Image)}
 	return spec.Name, nil
 }
 
@@ -85,7 +96,7 @@ func (h *host) Start(_ context.Context, id string) error {
 	if h.volumes[v] != major {
 		return fmt.Errorf("the data are of version %d, not %d", h.volumes[v], major)
 	}
-	b.running = true
+	b.running = !h.sick[b.version]
 	h.log = append(h.log, fmt.Sprintf("start %s on %s (%d)", id, strings.TrimPrefix(v, Volume), major))
 	return nil
 }
@@ -132,7 +143,13 @@ func (h *host) run(id string) ([]string, int) {
 		volume, _, _ := strings.Cut(spec.Binds[0], ":")
 		return []string{fmt.Sprint(h.volumes[volume])}, 0
 	case strings.Contains(cmd, "server_version"):
-		return []string{"16.4|1000000"}, 0
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		b := h.containers[Container]
+		if b == nil || !b.running {
+			return []string{"psql: error: connection refused"}, 2
+		}
+		return []string{b.version + "|1000000"}, 0
 	case strings.Contains(cmd, "FROM pg_database WHERE NOT datistemplate"):
 		return []string{hex.EncodeToString([]byte("shop-db"))}, 0
 	case strings.Contains(cmd, "count(*)"):
@@ -156,8 +173,33 @@ func (h *host) Logs(_ context.Context, id string, _ docker.LogOptions, fn func(d
 	return nil
 }
 
-func (h *host) ListImages(context.Context, string) ([]docker.Image, error)       { return nil, nil }
-func (h *host) Pull(context.Context, string, string, string, func(string)) error { return nil }
+func (h *host) ListImages(context.Context, string) ([]docker.Image, error) { return nil, nil }
+func (h *host) Pull(_ context.Context, repo, tag, _ string, _ func(string)) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if v := h.registry[repo+":"+tag]; v != "" {
+		h.images[repo+":"+tag] = v
+	}
+	return nil
+}
+func (h *host) ImageID(_ context.Context, ref string) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return "sha256:" + h.version(ref), nil
+}
+func (h *host) Rename(_ context.Context, id, name string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.containers[id] == nil {
+		return missing()
+	}
+	if h.containers[name] != nil {
+		return fmt.Errorf("the name %s is taken", name)
+	}
+	h.containers[name], h.containers[id] = h.containers[id], nil
+	delete(h.containers, id)
+	return nil
+}
 func (h *host) EnsureNetwork(context.Context, string, map[string]string) (bool, error) {
 	return false, nil
 }
@@ -203,7 +245,12 @@ func (h *host) Inspect(_ context.Context, id string) (*docker.Detail, error) {
 	if b == nil {
 		return nil, missing()
 	}
-	d := &docker.Detail{Image: b.spec.Image, Labels: b.spec.Labels, State: docker.State{Status: "exited"}}
+	d := &docker.Detail{Image: b.spec.Image, ImageID: "sha256:" + b.version, MemoryLimit: b.spec.Memory, Labels: b.spec.Labels, State: docker.State{Status: "exited"}}
+	for _, p := range b.spec.Ports {
+		private, _ := strconv.Atoi(p.ContainerPort)
+		public, _ := strconv.Atoi(p.HostPort)
+		d.ConfiguredPorts = append(d.ConfiguredPorts, docker.Port{PrivatePort: uint16(private), PublicPort: uint16(public)})
+	}
 	if b.running {
 		d.State = docker.State{Status: "running", Running: true, Health: "healthy"}
 	}

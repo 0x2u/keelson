@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 import { dropPreviousPostgresAction, revertPostgresAction, upgradePostgresAction } from "@/app/postgres-actions";
 import { RefreshWhile } from "@/components/databases/RefreshWhile";
+import { LastUpdate, ServerUpdateCallouts } from "@/components/databases/ServerUpdate";
 import { ConfirmDialog, GatedButton, useOpAction } from "@/components/kit/actions";
 import { StatusBadge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -14,7 +15,7 @@ import { CheckboxField, SelectField } from "@/components/ui/form";
 import type { PostgresStatus } from "@/contract/types";
 import { postgresView } from "@/lib/database-view-core";
 import { formatBytes } from "@/lib/format";
-import { previousText, runningUpgrade, upgradeResult, upgradeStep } from "@/lib/postgres-view-core";
+import { endedUpdate, managedText, previousText, runningUpdate, runningUpgrade, upgradeResult, upgradeStep } from "@/lib/postgres-view-core";
 
 /** The managed PostgreSQL of a server: its version, and the way to a newer one and back. */
 export function PostgresCard({ serverId, postgres: p, canDeploy }: { serverId: string; postgres: PostgresStatus; canDeploy: boolean }) {
@@ -22,18 +23,20 @@ export function PostgresCard({ serverId, postgres: p, canDeploy }: { serverId: s
   const step = running && upgradeStep(running);
   const result = upgradeResult(p);
   const newer = p.newer ?? [];
+  const updating = runningUpdate(p);
+  const updated = endedUpdate(p);
   return (
     <Card>
-      <RefreshWhile active={running !== undefined} everyMs={2000} />
+      <RefreshWhile active={running !== undefined || updating !== undefined} everyMs={2000} />
       <CardHeader
         title={
           <span className="inline-flex flex-wrap items-center gap-2.5">
-            PostgreSQL {p.server_version || p.major}
-            {!step?.away && <StatusBadge view={postgresView(p)} />}
+            PostgreSQL {p.server_version || updating?.from || p.major}
+            {!step?.away && updating?.phase !== "restarting" && <StatusBadge view={postgresView(p)} />}
           </span>
         }
-        description={`Holds ${p.databases.length === 1 ? "the managed database" : `the ${p.databases.length} managed databases`} of this server.`}
-        actions={!running && !p.previous && p.running && newer.length > 0 && <UpgradeDialog serverId={serverId} current={p.major} versions={newer} canDeploy={canDeploy} />}
+        description={managedText(p.databases.length)}
+        actions={!running && !updating && !p.previous && p.running && newer.length > 0 && <UpgradeDialog serverId={serverId} current={p.major} versions={newer} canDeploy={canDeploy} />}
       />
       <CardBody className="grid gap-4">
         {step && (
@@ -41,6 +44,7 @@ export function PostgresCard({ serverId, postgres: p, canDeploy }: { serverId: s
             {step.text}
           </Callout>
         )}
+        {!step && <ServerUpdateCallouts serverId={serverId} engine="postgres" server={p} canDeploy={canDeploy} />}
         {!step && result && (
           <Callout tone={result.tone} title={result.title}>
             {result.text}
@@ -69,6 +73,11 @@ export function PostgresCard({ serverId, postgres: p, canDeploy }: { serverId: s
           <Fact label="Volume">
             <span className="font-mono text-xs [overflow-wrap:anywhere]">{p.volume}</span>
           </Fact>
+          {updated && (
+            <Fact label="Last update">
+              <LastUpdate update={updated} />
+            </Fact>
+          )}
         </Facts>
       </CardBody>
     </Card>

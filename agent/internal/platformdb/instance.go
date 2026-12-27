@@ -121,7 +121,7 @@ func (m *Manager) ensureInstance(ctx context.Context) (instance, error) {
 		d = nil
 	}
 	if d == nil || !d.State.Running {
-		// An upgrade cut short may still read the data.
+		// An upgrade cut short may still read the data, and an update cut short left the container it replaces.
 		if err := m.discard(ctx); err != nil {
 			return instance{}, err
 		}
@@ -153,6 +153,9 @@ func (m *Manager) ensureInstance(ctx context.Context) (instance, error) {
 		if err == nil {
 			err = m.wrapInstance("%s disappeared", m.kind.Container)
 		}
+		return instance{}, err
+	}
+	if err := m.settleUpdate(ctx, d); err != nil {
 		return instance{}, err
 	}
 	if d.Labels[m.kind.specLabel()] != m.kind.specHash(set) || m.wantsNewer(set.Version) {
@@ -247,7 +250,7 @@ func (m *Manager) attachAll(ctx context.Context, on []string) {
 func (m *Manager) warnDrift() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	msg := "platform." + m.kind.Engine + " differs from the settings of the " + m.title() + ": port and memory apply only to a new container"
+	msg := "platform." + m.kind.Engine + " differs from the settings of the " + m.title() + ": port and memory apply only to a new container (an update makes one, and keeps the port)"
 	if m.kind.upgrades {
 		msg += ", and a later version takes an upgrade, from the page of the server"
 	}
@@ -317,10 +320,9 @@ func (m *Manager) createServer(ctx context.Context, spec docker.ContainerSpec, p
 	return nil
 }
 
-// ensureImage pulls the image unless the engine has it, with the credentials the server's registry connections give its
-// registry (the same rule as a service's image: Docker Hub is "docker.io").
+// ensureImage pulls the image unless the engine has it.
 func (m *Manager) ensureImage(ctx context.Context, image string) error {
-	repo, tag, _ := strings.Cut(image, ":")
+	repo, _, _ := strings.Cut(image, ":")
 	if images, err := m.eng.ListImages(ctx, repo); err == nil {
 		for _, img := range images {
 			for _, t := range img.RepoTags {
@@ -330,15 +332,7 @@ func (m *Manager) ensureImage(ctx context.Context, image string) error {
 			}
 		}
 	}
-	auth, err := m.registryAuth(repo)
-	if err != nil {
-		return m.wrapInstance("%v", err)
-	}
-	m.log.Info("pulling the image of the "+m.title(), "image", image)
-	if err := m.eng.Pull(ctx, repo, tag, auth, nil); err != nil {
-		return m.wrapInstance("pull %s: %v", image, err)
-	}
-	return nil
+	return m.pull(ctx, image)
 }
 
 // registryAuth returns the X-Registry-Auth value for the image's registry, "" when the server has no registry

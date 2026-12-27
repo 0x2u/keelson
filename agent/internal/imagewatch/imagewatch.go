@@ -124,6 +124,8 @@ type image struct {
 	id, name string
 	digests  []string
 	usedBy   []imagescan.User
+	// since is when its latest container was made.
+	since time.Time
 }
 
 // New returns a Watcher that keeps what it learns in file.
@@ -255,6 +257,9 @@ func (w *Watcher) follow(ctx context.Context, list []docker.Container) ([]image,
 			out = append(out, im)
 		}
 		out[i].usedBy = append(out[i].usedBy, user)
+		if made := time.Unix(c.Created, 0); made.After(out[i].since) {
+			out[i].since = made
+		}
 	}
 	w.seen = seen
 	for _, im := range out {
@@ -292,7 +297,8 @@ func (w *Watcher) identify(ctx context.Context, c docker.Container, id string) (
 }
 
 // due lists the names to ask about now: the followed ones, and with all those of the images in use. A name that became
-// followed is asked at once. The caller holds the lock.
+// followed is asked at once, and so is that of a container made since with an image the registry did not name: what is kept is
+// older than that image. The caller holds the lock.
 func (w *Watcher) due(every time.Duration, all bool) []string {
 	names := slices.Clone(w.follows)
 	if all {
@@ -310,7 +316,8 @@ func (w *Watcher) due(every time.Duration, all bool) []string {
 			wait = min(every, retryAfter)
 		}
 		unasked := !a.Followed && a.Error == "" && slices.Contains(w.follows, name)
-		if unasked || w.now().Sub(a.TriedAt) >= wait {
+		older := slices.ContainsFunc(w.inUse, func(im image) bool { return im.name == name && a.TriedAt.Before(im.since) && w.view(im).Rebuilt })
+		if unasked || older || w.now().Sub(a.TriedAt) >= wait {
 			out = append(out, name)
 		}
 	}

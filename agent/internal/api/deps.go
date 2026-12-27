@@ -231,16 +231,22 @@ type Databases interface {
 	RestoreServer(ctx context.Context, req apitypes.ServerRestoreRequest, actor string) (out apitypes.ServerRestore, changed []string, err error)
 }
 
+// DatabaseServer is *platformdb.Manager, for what every kind of managed database server has.
+type DatabaseServer interface {
+	Status(ctx context.Context) (platformdb.Status, error)
+	StartUpdate(ctx context.Context) error
+	RotatePassword(ctx context.Context, ref model.Ref) error
+}
+
 // MySQL is *platformdb.Manager, for the part of it that is not PostgreSQL's own.
 type MySQL interface {
+	DatabaseServer
 	Manages(ref model.Ref) bool
-	RotatePassword(ctx context.Context, ref model.Ref) error
 }
 
 // Postgres is *platformdb.Manager.
 type Postgres interface {
-	Status(ctx context.Context) (platformdb.Status, error)
-	RotatePassword(ctx context.Context, ref model.Ref) error
+	DatabaseServer
 	StartUpgrade(ctx context.Context, to int, tryOnly bool) error
 	Revert(ctx context.Context, version int) error
 	DropPrevious(ctx context.Context) error

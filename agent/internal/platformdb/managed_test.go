@@ -154,6 +154,8 @@ func (f *fakeEngine) Start(context.Context, string) error                { retur
 func (f *fakeEngine) RemoveThrowaway(context.Context, string) error      { return nil }
 func (f *fakeEngine) Wait(context.Context, string) (int, error)          { return 0, nil }
 func (f *fakeEngine) Remove(context.Context, string) error               { return nil }
+func (f *fakeEngine) Rename(context.Context, string, string) error       { return nil }
+func (f *fakeEngine) ImageID(context.Context, string) (string, error)    { return "", nil }
 func (f *fakeEngine) Stop(context.Context, string, int) error            { return nil }
 func (f *fakeEngine) RemoveVolume(context.Context, string) (bool, error) { return true, nil }
 func (f *fakeEngine) ListImages(context.Context, string) ([]docker.Image, error) {

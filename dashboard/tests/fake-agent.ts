@@ -25,6 +25,7 @@ import type {
   JobRun,
   KeyCheck,
   Live,
+  PostgresStatus,
   Proof,
   ProxyEnableResult,
   ProxyStatus,
@@ -112,6 +113,12 @@ services:
 `;
 
 const SERVER_FILE = `name: fake-1\n`;
+
+/** The shared PostgreSQL of the platform. */
+const POSTGRES: PostgresStatus = {
+  exists: true, state: "running", running: true, container: "keelson-postgres", image: "postgres:16-alpine", major: 16, server_version: "16.4", size_bytes: 0, volume: "keelson-postgres-data",
+  network: "keelson", host: "keelson-postgres", port: 5442, memory_bytes: 536870912, settings_current: true, databases: [],
+};
 
 export interface FakeAgentOptions {
   name?: string;
@@ -865,11 +872,16 @@ export class FakeAgent {
       return this.state.proxySetup.status;
     },
     "POST /v2/server/proxy/enable": () => this.enableProxy(),
+    "POST /v2/server/postgres/update": () => ({ ...POSTGRES, update: { from: "16.4", phase: "downloading", started_at: iso(Date.now()) } }),
+    "POST /v2/server/mysql/update": () => ({
+      exists: true, state: "running", running: true, container: "keelson-mysql", image: "mysql:8.4", server_version: "8.4.11", size_bytes: 0, volume: "keelson-mysql-data",
+      network: "keelson", host: "keelson-mysql", port: 3316, memory_bytes: 536870912, settings_current: true, databases: [],
+      update: { from: "8.4.11", phase: "downloading", started_at: iso(Date.now()) },
+    }),
     "POST /v2/server/postgres/upgrade": ({ body }) => {
       if (body.version <= 16) throw new Fail("conflict", "PostgreSQL 16 runs: choose a later version");
       return {
-        exists: true, state: "running", running: true, container: "keelson-postgres", image: "postgres:16-alpine", major: 16, server_version: "16.4", size_bytes: 0, volume: "keelson-postgres-data",
-        network: "keelson", host: "keelson-postgres", port: 5442, memory_bytes: 536870912, settings_current: true, databases: [],
+        ...POSTGRES,
         upgrade: { from: 16, to: body.version, try_only: body.try_only, phase: "trying", started_at: iso(Date.now()) },
       };
     },

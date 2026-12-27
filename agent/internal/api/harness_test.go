@@ -490,10 +490,19 @@ type fakePostgres struct{}
 func (fakePostgres) Status(context.Context) (platformdb.Status, error) {
 	return platformdb.Status{Exists: true, State: "running", Running: true, Container: platformdb.Container, Databases: []platformdb.StatusDatabase{{Ref: dbRef, Name: "shop-db"}}}, nil
 }
+func (fakePostgres) StartUpdate(context.Context) error               { return nil }
 func (fakePostgres) RotatePassword(context.Context, model.Ref) error { return nil }
 func (fakePostgres) StartUpgrade(context.Context, int, bool) error   { return nil }
 func (fakePostgres) Revert(context.Context, int) error               { return nil }
 func (fakePostgres) DropPrevious(context.Context) error              { return nil }
+
+type fakeMySQL struct{ DatabaseServer }
+
+func (fakeMySQL) Manages(model.Ref) bool { return false }
+func (fakeMySQL) Status(context.Context) (platformdb.Status, error) {
+	return platformdb.Status{Exists: true, State: "running", Running: true, Container: platformdb.MySQL.Container, Image: platformdb.MySQLImage,
+		Update: &platformdb.Update{From: "8.4.6", To: "8.4.7", Phase: platformdb.UpdateDone, StartedAt: time.Unix(1, 0), EndedAt: time.Unix(20, 0), AwaySeconds: 12}}, nil
+}
 
 type fakeNotifier struct {
 	records []notify.Record
@@ -580,7 +589,7 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	r.deps = Deps{
 		Token: testToken, DeploySecret: testSecret, Version: "test", Logger: slog.New(slog.NewTextHandler(r.logs, nil)),
 		Store: st, Config: mgr, Secrets: sec, Engine: r.eng, Docker: r.docker, Jobs: &fakeJobs{st: st}, Databases: &fakeDatabases{st: st},
-		Postgres: fakePostgres{}, Notifier: r.notes, DataDir: t.TempDir(), PastLogs: pastlogs.New(filepath.Join(t.TempDir(), "logs")), Images: &fakeImages{}, ImageUpdates: fakeImageUpdates{}, Sites: fakeSites{},
+		Postgres: fakePostgres{}, MySQL: fakeMySQL{fakePostgres{}}, Notifier: r.notes, DataDir: t.TempDir(), PastLogs: pastlogs.New(filepath.Join(t.TempDir(), "logs")), Images: &fakeImages{}, ImageUpdates: fakeImageUpdates{}, Sites: fakeSites{},
 		OnConnectionsChanged: func() { r.changed++ },
 		Host:                 func(...string) sysinfo.Host { return sysinfo.Host{CPUs: 4} },
 		// An empty folder as the machine: nothing is run and nothing of the test machine is read.

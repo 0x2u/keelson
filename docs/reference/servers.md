@@ -160,6 +160,8 @@ The authority itself (10 years) is not renewed. Install the agent again before t
 
 Turn on **Look for updates** on the server's *Images* page, or set `platform.image_updates`. The agent asks the registries once a day whether the images that run have something newer.
 
+The images of the managed PostgreSQL and MySQL are always looked at, and [updated with a button](./databases.md#updating-it).
+
 **It only tells you.** To update a service by itself, see [Automatic image updates](./deployments.md#automatic-image-updates).
 
 | It says | Meaning | To take it |

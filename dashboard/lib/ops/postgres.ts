@@ -1,12 +1,13 @@
-import type { PostgresStatus } from "@/contract/types";
+import type { MySQLStatus, PostgresStatus } from "@/contract/types";
 import { audited } from "@/lib/ops/audit";
 import { requireScope, type OpsContext } from "@/lib/ops/context";
 import { fromError, ok, type OpResult } from "@/lib/ops/result";
+import type { ManagedEngine } from "@/lib/postgres-view-core";
 
-// The version of the managed PostgreSQL of a server. Every managed database of the server is in it, so each of these needs
+// The version of the managed PostgreSQL of a server, and the updates of its managed MySQL too. Every managed database of the server is in it, so each of these needs
 // `config`. What is allowed, and when, is the agent's to say: these only ask.
 
-async function change(ctx: OpsContext, event: string, subject: string, send: () => Promise<PostgresStatus>): Promise<OpResult<PostgresStatus>> {
+async function change<T extends MySQLStatus | PostgresStatus>(ctx: OpsContext, event: string, subject: string, send: () => Promise<T>): Promise<OpResult<T>> {
   return audited(ctx, event, subject, async () => {
     const refused = requireScope(ctx, "config");
     if (refused) return refused;
@@ -16,6 +17,13 @@ async function change(ctx: OpsContext, event: string, subject: string, send: () 
       return fromError(err);
     }
   });
+}
+
+/** Starts a managed database server on the latest release of the version it runs. It answers once that runs; the status says how it goes. */
+export function updateDatabaseServer(ctx: OpsContext, engine: ManagedEngine): Promise<OpResult<MySQLStatus | PostgresStatus>> {
+  return engine === "mysql"
+    ? change(ctx, "mysql_update", "MySQL", () => ctx.agent.send("POST /v2/server/mysql/update", {}))
+    : change(ctx, "postgres_update", "PostgreSQL", () => ctx.agent.send("POST /v2/server/postgres/update", {}));
 }
 
 /** Starts an upgrade, or only its trial on a copy. It answers once the upgrade runs; the status says how it goes. */

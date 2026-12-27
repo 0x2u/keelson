@@ -87,6 +87,18 @@ Removing the service from the file does not delete its data.
 
 A program that does not read a URL [receives each part](./configuration.md#uses) in its own variable.
 
+### Updating it
+
+PostgreSQL publishes fixes for each version every three months, such as 16.16 after 16.15. The server looks for them once a day. When there is one, the *Databases* page of the server says so: press **Update**.
+
+1. The new release is downloaded and your databases are backed up, as usual at their destination. They answer meanwhile. A database without `backups` is not backed up.
+2. The agent waits for the backups and deployments that run.
+3. PostgreSQL restarts on the same data, at the same address and with the same passwords. Our test took 6 seconds. Your services need no deployment, but they must reconnect by themselves.
+
+If a backup fails, nothing is changed. If the new release does not start, the one from before runs again.
+
+The `memory` of the server file applies at that moment. The `port` does not: your services were given the one it has.
+
 ### Upgrading it
 
 On the *Databases* page of the server, **Upgrade** moves every managed PostgreSQL database to a newer major version, 14 to 19.
@@ -119,7 +131,7 @@ platform:
 - The user and the database have the same name, such as `shop-db`. MySQL cuts the name of a user at 32 characters: a longer one ends with a code.
 - MariaDB is not run. A `mariadb` found in a Compose file becomes this MySQL: check the few things that differ, such as `RETURNING` and sequences.
 - A view that reads a table that is gone cannot be saved. It is left out of the backup, whose output names it.
-- There is no button to change its version yet.
+- It is [updated](#updating-it) the same way, within version 8.4. Our test took 13 seconds. There is no button for another major version yet.
 
 ## Backups
 
@@ -353,7 +365,9 @@ Keelson remembers what it has seen work: a key that opened a backup, a restore t
 | `POST /v2/services/{ref}/rotate-password` | signed | `{confirm}`. Answers the services to redeploy. |
 | `GET /v2/server/recovery-drill` | read | The drill that runs, else the last one: `running`, `ready`, `lines`. |
 | `POST /v2/server/recovery-drill` | signed | `{identity}`. Starts a [recovery drill](#trying-it-before-you-need-it). |
-| `GET /v2/server/postgres` | read | The managed PostgreSQL, the versions it can be upgraded to (`newer`), the upgrade that runs or the last one, and the data kept from before. |
+| `GET /v2/server/postgres` | read | The managed PostgreSQL, the versions it can be upgraded to (`newer`), the upgrade that runs or the last one, and the data kept from before. `update_available` says a newer release of its version is out; `update` is the update that runs or the last one. |
+| `POST /v2/server/postgres/update` | signed | Starts an [update](#updating-it) (`202`). No body. |
+| `GET /v2/server/mysql`, `POST /v2/server/mysql/update` | read, signed | The same for the managed MySQL. |
 | `POST /v2/server/postgres/upgrade` | signed | `{version, try_only?}`. Starts an [upgrade](#upgrading-it) (`202`), or only its trial. |
 | `POST /v2/server/postgres/revert` | signed | `{version}`. Goes back to the data kept from before. |
 | `DELETE /v2/server/postgres/previous` | signed | Deletes those data. |

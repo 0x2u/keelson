@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -184,5 +185,121 @@ func TestRealDockerUpgradeKeepsEverything(t *testing.T) {
 	m.Reconcile(ctx)
 	if m.Major() != 19 || !slices.Equal(look(), want) {
 		t.Errorf("after a restart: %d", m.Major())
+	}
+}
+
+// clumsy is an engine whose servers of one name are given an argument they refuse.
+type clumsy struct {
+	*docker.Admin
+	name string
+}
+
+func (c *clumsy) Create(ctx context.Context, spec docker.ContainerSpec) (string, error) {
+	if spec.Name == c.name {
+		spec.Cmd = append(spec.Cmd, "--no-such-setting=1")
+	}
+	return c.Admin.Create(ctx, spec)
+}
+
+// TestRealDockerUpdate goes from an earlier minor version to the one the tag names now, first with a new container that does
+// not start. The images of the two tags are changed on this machine, so it skips where a server of its own runs.
+func TestRealDockerUpdate(t *testing.T) {
+	if os.Getenv("KEELSON_DOCKER_TEST") == "" {
+		t.Skip("set KEELSON_DOCKER_TEST=1 to run against a real Docker engine")
+	}
+	version, port, memory := 15, 15442, model.Size(512<<20)
+	for _, c := range []struct {
+		kind         *Kind
+		earlier, tag string
+		server       *model.Platform
+	}{
+		{PostgreSQL, "postgres:15.19-alpine", versionImage(version), &model.Platform{Postgres: &model.PostgresPlatform{Version: &version, Port: &port, Memory: &memory}}},
+		{MySQL, "mysql:8.4.11", MySQLImage, &model.Platform{MySQL: &model.MySQLPlatform{Port: &port, Memory: &memory}}},
+	} {
+		t.Run(c.kind.Engine, func(t *testing.T) {
+			eng := &clumsy{Admin: docker.NewAdmin("/var/run/docker.sock")}
+			ctx := t.Context()
+			if _, err := eng.Inspect(ctx, c.kind.Container); !docker.IsNotFound(err) {
+				t.Skipf("this machine has a container %s (%v)", c.kind.Container, err)
+			}
+			if exists, err := eng.VolumeExists(ctx, c.kind.Volume); err != nil || exists {
+				t.Skipf("this machine has a volume %s (%v)", c.kind.Volume, err)
+			}
+			repo, tag, _ := strings.Cut(c.earlier, ":")
+			if err := eng.Pull(ctx, repo, tag, "", nil); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.Command("docker", "tag", c.earlier, c.tag).CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			m := New(Options{Kind: c.kind, Engine: eng, DataDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(t.Output(), nil))})
+			db := databaseInstance(shopDB, &model.Database{Engine: c.kind.Engine, Managed: true})
+			db.Project = &model.Project{Name: "keelson-update-test", Network: model.NetworkPrivate}
+			m.Reload([]model.Instance{db}, &model.Server{Platform: c.server})
+			private := db.Project.PrivateNetwork()
+			t.Cleanup(func() {
+				ctx := context.WithoutCancel(ctx)
+				m.Shutdown(time.Minute)
+				for _, name := range []string{c.kind.Container, c.kind.aside()} {
+					if err := eng.RemoveThrowaway(ctx, name); err != nil && !docker.IsNotFound(err) {
+						t.Errorf("%s is left behind: %v", name, err)
+					}
+				}
+				if _, err := eng.RemoveVolume(ctx, c.kind.Volume); err != nil {
+					t.Errorf("the volume is left behind: %v", err)
+				}
+				if err := eng.RemoveNetwork(ctx, private); err != nil {
+					t.Errorf("the network is left behind: %v", err)
+				}
+			})
+			access, err := m.Ensure(ctx, shopDB)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// As a service does: with its own user, from the network of its project.
+			ask := func(sql string) string {
+				t.Helper()
+				spec := docker.ContainerSpec{Name: "keelson-update-test", Image: c.tag, NetworkMode: private, RestartPolicy: "no"}
+				if c.kind == MySQL {
+					spec.Env, spec.Cmd = []string{"MYSQL_PWD=" + access.Password.Reveal()}, []string{"mysql", "-h", c.kind.Container, "-u", access.User, "-N", "-B", "-e", sql, access.Database}
+				} else {
+					spec.Env, spec.Cmd = []string{"PGPASSWORD=" + access.Password.Reveal()}, []string{"psql", "-h", c.kind.Container, "-U", access.User, "-d", access.Database, "-At", "-v", "ON_ERROR_STOP=1", "-c", sql}
+				}
+				var out []string
+				if _, err := docker.RunThrowaway(ctx, eng, m.log, spec, func(l string) { out = append(out, l) }); err != nil {
+					t.Fatalf("%s: %v", sql, err)
+				}
+				return strings.Join(out, "\n")
+			}
+			ask("CREATE TABLE kept (n int)")
+			ask("INSERT INTO kept VALUES (42)")
+			_, from, _ := strings.Cut(strings.TrimSuffix(c.earlier, "-alpine"), ":")
+
+			eng.name = c.kind.Container
+			if u := updateNow(t, m); u.Phase != UpdateFailed || u.From != from {
+				t.Fatalf("with a container that does not start: %+v", u)
+			} else {
+				t.Logf("failed as it should: %s", u.Error)
+			}
+			if got := ask("SELECT * FROM kept"); got != "42" {
+				t.Errorf("after the failure: %q", got)
+			}
+			if st, err := m.Status(ctx); err != nil || st.ServerVersion != from {
+				t.Errorf("runs %s, %v", st.ServerVersion, err)
+			}
+
+			eng.name = ""
+			u := updateNow(t, m)
+			if u.Phase != UpdateDone || u.From != from || u.To == from || u.To == "" {
+				t.Fatalf("update: %+v", u)
+			}
+			t.Logf("%s to %s, away %ds", u.From, u.To, u.AwaySeconds)
+			if got := ask("SELECT * FROM kept"); got != "42" {
+				t.Errorf("after the update: %q", got)
+			}
+			if _, err := eng.Inspect(ctx, c.kind.aside()); !docker.IsNotFound(err) {
+				t.Errorf("the old container is still there: %v", err)
+			}
+		})
 	}
 }

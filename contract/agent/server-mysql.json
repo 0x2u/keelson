@@ -1,0 +1,15 @@
+{
+  "container": "keelson-mysql",
+  "databases": [],
+  "exists": false,
+  "host": "keelson-mysql",
+  "image": "mysql:8.4",
+  "memory_bytes": 536870912,
+  "network": "keelson",
+  "port": 0,
+  "running": false,
+  "settings_current": true,
+  "size_bytes": 0,
+  "state": "missing",
+  "volume": "keelson-mysql-data"
+}

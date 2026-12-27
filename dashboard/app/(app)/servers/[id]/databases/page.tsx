@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DatabasesTable } from "@/components/databases/DatabasesTable";
+import { MySQLCard } from "@/components/databases/MySQLCard";
 import { OffsiteCallout } from "@/components/databases/OffsiteCallout";
 import { PostgresCard } from "@/components/databases/PostgresCard";
 import { LiveRefresh } from "@/components/kit/live";
@@ -16,7 +17,7 @@ import { loadServer } from "@/lib/data";
 import { databaseRows, isProblem } from "@/lib/database-view-core";
 import { entityTitle } from "@/lib/metadata";
 import { localBackups } from "@/lib/offsite-core";
-import { managedPostgres, serverSnapshot } from "@/lib/server-data";
+import { managedMySQL, managedPostgres, serverSnapshot } from "@/lib/server-data";
 import { requireSession } from "@/lib/session";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -33,7 +34,8 @@ export default async function ServerDatabasesPage({ params }: { params: Promise<
   const rows = databaseRows(snapshot.projects);
   const look = rows.filter((r) => isProblem(r.state)).length;
   const managed = rows.filter((r) => r.database.managed).length;
-  const postgres = rows.some((r) => r.database.managed && r.database.engine === "postgres") ? await managedPostgres(id) : null;
+  const runs = (engine: string) => rows.some((r) => r.database.managed && r.database.engine === engine);
+  const [postgres, mysql] = await Promise.all([runs("postgres") ? managedPostgres(id) : null, runs("mysql") ? managedMySQL(id) : null]);
   const backedUp = rows.filter((r) => r.state === "ok").length;
   const local = localBackups(rows.map((r) => r.service));
   const buckets = snapshot.connections.filter((c) => c.type === "s3" && c.defined && c.missing.length === 0).map((c) => c.name);
@@ -77,6 +79,11 @@ export default async function ServerDatabasesPage({ params }: { params: Promise<
             {postgres?.exists && (
               <Section title="Managed PostgreSQL" description="The server Keelson runs for the managed databases.">
                 <PostgresCard serverId={id} postgres={postgres} canDeploy={snapshot.server.canDeploy} />
+              </Section>
+            )}
+            {mysql?.exists && (
+              <Section title="Managed MySQL" description="The server Keelson runs for the managed databases that use MySQL.">
+                <MySQLCard serverId={id} mysql={mysql} canDeploy={snapshot.server.canDeploy} />
               </Section>
             )}
           </>

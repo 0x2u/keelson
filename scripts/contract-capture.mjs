@@ -174,6 +174,7 @@ const reads = [
   ["deployments", "/v2/deployments"],
   ["deployment-served", `/v2/deployments/${served}`],
   ["deployment-failed", `/v2/deployments/${failed}`],
+  ["server-mysql", "/v2/server/mysql"],
   ["server-postgres", "/v2/server/postgres"],
   ["server-proxy", "/v2/server/proxy"],
   ["server-proxy-status", "/v2/server/proxy/status"],
