@@ -61,9 +61,9 @@ describe("the project page", () => {
     const issues = [{ severity: "warning", message: "w", line: 1 }, { severity: "error", message: "e2", line: 9 }, { severity: "error", message: "e1", line: 2 }] as never[];
     expect(sortedIssues(issues).map((i) => i.message)).toEqual(["e1", "e2", "w"]);
   });
-  it("lists the templates with the services a preview would get, without databases", () => {
+  it("lists the templates with the services a preview deploys", () => {
     const [p] = group({
-      environments: [environment({ services: ["web", "db"] }), environment({ name: "previews", kind: "template", from: "production", per: "pull_request", ttl_seconds: 3600 })],
+      environments: [environment({ services: ["web", "db"] }), environment({ name: "previews", kind: "template", from: "production", per: "pull_request", ttl_seconds: 3600, services: ["web"] })],
       services: [service(), service({ service: "db", kind: "database" })],
     });
     expect(previewTemplates(p.placements[0])).toEqual([{ name: "previews", per: "pull_request", ttlSeconds: 3600, services: [{ name: "web", kind: "container" }] }]);

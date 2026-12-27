@@ -119,7 +119,7 @@ type Environment struct {
 	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
 	// ExpiresAt is when an instance is removed if nothing renews it.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
-	// Services are the names of the services the environment has.
+	// Services are the names of the services the environment has; for a template, those a preview made from it deploys.
 	Services []string `json:"services"`
 	// Hosts are the hostnames the environment's routes answer to.
 	Hosts []string `json:"hosts"`
@@ -132,7 +132,7 @@ type Environment struct {
 type EnvironmentPut struct {
 	// Template is the declared environment (per: pull_request) to generate from. Absent when the project has one.
 	Template string `json:"template,omitempty"`
-	// Services say which version of each service of the instance to deploy; a service left out is not deployed. Each
+	// Services say which version to deploy: every service the template lists, and the same version for all of them. Each
 	// request names exactly one of version, tag, digest or sha.
 	Services map[string]DeployRequest `json:"services"`
 }

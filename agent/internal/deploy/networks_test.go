@@ -3,10 +3,12 @@ package deploy
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/0x2u/keelson/agent/internal/build"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
@@ -204,5 +206,26 @@ func TestAServiceIsGivenTheAddressOfTheOneItUses(t *testing.T) {
 	}
 	if seen["cache pr-7"] != "shop-cache-pr-7 redis:8-alpine" || !strings.HasSuffix(seen["web pr-7"], " ghcr.io/x/web:pr-7") {
 		t.Errorf("containers: %v", seen)
+	}
+}
+
+// A pull request comes with the commit and where its code is: the web is built from it, the Redis has nothing to build.
+func TestAPullRequestBuildsOnlyWhatHasABuild(t *testing.T) {
+	doc := strings.Replace(cacheProject, "    image: ghcr.io/x/web\n", "    image: ghcr.io/x/web\n    build: {dockerfile: Dockerfile}\n", 1)
+	r := newRig(t, strings.Replace(doc, "project: shop\n", "project: shop\nsource: {repo: x/web, branch: main}\n", 1))
+	sha := strings.Repeat("ab", 20)
+	res, err := r.e.PutPreview(context.Background(), "shop", "previews", 7,
+		Request{SHA: sha, Source: build.Source{URL: "https://github.com/x/web/archive/" + sha + ".tar.gz"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, id := range res.DeploymentIDs {
+		d := r.await(id)
+		wantStatus(t, d, store.StatusSucceeded)
+		got[d.Ref.Service] = d.Version
+	}
+	if want := map[string]string{"web": "ghcr.io/x/web:" + sha, "cache": "redis:8-alpine"}; !maps.Equal(got, want) || len(r.bd.reqs) != 1 {
+		t.Errorf("deployed %v with %d builds, want %v with one", got, len(r.bd.reqs), want)
 	}
 }

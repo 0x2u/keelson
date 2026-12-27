@@ -569,7 +569,7 @@ export const TOOLS: Tool[] = [
     title: "Create or update a preview",
     write: true,
     description:
-      `Create the preview environment of a pull request from the project's template (per: pull_request), or deploy a new version into an existing one (which renews its lifetime). \`services\` says which version of each service to deploy, by service name: each names exactly one of version, tag, digest or sha; a service left out is not deployed. ${CONFIRM_NOTE} Returns the environment and the deployments it started. ${needs("deploy")}`,
+      `Create the preview environment of a pull request from the project's template (per: pull_request), or deploy a new version into an existing one (which renews its lifetime). \`services\` says which version to deploy, by service name: name every service the template lists (keelson_list_environments), each with the same one of version, tag, digest or sha. ${CONFIRM_NOTE} Returns the environment and the deployments it started. ${needs("deploy")}`,
     input: z
       .object({
         server: serverId,

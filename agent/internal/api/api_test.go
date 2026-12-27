@@ -908,6 +908,27 @@ func TestTheStreamsAreCapped(t *testing.T) {
 
 // ---- the writes answer with their declared types
 
+// The project has a database and a job, which a preview does not deploy: what the template lists is what a request names.
+func TestAPreviewIsAskedForWithTheServicesItsTemplateLists(t *testing.T) {
+	r := newRig(t)
+	var page apitypes.Page[apitypes.Environment]
+	a := r.get("/v2/projects/shop/environments")
+	if err := json.Unmarshal(a.body, &page); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(page.Items, func(e apitypes.Environment) bool { return e.Name == "previews" })
+	if i < 0 || !slices.Equal(page.Items[i].Services, []string{"web"}) {
+		t.Fatalf("the template lists its services: %s", a.body)
+	}
+	services := map[string]apitypes.DeployRequest{}
+	for _, name := range page.Items[i].Services {
+		services[name] = apitypes.DeployRequest{Sha: "abc"}
+	}
+	if a := r.sign("PUT", "/v2/projects/shop/environments/7", apitypes.EnvironmentPut{Services: services}); a.status != 201 {
+		t.Fatalf("status %d: %s", a.status, a.body)
+	}
+}
+
 func TestEveryWriteAnswersWithItsDeclaredType(t *testing.T) {
 	r := newRig(t)
 	ids := r.seedDeployments(1)

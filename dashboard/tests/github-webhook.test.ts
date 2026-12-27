@@ -72,10 +72,12 @@ beforeEach(() => {
   fake.state.projects = [
     project({
       source: { provider: "github", repo: "acme/shop", branch: "main", hosts: [] },
-      environments: [environment({ name: "production", services: ["web", "worker"] }), environment({ name: "preview", kind: "template", per: "pull_request", services: [] })],
+      environments: [environment({ name: "production", services: ["db", "tick", "web", "worker"] }), environment({ name: "preview", kind: "template", per: "pull_request", services: ["web", "worker"] })],
       services: [
         service({ service: "web", triggers: { manual: false, push: true, push_branches: [], push_paths: [], pull_request: true, workflow: "CI" } }),
         service({ service: "worker", triggers: { manual: true, push: false, push_branches: [], push_paths: [], pull_request: false, tag: "v*" } }),
+        service({ service: "db", kind: "database" }),
+        service({ service: "tick", kind: "job" }),
       ],
     }),
   ];
@@ -279,7 +281,7 @@ const pull = (action: string, over: Record<string, unknown> = {}) => ({
 });
 
 describe("a pull request", () => {
-  it("creates the preview with every service at the head commit, and records it under the preview's name", async () => {
+  it("creates the preview with every service of its template at the head commit, and records it under the preview's name", async () => {
     const out = await handle("pull_request", pull("opened"));
     expect(out.body).toMatchObject({ results: [{ target: "pr-12", outcome: "deployed", detail: `created at ${SHA.slice(0, 7)}` }] });
     const put = fake.writes.find((w) => w.method === "PUT" && w.path === "/v2/projects/shop/environments/12")!;

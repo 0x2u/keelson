@@ -226,17 +226,19 @@ export interface PreviewTemplate {
   per?: string;
   ttlSeconds?: number;
   max?: number;
-  /** The services an instance gets: those of the environment the template copies. */
+  /** The services a preview deploys: a job does not run in one, and its database comes with the service that uses it. */
   services: { name: string; kind: ServiceKind }[];
 }
 
-/** The templates of the project, with the services a preview made from each would have. A preview has no job, and its database comes with the service that uses it: neither is deployed. */
+/** The templates of the project, with the services a preview made from each deploys. */
 export function previewTemplates(pl: Placement): PreviewTemplate[] {
   return pl.project.environments
     .filter((e) => e.kind === "template")
     .map((t) => {
-      const source = t.from ?? DEFAULT_ENVIRONMENT;
-      const services = pl.project.services.filter((s) => s.env === source && s.kind !== "database" && s.kind !== "job").map((s) => ({ name: s.service, kind: s.kind }));
+      const services = t.services.flatMap((name) => {
+        const known = pl.project.services.find((s) => s.service === name);
+        return known ? [{ name, kind: known.kind }] : [];
+      });
       return { name: t.name, ...(t.per ? { per: t.per } : {}), ...(t.ttl_seconds ? { ttlSeconds: t.ttl_seconds } : {}), ...(t.max ? { max: t.max } : {}), services };
     });
 }

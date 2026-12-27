@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- **A pull request gets its preview when the project has a database or a job.** The dashboard asked the preview for every service of production, and the agent refused (*the environment has no service db*). The agent now lists what a preview deploys. *New preview* asks for one version, the same for every service. Update the agents along with the dashboard.
+- **A preview can have a service that is not built from your code**, such as a Redis or a ready-made image. The preview of a pull request was refused as soon as there was one (*a source goes with the commit it holds*). Update the agents.
+
 ## [1.0.0-rc.12] - 2026-12-27
 
 ### Fixed

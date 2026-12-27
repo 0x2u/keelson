@@ -286,8 +286,8 @@ export interface RepoTarget {
   branch: string | undefined;
   /** The services that apply to the server, in declared environments (a preview's own are not listed: a preview follows its template). */
   services: ServiceView[];
-  /** The names of the environments that generate one environment per pull request. */
-  templates: string[];
+  /** The environments that generate one environment per pull request, each with the services a preview deploys. */
+  templates: { name: string; services: string[] }[];
   /** The names of the previews that exist (`pr-<n>`). */
   previews: string[];
 }
@@ -302,7 +302,7 @@ function targetOf(snapshot: ServerSnapshot, p: ProjectView): RepoTarget {
     project: p.name,
     branch: p.source?.branch || undefined,
     services: p.services.filter((s) => s.enabled && kind.get(s.env) === "declared"),
-    templates: p.environments.filter((e) => e.kind === "template" && e.enabled).map((e) => e.name),
+    templates: p.environments.filter((e) => e.kind === "template" && e.enabled).map((e) => ({ name: e.name, services: e.services })),
     previews: p.environments.filter((e) => e.kind === "instance").map((e) => e.name),
   };
 }
@@ -445,8 +445,8 @@ export function planPull(targets: readonly RepoTarget[], pull: AcceptedPull): Pl
       skip(`the pull request merges into ${pull.base}, the project's source is ${target.branch}`);
       continue;
     }
-    const services = [...new Set(target.services.map((s) => s.service))].sort();
-    if (services.length === 0) {
+    const [template] = target.templates;
+    if (template.services.length === 0) {
       skip("it has no service to deploy in a preview");
       continue;
     }
@@ -455,9 +455,9 @@ export function planPull(targets: readonly RepoTarget[], pull: AcceptedPull): Pl
       serverId: target.serverId,
       serverName: target.serverName,
       project: target.project,
-      template: target.templates[0],
+      template: template.name,
       name,
-      services,
+      services: template.services,
       sha: pull.sha,
       headBranch: pull.headBranch,
       runKey: `${pull.repo.toLowerCase()}#pr${pull.number}#${pull.sha}`,

@@ -139,7 +139,7 @@ describe("which projects a repository concerns", () => {
         declared({
           environments: [
             environment({ name: "production" }),
-            environment({ name: "preview", kind: "template", per: "pull_request" }),
+            environment({ name: "preview", kind: "template", per: "pull_request", services: ["web"] }),
             environment({ name: "pr-7", kind: "instance", template: "preview" }),
           ],
           services: [service({ service: "web" }), service({ service: "web", env: "pr-7" }), service({ service: "off", enabled: false })],
@@ -148,7 +148,7 @@ describe("which projects a repository concerns", () => {
       "acme/shop",
     );
     expect(t.services.map((s) => `${s.service}@${s.env}`)).toEqual(["web@production"]);
-    expect(t.templates).toEqual(["preview"]);
+    expect(t.templates).toEqual([{ name: "preview", services: ["web"] }]);
     expect(t.previews).toEqual(["pr-7"]);
     expect(t.branch).toBe("main");
   });
@@ -290,15 +290,15 @@ describe("a pull request", () => {
     targetsFor(
       [
         snap({
-          environments: [environment({ name: "production" }), environment({ name: "preview", kind: "template", per: "pull_request" }), environment({ name: "pr-12", kind: "instance", template: "preview" })],
-          services: [service({ service: "web" }), service({ service: "api" })],
+          environments: [environment({ name: "production" }), environment({ name: "preview", kind: "template", per: "pull_request", services: ["api", "web"] }), environment({ name: "pr-12", kind: "instance", template: "preview" })],
+          services: [service({ service: "web" }), service({ service: "api" }), service({ service: "db", kind: "database" })],
           ...over,
         }),
       ],
       "acme/shop",
     );
 
-  it("creates the preview in the project's template, deploying every service at the head commit", () => {
+  it("creates the preview in the project's template, deploying every service the template lists at the head commit", () => {
     const d = acceptPull(pull("synchronize"));
     if (!d.accepted) throw new Error("accepted");
     const plan = planPull(templated(), d.pull);
@@ -311,6 +311,8 @@ describe("a pull request", () => {
     const d = acceptPull(pull("opened"));
     if (!d.accepted) throw new Error("accepted");
     expect(planPull(targetsFor([declared()], "acme/shop"), d.pull)).toEqual({ actions: [], skipped: [] });
+    const empty = templated({ environments: [environment({ name: "preview", kind: "template", per: "pull_request", services: [] })] });
+    expect(planPull(empty, d.pull)).toMatchObject({ actions: [], skipped: [{ reason: "it has no service to deploy in a preview" }] });
     const two = templated({
       environments: [environment({ name: "a", kind: "template", per: "pull_request" }), environment({ name: "b", kind: "template", per: "pull_request" })],
     });
