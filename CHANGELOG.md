@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- **A connection can be given to a server that the dashboard reaches directly.** *Settings, Connections* only offered the servers that connect out, so an S3 bucket or a bot could not be sent to the others.
+
 ## [1.0.0-rc.9] - 2026-12-27
 
 ### Added

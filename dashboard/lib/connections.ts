@@ -20,6 +20,7 @@ import { fleetSnapshots } from "@/lib/fleet-cache";
 import { connectBase } from "@/lib/github-connect";
 import { githubAppSummary } from "@/lib/integrations";
 import { expectedFingerprint } from "@/lib/fingerprint";
+import { runTargets } from "@/lib/machine-core";
 import type { LibraryContext, ServerTarget } from "@/lib/ops/connections";
 import { getCredentials, listServers } from "@/lib/servers";
 import { clientInfo } from "@/lib/session";
@@ -41,8 +42,7 @@ export async function libraryContext(): Promise<LibraryContext> {
   const { ip, actor: login } = await clientInfo();
   const actor = login ?? "dashboard";
   const servers: ServerTarget[] = [];
-  for (const s of listServers()) {
-    if (!s.serves) continue;
+  for (const s of runTargets(listServers())) {
     const credentials = getCredentials(s.id);
     if (credentials && !credentials.unreadable) servers.push({ id: s.id, name: s.name, agent: agentFor(credentials, actor) });
   }
@@ -67,7 +67,7 @@ export async function loadConnectionsPage(): Promise<ConnectionsPage> {
   const [types, snapshots] = await Promise.all([connectionTypes(), fleetSnapshots()]);
   const store = libraryStore();
   const stored = store.list();
-  const registered = new Map(listServers().filter((s) => s.serves).map((s) => [s.id, s]));
+  const registered = new Map(runTargets(listServers()).map((s) => [s.id, s]));
   const snapshotOf = new Map(snapshots.map((s) => [s.server.id, s]));
   const secretsOf = new Map<string, Record<string, string>>();
 
