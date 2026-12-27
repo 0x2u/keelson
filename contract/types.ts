@@ -584,6 +584,33 @@ export interface DatabaseOverview {
   tables_capped: boolean;
 }
 
+/** DatabaseServerUpdate is how an update of a managed database server goes, or went: it starts on the later image of the same major version, on the same data. */
+export interface DatabaseServerUpdate {
+  /** From and To are the versions the server gave of itself; the same when there was nothing newer, or only a new build. */
+  from?: string;
+  to?: string;
+  phase: DatabaseServerUpdatePhase;
+  error?: string;
+  /** EndedAt is absent while it runs. */
+  started_at: string;
+  ended_at?: string;
+  /** AwaySeconds is how long the databases did not answer; absent when nothing was newer. */
+  away_seconds?: number;
+}
+
+/** DatabaseServerUpdatePhase is where an update of a managed database server is. */
+export type DatabaseServerUpdatePhase =
+  /** DatabaseServerDownloading and DatabaseServerSaving: the new image is fetched, then each database is backed up. */
+  | 'downloading'
+  | 'saving'
+  /** DatabaseServerWaiting: it waits for the backups and deployments that run. */
+  | 'waiting'
+  /** DatabaseServerRestarting: the databases are away. */
+  | 'restarting'
+  | 'done'
+  /** DatabaseServerNotUpdated: it failed, and runs as before. */
+  | 'failed';
+
 /** DeleteProjectQuery is the query of DELETE /v2/projects/{project}. Volumes has no default: data is never deleted by omission. */
 export interface DeleteProjectQuery {
   volumes: VolumePolicy;
@@ -1513,6 +1540,27 @@ export interface LogsQuery {
   replica?: string;
 }
 
+/** MySQLStatus is GET /v2/server/mysql: the shared MySQL of the platform. It holds no secret, and its fields are those of PostgresStatus. */
+export interface MySQLStatus {
+  exists: boolean;
+  state: string;
+  running: boolean;
+  health?: string;
+  container: string;
+  image: string;
+  server_version?: string;
+  size_bytes: number;
+  volume: string;
+  network: string;
+  host: string;
+  port: number;
+  memory_bytes: number;
+  settings_current: boolean;
+  update_available?: boolean;
+  update?: DatabaseServerUpdate;
+  databases: PostgresDatabase[];
+}
+
 /** NotificationRecord is one notification the agent raised, with how its delivery ended: GET /v2/notifications/history, newest first. */
 export interface NotificationRecord extends Ref {
   /** Type is an event of model.KnownEvents(). */
@@ -1711,6 +1759,10 @@ export interface PostgresStatus {
   upgrade?: PostgresUpgrade;
   /** Previous are the data kept from before the last change of version. */
   previous?: PostgresPrevious;
+  /** UpdateAvailable says the registry has a later image for the version it runs: a minor version, or a new build. */
+  update_available?: boolean;
+  /** Update is the update that runs, or the last one. */
+  update?: DatabaseServerUpdate;
   /** Databases are the managed databases the instance holds, by service. */
   databases: PostgresDatabase[];
 }

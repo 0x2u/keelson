@@ -22,6 +22,9 @@ export const policiesOf = (u: ImageUpdate): ImagePolicy[] => (u.policies ?? []).
 /** Those that could, and do not. */
 export const offeredPolicies = (u: ImageUpdate): ImagePolicy[] => (u.policies ?? []).filter((p) => p.policy === undefined);
 
+/** The image is that of the PostgreSQL or the MySQL Keelson runs, which is updated on the Databases page. */
+export const runsManagedDatabases = (u: ImageUpdate): boolean => u.used_by.some((c) => c.container === "keelson-postgres" || c.container === "keelson-mysql");
+
 /** A row of the table: an image with something to say of it, or one a service takes by itself. */
 function rowStatus(u: ImageUpdate): StatusView | undefined {
   const status = updateStatus(u);

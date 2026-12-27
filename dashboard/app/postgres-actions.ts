@@ -1,15 +1,22 @@
 "use server";
 
-import type { PostgresStatus } from "@/contract/types";
+import type { MySQLStatus, PostgresStatus } from "@/contract/types";
 import { databasesHref } from "@/lib/database-view-core";
 import { runOp } from "@/lib/ops/action";
 import { refusal, type ActionOutcome } from "@/lib/ops/outcome";
-import { dropPreviousPostgres, revertPostgres, upgradePostgres } from "@/lib/ops/postgres";
+import { dropPreviousPostgres, revertPostgres, updateDatabaseServer, upgradePostgres } from "@/lib/ops/postgres";
+import type { ManagedEngine } from "@/lib/postgres-view-core";
 import { requireSession } from "@/lib/session";
 import { stepUpError } from "@/lib/step-up";
 import * as stepUp from "@/lib/step-up-core";
 
 const after = (serverId: string) => ({ paths: [databasesHref(serverId)] });
+
+/** Starts the managed PostgreSQL or MySQL on the latest release of the version it runs, on the same data. */
+export async function updateDatabaseServerAction(serverId: string, engine: ManagedEngine): Promise<ActionOutcome<MySQLStatus | PostgresStatus>> {
+  await requireSession();
+  return runOp(serverId, (ctx) => updateDatabaseServer(ctx, engine), after(serverId));
+}
 
 /** Upgrades the managed PostgreSQL. A trial interrupts and changes nothing: no unlock. */
 export async function upgradePostgresAction(serverId: string, version: number, tryOnly: boolean): Promise<ActionOutcome<PostgresStatus>> {

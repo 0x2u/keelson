@@ -55,6 +55,11 @@ func (k *Kind) label() string      { return "keelson." + k.Engine }
 func (k *Kind) specLabel() string  { return k.label() + ".spec" }
 func (k *Kind) adminLabel() string { return k.label() + ".admin" }
 
+// asideSuffix ends the name of the container that ran the instance until now, while another takes its place.
+const asideSuffix = "-before"
+
+func (k *Kind) aside() string { return k.Container + asideSuffix }
+
 func (k *Kind) imageOf(s model.DatabaseServerSettings) string { return k.image(s.Version) }
 
 // PostgreSQL is the platform's PostgreSQL.

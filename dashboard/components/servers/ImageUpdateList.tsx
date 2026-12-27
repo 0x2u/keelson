@@ -7,10 +7,11 @@ import { EmptyState } from "@/components/ui/feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/time";
 import type { ImageUpdate } from "@/contract/types";
-import { listedUpdates, offeredPolicies, policiesOf, policyService, policyText, unlistedSummary } from "@/lib/image-updates-core";
+import { listedUpdates, offeredPolicies, policiesOf, policyService, policyText, runsManagedDatabases, unlistedSummary } from "@/lib/image-updates-core";
+import { databasesHref } from "@/lib/database-view-core";
 import { deploymentHref } from "@/lib/nav-core";
 
-function Available({ update }: { update: ImageUpdate }) {
+function Available({ update, serverId }: { update: ImageUpdate; serverId: string }) {
   const { newer, rebuilt, major, error } = update;
   return (
     <div className="grid gap-0.5 text-[13px]">
@@ -21,6 +22,11 @@ function Available({ update }: { update: ImageUpdate }) {
           {(newer || rebuilt) && "Next major: "}
           <span className="font-mono text-xs">{major}</span>
         </span>
+      )}
+      {rebuilt && runsManagedDatabases(update) && (
+        <Link href={databasesHref(serverId)} className="relative z-10 justify-self-start text-muted underline underline-offset-4">
+          Update it in Databases
+        </Link>
       )}
       {error && <span className="text-muted [overflow-wrap:anywhere]">{error}. It is asked again every hour.</span>}
     </div>
@@ -92,7 +98,7 @@ export function ImageUpdateList({ items, serverId, canDeploy }: { items: readonl
                     <StatusText view={status} />
                   </TD>
                   <TD>
-                    <Available update={update} />
+                    <Available update={update} serverId={serverId} />
                     <Policies update={update} serverId={serverId} canDeploy={canDeploy} />
                   </TD>
                   <TD className="hidden md:table-cell">

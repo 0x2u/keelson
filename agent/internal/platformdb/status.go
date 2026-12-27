@@ -20,6 +20,8 @@ type Status struct {
 	Health    string `json:"health"`
 	Container string `json:"container"`
 	Image     string `json:"image"`
+	// ImageID is the image the container was made of, which stays the same when the tag moves; empty when it does not exist.
+	ImageID string `json:"image_id"`
 	// Major is the major version of the image.
 	Major int `json:"major"`
 	// ServerVersion and SizeBytes are what the server itself says (the size is that of all its databases); empty
@@ -42,6 +44,8 @@ type Status struct {
 	// Upgrade is the upgrade that runs, or the last one; Previous the data kept from before the last change of version.
 	Upgrade  *Upgrade  `json:"upgrade,omitempty"`
 	Previous *Previous `json:"previous,omitempty"`
+	// Update is the update that runs, or the last one.
+	Update *Update `json:"update,omitempty"`
 	// Databases are the managed databases the projects declare.
 	Databases []StatusDatabase `json:"databases"`
 }
@@ -63,7 +67,7 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 	st := Status{
 		State: "missing", Container: m.kind.Container, Volume: rec.Volume, Network: Network, Host: m.kind.Container, SettingsCurrent: true,
 		Databases: []StatusDatabase{}, Image: m.kind.imageOf(set), Major: set.Version, MemoryBytes: set.Memory.Bytes(),
-		Newer: []int{}, Upgrade: rec.Upgrade, Previous: rec.Previous,
+		Newer: []int{}, Upgrade: rec.Upgrade, Previous: rec.Previous, Update: m.currentUpdate(),
 	}
 	for _, ref := range st0.managed {
 		id, _ := Identifier(ref)
@@ -78,7 +82,7 @@ func (m *Manager) Status(ctx context.Context) (Status, error) {
 	}
 	in := m.instanceOf(d)
 	st.Exists, st.State, st.Running, st.Health = true, d.State.Status, d.State.Running, d.State.Health
-	st.Image, st.Port, st.MemoryBytes = d.Image, in.hostPort, d.MemoryLimit
+	st.Image, st.ImageID, st.Port, st.MemoryBytes = d.Image, d.ImageID, in.hostPort, d.MemoryLimit
 	st.Major = majorOf(d.Image)
 	set.Version = st.Major
 	st.SettingsCurrent = d.Labels[m.kind.specLabel()] == m.kind.specHash(set) && !m.wantsNewer(st.Major)

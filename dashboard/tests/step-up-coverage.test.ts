@@ -77,6 +77,7 @@ const NO_UNLOCK: Record<string, string> = {
   "deployment-actions.ts:rejectAction": "refuses a deployment waiting for approval: only takes work away",
   "preview-actions.ts:putPreviewAction": "creates a preview from a template of the project's file, or deploys into one: what runs is what the file says, a deployment",
   "preview-actions.ts:deletePreviewAction": "takes a preview down: only removes something",
+  "postgres-actions.ts:updateDatabaseServerAction": "restarts a managed database server on the latest release of the version it runs, from the same official image and on the same data: a restart, day-to-day work",
   "service-actions.ts:serviceAction": "starts, stops or restarts a service's container: it moves what the file declares between running and stopped",
   "system-actions.ts:cleanUpDiskAction": "removes only build cache and images the agent built that no container uses and no rollback needs, after a confirmation that lists them: what a next build makes again",
   "status-page-actions.ts:deleteStatusPageAction": "takes a public page off: less is shown to fewer people, and nothing on a server changes",

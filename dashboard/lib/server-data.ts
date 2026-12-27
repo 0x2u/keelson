@@ -54,6 +54,12 @@ export const managedPostgres = cache(async (id: string) => {
   return status.data ?? null;
 });
 
+/** The MySQL the server runs for its managed databases; null when the agent does not say (one from before v1.0 cannot). */
+export const managedMySQL = cache(async (id: string) => {
+  const status = await load(serverAgent(id).get("GET /v2/server/mysql", { fresh: true }));
+  return status.data ?? null;
+});
+
 /** The latest successful proofs of the server (key, restore, alert). */
 export const serverProofs = cache((id: string) => load(serverAgent(id).get("GET /v2/proofs", {})));
 

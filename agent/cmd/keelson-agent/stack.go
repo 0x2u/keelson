@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -176,13 +177,13 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// A managed database server asks the database service whether a backup or restore runs; the database service reaches
 	// the managed databases through the manager: each is given to the other once both exist.
 	busy := func(ref model.Ref) bool { return s.dbs.Busy(ref) }
-	s.pg = platformdb.New(platformdb.Options{Engine: s.admin, Connections: s.conns, Busy: busy,
-		Deploying: func(ctx context.Context) bool {
-			running, err := s.st.Running(ctx)
-			return err != nil || len(running) > 0
-		},
+	deploying := func(ctx context.Context) bool {
+		running, err := s.st.Running(ctx)
+		return err != nil || len(running) > 0
+	}
+	s.pg = platformdb.New(platformdb.Options{Engine: s.admin, Connections: s.conns, Busy: busy, Backup: s.backupBeforeUpdate, Deploying: deploying,
 		Moved: func(version int) { s.postgresMoved(ctx, version) }, DataDir: c.dataDir, Log: c.log})
-	s.mysql = platformdb.New(platformdb.Options{Kind: platformdb.MySQL, Engine: s.admin, Connections: s.conns, Busy: busy, DataDir: c.dataDir, Log: c.log})
+	s.mysql = platformdb.New(platformdb.Options{Kind: platformdb.MySQL, Engine: s.admin, Connections: s.conns, Busy: busy, Backup: s.backupBeforeUpdate, Deploying: deploying, DataDir: c.dataDir, Log: c.log})
 	s.dbs = databases.New(databases.Options{Store: s.st, Engine: s.admin, Connections: s.conns, Managed: s.pg, MySQL: s.mysql,
 		Files: s.mgr, Secrets: s.sec, Version: c.version, Emit: s.notifier, DataDir: c.dataDir, Log: c.log})
 	seam := databaseSeam{pg: s.pg, mysql: s.mysql, dbs: s.dbs}
@@ -266,8 +267,11 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	// The updates those images have in their registries, when the server file asks for it.
 	s.updates = imagewatch.New(s.admin, regs, filepath.Join(c.dataDir, "image-updates.json"), func() (time.Duration, bool) { return s.mgr.Current().Server.ImageUpdatesEvery() }, s.notifier.Emit, c.log)
 	s.dbs.SetImageCheck(s.updates.Has)
-	// The images of the services that take their updates are looked at whatever the server file says, and deployed here.
-	s.updates.Follow(s.engine.FollowedImages)
+	// The images of the services that take their updates are looked at whatever the server file says, and deployed here; so
+	// are those of the managed database servers, which a person updates.
+	s.updates.Follow(func(ctx context.Context) []string {
+		return slices.Concat(s.engine.FollowedImages(ctx), s.pg.Images(), s.mysql.Images())
+	})
 	s.engine.SetImageOffers(s.updates)
 	s.background(func() { s.updates.Run(ctx) })
 	s.background(func() { s.engine.RunImageUpdates(ctx) })
@@ -285,6 +289,17 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 
 	c.log.Info("agent state opened", "config", c.configDir, "data", c.dataDir, "services", len(instances), "proxy", s.hasProxy.Load())
 	return s, nil
+}
+
+// backupBeforeUpdate backs a managed database up before its server is updated, like the first step of a deployment does. One
+// that asks for no backup has none.
+func (s *stack) backupBeforeUpdate(ctx context.Context, ref model.Ref) error {
+	for _, in := range s.mgr.Current().Instances() {
+		if db, ok := in.Service.Spec.(*model.Database); ok && in.Ref == ref && db.Backups != nil {
+			return s.dbs.BackupBeforeDeploy(ctx, ref, func(line string) { s.log.Info("backup before an update", "database", ref.String(), "output", line) })
+		}
+	}
+	return nil
 }
 
 // postgresMoved writes the version the managed PostgreSQL runs now in the server file, and tells the dashboards.

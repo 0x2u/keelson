@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { PostgresUpgrade } from "@/contract/types";
-import { durationText, previousText, runningUpgrade, upgradeResult, upgradeStep } from "@/lib/postgres-view-core";
+import type { DatabaseServerUpdate, PostgresUpgrade } from "@/contract/types";
+import { durationText, endedUpdate, previousText, runningUpdate, runningUpgrade, updateFact, updateFailure, updateStep, upgradeResult, upgradeStep } from "@/lib/postgres-view-core";
 
 const upgrade = (over: Partial<PostgresUpgrade>): PostgresUpgrade => ({ from: 16, to: 18, phase: "trying", started_at: "2026-12-26T10:00:00Z", ...over });
 const ended = "2026-12-26T10:05:00Z";
@@ -32,6 +32,24 @@ describe("the last upgrade", () => {
     const previous = { version: 16, volume: "keelson-postgres-data", size_bytes: 1, left_at: ended };
     expect(previousText({ major: 18, upgrade: done, previous })).toContain("33 seconds");
     expect(previousText({ major: 16, previous: { ...previous, version: 18 } })).not.toContain("away");
+  });
+});
+
+describe("an update", () => {
+  const update = (over: Partial<DatabaseServerUpdate>): DatabaseServerUpdate => ({ from: "16.15", phase: "downloading", started_at: "2026-12-26T10:00:00Z", ...over });
+
+  it("says when the databases do not answer", () => {
+    expect((["downloading", "saving", "waiting", "restarting"] as const).map((phase) => updateStep(update({ phase }), "MySQL").away)).toEqual([false, false, false, true]);
+    expect(runningUpdate({ update: update({}) })).toBeDefined();
+    expect(runningUpdate({ update: update({ phase: "done", ended_at: ended }) })).toBeUndefined();
+  });
+
+  it("tells a failure with its reason, and what one that worked did", () => {
+    const failed = { update: update({ phase: "failed", ended_at: ended, error: "the bucket is full" }) };
+    expect(updateFailure(failed, "PostgreSQL")?.text).toMatch(/on 16\.15 .* The bucket is full\.$/);
+    expect(endedUpdate(failed)).toBeUndefined();
+    const done = (over: Partial<DatabaseServerUpdate>) => updateFact(update({ phase: "done", ended_at: ended, ...over }));
+    expect([done({ to: "16.16", away_seconds: 9 }), done({ to: "16.15", away_seconds: 9 }), done({ to: "16.15" })]).toEqual(["16.15 to 16.16", "New build", "Nothing newer"]);
   });
 });
 

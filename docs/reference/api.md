@@ -270,6 +270,9 @@ See [Jobs](./jobs.md).
 | `POST /v2/services/{ref}/clone` | signed | Replace this database's data with a copy of another's, after a safety backup. |
 | `POST /v2/services/{ref}/rotate-password` | signed | Change the password of a managed database; the services that use it become stale. |
 | `GET /v2/server/postgres` | read | The platform's shared PostgreSQL: its state, managed databases and upgrade. |
+| `POST /v2/server/postgres/update` | signed | [Update it](./databases.md#updating-it) to the latest release of its version (`202`). |
+| `GET /v2/server/mysql` | read | The platform's shared MySQL: its state, managed databases and update. |
+| `POST /v2/server/mysql/update` | signed | Update it, as PostgreSQL. |
 | `POST /v2/server/postgres/upgrade` | signed | [Upgrade it](./databases.md#upgrading-it) to a newer major version, or only try (`202`). |
 | `POST /v2/server/postgres/revert` | signed | Go back to the data from before the upgrade. |
 | `DELETE /v2/server/postgres/previous` | signed | Delete those data. |

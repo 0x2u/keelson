@@ -5,6 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **The managed PostgreSQL and MySQL take their security releases, with a button.** They stayed on the release they were created with, such as 16.15 when 16.16 is out. The *Databases* page of a server now says when there is a newer one. *Update* backs your databases up, then restarts on it in some seconds; if it does not start, the one from before does ([how](docs/reference/databases.md#updating-it)). Update the agents.
 - **A database is looked after from the console.** Its panel now tests a restore, restores, and lists the last backups, with how the last test ended. Its page is no longer needed for that.
 
 ### Changed

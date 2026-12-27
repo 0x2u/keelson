@@ -174,8 +174,65 @@ type PostgresStatus struct {
 	Upgrade *PostgresUpgrade `json:"upgrade,omitempty"`
 	// Previous are the data kept from before the last change of version.
 	Previous *PostgresPrevious `json:"previous,omitempty"`
+	// UpdateAvailable says the registry has a later image for the version it runs: a minor version, or a new build.
+	UpdateAvailable bool `json:"update_available,omitempty"`
+	// Update is the update that runs, or the last one.
+	Update *DatabaseServerUpdate `json:"update,omitempty"`
 	// Databases are the managed databases the instance holds, by service.
 	Databases []PostgresDatabase `json:"databases"`
+}
+
+// MySQLStatus is GET /v2/server/mysql: the shared MySQL of the platform. It holds no secret, and its fields are those of
+// PostgresStatus.
+type MySQLStatus struct {
+	Exists          bool                  `json:"exists"`
+	State           string                `json:"state"`
+	Running         bool                  `json:"running"`
+	Health          string                `json:"health,omitempty"`
+	Container       string                `json:"container"`
+	Image           string                `json:"image"`
+	ServerVersion   string                `json:"server_version,omitempty"`
+	SizeBytes       int64                 `json:"size_bytes"`
+	Volume          string                `json:"volume"`
+	Network         string                `json:"network"`
+	Host            string                `json:"host"`
+	Port            int                   `json:"port"`
+	MemoryBytes     int64                 `json:"memory_bytes"`
+	SettingsCurrent bool                  `json:"settings_current"`
+	UpdateAvailable bool                  `json:"update_available,omitempty"`
+	Update          *DatabaseServerUpdate `json:"update,omitempty"`
+	Databases       []PostgresDatabase    `json:"databases"`
+}
+
+// DatabaseServerUpdatePhase is where an update of a managed database server is.
+type DatabaseServerUpdatePhase string
+
+const (
+	// DatabaseServerDownloading and DatabaseServerSaving: the new image is fetched, then each database is backed up.
+	DatabaseServerDownloading DatabaseServerUpdatePhase = "downloading"
+	DatabaseServerSaving      DatabaseServerUpdatePhase = "saving"
+	// DatabaseServerWaiting: it waits for the backups and deployments that run.
+	DatabaseServerWaiting DatabaseServerUpdatePhase = "waiting"
+	// DatabaseServerRestarting: the databases are away.
+	DatabaseServerRestarting DatabaseServerUpdatePhase = "restarting"
+	DatabaseServerUpdated    DatabaseServerUpdatePhase = "done"
+	// DatabaseServerNotUpdated: it failed, and runs as before.
+	DatabaseServerNotUpdated DatabaseServerUpdatePhase = "failed"
+)
+
+// DatabaseServerUpdate is how an update of a managed database server goes, or went: it starts on the later image of the same
+// major version, on the same data.
+type DatabaseServerUpdate struct {
+	// From and To are the versions the server gave of itself; the same when there was nothing newer, or only a new build.
+	From  string                    `json:"from,omitempty"`
+	To    string                    `json:"to,omitempty"`
+	Phase DatabaseServerUpdatePhase `json:"phase"`
+	Error string                    `json:"error,omitempty"`
+	// EndedAt is absent while it runs.
+	StartedAt time.Time  `json:"started_at"`
+	EndedAt   *time.Time `json:"ended_at,omitempty"`
+	// AwaySeconds is how long the databases did not answer; absent when nothing was newer.
+	AwaySeconds int `json:"away_seconds,omitempty"`
 }
 
 // PostgresUpgradePhase is where an upgrade of the shared PostgreSQL is.

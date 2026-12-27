@@ -1,6 +1,45 @@
-import type { PostgresStatus, PostgresUpgrade } from "@/contract/types";
+import type { DatabaseServerUpdate, PostgresStatus, PostgresUpgrade } from "@/contract/types";
 
-// What the card of the managed PostgreSQL says about its version. Pure: no request, no React.
+// What the cards of the managed PostgreSQL and MySQL say about their version. Pure: no request, no React.
+
+/** The database servers Keelson runs. */
+export type ManagedEngine = "postgres" | "mysql";
+
+export const managedText = (databases: number): string => `Holds ${databases === 1 ? "the managed database" : `the ${databases} managed databases`} of this server.`;
+
+type Updated = { update?: DatabaseServerUpdate };
+
+/** The update that runs now, if one does. */
+export const runningUpdate = (s: Updated): DatabaseServerUpdate | undefined => (s.update && !s.update.ended_at ? s.update : undefined);
+
+/** The last update, once it worked. */
+export const endedUpdate = (s: Updated): DatabaseServerUpdate | undefined => (s.update?.ended_at && s.update.phase === "done" ? s.update : undefined);
+
+/** What the running update does now, and whether the databases answer meanwhile. */
+export function updateStep(u: DatabaseServerUpdate, name: string): { title: string; text: string; away: boolean } {
+  switch (u.phase) {
+    case "saving":
+      return { title: `Updating ${name}: backing up`, text: "The databases answer as usual.", away: false };
+    case "waiting":
+      return { title: `Updating ${name}: waiting`, text: "The backups and deployments that run end first. The databases answer.", away: false };
+    case "restarting":
+      return { title: `${name} restarts`, text: "The databases answer again in some seconds.", away: true };
+    default:
+      return { title: `Updating ${name}: downloading`, text: "The databases answer as usual.", away: false };
+  }
+}
+
+/** Why the last update did not work. */
+export function updateFailure(s: Updated, name: string): { title: string; text: string } | undefined {
+  if (s.update?.phase !== "failed") return undefined;
+  return { title: `${name} was not updated`, text: `It runs${s.update.from ? ` on ${s.update.from}` : ""} with its data, as before. ${sentence(s.update.error ?? "")}` };
+}
+
+/** What the last update did: "16.15 to 16.16". */
+export function updateFact(u: DatabaseServerUpdate): string {
+  if (!u.away_seconds) return "Nothing newer";
+  return u.from && u.to && u.from !== u.to ? `${u.from} to ${u.to}` : "New build";
+}
 
 /** The upgrade that runs now, if one does. */
 export function runningUpgrade(p: Pick<PostgresStatus, "upgrade">): PostgresUpgrade | undefined {

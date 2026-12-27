@@ -107,6 +107,9 @@ type Engine interface {
 	Inspect(ctx context.Context, id string) (*docker.Detail, error)
 	Stop(ctx context.Context, id string, timeoutSec int) error
 	Remove(ctx context.Context, id string) error
+	Rename(ctx context.Context, id, newName string) error
+	// ImageID is the image a name stands for now.
+	ImageID(ctx context.Context, ref string) (string, error)
 	ListImages(ctx context.Context, repo string) ([]docker.Image, error)
 	Pull(ctx context.Context, repo, ref, auth string, progress func(string)) error
 	EnsureNetwork(ctx context.Context, name string, labels map[string]string) (bool, error)
@@ -132,7 +135,9 @@ type Options struct {
 	Connections Connections
 	// Busy reports whether a backup or a restore of the database runs now; nil means never.
 	Busy func(ref model.Ref) bool
-	// Deploying reports whether a deployment runs now: an upgrade waits for it. Nil means never.
+	// Backup backs a database up before an update, unless its service asks for no backup. Nil does nothing.
+	Backup func(ctx context.Context, ref model.Ref) error
+	// Deploying reports whether a deployment runs now: an upgrade and an update wait for it. Nil means never.
 	Deploying func(ctx context.Context) bool
 	// Moved is told the major version the instance runs after it changed, for the server file to say it too: a server made
 	// again from that file must be able to read the backups. Nil tells nobody.
@@ -152,6 +157,7 @@ type Manager struct {
 	log   *slog.Logger
 	now   func() time.Time
 
+	backup    func(context.Context, model.Ref) error
 	deploying func(context.Context) bool
 	moved     func(int)
 
@@ -180,6 +186,8 @@ type Manager struct {
 	// rec says which data the instance runs on; recErr is why it could not be read, and is not changed after New.
 	rec    record
 	recErr error
+	// updating is the update that runs, nil when none does.
+	updating *Update
 	// ensureWarned limits the log to one line per failure: the reconciler retries every half minute.
 	ensureWarned string
 	// attachWarned is the same for the networks of the projects.
@@ -225,6 +233,10 @@ func New(o Options) *Manager {
 	if deploying == nil {
 		deploying = func(context.Context) bool { return false }
 	}
+	backup := o.Backup
+	if backup == nil {
+		backup = noBackup
+	}
 	moved := o.Moved
 	if moved == nil {
 		moved = func(int) {}
@@ -235,7 +247,7 @@ func New(o Options) *Manager {
 	}
 	m := &Manager{
 		kind: kind,
-		eng:  o.Engine, conns: o.Connections, busy: busy, deploying: deploying, moved: moved, dir: dir, log: o.Log, now: time.Now,
+		eng:  o.Engine, conns: o.Connections, busy: busy, backup: backup, deploying: deploying, moved: moved, dir: dir, log: o.Log, now: time.Now,
 		pollEvery: time.Second, healthy: healthyTimeout, ctx: ctx, cancel: cancel, op: make(chan struct{}, 1),
 	}
 	m.state.Store(&state{byRef: map[model.Ref]bool{}})

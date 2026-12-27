@@ -28,7 +28,7 @@ const (
 	// upgradeTarget and upgradeSource are the containers of an upgrade: the new version being filled, and the old data being
 	// read while the instance is stopped.
 	upgradeTarget = "keelson-postgres-upgrade"
-	upgradeSource = "keelson-postgres-before"
+	upgradeSource = Container + asideSuffix
 
 	upgradeTimeout = 24 * time.Hour
 	// quietTimeout is how long an upgrade waits for the backups and deployments that run before it gives up.
@@ -309,21 +309,12 @@ func (m *Manager) move(ctx context.Context, in instance, image, password string,
 func (m *Manager) waitQuiet(ctx context.Context) error {
 	deadline := m.now().Add(quietTimeout)
 	for {
-		what := ""
-		for _, ref := range m.current().managed {
-			if m.busy(ref) {
-				what = "a backup or a restore of " + ref.String()
-				break
-			}
-		}
-		if what == "" && m.deploying(ctx) {
-			what = "a deployment"
-		}
+		what := m.occupied(ctx)
 		if what == "" {
 			return nil
 		}
 		if !m.now().Before(deadline) {
-			return errors.New(what + " still runs: upgrade again once it ended")
+			return errors.New(what + " still runs: try again once it ended")
 		}
 		select {
 		case <-ctx.Done():
@@ -331,6 +322,19 @@ func (m *Manager) waitQuiet(ctx context.Context) error {
 		case <-time.After(m.pollEvery):
 		}
 	}
+}
+
+// occupied names what runs that would fail with the instance away, "" for nothing.
+func (m *Manager) occupied(ctx context.Context) string {
+	for _, ref := range m.current().managed {
+		if m.busy(ref) {
+			return "a backup or a restore of " + ref.String()
+		}
+	}
+	if m.deploying(ctx) {
+		return "a deployment"
+	}
+	return ""
 }
 
 // newVolume makes the volume an upgrade fills, and checks that the copy has room there.
@@ -374,15 +378,16 @@ func freeOf(lines []string) (int64, bool) {
 	return 0, false
 }
 
-// discard removes what an upgrade that is over left: its containers, then the volume it was filling. Two servers on the
+// discard removes what an upgrade or an update that is over left: its containers, then the volume it was filling. Two servers on the
 // same data would destroy them, so nothing starts the instance while the containers cannot be removed.
 func (m *Manager) discard(ctx context.Context) error {
-	if !m.kind.upgrades {
-		return nil
-	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoTimeout)
 	defer cancel()
-	for _, name := range []string{upgradeTarget, upgradeSource} {
+	left := []string{m.kind.aside()}
+	if m.kind.upgrades {
+		left = append(left, upgradeTarget)
+	}
+	for _, name := range left {
 		if err := m.eng.RemoveThrowaway(ctx, name); err != nil && !docker.IsNotFound(err) {
 			return m.wrapInstance("remove %s: %v", name, err)
 		}

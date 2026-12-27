@@ -615,6 +615,27 @@ export const endpoints = {
     stream: false,
     summary: 'The platform\'s shared PostgreSQL: its state and its managed databases.',
   },
+  'POST /v2/server/postgres/update': {
+    method: 'POST',
+    path: '/v2/server/postgres/update',
+    auth: 'signed',
+    stream: false,
+    summary: 'Start the shared PostgreSQL on the latest image of its version, once its databases are backed up. They are away for some seconds; if the new image does not start, the old one does.',
+  },
+  'GET /v2/server/mysql': {
+    method: 'GET',
+    path: '/v2/server/mysql',
+    auth: 'read',
+    stream: false,
+    summary: 'The platform\'s shared MySQL: its state and its managed databases.',
+  },
+  'POST /v2/server/mysql/update': {
+    method: 'POST',
+    path: '/v2/server/mysql/update',
+    auth: 'signed',
+    stream: false,
+    summary: 'Start the shared MySQL on the latest image of its version, as the shared PostgreSQL.',
+  },
   'POST /v2/server/postgres/upgrade': {
     method: 'POST',
     path: '/v2/server/postgres/upgrade',
@@ -898,6 +919,9 @@ export interface EndpointTypes {
   'GET /v2/services/{ref}/explore': { query: undefined; request: undefined; response: T.DatabaseOverview };
   'POST /v2/services/{ref}/explore/rows': { query: undefined; request: T.ExploreRowsRequest; response: T.ExploreRows };
   'GET /v2/server/postgres': { query: undefined; request: undefined; response: T.PostgresStatus };
+  'POST /v2/server/postgres/update': { query: undefined; request: undefined; response: T.PostgresStatus };
+  'GET /v2/server/mysql': { query: undefined; request: undefined; response: T.MySQLStatus };
+  'POST /v2/server/mysql/update': { query: undefined; request: undefined; response: T.MySQLStatus };
   'POST /v2/server/postgres/upgrade': { query: undefined; request: T.PostgresUpgradeRequest; response: T.PostgresStatus };
   'POST /v2/server/postgres/revert': { query: undefined; request: T.PostgresRevertRequest; response: T.PostgresStatus };
   'DELETE /v2/server/postgres/previous': { query: undefined; request: undefined; response: T.PostgresStatus };
