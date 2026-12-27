@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.10] - 2026-12-27
+
 ### Added
 - **An S3 bucket in three pastes.** Paste its address and the two halves of its key: the region and the bucket are read from the address, and your servers are already ticked ([how](docs/reference/databases.md#backups)).
 - **The *Test* button works on an S3 bucket.** A server writes, reads and deletes a small file in it, and the answer names the field to look at. It runs by itself when you add the bucket. Update the agents along with the dashboard.
@@ -401,7 +403,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.9...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.10...HEAD
+[1.0.0-rc.10]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.9...v1.0.0-rc.10
 [1.0.0-rc.9]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.8...v1.0.0-rc.9
 [1.0.0-rc.8]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.7...v1.0.0-rc.8
 [1.0.0-rc.7]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.6...v1.0.0-rc.7
