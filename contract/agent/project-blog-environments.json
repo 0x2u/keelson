@@ -9,7 +9,9 @@
       "name": "previews",
       "per": "pull_request",
       "server": "node-a",
-      "services": [],
+      "services": [
+        "web"
+      ],
       "state": "unknown",
       "ttl_seconds": 86400
     },

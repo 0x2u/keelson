@@ -110,7 +110,7 @@ A container that is not built from your code runs the image its file names, what
 | Route | Auth | What it does |
 |---|---|---|
 | `GET /v2/projects/{project}/environments` | read | All environments, previews included. |
-| `PUT /v2/projects/{project}/environments/{pr}` | signed | Creates it (`201`) or updates it (`200`). |
+| `PUT /v2/projects/{project}/environments/{pr}` | signed | Creates it (`201`) or updates it (`200`). `services` names every service the template lists, all with the same version. |
 | `DELETE /v2/projects/{project}/environments/{pr}` | signed | Removes it (`204`). |
 
 The body of `PUT` is `{"template"?, "services": {"<service>": {"tag": "…"}}}`. Name every service, all with the same version. `template` is needed only if the project has several models.

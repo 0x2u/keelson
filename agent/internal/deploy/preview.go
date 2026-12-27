@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/0x2u/keelson/agent/internal/build"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
@@ -211,6 +212,7 @@ func previewRequest(in Instance, req Request) Request {
 	}
 	if req.SHA != "" || used() {
 		req.SHA, req.Tag, req.Digest, req.Version = "", "", "", ""
+		req.Source = build.Source{}
 	}
 	return req
 }

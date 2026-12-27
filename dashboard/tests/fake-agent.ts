@@ -942,6 +942,11 @@ export class FakeAgent {
       if (!p) throw new Fail("not_found", "not found");
       const template = p.environments.find((e) => e.kind === "template" && (!body.template || e.name === body.template));
       if (!template) throw new Fail("not_found", "this project has no such template");
+      const asked = Object.keys(body.services);
+      const extra = asked.find((s) => !template.services.includes(s));
+      if (extra) throw new Fail("invalid", `the environment has no service ${extra}`);
+      const missing = template.services.find((s) => !asked.includes(s));
+      if (missing) throw new Fail("invalid", `every service of the environment is deployed together: ${missing} is missing from services`);
       const created = !p.environments.some((e) => e.name === name);
       const instance: Environment = { name, kind: "instance", enabled: true, template: template.name, key: params.pr, services: Object.keys(body.services), hosts: [], state: "live", created_at: iso(Date.now()), expires_at: iso(Date.now() + 24 * HOUR) };
       p.environments = [...p.environments.filter((e) => e.name !== name), instance];

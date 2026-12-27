@@ -445,7 +445,9 @@ func environmentsOf(snap *snapshot, p *model.Project) []apitypes.Environment {
 				}
 			}
 		}
-		if e.Kind != apitypes.EnvTemplate {
+		if e.Kind == apitypes.EnvTemplate {
+			e.Services = append(e.Services, deployedIn(snap.cfg, p, eff)...)
+		} else {
 			for n := range eff.Services {
 				e.Services = append(e.Services, n)
 			}

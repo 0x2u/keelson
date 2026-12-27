@@ -156,6 +156,18 @@ func (s *Server) putEnvironment(w http.ResponseWriter, r *http.Request) {
 // deployStartTimeout bounds the call that creates an environment and starts its deployments.
 const deployStartTimeout = 60 * time.Second
 
+// deployedIn lists the services that a preview deploys: env is its template, or the environment made from it. What runs on
+// another server and what the template turns off have no version to ask for.
+func deployedIn(cfg *model.Config, p *model.Project, env *model.Env) []string {
+	var names []string
+	for _, in := range cfg.EnvInstances(p, env) {
+		if in.Enabled() {
+			names = append(names, in.Ref.Service)
+		}
+	}
+	return names
+}
+
 // previewRequest turns the per-service requests into the one request the engine takes. They must all be the same and
 // cover the services of the environment: the engine has no way to deploy a version of one service and not another.
 func previewRequest(p *model.Project, template string, pr int, services map[string]apitypes.DeployRequest, cfg *model.Config, actor string) (deploy.Request, error) {
@@ -167,13 +179,7 @@ func previewRequest(p *model.Project, template string, pr int, services map[stri
 	if err != nil {
 		return deploy.Request{}, err
 	}
-	var have []string
-	for _, in := range cfg.EnvInstances(p, env) {
-		// A service the template turns off is not deployed in this environment: it has no version to ask for.
-		if in.Enabled() {
-			have = append(have, in.Ref.Service)
-		}
-	}
+	have := deployedIn(cfg, p, env)
 	var first *apitypes.DeployRequest
 	for _, name := range have {
 		q, ok := services[name]

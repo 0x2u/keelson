@@ -852,7 +852,7 @@ export interface Environment {
   updated_at?: string;
   /** ExpiresAt is when an instance is removed if nothing renews it. */
   expires_at?: string;
-  /** Services are the names of the services the environment has. */
+  /** Services are the names of the services the environment has; for a template, those a preview made from it deploys. */
   services: string[];
   /** Hosts are the hostnames the environment's routes answer to. */
   hosts: string[];
@@ -864,7 +864,7 @@ export interface Environment {
 export interface EnvironmentPut {
   /** Template is the declared environment (per: pull_request) to generate from. Absent when the project has one. */
   template?: string;
-  /** Services say which version of each service of the instance to deploy; a service left out is not deployed. Each request names exactly one of version, tag, digest or sha. */
+  /** Services say which version to deploy: every service the template lists, and the same version for all of them. Each request names exactly one of version, tag, digest or sha. */
   services: Record<string, DeployRequest>;
 }
 
