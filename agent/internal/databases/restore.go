@@ -261,8 +261,14 @@ func (s *Service) stageDump(ctx context.Context, db resolved, key string, identi
 	out("the backup is fetched and decrypted")
 
 	// Nothing is created or dropped before the dump is known to be readable.
-	if d.entries, err = s.verifyDump(ctx, db, d.image, d.dir); err != nil {
+	info, err := s.verifyDump(ctx, db, d.image, d.dir)
+	if err != nil {
 		return d, nil, err
+	}
+	d.entries = info.objects
+	if info.behind() {
+		// Written by tools that were behind their server: only a PostgreSQL as recent as that server is sure to read it.
+		s.refreshTools(ctx, d.image, info, out)
 	}
 	out(fmt.Sprintf("the dump is verified: %d objects", d.entries))
 	return d, remove, nil
