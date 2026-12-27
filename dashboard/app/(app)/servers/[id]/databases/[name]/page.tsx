@@ -201,7 +201,7 @@ export default async function DatabasePage({ params, searchParams }: { params: P
         </div>
 
         {db.engine !== "volume" && mayRole(account, "admin") && (
-          <Section title="Data" description="Its tables and their rows, read in a read-only session. Columns that look like secrets stay hidden until you reveal them.">
+          <Section id="data" title="Data" description="Its tables and their rows, read in a read-only session. Columns that look like secrets stay hidden until you reveal them.">
             <Suspense fallback={<DatabaseDataSkeleton />}>
               <DatabaseData serverId={id} dbRef={ref} overview={databaseExplore(id, ref)} canDeploy={canDeploy} />
             </Suspense>
@@ -210,6 +210,7 @@ export default async function DatabasePage({ params, searchParams }: { params: P
 
         {db.backups && (
           <Section
+            id="backups"
             title="Backups"
             description={`What is at the destinations, newest first. ${!files ? "Restore one into a new database, or over this one." : restorable ? "Restore one over the live files." : "This server's agent restores them by hand only: update it to restore from here."}`}
           >

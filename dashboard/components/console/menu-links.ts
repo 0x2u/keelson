@@ -53,6 +53,26 @@ export function unitLinks(u: Unit, access: Reach): MenuLinks {
   };
 }
 
+/** The pages of a unit, for the line under its name in the panel: the parts of its own page first. */
+export function unitPages(u: Unit, access: Reach): MenuLink[] {
+  const configuration = { label: "Configuration", href: serviceTabHref(u.ref, "configuration", u.serverId), icon: ICONS.config };
+  if (u.run?.kind === "backup") {
+    return allowed(access, [
+      { label: "Overview", href: u.run.href, icon: ICONS.overview },
+      { label: "Backups", href: `${u.run.href}#backups`, icon: ICONS.backup },
+      access.role === "admin" && u.run.engine !== "volume" && { label: "Data", href: `${u.run.href}#data`, icon: ICONS.database },
+      configuration,
+    ]);
+  }
+  if (u.run) return allowed(access, [{ label: "Runs", href: u.run.href, icon: ICONS.job }, configuration]);
+  return allowed(access, [
+    { label: "Overview", href: serviceTabHref(u.ref, "overview", u.serverId), icon: ICONS.overview },
+    u.kind === "container" && { label: "Logs", href: serviceTabHref(u.ref, "logs", u.serverId), icon: ICONS.logs },
+    hasMetrics(u) && { label: "Metrics", href: serviceTabHref(u.ref, "metrics", u.serverId), icon: ICONS.cpu },
+    configuration,
+  ]);
+}
+
 const SERVER_ICONS: Record<ServerTabId, LucideIcon> = {
   overview: ICONS.overview,
   containers: ICONS.container,

@@ -100,7 +100,7 @@ export function Section({
 }) {
   const headingId = id ? `${id}-title` : undefined;
   return (
-    <section id={id} aria-labelledby={headingId} className={cn("", className)}>
+    <section id={id} aria-labelledby={headingId} className={cn(id && "scroll-mt-32", className)}>
       {(title || actions) && (
         <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0 flex-1 basis-80">

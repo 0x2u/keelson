@@ -24,7 +24,7 @@ The first page. Pick a service, act on it and watch the result, without changing
 | Part | What it is for |
 |---|---|
 | **The list** | Every service with its state and version, by server or by project. Lines never move when a state changes. |
-| **The panel**, on the right | The service you picked: why it is in that state, its buttons, the deployment under way and its log. |
+| **The panel**, on the right | The service you picked: why it is in that state, its buttons, the deployment under way and its log. For a database: back up, test a restore, restore, and its last backups. Under the name, the pages of the service; the name opens the first. |
 | **Alarms** | What is not fine, most urgent first. |
 | **Operations** | What is under way, and the last deployments, jobs and backups. |
 

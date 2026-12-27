@@ -58,6 +58,8 @@ export interface Operation {
 export interface RunFacts {
   /** What starts it by hand: a job's run or a database's backup. */
   kind: "job" | "backup";
+  /** What a database runs on. */
+  engine?: string;
   schedule?: string;
   nextRun?: string;
   lastRun?: { status: string; startedAt: string; detail?: string };
@@ -136,6 +138,7 @@ function runFacts(serverId: string, s: ServiceView): RunFacts | undefined {
     const last = b?.last_run;
     return {
       kind: "backup",
+      ...(s.database ? { engine: s.database.engine } : {}),
       ...(b?.schedule ? { schedule: b.schedule } : {}),
       ...(b?.next_run ? { nextRun: b.next_run } : {}),
       ...(last ? { lastRun: { status: last.status, startedAt: last.started_at, ...(last.detail ? { detail: last.detail } : {}) } } : {}),

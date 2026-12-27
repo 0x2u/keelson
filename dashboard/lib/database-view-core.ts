@@ -1,4 +1,4 @@
-import type { BackupInfo, DatabaseInfo, PostgresStatus, Proof, Ref, ServiceView } from "@/contract/types";
+import type { Backup, BackupInfo, DatabaseInfo, PostgresStatus, Proof, Ref, RestoreTest, ServiceView } from "@/contract/types";
 import { refKey } from "@/lib/agent-core";
 import { runAnchor } from "@/lib/run-core";
 import { containerStatus, POSTGRES_STATES, type BACKUP_STATES, type StatusView } from "@/lib/status-core";
@@ -35,6 +35,20 @@ const ORDER: Record<BackupState, number> = {
 };
 
 /** Whether a state is something to act on: the rows to flag. Waiting for the first scheduled backup and a running one are not. */
+/** Why a backup was made, when it is neither scheduled nor asked for. */
+export const BACKUP_KINDS = { "pre-deploy": "Before a deployment", "pre-restore": "Before a restore" } as const;
+
+/** What the panel of the console reads of a database when it is picked: its backups, newest first, and its last restore test. */
+export interface DatabaseFacts {
+  info: DatabaseInfo;
+  backups: Backup[];
+  /** The destinations cannot be listed. */
+  error?: string;
+  lastTest?: RestoreTest;
+  /** The agent can restore this engine. */
+  restorable: boolean;
+}
+
 export const isProblem = (state: BackupState): boolean => ORDER[state] <= ORDER.paused;
 
 /** Where the backups of a database stand, from its backup section and the run of its job. */
