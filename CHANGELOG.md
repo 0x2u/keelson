@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- **The agent no longer warns about its own secret files.** Each start of a normal install logged *secret file is accessible by other users; chmod 600 it*. Following that advice kept the agent from starting.
+
 ## [1.0.0-rc.11] - 2026-12-27
 
 ### Added

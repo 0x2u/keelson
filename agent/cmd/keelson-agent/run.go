@@ -287,8 +287,9 @@ func loadSecret(file, envName, what, flagName string, log *slog.Logger) (string,
 		}
 		return "", fmt.Errorf("no %s: set %s or %s", what, flagName, envName)
 	}
-	if fi, err := os.Stat(file); err == nil && fi.Mode().Perm()&0o077 != 0 {
-		log.Warn("secret file is accessible by other users; chmod 600 it", "what", what, "file", file, "mode", fi.Mode().Perm().String())
+	// The install writes them 0640, root's and readable by the agent's group: only more than that is worth a warning.
+	if fi, err := os.Stat(file); err == nil && fi.Mode().Perm()&0o037 != 0 {
+		log.Warn("secret file is accessible by other users; chmod 640 it", "what", what, "file", file, "mode", fi.Mode().Perm().String())
 	}
 	b, err := os.ReadFile(file)
 	if err != nil {
