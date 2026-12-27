@@ -456,6 +456,7 @@ func (p *Project) resolve(name string, visiting map[string]bool) (*Env, Issues) 
 	defer delete(visiting, name)
 
 	var env *Env
+	var source map[string]*Service // those of the environment it copies
 	if e != nil && e.From != "" {
 		if _, ok := p.Environments[e.From]; !ok && !(e.From == EnvProduction && len(p.Environments) == 0) {
 			return nil, issues
@@ -470,6 +471,7 @@ func (p *Project) resolve(name string, visiting map[string]bool) (*Env, Issues) 
 		for n, s := range base.Services {
 			cp.Services[n] = s
 		}
+		source = base.Services
 		env = &cp
 		env.Name = name
 		if e.Per != "" {
@@ -540,6 +542,12 @@ func (p *Project) resolve(name string, visiting map[string]bool) (*Env, Issues) 
 		}
 		merged, is := mergeService(p, name, n, base, patch)
 		issues = append(issues, is...)
+		if merged != nil && env.Generated {
+			if port := previewPorts(source[n], merged); port > 0 {
+				issues = append(issues, Issue{Severity: SeverityError, Path: joinPath(p.Name, "environments."+name+".services."+n+".run.port"), Line: deref(patch).Line, Code: CodeConflict,
+					Message: fmt.Sprintf("a preview on the host network would listen on port %d, which %s uses: give it two other ports in `run.port.host`, or remove `run.network` so that it has a network of its own", port, e.From)})
+			}
+		}
 		if merged != nil {
 			env.Services[n] = merged
 		}

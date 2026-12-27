@@ -221,7 +221,7 @@ const previewPlaceholder = "{pr}"
 
 // previewDrops are the keys of a service a generated environment does not inherit from the environment it copies. They
 // hold what could reach production: variables, secrets and uses (a connection or a database of production), volumes and
-// host ports (its data and its ports), the release steps and publications, and what only visitors need (soak, verify,
+// published ports (its data and its ports; for the host network, see previewNetwork), the release steps and publications, and what only visitors need (soak, verify,
 // canary, analysis, replicas). The template patches them back in when a preview really needs one. A managed database and
 // another container are used all the same, since a preview has its own (see previewService).
 var previewDrops = [][]string{
@@ -241,6 +241,7 @@ func previewService(s *Service, shared []Use, patch *yaml.Node, siblings map[str
 	for _, path := range previewDrops {
 		n = without(n, path)
 	}
+	n = previewNetwork(n, patch)
 	if own, databases := ownUses(s, shared, patch, siblings); len(own) > 0 {
 		n = with(n, "uses", own)
 		if steps := previewSteps(value(s.node, "before_activate")); databases && len(steps) > 0 {
@@ -253,6 +254,55 @@ func previewService(s *Service, shared []Use, patch *yaml.Node, siblings map[str
 	}
 	out.Name = s.Name
 	return &out, nil
+}
+
+// previewNetwork takes a service off the host network, where the ports of its file are those production listens on: a
+// preview has a network of its own, on which it listens on the first of the two host ports, said in the same variable. The
+// template keeps the host network by asking for it, or by giving the service host ports (see previewPorts).
+func previewNetwork(n, patch *yaml.Node) *yaml.Node {
+	run, own := value(n, "run"), value(patch, "run")
+	if text(run, "network") != "host" || value(own, "network") != nil || value(value(own, "port"), "host") != nil {
+		return n
+	}
+	n = without(n, []string{"run", "network"})
+	pair := items(value(value(run, "port"), "host"))
+	if len(pair) == 0 {
+		return n
+	}
+	port := deref(pair[0])
+	name := text(value(run, "port"), "env")
+	if name == "" {
+		name = DefaultPortEnv
+	}
+	n = withValue(n, "run", withValue(value(n, "run"), "port", port))
+	// `env` was dropped with what is production's: this is the only variable, and the template's go over it.
+	return withValue(n, "env", &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: port.Line, Content: []*yaml.Node{
+		scalar(name, port.Line), scalar(port.Value, port.Line),
+	}})
+}
+
+// previewPorts says which port of the host a preview would share with the environment it copies, 0 when none: the visitors of
+// one would reach the other.
+func previewPorts(source, preview *Service) int {
+	from, to := hostNetworkPorts(source), hostNetworkPorts(preview)
+	for _, port := range to {
+		if slices.Contains(from, port) {
+			return port
+		}
+	}
+	return 0
+}
+
+// hostNetworkPorts are the ports a service listens on on the host network, nil on any other.
+func hostNetworkPorts(s *Service) []int {
+	ct, _ := s.Spec.(*Container)
+	if ct == nil || ct.Run == nil || ct.Run.Network != "host" {
+		return nil
+	}
+	if ct.Run.Port.Container > 0 {
+		return append(slices.Clone(ct.Run.Port.Host), ct.Run.Port.Container)
+	}
+	return ct.Run.Port.Host
 }
 
 // ManagedEngine is the engine of a database the agent creates itself on a server of the platform, "" for any other service.
@@ -333,6 +383,18 @@ func previewSteps(list *yaml.Node) []*yaml.Node {
 		out = append(out, step)
 	}
 	return out
+}
+
+// withValue returns a copy of a mapping whose key holds v, added when it is not there.
+func withValue(n *yaml.Node, key string, v *yaml.Node) *yaml.Node {
+	cp := *deref(n)
+	cp.Content = slices.Clone(cp.Content)
+	if _, _, i := entry(&cp, key); i >= 0 {
+		cp.Content[i+1] = v
+	} else {
+		cp.Content = append(cp.Content, scalar(key, v.Line), v)
+	}
+	return &cp
 }
 
 // with returns a copy of a mapping with one more key, which it does not have, that holds a list.

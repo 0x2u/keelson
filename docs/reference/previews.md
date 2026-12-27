@@ -50,7 +50,7 @@ Pull request 12 then answers on `pr-12.blog.example.com`. It works for pull requ
 **Nothing that could touch production is copied:**
 
 - variables, secrets, connections, and the content of databases;
-- volumes and fixed ports;
+- volumes, fixed ports and `network: host`;
 - steps before and after a deployment, except the migrations of [its own database](#its-own-database);
 - the soak, the canary and the metric gates.
 
@@ -66,6 +66,8 @@ If it needs something, add it back for previews only:
       web:
         env: {API_URL: "https://staging-api.example.com"}
 ```
+
+A service on the host network (`run.network: host`) gets a network of its own in a preview, so that it never shares a port with production. It listens on the first port of `run.port.host`, given in the same variable, and must accept connections on `0.0.0.0`. To keep the host network, give the previews two other ports in `run.port.host`, with `max: 1`.
 
 ## Its own database
 

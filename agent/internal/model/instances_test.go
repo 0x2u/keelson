@@ -1,6 +1,8 @@
 package model
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -243,6 +245,71 @@ routes: [{host: p.example.com, to: web}]
 	}
 	if env.Routes[0].Host != "7-p.example.com" {
 		t.Errorf("host: %s", env.Routes[0].Host)
+	}
+}
+
+// hostNetworkDoc is a project whose production alternates between two ports of the host, with what the template says of web.
+func hostNetworkDoc(web string) string {
+	return `schema: 2
+project: p
+environments:
+  production: {}
+  previews:
+    from: production
+    per: pull_request
+    routes: [{host: "{pr}-p.example.com", to: web}]
+    services: {web: {` + web + `}}
+services:
+  web:
+    kind: container
+    image: x
+    env: {MODE: production}
+    run: {network: host, port: {host: [3000, 3001], env: LISTEN}, health: {path: /healthz}}
+  worker: {kind: container, image: y, run: {network: host}}
+routes: [{host: p.example.com, to: web}]
+`
+}
+
+// On the host network a preview would listen on a port of production, and the visitors of one would reach the other.
+func TestAPreviewLeavesTheHostNetwork(t *testing.T) {
+	for _, c := range []struct {
+		web, network string
+		container    int
+		host         []int
+		env          map[string]string
+	}{
+		{"", "", 3000, nil, map[string]string{"LISTEN": "3000"}},
+		{"env: {A: b}", "", 3000, nil, map[string]string{"LISTEN": "3000", "A": "b"}},
+		{"env: {LISTEN: '8080'}, run: {port: 8080}", "", 8080, nil, map[string]string{"LISTEN": "8080"}},
+		{"run: {port: {host: [3010, 3011]}}", "host", 0, []int{3010, 3011}, nil},
+		{"run: {network: host, port: {host: [3010, 3011]}}", "host", 0, []int{3010, 3011}, nil},
+	} {
+		cfg := config(t, nodeA, hostNetworkDoc(c.web))
+		env, err := cfg.Projects[0].Instantiate("previews", 7)
+		if err != nil {
+			t.Errorf("%q: %v", c.web, err)
+			continue
+		}
+		web := env.Services["web"].Spec.(*Container)
+		if web.Run.Network != c.network || web.Run.Port.Container != c.container || !slices.Equal(web.Run.Port.Host, c.host) || !maps.Equal(web.Env, c.env) {
+			t.Errorf("%q: network %q, port %+v, env %v", c.web, web.Run.Network, web.Run.Port, web.Env)
+		}
+		if worker := env.Services["worker"].Spec.(*Container); worker.Run.Network != "" {
+			t.Errorf("a service without a port leaves it too: %q", worker.Run.Network)
+		}
+		prod, _ := cfg.Projects[0].Effective(EnvProduction)
+		if run := prod.Services["web"].Spec.(*Container).Run; run.Network != "host" || len(run.Port.Host) != 2 {
+			t.Errorf("production changed: %+v", run)
+		}
+	}
+}
+
+func TestAPreviewCannotListenOnAPortOfProduction(t *testing.T) {
+	for _, web := range []string{"run: {network: host}", "run: {port: {host: [3001, 3002]}}"} {
+		_, is := ParseProjects([]byte(hostNetworkDoc(web)), "p.yaml")
+		if is.Errors() == 0 || !strings.Contains(is.Error(), "which production uses") {
+			t.Errorf("%q: %v", web, is)
+		}
 	}
 }
 
