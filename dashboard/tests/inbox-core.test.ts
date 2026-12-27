@@ -164,12 +164,12 @@ describe("episodes: what lasts", () => {
 });
 
 describe("standing suggestions", () => {
-  const setup = { secondFactorOff: true, alertsUntested: ["vps-1"], noBackup: [{ name: "shop/db", ref: { project: "shop", service: "db", env: "production" } }], update: { tag: "v1.2.0" } };
+  const setup = { secondFactorOff: true, alertsUntested: ["vps-1"], noBackup: [{ name: "shop/db", ref: { project: "shop", service: "db", env: "production" } }], backupsHere: [{ server: { id: "s1", name: "vps-1" }, databases: 2 }], update: { tag: "v1.2.0" } };
 
   it("are listed after the events, never unread, and gone once dismissed", () => {
     const failed = deployment({ id: "d9", status: "failed", finished_at: ago(MIN) });
     const out = items({ snapshots: [snapshot({ deployments: [failed], projects: [] })], setup });
-    expect(out.map((i) => i.id)).toEqual(["deployment:s1:d9:failed", "setup:second-factor", "setup:alerts-untested", "setup:no-backup", "setup:update:v1.2.0"]);
+    expect(out.map((i) => i.id)).toEqual(["deployment:s1:d9:failed", "setup:second-factor", "setup:alerts-untested", "setup:no-backup", "setup:backups-here:s1", "setup:update:v1.2.0"]);
     const view = inboxView(out, state({ dismissed: new Set(["setup:second-factor"]) }), NOW);
     expect(view.items.map((i) => i.id)).not.toContain("setup:second-factor");
     expect(view.items.filter((i) => i.setup).every((i) => !i.unread)).toBe(true);

@@ -20,7 +20,7 @@ import { loadCapabilities } from "@/lib/project-data";
 import { recoveryDrill, serverBackups, serverSnapshot } from "@/lib/server-data";
 import { certificateEnd, pendingRotation, type ServerCredentials } from "@/lib/servers";
 import { requireSession } from "@/lib/session";
-import { backupDefaults, canBackUpVolumes, destinationChoice } from "@/lib/volume-backup-core";
+import { backupDefaults, canBackUpVolumes, destinationChoice, destinationsText } from "@/lib/volume-backup-core";
 import { serverDocument } from "@/lib/volume-backup-data";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -70,7 +70,7 @@ async function BackupDefaults({ server, connections }: { server: ServerCredentia
   const [{ data: own }, { data: drill }] = await Promise.all([serverBackups(server.id), recoveryDrill(server.id)]);
   return (
     <>
-      <BackupDefaultsCard key={file.hash} serverId={server.id} baseHash={file.hash} recipients={target.recipients} destination={destinationChoice(target.destinations)} connections={connections} canDeploy={server.canDeploy} />
+      <BackupDefaultsCard key={file.hash} serverId={server.id} baseHash={file.hash} recipients={target.recipients} destination={destinationChoice(target.destinations)} written={destinationsText(target.destinations)} connections={connections} canDeploy={server.canDeploy} />
       {own && <ServerBackupCard serverId={server.id} name={server.name} baseHash={file.hash} backups={own} canDeploy={server.canDeploy} />}
       {drill && <RecoveryDrillCard serverId={server.id} name={server.name} last={drill} canDeploy={server.canDeploy} />}
     </>
