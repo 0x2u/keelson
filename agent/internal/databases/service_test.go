@@ -65,6 +65,8 @@ type fakeEngine struct {
 	mu      sync.Mutex
 	present map[string]bool
 	pulled  []string
+	// onPull runs when an image is pulled, and says whether it could be.
+	onPull  func(f *fakeEngine) error
 	specs   []docker.ContainerSpec
 	removed []string
 	running map[string]result
@@ -200,6 +202,11 @@ func (f *fakeEngine) Pull(_ context.Context, repo, ref, _ string, _ func(string)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pulled = append(f.pulled, repo+":"+ref)
+	if f.onPull != nil {
+		if err := f.onPull(f); err != nil {
+			return err
+		}
+	}
 	f.present[repo+":"+ref] = true
 	return nil
 }

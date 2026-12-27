@@ -284,6 +284,16 @@ func TestARoleThatCannotCreateADatabaseHasItsBackupTestedInAPostgreSQLOfItsOwn(t
 			t.Fatalf("%+v %v", got, err)
 		}
 	})
+	t.Run("says why, not the statement that failed", func(t *testing.T) {
+		h := newHarness(t, "version: 16", "")
+		h.seed(testNow.AddDate(0, 0, -1), h.id)
+		h.eng.createOut, h.eng.noCreate = denied, true
+		h.eng.asideOut = &result{1, []string{`pg_restore: error: could not execute query: ERROR:  unrecognized parameter "pg_attver"`, "Command was: CREATE TABLE public.users (", "id integer);", "ALTER TABLE ONLY public.users ALTER COLUMN id SET (pg_attver=1);"}}
+		got, err := h.startTest(RestoreTestRequest{Identity: h.id.String()})
+		if err != nil || got.Status != store.TestFailed || !strings.Contains(got.Error, `unrecognized parameter "pg_attver"`) || strings.Contains(got.Error, "ALTER TABLE") {
+			t.Fatalf("%+v %v", got, err)
+		}
+	})
 	t.Run("another refusal is told as it is", func(t *testing.T) {
 		h := newHarness(t, "version: 16", "")
 		h.seed(testNow.AddDate(0, 0, -1), h.id)

@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -757,13 +758,19 @@ func pgEnv(db resolved) []string {
 	return env
 }
 
+// errorLine is a line of a tool that says why it failed: "pg_restore: error: …", "ERROR:  …", "error: …".
+var errorLine = regexp.MustCompile(`(?i)(^|: )error:`)
+
 // throwaway runs spec in a throwaway container named after the database (unless spec names it) and labelled as a job's
-// step, and returns what it printed. A non-zero exit is an error that ends with the last line of the output.
+// step, and returns what it printed. A non-zero exit is an error that ends with the last line that tells of an error, or with
+// the last of all.
 func (s *Service) throwaway(ctx context.Context, db resolved, spec docker.ContainerSpec) ([]string, error) {
 	var (
 		mu    sync.Mutex
 		lines []string
 		last  string
+		// failed is that last says what went wrong: PostgreSQL then prints the statement, which says nothing of why.
+		failed bool
 	)
 	spec.Labels = db.Ref.Labels(model.RoleStep)
 	spec.Labels[jobLabel] = "true"
@@ -776,8 +783,8 @@ func (s *Service) throwaway(ctx context.Context, db resolved, spec docker.Contai
 		mu.Lock()
 		defer mu.Unlock()
 		lines = append(lines, line)
-		if t := strings.TrimSpace(line); t != "" {
-			last = t
+		if t := strings.TrimSpace(line); t != "" && (!failed || errorLine.MatchString(t)) {
+			last, failed = t, errorLine.MatchString(t)
 		}
 	})
 	mu.Lock()

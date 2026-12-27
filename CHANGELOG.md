@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- **A backup of an up-to-date PostgreSQL can be tested and restored anywhere.** The restore test failed with `pg_attver` when the server had the PostgreSQL release of November 2026 and the image of the backup tools was older. The agent now pulls that image again when it is behind the server, and backups already made pass the test. Update the agents.
+- **A restore that fails says why.** It showed the statement that failed, not the error.
+
 ## [1.0.0-rc.10] - 2026-12-27
 
 ### Added

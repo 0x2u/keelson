@@ -7,17 +7,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/model"
 )
-
-// tocEntry matches a line of "pg_restore --list" that names an object ("1259; 16385 ..."); the header lines start
-// with a semicolon.
-var tocEntry = regexp.MustCompile(`^\d+;`)
 
 const (
 	// spaceFactor is how many times the size of the last backup a free filesystem must hold before a dump starts: the plain
@@ -200,8 +195,20 @@ func (s *Service) dump(ctx context.Context, db resolved, image, dir string, out 
 	return s.dumpPostgres(ctx, db, image, dir, out)
 }
 
-// dumpPostgres runs pg_dump into dir/dump and reads the dump back (verifyDump). It says how many objects the dump holds.
+// dumpPostgres is pgDump, made again when its tools were behind the server and newer ones could be had.
 func (s *Service) dumpPostgres(ctx context.Context, db resolved, image, dir string, out func(string)) (string, error) {
+	info, err := s.pgDump(ctx, db, image, dir, out)
+	if err == nil && info.behind() && s.refreshTools(ctx, image, info, out) {
+		info, err = s.pgDump(ctx, db, image, dir, out)
+	}
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d objects in the dump", info.objects), nil
+}
+
+// pgDump runs pg_dump into dir/dump and reads the dump back (verifyDump).
+func (s *Service) pgDump(ctx context.Context, db resolved, image, dir string, out func(string)) (dumpInfo, error) {
 	out(fmt.Sprintf("dumping %s (%s:%d) with %s", db.Database, db.Host, db.Port, image))
 	dumpCmd := append([]string{"pg_dump"}, conn(db, db.Database)...)
 	dumpCmd = append(dumpCmd, "--format=custom", "--compress=6", "--no-owner", "--no-privileges", "--file", "/out/dump")
@@ -210,20 +217,16 @@ func (s *Service) dumpPostgres(ctx context.Context, db resolved, image, dir stri
 		out(l)
 	}
 	if err != nil {
-		return "", fmt.Errorf("dump: %w", err)
+		return dumpInfo{}, fmt.Errorf("dump: %w", err)
 	}
 	info, err := os.Stat(filepath.Join(dir, "dump"))
 	if err != nil {
-		return "", fmt.Errorf("dump: %w", err)
+		return dumpInfo{}, fmt.Errorf("dump: %w", err)
 	}
 	if info.Size() == 0 {
-		return "", errors.New("dump: pg_dump wrote an empty file")
+		return dumpInfo{}, errors.New("dump: pg_dump wrote an empty file")
 	}
-	entries, err := s.verifyDump(ctx, db, image, dir)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%d objects in the dump", entries), nil
+	return s.verifyDump(ctx, db, image, dir)
 }
 
 // requireSpace refuses a dump that the disk could not hold: Postgres and Docker share the volume the staging directory and
@@ -324,28 +327,24 @@ var errNoObject = errors.New("verify the dump: there is no object in it")
 
 // verifyDump reads the dump back with pg_restore: a file pg_restore cannot read, one with nothing in it, and one that is cut
 // short are not backups. First its table of contents is listed, then all of its data is read (to /dev/null): the list alone
-// comes from the head of the file, and a dump truncated at 60% still listed. It returns the number of objects listed.
-func (s *Service) verifyDump(ctx context.Context, db resolved, image, dir string) (int, error) {
+// comes from the head of the file, and a dump truncated at 60% still listed. It returns what the list says.
+func (s *Service) verifyDump(ctx context.Context, db resolved, image, dir string) (dumpInfo, error) {
 	if db.Engine == engineMySQL {
-		return readMySQLDump(filepath.Join(dir, "dump"), io.Discard)
+		objects, err := readMySQLDump(filepath.Join(dir, "dump"), io.Discard)
+		return dumpInfo{objects: objects}, err
 	}
 	lines, err := s.pg(ctx, db, image, []string{dir + ":/out:ro"}, []string{"pg_restore", "--list", "/out/dump"})
 	if err != nil {
-		return 0, fmt.Errorf("verify the dump: %w", err)
+		return dumpInfo{}, fmt.Errorf("verify the dump: %w", err)
 	}
-	entries := 0
-	for _, l := range lines {
-		if tocEntry.MatchString(l) {
-			entries++
-		}
-	}
-	if entries == 0 {
-		return 0, errNoObject
+	info := readTOC(lines)
+	if info.objects == 0 {
+		return info, errNoObject
 	}
 	if _, err := s.pg(ctx, db, image, []string{dir + ":/out:ro"}, []string{"pg_restore", "-f", "/dev/null", "/out/dump"}); err != nil {
-		return 0, fmt.Errorf("verify the dump: its data cannot be read to the end (%w)", err)
+		return dumpInfo{}, fmt.Errorf("verify the dump: its data cannot be read to the end (%w)", err)
 	}
-	return entries, nil
+	return info, nil
 }
 
 // applyRetention deletes the backups the retention rules no longer keep: the scheduled ones by keep and keep_days, the ones
