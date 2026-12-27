@@ -4,6 +4,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-27
+
+The first stable version. **From now on, updating inside 1.x never asks you to change a file, a script or an alert** ([the promise](docs/stability.md)).
+
+**Coming from 0.9:** press *Update* in *Settings, About*, then update the agents in *Servers*. Your files and your data are kept. There is no downgrade: a copy of the dashboard's data is made before the update.
+
+What 1.0 brings since 0.9, in short. Each release candidate below has the details.
+
+- **A project from its code, with nothing to write.** Paste a repository: Keelson finds the language, builds it without a Dockerfile (Node.js, Python, Go, PHP and Laravel, static sites), and gives it the database, the Redis and the secrets it needs ([how](docs/reference/builds.md#what-is-recognised)).
+- **MySQL** next to PostgreSQL, both with backups, restores, copies and security releases from a button ([how](docs/reference/databases.md#managed-mysql)).
+- **Backups you can trust.** For databases, volumes and the server itself: encrypted, sent to an S3 bucket in three pastes, and tested by a real restore ([how](docs/reference/databases.md#backups)).
+- **Each pull request gets its own copy of the site**, removed when it is closed ([how](docs/reference/previews.md)).
+- **A new console** where every service is run from one page, with its log, its deployments and its alarms.
+- **Several people**: accounts with roles, single sign-on, and approvals by more than one person ([how](docs/accounts.md)).
+- **Told when it matters**: a server that is gone, a disk that will be full, a new critical vulnerability, by Telegram, Slack or mail.
+- Replicas and load balancing, public status pages, image updates that take themselves.
+
 ## [1.0.0-rc.13] - 2026-12-27
 
 ### Fixed
@@ -430,7 +447,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.13...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/0x2u/keelson/compare/v0.9.0...v1.0.0
 [1.0.0-rc.13]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.12...v1.0.0-rc.13
 [1.0.0-rc.12]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.11...v1.0.0-rc.12
 [1.0.0-rc.11]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.10...v1.0.0-rc.11

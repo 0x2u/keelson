@@ -5,6 +5,7 @@ DELETE /v2/projects/{project} < stopped[].project string
 DELETE /v2/projects/{project} < stopped[].service string
 DELETE /v2/projects/{project} < volume_policy string
 DELETE /v2/projects/{project} < volumes[] string
+DELETE /v2/projects/{project} < volumes_left[]? string
 DELETE /v2/projects/{project} > query comment? string
 DELETE /v2/projects/{project} > query volumes? string
 DELETE /v2/projects/{project} [signed]
@@ -28,6 +29,53 @@ DELETE /v2/server/credentials/rotation/{id} < relay_credential bool
 DELETE /v2/server/credentials/rotation/{id} < rotated_at? string
 DELETE /v2/server/credentials/rotation/{id} < rotation_id? string
 DELETE /v2/server/credentials/rotation/{id} [signed]
+DELETE /v2/server/postgres/previous < container string
+DELETE /v2/server/postgres/previous < databases[] object
+DELETE /v2/server/postgres/previous < databases[].database string
+DELETE /v2/server/postgres/previous < databases[].env string
+DELETE /v2/server/postgres/previous < databases[].project string
+DELETE /v2/server/postgres/previous < databases[].service string
+DELETE /v2/server/postgres/previous < databases[].user string
+DELETE /v2/server/postgres/previous < exists bool
+DELETE /v2/server/postgres/previous < health? string
+DELETE /v2/server/postgres/previous < host string
+DELETE /v2/server/postgres/previous < image string
+DELETE /v2/server/postgres/previous < major number
+DELETE /v2/server/postgres/previous < memory_bytes number
+DELETE /v2/server/postgres/previous < network string
+DELETE /v2/server/postgres/previous < newer[]? number
+DELETE /v2/server/postgres/previous < port number
+DELETE /v2/server/postgres/previous < previous.left_at? string
+DELETE /v2/server/postgres/previous < previous.size_bytes? number
+DELETE /v2/server/postgres/previous < previous.version? number
+DELETE /v2/server/postgres/previous < previous.volume? string
+DELETE /v2/server/postgres/previous < previous? object
+DELETE /v2/server/postgres/previous < running bool
+DELETE /v2/server/postgres/previous < server_version? string
+DELETE /v2/server/postgres/previous < settings_current bool
+DELETE /v2/server/postgres/previous < size_bytes number
+DELETE /v2/server/postgres/previous < state string
+DELETE /v2/server/postgres/previous < update.away_seconds? number
+DELETE /v2/server/postgres/previous < update.ended_at? string
+DELETE /v2/server/postgres/previous < update.error? string
+DELETE /v2/server/postgres/previous < update.from? string
+DELETE /v2/server/postgres/previous < update.phase? string
+DELETE /v2/server/postgres/previous < update.started_at? string
+DELETE /v2/server/postgres/previous < update.to? string
+DELETE /v2/server/postgres/previous < update? object
+DELETE /v2/server/postgres/previous < update_available? bool
+DELETE /v2/server/postgres/previous < upgrade.away_seconds? number
+DELETE /v2/server/postgres/previous < upgrade.ended_at? string
+DELETE /v2/server/postgres/previous < upgrade.error? string
+DELETE /v2/server/postgres/previous < upgrade.from? number
+DELETE /v2/server/postgres/previous < upgrade.phase? string
+DELETE /v2/server/postgres/previous < upgrade.started_at? string
+DELETE /v2/server/postgres/previous < upgrade.to? number
+DELETE /v2/server/postgres/previous < upgrade.trial_seconds? number
+DELETE /v2/server/postgres/previous < upgrade.try_only? bool
+DELETE /v2/server/postgres/previous < upgrade? object
+DELETE /v2/server/postgres/previous < volume string
+DELETE /v2/server/postgres/previous [signed]
 GET /v2/audit < items[] object
 GET /v2/audit < items[].action string
 GET /v2/audit < items[].actor? string
@@ -152,11 +200,16 @@ GET /v2/deployments > query trigger? string
 GET /v2/deployments > query waiting_for? string
 GET /v2/deployments [read]
 GET /v2/deployments/{id} < actor? string
+GET /v2/deployments/{id} < approval.approvals[].at? string
+GET /v2/deployments/{id} < approval.approvals[].by? string
+GET /v2/deployments/{id} < approval.approvals[]? object
 GET /v2/deployments/{id} < approval.decided_at? string
 GET /v2/deployments/{id} < approval.decided_by? string
 GET /v2/deployments/{id} < approval.decision? string
 GET /v2/deployments/{id} < approval.deployment_id? string
+GET /v2/deployments/{id} < approval.needed? number
 GET /v2/deployments/{id} < approval.requested_at? string
+GET /v2/deployments/{id} < approval.self_approval? bool
 GET /v2/deployments/{id} < approval? object
 GET /v2/deployments/{id} < branch? string
 GET /v2/deployments/{id} < change_id? string
@@ -203,6 +256,7 @@ GET /v2/deployments/{id} < rollout.health.timeout_seconds? number
 GET /v2/deployments/{id} < rollout.health? object
 GET /v2/deployments/{id} < rollout.new.container? string
 GET /v2/deployments/{id} < rollout.new.host_port? number
+GET /v2/deployments/{id} < rollout.new.replicas? number
 GET /v2/deployments/{id} < rollout.new.since? string
 GET /v2/deployments/{id} < rollout.new.state? string
 GET /v2/deployments/{id} < rollout.new.version? string
@@ -210,6 +264,7 @@ GET /v2/deployments/{id} < rollout.new? object
 GET /v2/deployments/{id} < rollout.order? string
 GET /v2/deployments/{id} < rollout.previous.container? string
 GET /v2/deployments/{id} < rollout.previous.host_port? number
+GET /v2/deployments/{id} < rollout.previous.replicas? number
 GET /v2/deployments/{id} < rollout.previous.since? string
 GET /v2/deployments/{id} < rollout.previous.state? string
 GET /v2/deployments/{id} < rollout.previous.version? string
@@ -327,6 +382,7 @@ GET /v2/projects [read]
 GET /v2/projects/{project} < applied_hash string
 GET /v2/projects/{project} < enabled bool
 GET /v2/projects/{project} < environments[] object
+GET /v2/projects/{project} < environments[].approvals? number
 GET /v2/projects/{project} < environments[].created_at? string
 GET /v2/projects/{project} < environments[].deployment_id? string
 GET /v2/projects/{project} < environments[].domain? string
@@ -339,6 +395,7 @@ GET /v2/projects/{project} < environments[].key? string
 GET /v2/projects/{project} < environments[].kind string
 GET /v2/projects/{project} < environments[].max? number
 GET /v2/projects/{project} < environments[].name string
+GET /v2/projects/{project} < environments[].no_self_approval? bool
 GET /v2/projects/{project} < environments[].per? string
 GET /v2/projects/{project} < environments[].server? string
 GET /v2/projects/{project} < environments[].services[] string
@@ -380,6 +437,7 @@ GET /v2/projects/{project} < routes[].to[] string
 GET /v2/projects/{project} < routes[].upstream? string
 GET /v2/projects/{project} < secrets[] string
 GET /v2/projects/{project} < services[] object
+GET /v2/projects/{project} < services[].approvals? number
 GET /v2/projects/{project} < services[].build_on? string
 GET /v2/projects/{project} < services[].build_only? bool
 GET /v2/projects/{project} < services[].database.backups.destinations[]? string
@@ -457,6 +515,7 @@ GET /v2/projects/{project} < services[].last_deployment.trigger? string
 GET /v2/projects/{project} < services[].last_deployment.version? string
 GET /v2/projects/{project} < services[].last_deployment.waiting_for? string
 GET /v2/projects/{project} < services[].last_deployment? object
+GET /v2/projects/{project} < services[].no_self_approval? bool
 GET /v2/projects/{project} < services[].plan.after_activate[].action? string
 GET /v2/projects/{project} < services[].plan.after_activate[].detail? string
 GET /v2/projects/{project} < services[].plan.after_activate[].line? number
@@ -488,12 +547,14 @@ GET /v2/projects/{project} < services[].plan.publish[].from[]? string
 GET /v2/projects/{project} < services[].plan.publish[].target? string
 GET /v2/projects/{project} < services[].plan.publish[].to? string
 GET /v2/projects/{project} < services[].plan.publish[]? object
+GET /v2/projects/{project} < services[].plan.rollout.balance? string
 GET /v2/projects/{project} < services[].plan.rollout.canary[]? number
 GET /v2/projects/{project} < services[].plan.rollout.drain? string
 GET /v2/projects/{project} < services[].plan.rollout.health? string
 GET /v2/projects/{project} < services[].plan.rollout.order? string
 GET /v2/projects/{project} < services[].plan.rollout.port? string
 GET /v2/projects/{project} < services[].plan.rollout.published[]? string
+GET /v2/projects/{project} < services[].plan.rollout.replicas? number
 GET /v2/projects/{project} < services[].plan.rollout.soak? string
 GET /v2/projects/{project} < services[].plan.rollout.strategy? string
 GET /v2/projects/{project} < services[].plan.rollout.verify[]? string
@@ -506,6 +567,12 @@ GET /v2/projects/{project} < services[].plan.steps[]? object
 GET /v2/projects/{project} < services[].plan? object
 GET /v2/projects/{project} < services[].previous_version? string
 GET /v2/projects/{project} < services[].project string
+GET /v2/projects/{project} < services[].replicas.items[].container? string
+GET /v2/projects/{project} < services[].replicas.items[].exit_code? number
+GET /v2/projects/{project} < services[].replicas.items[].state? string
+GET /v2/projects/{project} < services[].replicas.items[]? object
+GET /v2/projects/{project} < services[].replicas.wanted? number
+GET /v2/projects/{project} < services[].replicas? object
 GET /v2/projects/{project} < services[].server? string
 GET /v2/projects/{project} < services[].service string
 GET /v2/projects/{project} < services[].stale[] object
@@ -530,6 +597,7 @@ GET /v2/projects/{project} < services[].uses[] object
 GET /v2/projects/{project} < services[].uses[].connection? string
 GET /v2/projects/{project} < services[].uses[].database? string
 GET /v2/projects/{project} < services[].uses[].env{}? string
+GET /v2/projects/{project} < services[].uses[].service? string
 GET /v2/projects/{project} < services[].uses[].variable? string
 GET /v2/projects/{project} < services[].version? string
 GET /v2/projects/{project} < source.branch? string
@@ -542,6 +610,7 @@ GET /v2/projects/{project} < uses[] object
 GET /v2/projects/{project} < uses[].connection? string
 GET /v2/projects/{project} < uses[].database? string
 GET /v2/projects/{project} < uses[].env{}? string
+GET /v2/projects/{project} < uses[].service? string
 GET /v2/projects/{project} < uses[].variable? string
 GET /v2/projects/{project} < volumes[] string
 GET /v2/projects/{project} [read]
@@ -582,6 +651,7 @@ GET /v2/projects/{project}/config/versions/{id} < scope? string
 GET /v2/projects/{project}/config/versions/{id} < source string
 GET /v2/projects/{project}/config/versions/{id} [read]
 GET /v2/projects/{project}/environments < items[] object
+GET /v2/projects/{project}/environments < items[].approvals? number
 GET /v2/projects/{project}/environments < items[].created_at? string
 GET /v2/projects/{project}/environments < items[].deployment_id? string
 GET /v2/projects/{project}/environments < items[].domain? string
@@ -594,6 +664,7 @@ GET /v2/projects/{project}/environments < items[].key? string
 GET /v2/projects/{project}/environments < items[].kind string
 GET /v2/projects/{project}/environments < items[].max? number
 GET /v2/projects/{project}/environments < items[].name string
+GET /v2/projects/{project}/environments < items[].no_self_approval? bool
 GET /v2/projects/{project}/environments < items[].per? string
 GET /v2/projects/{project}/environments < items[].server? string
 GET /v2/projects/{project}/environments < items[].services[] string
@@ -637,6 +708,7 @@ GET /v2/projects/{project}/routes > query cursor? string
 GET /v2/projects/{project}/routes > query limit? number
 GET /v2/projects/{project}/routes [read]
 GET /v2/projects/{project}/services < items[] object
+GET /v2/projects/{project}/services < items[].approvals? number
 GET /v2/projects/{project}/services < items[].build_on? string
 GET /v2/projects/{project}/services < items[].build_only? bool
 GET /v2/projects/{project}/services < items[].database.backups.destinations[]? string
@@ -714,6 +786,7 @@ GET /v2/projects/{project}/services < items[].last_deployment.trigger? string
 GET /v2/projects/{project}/services < items[].last_deployment.version? string
 GET /v2/projects/{project}/services < items[].last_deployment.waiting_for? string
 GET /v2/projects/{project}/services < items[].last_deployment? object
+GET /v2/projects/{project}/services < items[].no_self_approval? bool
 GET /v2/projects/{project}/services < items[].plan.after_activate[].action? string
 GET /v2/projects/{project}/services < items[].plan.after_activate[].detail? string
 GET /v2/projects/{project}/services < items[].plan.after_activate[].line? number
@@ -745,12 +818,14 @@ GET /v2/projects/{project}/services < items[].plan.publish[].from[]? string
 GET /v2/projects/{project}/services < items[].plan.publish[].target? string
 GET /v2/projects/{project}/services < items[].plan.publish[].to? string
 GET /v2/projects/{project}/services < items[].plan.publish[]? object
+GET /v2/projects/{project}/services < items[].plan.rollout.balance? string
 GET /v2/projects/{project}/services < items[].plan.rollout.canary[]? number
 GET /v2/projects/{project}/services < items[].plan.rollout.drain? string
 GET /v2/projects/{project}/services < items[].plan.rollout.health? string
 GET /v2/projects/{project}/services < items[].plan.rollout.order? string
 GET /v2/projects/{project}/services < items[].plan.rollout.port? string
 GET /v2/projects/{project}/services < items[].plan.rollout.published[]? string
+GET /v2/projects/{project}/services < items[].plan.rollout.replicas? number
 GET /v2/projects/{project}/services < items[].plan.rollout.soak? string
 GET /v2/projects/{project}/services < items[].plan.rollout.strategy? string
 GET /v2/projects/{project}/services < items[].plan.rollout.verify[]? string
@@ -763,6 +838,12 @@ GET /v2/projects/{project}/services < items[].plan.steps[]? object
 GET /v2/projects/{project}/services < items[].plan? object
 GET /v2/projects/{project}/services < items[].previous_version? string
 GET /v2/projects/{project}/services < items[].project string
+GET /v2/projects/{project}/services < items[].replicas.items[].container? string
+GET /v2/projects/{project}/services < items[].replicas.items[].exit_code? number
+GET /v2/projects/{project}/services < items[].replicas.items[].state? string
+GET /v2/projects/{project}/services < items[].replicas.items[]? object
+GET /v2/projects/{project}/services < items[].replicas.wanted? number
+GET /v2/projects/{project}/services < items[].replicas? object
 GET /v2/projects/{project}/services < items[].server? string
 GET /v2/projects/{project}/services < items[].service string
 GET /v2/projects/{project}/services < items[].stale[] object
@@ -787,6 +868,7 @@ GET /v2/projects/{project}/services < items[].uses[] object
 GET /v2/projects/{project}/services < items[].uses[].connection? string
 GET /v2/projects/{project}/services < items[].uses[].database? string
 GET /v2/projects/{project}/services < items[].uses[].env{}? string
+GET /v2/projects/{project}/services < items[].uses[].service? string
 GET /v2/projects/{project}/services < items[].uses[].variable? string
 GET /v2/projects/{project}/services < items[].version? string
 GET /v2/projects/{project}/services < next? string
@@ -891,6 +973,36 @@ GET /v2/server/credentials < relay_credential bool
 GET /v2/server/credentials < rotated_at? string
 GET /v2/server/credentials < rotation_id? string
 GET /v2/server/credentials [read]
+GET /v2/server/mysql < container string
+GET /v2/server/mysql < databases[] object
+GET /v2/server/mysql < databases[].database string
+GET /v2/server/mysql < databases[].env string
+GET /v2/server/mysql < databases[].project string
+GET /v2/server/mysql < databases[].service string
+GET /v2/server/mysql < databases[].user string
+GET /v2/server/mysql < exists bool
+GET /v2/server/mysql < health? string
+GET /v2/server/mysql < host string
+GET /v2/server/mysql < image string
+GET /v2/server/mysql < memory_bytes number
+GET /v2/server/mysql < network string
+GET /v2/server/mysql < port number
+GET /v2/server/mysql < running bool
+GET /v2/server/mysql < server_version? string
+GET /v2/server/mysql < settings_current bool
+GET /v2/server/mysql < size_bytes number
+GET /v2/server/mysql < state string
+GET /v2/server/mysql < update.away_seconds? number
+GET /v2/server/mysql < update.ended_at? string
+GET /v2/server/mysql < update.error? string
+GET /v2/server/mysql < update.from? string
+GET /v2/server/mysql < update.phase? string
+GET /v2/server/mysql < update.started_at? string
+GET /v2/server/mysql < update.to? string
+GET /v2/server/mysql < update? object
+GET /v2/server/mysql < update_available? bool
+GET /v2/server/mysql < volume string
+GET /v2/server/mysql [read]
 GET /v2/server/observed < items[] object
 GET /v2/server/observed < items[].adoptable bool
 GET /v2/server/observed < items[].container string
@@ -925,12 +1037,37 @@ GET /v2/server/postgres < image string
 GET /v2/server/postgres < major number
 GET /v2/server/postgres < memory_bytes number
 GET /v2/server/postgres < network string
+GET /v2/server/postgres < newer[]? number
 GET /v2/server/postgres < port number
+GET /v2/server/postgres < previous.left_at? string
+GET /v2/server/postgres < previous.size_bytes? number
+GET /v2/server/postgres < previous.version? number
+GET /v2/server/postgres < previous.volume? string
+GET /v2/server/postgres < previous? object
 GET /v2/server/postgres < running bool
 GET /v2/server/postgres < server_version? string
 GET /v2/server/postgres < settings_current bool
 GET /v2/server/postgres < size_bytes number
 GET /v2/server/postgres < state string
+GET /v2/server/postgres < update.away_seconds? number
+GET /v2/server/postgres < update.ended_at? string
+GET /v2/server/postgres < update.error? string
+GET /v2/server/postgres < update.from? string
+GET /v2/server/postgres < update.phase? string
+GET /v2/server/postgres < update.started_at? string
+GET /v2/server/postgres < update.to? string
+GET /v2/server/postgres < update? object
+GET /v2/server/postgres < update_available? bool
+GET /v2/server/postgres < upgrade.away_seconds? number
+GET /v2/server/postgres < upgrade.ended_at? string
+GET /v2/server/postgres < upgrade.error? string
+GET /v2/server/postgres < upgrade.from? number
+GET /v2/server/postgres < upgrade.phase? string
+GET /v2/server/postgres < upgrade.started_at? string
+GET /v2/server/postgres < upgrade.to? number
+GET /v2/server/postgres < upgrade.trial_seconds? number
+GET /v2/server/postgres < upgrade.try_only? bool
+GET /v2/server/postgres < upgrade? object
 GET /v2/server/postgres < volume string
 GET /v2/server/postgres [read]
 GET /v2/server/proxy < admin string
@@ -966,6 +1103,22 @@ GET /v2/server/proxy/status < container.state? string
 GET /v2/server/proxy/status < container? object
 GET /v2/server/proxy/status < managed bool
 GET /v2/server/proxy/status [read]
+GET /v2/server/recovery-drill < ended_at? string
+GET /v2/server/recovery-drill < error? string
+GET /v2/server/recovery-drill < lines[] object
+GET /v2/server/recovery-drill < lines[].backup_at? string
+GET /v2/server/recovery-drill < lines[].detail string
+GET /v2/server/recovery-drill < lines[].kind string
+GET /v2/server/recovery-drill < lines[].seconds? number
+GET /v2/server/recovery-drill < lines[].service.env? string
+GET /v2/server/recovery-drill < lines[].service.project? string
+GET /v2/server/recovery-drill < lines[].service.service? string
+GET /v2/server/recovery-drill < lines[].service? object
+GET /v2/server/recovery-drill < lines[].state string
+GET /v2/server/recovery-drill < ready bool
+GET /v2/server/recovery-drill < running bool
+GET /v2/server/recovery-drill < started_at? string
+GET /v2/server/recovery-drill [read]
 GET /v2/server/update < available bool
 GET /v2/server/update < finished_at? string
 GET /v2/server/update < from? string
@@ -975,6 +1128,7 @@ GET /v2/server/update < started_at? string
 GET /v2/server/update < state string
 GET /v2/server/update < to? string
 GET /v2/server/update [read]
+GET /v2/services/{ref} < approvals? number
 GET /v2/services/{ref} < build_on? string
 GET /v2/services/{ref} < build_only? bool
 GET /v2/services/{ref} < database.backups.destinations[]? string
@@ -1052,6 +1206,7 @@ GET /v2/services/{ref} < last_deployment.trigger? string
 GET /v2/services/{ref} < last_deployment.version? string
 GET /v2/services/{ref} < last_deployment.waiting_for? string
 GET /v2/services/{ref} < last_deployment? object
+GET /v2/services/{ref} < no_self_approval? bool
 GET /v2/services/{ref} < plan.after_activate[].action? string
 GET /v2/services/{ref} < plan.after_activate[].detail? string
 GET /v2/services/{ref} < plan.after_activate[].line? number
@@ -1083,12 +1238,14 @@ GET /v2/services/{ref} < plan.publish[].from[]? string
 GET /v2/services/{ref} < plan.publish[].target? string
 GET /v2/services/{ref} < plan.publish[].to? string
 GET /v2/services/{ref} < plan.publish[]? object
+GET /v2/services/{ref} < plan.rollout.balance? string
 GET /v2/services/{ref} < plan.rollout.canary[]? number
 GET /v2/services/{ref} < plan.rollout.drain? string
 GET /v2/services/{ref} < plan.rollout.health? string
 GET /v2/services/{ref} < plan.rollout.order? string
 GET /v2/services/{ref} < plan.rollout.port? string
 GET /v2/services/{ref} < plan.rollout.published[]? string
+GET /v2/services/{ref} < plan.rollout.replicas? number
 GET /v2/services/{ref} < plan.rollout.soak? string
 GET /v2/services/{ref} < plan.rollout.strategy? string
 GET /v2/services/{ref} < plan.rollout.verify[]? string
@@ -1101,6 +1258,12 @@ GET /v2/services/{ref} < plan.steps[]? object
 GET /v2/services/{ref} < plan? object
 GET /v2/services/{ref} < previous_version? string
 GET /v2/services/{ref} < project string
+GET /v2/services/{ref} < replicas.items[].container? string
+GET /v2/services/{ref} < replicas.items[].exit_code? number
+GET /v2/services/{ref} < replicas.items[].state? string
+GET /v2/services/{ref} < replicas.items[]? object
+GET /v2/services/{ref} < replicas.wanted? number
+GET /v2/services/{ref} < replicas? object
 GET /v2/services/{ref} < server? string
 GET /v2/services/{ref} < service string
 GET /v2/services/{ref} < stale[] object
@@ -1125,6 +1288,7 @@ GET /v2/services/{ref} < uses[] object
 GET /v2/services/{ref} < uses[].connection? string
 GET /v2/services/{ref} < uses[].database? string
 GET /v2/services/{ref} < uses[].env{}? string
+GET /v2/services/{ref} < uses[].service? string
 GET /v2/services/{ref} < uses[].variable? string
 GET /v2/services/{ref} < version? string
 GET /v2/services/{ref} [read]
@@ -1177,8 +1341,10 @@ GET /v2/services/{ref}/live < server_version string
 GET /v2/services/{ref}/live < size_bytes number
 GET /v2/services/{ref}/live [read]
 GET /v2/services/{ref}/logs < line string
+GET /v2/services/{ref}/logs < replica? string
 GET /v2/services/{ref}/logs < stream string
 GET /v2/services/{ref}/logs < time string
+GET /v2/services/{ref}/logs > query replica? string
 GET /v2/services/{ref}/logs > query since? string
 GET /v2/services/{ref}/logs > query stream? string
 GET /v2/services/{ref}/logs > query tail? number
@@ -1197,6 +1363,7 @@ GET /v2/services/{ref}/logs/past < items[].version? string
 GET /v2/services/{ref}/logs/past [read]
 GET /v2/services/{ref}/logs/past/{id} < lines[] object
 GET /v2/services/{ref}/logs/past/{id} < lines[].line string
+GET /v2/services/{ref}/logs/past/{id} < lines[].replica? string
 GET /v2/services/{ref}/logs/past/{id} < lines[].stream string
 GET /v2/services/{ref}/logs/past/{id} < lines[].time string
 GET /v2/services/{ref}/logs/past/{id} < log object
@@ -1219,6 +1386,7 @@ GET /v2/services/{ref}/logs/search < lines[] object
 GET /v2/services/{ref}/logs/search < lines[].level? string
 GET /v2/services/{ref}/logs/search < lines[].line string
 GET /v2/services/{ref}/logs/search < lines[].log? string
+GET /v2/services/{ref}/logs/search < lines[].replica? string
 GET /v2/services/{ref}/logs/search < lines[].stream string
 GET /v2/services/{ref}/logs/search < lines[].time string
 GET /v2/services/{ref}/logs/search < logs number
@@ -1287,6 +1455,7 @@ GET /v2/services/{ref}/stats/stream < net_rx_bytes number
 GET /v2/services/{ref}/stats/stream < net_tx_bytes number
 GET /v2/services/{ref}/stats/stream < pids number
 GET /v2/services/{ref}/stats/stream < time string
+GET /v2/services/{ref}/stats/stream > query replica? string
 GET /v2/services/{ref}/stats/stream [read]
 GET /v2/system < arch? string
 GET /v2/system < build object
@@ -1636,11 +1805,16 @@ POST /v2/connections/{type}/{name}/test < ok bool
 POST /v2/connections/{type}/{name}/test < reason? string
 POST /v2/connections/{type}/{name}/test [signed]
 POST /v2/deployments/{id}/approve < actor? string
+POST /v2/deployments/{id}/approve < approval.approvals[].at? string
+POST /v2/deployments/{id}/approve < approval.approvals[].by? string
+POST /v2/deployments/{id}/approve < approval.approvals[]? object
 POST /v2/deployments/{id}/approve < approval.decided_at? string
 POST /v2/deployments/{id}/approve < approval.decided_by? string
 POST /v2/deployments/{id}/approve < approval.decision? string
 POST /v2/deployments/{id}/approve < approval.deployment_id? string
+POST /v2/deployments/{id}/approve < approval.needed? number
 POST /v2/deployments/{id}/approve < approval.requested_at? string
+POST /v2/deployments/{id}/approve < approval.self_approval? bool
 POST /v2/deployments/{id}/approve < approval? object
 POST /v2/deployments/{id}/approve < branch? string
 POST /v2/deployments/{id}/approve < change_id? string
@@ -1687,6 +1861,7 @@ POST /v2/deployments/{id}/approve < rollout.health.timeout_seconds? number
 POST /v2/deployments/{id}/approve < rollout.health? object
 POST /v2/deployments/{id}/approve < rollout.new.container? string
 POST /v2/deployments/{id}/approve < rollout.new.host_port? number
+POST /v2/deployments/{id}/approve < rollout.new.replicas? number
 POST /v2/deployments/{id}/approve < rollout.new.since? string
 POST /v2/deployments/{id}/approve < rollout.new.state? string
 POST /v2/deployments/{id}/approve < rollout.new.version? string
@@ -1694,6 +1869,7 @@ POST /v2/deployments/{id}/approve < rollout.new? object
 POST /v2/deployments/{id}/approve < rollout.order? string
 POST /v2/deployments/{id}/approve < rollout.previous.container? string
 POST /v2/deployments/{id}/approve < rollout.previous.host_port? number
+POST /v2/deployments/{id}/approve < rollout.previous.replicas? number
 POST /v2/deployments/{id}/approve < rollout.previous.since? string
 POST /v2/deployments/{id}/approve < rollout.previous.state? string
 POST /v2/deployments/{id}/approve < rollout.previous.version? string
@@ -1740,11 +1916,16 @@ POST /v2/deployments/{id}/approve < waiting_for? string
 POST /v2/deployments/{id}/approve > body comment? string
 POST /v2/deployments/{id}/approve [signed]
 POST /v2/deployments/{id}/cancel < actor? string
+POST /v2/deployments/{id}/cancel < approval.approvals[].at? string
+POST /v2/deployments/{id}/cancel < approval.approvals[].by? string
+POST /v2/deployments/{id}/cancel < approval.approvals[]? object
 POST /v2/deployments/{id}/cancel < approval.decided_at? string
 POST /v2/deployments/{id}/cancel < approval.decided_by? string
 POST /v2/deployments/{id}/cancel < approval.decision? string
 POST /v2/deployments/{id}/cancel < approval.deployment_id? string
+POST /v2/deployments/{id}/cancel < approval.needed? number
 POST /v2/deployments/{id}/cancel < approval.requested_at? string
+POST /v2/deployments/{id}/cancel < approval.self_approval? bool
 POST /v2/deployments/{id}/cancel < approval? object
 POST /v2/deployments/{id}/cancel < branch? string
 POST /v2/deployments/{id}/cancel < change_id? string
@@ -1791,6 +1972,7 @@ POST /v2/deployments/{id}/cancel < rollout.health.timeout_seconds? number
 POST /v2/deployments/{id}/cancel < rollout.health? object
 POST /v2/deployments/{id}/cancel < rollout.new.container? string
 POST /v2/deployments/{id}/cancel < rollout.new.host_port? number
+POST /v2/deployments/{id}/cancel < rollout.new.replicas? number
 POST /v2/deployments/{id}/cancel < rollout.new.since? string
 POST /v2/deployments/{id}/cancel < rollout.new.state? string
 POST /v2/deployments/{id}/cancel < rollout.new.version? string
@@ -1798,6 +1980,7 @@ POST /v2/deployments/{id}/cancel < rollout.new? object
 POST /v2/deployments/{id}/cancel < rollout.order? string
 POST /v2/deployments/{id}/cancel < rollout.previous.container? string
 POST /v2/deployments/{id}/cancel < rollout.previous.host_port? number
+POST /v2/deployments/{id}/cancel < rollout.previous.replicas? number
 POST /v2/deployments/{id}/cancel < rollout.previous.since? string
 POST /v2/deployments/{id}/cancel < rollout.previous.state? string
 POST /v2/deployments/{id}/cancel < rollout.previous.version? string
@@ -1843,11 +2026,16 @@ POST /v2/deployments/{id}/cancel < version string
 POST /v2/deployments/{id}/cancel < waiting_for? string
 POST /v2/deployments/{id}/cancel [signed]
 POST /v2/deployments/{id}/reject < actor? string
+POST /v2/deployments/{id}/reject < approval.approvals[].at? string
+POST /v2/deployments/{id}/reject < approval.approvals[].by? string
+POST /v2/deployments/{id}/reject < approval.approvals[]? object
 POST /v2/deployments/{id}/reject < approval.decided_at? string
 POST /v2/deployments/{id}/reject < approval.decided_by? string
 POST /v2/deployments/{id}/reject < approval.decision? string
 POST /v2/deployments/{id}/reject < approval.deployment_id? string
+POST /v2/deployments/{id}/reject < approval.needed? number
 POST /v2/deployments/{id}/reject < approval.requested_at? string
+POST /v2/deployments/{id}/reject < approval.self_approval? bool
 POST /v2/deployments/{id}/reject < approval? object
 POST /v2/deployments/{id}/reject < branch? string
 POST /v2/deployments/{id}/reject < change_id? string
@@ -1894,6 +2082,7 @@ POST /v2/deployments/{id}/reject < rollout.health.timeout_seconds? number
 POST /v2/deployments/{id}/reject < rollout.health? object
 POST /v2/deployments/{id}/reject < rollout.new.container? string
 POST /v2/deployments/{id}/reject < rollout.new.host_port? number
+POST /v2/deployments/{id}/reject < rollout.new.replicas? number
 POST /v2/deployments/{id}/reject < rollout.new.since? string
 POST /v2/deployments/{id}/reject < rollout.new.state? string
 POST /v2/deployments/{id}/reject < rollout.new.version? string
@@ -1901,6 +2090,7 @@ POST /v2/deployments/{id}/reject < rollout.new? object
 POST /v2/deployments/{id}/reject < rollout.order? string
 POST /v2/deployments/{id}/reject < rollout.previous.container? string
 POST /v2/deployments/{id}/reject < rollout.previous.host_port? number
+POST /v2/deployments/{id}/reject < rollout.previous.replicas? number
 POST /v2/deployments/{id}/reject < rollout.previous.since? string
 POST /v2/deployments/{id}/reject < rollout.previous.state? string
 POST /v2/deployments/{id}/reject < rollout.previous.version? string
@@ -1947,11 +2137,16 @@ POST /v2/deployments/{id}/reject < waiting_for? string
 POST /v2/deployments/{id}/reject > body comment? string
 POST /v2/deployments/{id}/reject [signed]
 POST /v2/deployments/{id}/retry < actor? string
+POST /v2/deployments/{id}/retry < approval.approvals[].at? string
+POST /v2/deployments/{id}/retry < approval.approvals[].by? string
+POST /v2/deployments/{id}/retry < approval.approvals[]? object
 POST /v2/deployments/{id}/retry < approval.decided_at? string
 POST /v2/deployments/{id}/retry < approval.decided_by? string
 POST /v2/deployments/{id}/retry < approval.decision? string
 POST /v2/deployments/{id}/retry < approval.deployment_id? string
+POST /v2/deployments/{id}/retry < approval.needed? number
 POST /v2/deployments/{id}/retry < approval.requested_at? string
+POST /v2/deployments/{id}/retry < approval.self_approval? bool
 POST /v2/deployments/{id}/retry < approval? object
 POST /v2/deployments/{id}/retry < branch? string
 POST /v2/deployments/{id}/retry < change_id? string
@@ -1998,6 +2193,7 @@ POST /v2/deployments/{id}/retry < rollout.health.timeout_seconds? number
 POST /v2/deployments/{id}/retry < rollout.health? object
 POST /v2/deployments/{id}/retry < rollout.new.container? string
 POST /v2/deployments/{id}/retry < rollout.new.host_port? number
+POST /v2/deployments/{id}/retry < rollout.new.replicas? number
 POST /v2/deployments/{id}/retry < rollout.new.since? string
 POST /v2/deployments/{id}/retry < rollout.new.state? string
 POST /v2/deployments/{id}/retry < rollout.new.version? string
@@ -2005,6 +2201,7 @@ POST /v2/deployments/{id}/retry < rollout.new? object
 POST /v2/deployments/{id}/retry < rollout.order? string
 POST /v2/deployments/{id}/retry < rollout.previous.container? string
 POST /v2/deployments/{id}/retry < rollout.previous.host_port? number
+POST /v2/deployments/{id}/retry < rollout.previous.replicas? number
 POST /v2/deployments/{id}/retry < rollout.previous.since? string
 POST /v2/deployments/{id}/retry < rollout.previous.state? string
 POST /v2/deployments/{id}/retry < rollout.previous.version? string
@@ -2061,6 +2258,18 @@ POST /v2/notifications/server > body server string
 POST /v2/notifications/server > body since string
 POST /v2/notifications/server > body state string
 POST /v2/notifications/server [signed]
+POST /v2/notifications/site < channels[] string
+POST /v2/notifications/site > body host string
+POST /v2/notifications/site > body outcome string
+POST /v2/notifications/site > body server string
+POST /v2/notifications/site > body service.env? string
+POST /v2/notifications/site > body service.project? string
+POST /v2/notifications/site > body service.service? string
+POST /v2/notifications/site > body service? object
+POST /v2/notifications/site > body since string
+POST /v2/notifications/site > body state string
+POST /v2/notifications/site > body status? number
+POST /v2/notifications/site [signed]
 POST /v2/notifications/test < channels[] object
 POST /v2/notifications/test < channels[].channel string
 POST /v2/notifications/test < channels[].ok bool
@@ -2188,6 +2397,36 @@ POST /v2/server/credentials/rotation/{id}/confirm < relay_credential bool
 POST /v2/server/credentials/rotation/{id}/confirm < rotated_at? string
 POST /v2/server/credentials/rotation/{id}/confirm < rotation_id? string
 POST /v2/server/credentials/rotation/{id}/confirm [signed]
+POST /v2/server/mysql/update < container string
+POST /v2/server/mysql/update < databases[] object
+POST /v2/server/mysql/update < databases[].database string
+POST /v2/server/mysql/update < databases[].env string
+POST /v2/server/mysql/update < databases[].project string
+POST /v2/server/mysql/update < databases[].service string
+POST /v2/server/mysql/update < databases[].user string
+POST /v2/server/mysql/update < exists bool
+POST /v2/server/mysql/update < health? string
+POST /v2/server/mysql/update < host string
+POST /v2/server/mysql/update < image string
+POST /v2/server/mysql/update < memory_bytes number
+POST /v2/server/mysql/update < network string
+POST /v2/server/mysql/update < port number
+POST /v2/server/mysql/update < running bool
+POST /v2/server/mysql/update < server_version? string
+POST /v2/server/mysql/update < settings_current bool
+POST /v2/server/mysql/update < size_bytes number
+POST /v2/server/mysql/update < state string
+POST /v2/server/mysql/update < update.away_seconds? number
+POST /v2/server/mysql/update < update.ended_at? string
+POST /v2/server/mysql/update < update.error? string
+POST /v2/server/mysql/update < update.from? string
+POST /v2/server/mysql/update < update.phase? string
+POST /v2/server/mysql/update < update.started_at? string
+POST /v2/server/mysql/update < update.to? string
+POST /v2/server/mysql/update < update? object
+POST /v2/server/mysql/update < update_available? bool
+POST /v2/server/mysql/update < volume string
+POST /v2/server/mysql/update [signed]
 POST /v2/server/observed/{container}/adopt < content string
 POST /v2/server/observed/{container}/adopt < env string
 POST /v2/server/observed/{container}/adopt < hash string
@@ -2207,6 +2446,150 @@ POST /v2/server/observed/{container}/adopt > body ref.env string
 POST /v2/server/observed/{container}/adopt > body ref.project string
 POST /v2/server/observed/{container}/adopt > body ref.service string
 POST /v2/server/observed/{container}/adopt [signed]
+POST /v2/server/postgres/revert < container string
+POST /v2/server/postgres/revert < databases[] object
+POST /v2/server/postgres/revert < databases[].database string
+POST /v2/server/postgres/revert < databases[].env string
+POST /v2/server/postgres/revert < databases[].project string
+POST /v2/server/postgres/revert < databases[].service string
+POST /v2/server/postgres/revert < databases[].user string
+POST /v2/server/postgres/revert < exists bool
+POST /v2/server/postgres/revert < health? string
+POST /v2/server/postgres/revert < host string
+POST /v2/server/postgres/revert < image string
+POST /v2/server/postgres/revert < major number
+POST /v2/server/postgres/revert < memory_bytes number
+POST /v2/server/postgres/revert < network string
+POST /v2/server/postgres/revert < newer[]? number
+POST /v2/server/postgres/revert < port number
+POST /v2/server/postgres/revert < previous.left_at? string
+POST /v2/server/postgres/revert < previous.size_bytes? number
+POST /v2/server/postgres/revert < previous.version? number
+POST /v2/server/postgres/revert < previous.volume? string
+POST /v2/server/postgres/revert < previous? object
+POST /v2/server/postgres/revert < running bool
+POST /v2/server/postgres/revert < server_version? string
+POST /v2/server/postgres/revert < settings_current bool
+POST /v2/server/postgres/revert < size_bytes number
+POST /v2/server/postgres/revert < state string
+POST /v2/server/postgres/revert < update.away_seconds? number
+POST /v2/server/postgres/revert < update.ended_at? string
+POST /v2/server/postgres/revert < update.error? string
+POST /v2/server/postgres/revert < update.from? string
+POST /v2/server/postgres/revert < update.phase? string
+POST /v2/server/postgres/revert < update.started_at? string
+POST /v2/server/postgres/revert < update.to? string
+POST /v2/server/postgres/revert < update? object
+POST /v2/server/postgres/revert < update_available? bool
+POST /v2/server/postgres/revert < upgrade.away_seconds? number
+POST /v2/server/postgres/revert < upgrade.ended_at? string
+POST /v2/server/postgres/revert < upgrade.error? string
+POST /v2/server/postgres/revert < upgrade.from? number
+POST /v2/server/postgres/revert < upgrade.phase? string
+POST /v2/server/postgres/revert < upgrade.started_at? string
+POST /v2/server/postgres/revert < upgrade.to? number
+POST /v2/server/postgres/revert < upgrade.trial_seconds? number
+POST /v2/server/postgres/revert < upgrade.try_only? bool
+POST /v2/server/postgres/revert < upgrade? object
+POST /v2/server/postgres/revert < volume string
+POST /v2/server/postgres/revert > body version number
+POST /v2/server/postgres/revert [signed]
+POST /v2/server/postgres/update < container string
+POST /v2/server/postgres/update < databases[] object
+POST /v2/server/postgres/update < databases[].database string
+POST /v2/server/postgres/update < databases[].env string
+POST /v2/server/postgres/update < databases[].project string
+POST /v2/server/postgres/update < databases[].service string
+POST /v2/server/postgres/update < databases[].user string
+POST /v2/server/postgres/update < exists bool
+POST /v2/server/postgres/update < health? string
+POST /v2/server/postgres/update < host string
+POST /v2/server/postgres/update < image string
+POST /v2/server/postgres/update < major number
+POST /v2/server/postgres/update < memory_bytes number
+POST /v2/server/postgres/update < network string
+POST /v2/server/postgres/update < newer[]? number
+POST /v2/server/postgres/update < port number
+POST /v2/server/postgres/update < previous.left_at? string
+POST /v2/server/postgres/update < previous.size_bytes? number
+POST /v2/server/postgres/update < previous.version? number
+POST /v2/server/postgres/update < previous.volume? string
+POST /v2/server/postgres/update < previous? object
+POST /v2/server/postgres/update < running bool
+POST /v2/server/postgres/update < server_version? string
+POST /v2/server/postgres/update < settings_current bool
+POST /v2/server/postgres/update < size_bytes number
+POST /v2/server/postgres/update < state string
+POST /v2/server/postgres/update < update.away_seconds? number
+POST /v2/server/postgres/update < update.ended_at? string
+POST /v2/server/postgres/update < update.error? string
+POST /v2/server/postgres/update < update.from? string
+POST /v2/server/postgres/update < update.phase? string
+POST /v2/server/postgres/update < update.started_at? string
+POST /v2/server/postgres/update < update.to? string
+POST /v2/server/postgres/update < update? object
+POST /v2/server/postgres/update < update_available? bool
+POST /v2/server/postgres/update < upgrade.away_seconds? number
+POST /v2/server/postgres/update < upgrade.ended_at? string
+POST /v2/server/postgres/update < upgrade.error? string
+POST /v2/server/postgres/update < upgrade.from? number
+POST /v2/server/postgres/update < upgrade.phase? string
+POST /v2/server/postgres/update < upgrade.started_at? string
+POST /v2/server/postgres/update < upgrade.to? number
+POST /v2/server/postgres/update < upgrade.trial_seconds? number
+POST /v2/server/postgres/update < upgrade.try_only? bool
+POST /v2/server/postgres/update < upgrade? object
+POST /v2/server/postgres/update < volume string
+POST /v2/server/postgres/update [signed]
+POST /v2/server/postgres/upgrade < container string
+POST /v2/server/postgres/upgrade < databases[] object
+POST /v2/server/postgres/upgrade < databases[].database string
+POST /v2/server/postgres/upgrade < databases[].env string
+POST /v2/server/postgres/upgrade < databases[].project string
+POST /v2/server/postgres/upgrade < databases[].service string
+POST /v2/server/postgres/upgrade < databases[].user string
+POST /v2/server/postgres/upgrade < exists bool
+POST /v2/server/postgres/upgrade < health? string
+POST /v2/server/postgres/upgrade < host string
+POST /v2/server/postgres/upgrade < image string
+POST /v2/server/postgres/upgrade < major number
+POST /v2/server/postgres/upgrade < memory_bytes number
+POST /v2/server/postgres/upgrade < network string
+POST /v2/server/postgres/upgrade < newer[]? number
+POST /v2/server/postgres/upgrade < port number
+POST /v2/server/postgres/upgrade < previous.left_at? string
+POST /v2/server/postgres/upgrade < previous.size_bytes? number
+POST /v2/server/postgres/upgrade < previous.version? number
+POST /v2/server/postgres/upgrade < previous.volume? string
+POST /v2/server/postgres/upgrade < previous? object
+POST /v2/server/postgres/upgrade < running bool
+POST /v2/server/postgres/upgrade < server_version? string
+POST /v2/server/postgres/upgrade < settings_current bool
+POST /v2/server/postgres/upgrade < size_bytes number
+POST /v2/server/postgres/upgrade < state string
+POST /v2/server/postgres/upgrade < update.away_seconds? number
+POST /v2/server/postgres/upgrade < update.ended_at? string
+POST /v2/server/postgres/upgrade < update.error? string
+POST /v2/server/postgres/upgrade < update.from? string
+POST /v2/server/postgres/upgrade < update.phase? string
+POST /v2/server/postgres/upgrade < update.started_at? string
+POST /v2/server/postgres/upgrade < update.to? string
+POST /v2/server/postgres/upgrade < update? object
+POST /v2/server/postgres/upgrade < update_available? bool
+POST /v2/server/postgres/upgrade < upgrade.away_seconds? number
+POST /v2/server/postgres/upgrade < upgrade.ended_at? string
+POST /v2/server/postgres/upgrade < upgrade.error? string
+POST /v2/server/postgres/upgrade < upgrade.from? number
+POST /v2/server/postgres/upgrade < upgrade.phase? string
+POST /v2/server/postgres/upgrade < upgrade.started_at? string
+POST /v2/server/postgres/upgrade < upgrade.to? number
+POST /v2/server/postgres/upgrade < upgrade.trial_seconds? number
+POST /v2/server/postgres/upgrade < upgrade.try_only? bool
+POST /v2/server/postgres/upgrade < upgrade? object
+POST /v2/server/postgres/upgrade < volume string
+POST /v2/server/postgres/upgrade > body try_only? bool
+POST /v2/server/postgres/upgrade > body version number
+POST /v2/server/postgres/upgrade [signed]
 POST /v2/server/proxy/enable < config_written bool
 POST /v2/server/proxy/enable < container? string
 POST /v2/server/proxy/enable < image? string
@@ -2215,6 +2598,24 @@ POST /v2/server/proxy/enable < managed bool
 POST /v2/server/proxy/enable < message string
 POST /v2/server/proxy/enable < outcome string
 POST /v2/server/proxy/enable [signed]
+POST /v2/server/recovery-drill < ended_at? string
+POST /v2/server/recovery-drill < error? string
+POST /v2/server/recovery-drill < lines[] object
+POST /v2/server/recovery-drill < lines[].backup_at? string
+POST /v2/server/recovery-drill < lines[].detail string
+POST /v2/server/recovery-drill < lines[].kind string
+POST /v2/server/recovery-drill < lines[].seconds? number
+POST /v2/server/recovery-drill < lines[].service.env? string
+POST /v2/server/recovery-drill < lines[].service.project? string
+POST /v2/server/recovery-drill < lines[].service.service? string
+POST /v2/server/recovery-drill < lines[].service? object
+POST /v2/server/recovery-drill < lines[].state string
+POST /v2/server/recovery-drill < ready bool
+POST /v2/server/recovery-drill < running bool
+POST /v2/server/recovery-drill < started_at? string
+POST /v2/server/recovery-drill > body identity string
+POST /v2/server/recovery-drill [signed]
+POST /v2/services/{ref}/actions < approvals? number
 POST /v2/services/{ref}/actions < build_on? string
 POST /v2/services/{ref}/actions < build_only? bool
 POST /v2/services/{ref}/actions < database.backups.destinations[]? string
@@ -2292,6 +2693,7 @@ POST /v2/services/{ref}/actions < last_deployment.trigger? string
 POST /v2/services/{ref}/actions < last_deployment.version? string
 POST /v2/services/{ref}/actions < last_deployment.waiting_for? string
 POST /v2/services/{ref}/actions < last_deployment? object
+POST /v2/services/{ref}/actions < no_self_approval? bool
 POST /v2/services/{ref}/actions < plan.after_activate[].action? string
 POST /v2/services/{ref}/actions < plan.after_activate[].detail? string
 POST /v2/services/{ref}/actions < plan.after_activate[].line? number
@@ -2323,12 +2725,14 @@ POST /v2/services/{ref}/actions < plan.publish[].from[]? string
 POST /v2/services/{ref}/actions < plan.publish[].target? string
 POST /v2/services/{ref}/actions < plan.publish[].to? string
 POST /v2/services/{ref}/actions < plan.publish[]? object
+POST /v2/services/{ref}/actions < plan.rollout.balance? string
 POST /v2/services/{ref}/actions < plan.rollout.canary[]? number
 POST /v2/services/{ref}/actions < plan.rollout.drain? string
 POST /v2/services/{ref}/actions < plan.rollout.health? string
 POST /v2/services/{ref}/actions < plan.rollout.order? string
 POST /v2/services/{ref}/actions < plan.rollout.port? string
 POST /v2/services/{ref}/actions < plan.rollout.published[]? string
+POST /v2/services/{ref}/actions < plan.rollout.replicas? number
 POST /v2/services/{ref}/actions < plan.rollout.soak? string
 POST /v2/services/{ref}/actions < plan.rollout.strategy? string
 POST /v2/services/{ref}/actions < plan.rollout.verify[]? string
@@ -2341,6 +2745,12 @@ POST /v2/services/{ref}/actions < plan.steps[]? object
 POST /v2/services/{ref}/actions < plan? object
 POST /v2/services/{ref}/actions < previous_version? string
 POST /v2/services/{ref}/actions < project string
+POST /v2/services/{ref}/actions < replicas.items[].container? string
+POST /v2/services/{ref}/actions < replicas.items[].exit_code? number
+POST /v2/services/{ref}/actions < replicas.items[].state? string
+POST /v2/services/{ref}/actions < replicas.items[]? object
+POST /v2/services/{ref}/actions < replicas.wanted? number
+POST /v2/services/{ref}/actions < replicas? object
 POST /v2/services/{ref}/actions < server? string
 POST /v2/services/{ref}/actions < service string
 POST /v2/services/{ref}/actions < stale[] object
@@ -2365,6 +2775,7 @@ POST /v2/services/{ref}/actions < uses[] object
 POST /v2/services/{ref}/actions < uses[].connection? string
 POST /v2/services/{ref}/actions < uses[].database? string
 POST /v2/services/{ref}/actions < uses[].env{}? string
+POST /v2/services/{ref}/actions < uses[].service? string
 POST /v2/services/{ref}/actions < uses[].variable? string
 POST /v2/services/{ref}/actions < version? string
 POST /v2/services/{ref}/actions > body action string
@@ -2400,11 +2811,16 @@ POST /v2/services/{ref}/clone > body from.service string
 POST /v2/services/{ref}/clone > body identity? string
 POST /v2/services/{ref}/clone [signed]
 POST /v2/services/{ref}/deployments < actor? string
+POST /v2/services/{ref}/deployments < approval.approvals[].at? string
+POST /v2/services/{ref}/deployments < approval.approvals[].by? string
+POST /v2/services/{ref}/deployments < approval.approvals[]? object
 POST /v2/services/{ref}/deployments < approval.decided_at? string
 POST /v2/services/{ref}/deployments < approval.decided_by? string
 POST /v2/services/{ref}/deployments < approval.decision? string
 POST /v2/services/{ref}/deployments < approval.deployment_id? string
+POST /v2/services/{ref}/deployments < approval.needed? number
 POST /v2/services/{ref}/deployments < approval.requested_at? string
+POST /v2/services/{ref}/deployments < approval.self_approval? bool
 POST /v2/services/{ref}/deployments < approval? object
 POST /v2/services/{ref}/deployments < branch? string
 POST /v2/services/{ref}/deployments < change_id? string
@@ -2451,6 +2867,7 @@ POST /v2/services/{ref}/deployments < rollout.health.timeout_seconds? number
 POST /v2/services/{ref}/deployments < rollout.health? object
 POST /v2/services/{ref}/deployments < rollout.new.container? string
 POST /v2/services/{ref}/deployments < rollout.new.host_port? number
+POST /v2/services/{ref}/deployments < rollout.new.replicas? number
 POST /v2/services/{ref}/deployments < rollout.new.since? string
 POST /v2/services/{ref}/deployments < rollout.new.state? string
 POST /v2/services/{ref}/deployments < rollout.new.version? string
@@ -2458,6 +2875,7 @@ POST /v2/services/{ref}/deployments < rollout.new? object
 POST /v2/services/{ref}/deployments < rollout.order? string
 POST /v2/services/{ref}/deployments < rollout.previous.container? string
 POST /v2/services/{ref}/deployments < rollout.previous.host_port? number
+POST /v2/services/{ref}/deployments < rollout.previous.replicas? number
 POST /v2/services/{ref}/deployments < rollout.previous.since? string
 POST /v2/services/{ref}/deployments < rollout.previous.state? string
 POST /v2/services/{ref}/deployments < rollout.previous.version? string
@@ -2553,11 +2971,16 @@ POST /v2/services/{ref}/explore/rows > body schema? string
 POST /v2/services/{ref}/explore/rows > body table string
 POST /v2/services/{ref}/explore/rows [signed]
 POST /v2/services/{ref}/promote < actor? string
+POST /v2/services/{ref}/promote < approval.approvals[].at? string
+POST /v2/services/{ref}/promote < approval.approvals[].by? string
+POST /v2/services/{ref}/promote < approval.approvals[]? object
 POST /v2/services/{ref}/promote < approval.decided_at? string
 POST /v2/services/{ref}/promote < approval.decided_by? string
 POST /v2/services/{ref}/promote < approval.decision? string
 POST /v2/services/{ref}/promote < approval.deployment_id? string
+POST /v2/services/{ref}/promote < approval.needed? number
 POST /v2/services/{ref}/promote < approval.requested_at? string
+POST /v2/services/{ref}/promote < approval.self_approval? bool
 POST /v2/services/{ref}/promote < approval? object
 POST /v2/services/{ref}/promote < branch? string
 POST /v2/services/{ref}/promote < change_id? string
@@ -2604,6 +3027,7 @@ POST /v2/services/{ref}/promote < rollout.health.timeout_seconds? number
 POST /v2/services/{ref}/promote < rollout.health? object
 POST /v2/services/{ref}/promote < rollout.new.container? string
 POST /v2/services/{ref}/promote < rollout.new.host_port? number
+POST /v2/services/{ref}/promote < rollout.new.replicas? number
 POST /v2/services/{ref}/promote < rollout.new.since? string
 POST /v2/services/{ref}/promote < rollout.new.state? string
 POST /v2/services/{ref}/promote < rollout.new.version? string
@@ -2611,6 +3035,7 @@ POST /v2/services/{ref}/promote < rollout.new? object
 POST /v2/services/{ref}/promote < rollout.order? string
 POST /v2/services/{ref}/promote < rollout.previous.container? string
 POST /v2/services/{ref}/promote < rollout.previous.host_port? number
+POST /v2/services/{ref}/promote < rollout.previous.replicas? number
 POST /v2/services/{ref}/promote < rollout.previous.since? string
 POST /v2/services/{ref}/promote < rollout.previous.state? string
 POST /v2/services/{ref}/promote < rollout.previous.version? string
@@ -2670,11 +3095,16 @@ POST /v2/services/{ref}/restore-test > body backup? string
 POST /v2/services/{ref}/restore-test > body identity string
 POST /v2/services/{ref}/restore-test [signed]
 POST /v2/services/{ref}/rollback < actor? string
+POST /v2/services/{ref}/rollback < approval.approvals[].at? string
+POST /v2/services/{ref}/rollback < approval.approvals[].by? string
+POST /v2/services/{ref}/rollback < approval.approvals[]? object
 POST /v2/services/{ref}/rollback < approval.decided_at? string
 POST /v2/services/{ref}/rollback < approval.decided_by? string
 POST /v2/services/{ref}/rollback < approval.decision? string
 POST /v2/services/{ref}/rollback < approval.deployment_id? string
+POST /v2/services/{ref}/rollback < approval.needed? number
 POST /v2/services/{ref}/rollback < approval.requested_at? string
+POST /v2/services/{ref}/rollback < approval.self_approval? bool
 POST /v2/services/{ref}/rollback < approval? object
 POST /v2/services/{ref}/rollback < branch? string
 POST /v2/services/{ref}/rollback < change_id? string
@@ -2721,6 +3151,7 @@ POST /v2/services/{ref}/rollback < rollout.health.timeout_seconds? number
 POST /v2/services/{ref}/rollback < rollout.health? object
 POST /v2/services/{ref}/rollback < rollout.new.container? string
 POST /v2/services/{ref}/rollback < rollout.new.host_port? number
+POST /v2/services/{ref}/rollback < rollout.new.replicas? number
 POST /v2/services/{ref}/rollback < rollout.new.since? string
 POST /v2/services/{ref}/rollback < rollout.new.state? string
 POST /v2/services/{ref}/rollback < rollout.new.version? string
@@ -2728,6 +3159,7 @@ POST /v2/services/{ref}/rollback < rollout.new? object
 POST /v2/services/{ref}/rollback < rollout.order? string
 POST /v2/services/{ref}/rollback < rollout.previous.container? string
 POST /v2/services/{ref}/rollback < rollout.previous.host_port? number
+POST /v2/services/{ref}/rollback < rollout.previous.replicas? number
 POST /v2/services/{ref}/rollback < rollout.previous.since? string
 POST /v2/services/{ref}/rollback < rollout.previous.state? string
 POST /v2/services/{ref}/rollback < rollout.previous.version? string
@@ -2797,6 +3229,13 @@ POST /v2/services/{ref}/verify-key < reason? string
 POST /v2/services/{ref}/verify-key > body backup? string
 POST /v2/services/{ref}/verify-key > body identity string
 POST /v2/services/{ref}/verify-key [signed]
+POST /v2/sites/visit < sites[] object
+POST /v2/sites/visit < sites[].duration_ms number
+POST /v2/sites/visit < sites[].host string
+POST /v2/sites/visit < sites[].outcome string
+POST /v2/sites/visit < sites[].status? number
+POST /v2/sites/visit > body hosts[] string
+POST /v2/sites/visit [signed]
 POST /v2/system/cleanup < build_cache_bytes number
 POST /v2/system/cleanup < error? string
 POST /v2/system/cleanup < image_bytes number
@@ -2849,6 +3288,7 @@ PUT /v2/projects/{project}/config > body comment? string
 PUT /v2/projects/{project}/config > body content string
 PUT /v2/projects/{project}/config > body force? bool
 PUT /v2/projects/{project}/config [signed]
+PUT /v2/projects/{project}/environments/{pr} < approvals? number
 PUT /v2/projects/{project}/environments/{pr} < created bool
 PUT /v2/projects/{project}/environments/{pr} < created_at? string
 PUT /v2/projects/{project}/environments/{pr} < deployment_id? string
@@ -2882,6 +3322,7 @@ PUT /v2/projects/{project}/environments/{pr} < key? string
 PUT /v2/projects/{project}/environments/{pr} < kind string
 PUT /v2/projects/{project}/environments/{pr} < max? number
 PUT /v2/projects/{project}/environments/{pr} < name string
+PUT /v2/projects/{project}/environments/{pr} < no_self_approval? bool
 PUT /v2/projects/{project}/environments/{pr} < per? string
 PUT /v2/projects/{project}/environments/{pr} < server? string
 PUT /v2/projects/{project}/environments/{pr} < services[] string

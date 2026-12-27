@@ -1,0 +1,65 @@
+# Built without a Dockerfile, on the MySQL and the PostgreSQL of the platform, with a Redis of its own and previews.
+schema: 2
+project: laravel-shop
+source: {provider: github, repo: example/laravel-shop, branch: main}
+network: private
+secrets: [APP_KEY]
+
+environments:
+  production: {}
+  previews:
+    from: production
+    per: pull_request
+    ttl: 72h
+    max: 5
+    routes:
+      - {host: "pr-{pr}.laravel.example.com", to: web}
+
+resources:
+  volumes: {data: {}}
+
+services:
+  web:
+    kind: container
+    build: {preset: php, php: "8.4", keep: [storage/app/]}
+    env: {DB_CONNECTION: mysql}
+    secrets: [APP_KEY]
+    uses:
+      - {database: db, env: {host: DB_HOST, port: DB_PORT, user: DB_USERNAME, password: DB_PASSWORD, database: DB_DATABASE}}
+      - {service: cache, env: {host: REDIS_HOST, port: REDIS_PORT}}
+    run: {port: 3000, health: {path: /up}, volumes: ["data:/data"]}
+    on: {push: {branches: [main]}, pull_request: true}
+    before_activate:
+      - {name: migrate, rehearse: true, run: {command: [php, artisan, migrate, --force]}}
+
+  worker:
+    kind: container
+    build: {preset: php, start: php artisan queue:work}
+    env: {DB_CONNECTION: mysql}
+    secrets: [APP_KEY]
+    uses:
+      - {database: db, env: {host: DB_HOST, port: DB_PORT, user: DB_USERNAME, password: DB_PASSWORD, database: DB_DATABASE}}
+      - {service: cache, env: REDIS_URL}
+
+  stats:
+    kind: container
+    build: {preset: python, python: "3.13", start: "gunicorn stats:app --bind 0.0.0.0:$PORT"}
+    uses:
+      - {database: reports, env: DATABASE_URL, scheme: postgresql+psycopg}
+    run: {port: 8000}
+
+  report:
+    kind: job
+    schedule: "0 6 * * *"
+    build: {preset: python, start: python report.py}
+
+  cache:
+    kind: container
+    image: redis:8-alpine
+    run: {port: 6379, strategy: replace, order: stop_first}
+
+  db: {kind: database, engine: mysql, managed: true, backups: {schedule: "0 3 * * *"}}
+  reports: {kind: database, engine: postgres, managed: true, backups: {schedule: "30 3 * * *"}}
+
+routes:
+  - {host: laravel.example.com, to: web}

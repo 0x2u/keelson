@@ -13,6 +13,7 @@ platform:
     certificates:
       - {name: origin, cert_file: /etc/keelson/tls/origin.pem, key_file: /etc/keelson/tls/origin.key}
   postgres: {version: 16, memory: 512m}     # the shared PostgreSQL: a platform service, not a project's
+  mysql: {port: 3316, memory: 512m}         # the shared MySQL
   build_limits: {memory: 2g, cpus: 2, timeout: 15m, keep_images: 5}
   builds: {parallel: 1, queue: 20}
   labels: {arch: amd64, os: linux}
