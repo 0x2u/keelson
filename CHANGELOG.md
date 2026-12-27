@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0-rc.12] - 2026-12-27
+
 ### Fixed
 - **Pull requests get their previews.** The dashboard gave the agent the name of the preview where it expects the number of the pull request, so opening, updating or closing a pull request did nothing (*the pull request is a number*). It was found on the first real pull request. Update the dashboard.
 - **A preview never listens on a port of production.** The preview of a service with `run.network: host` was given the ports of production: it failed, or took the port the next deployment of production needed. It now has [a network of its own](docs/reference/previews.md#what-a-preview-does-not-get). Update the agents before you add previews to such a service.
@@ -422,7 +424,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.11...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.12...HEAD
+[1.0.0-rc.12]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.11...v1.0.0-rc.12
 [1.0.0-rc.11]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.10...v1.0.0-rc.11
 [1.0.0-rc.10]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.9...v1.0.0-rc.10
 [1.0.0-rc.9]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.8...v1.0.0-rc.9
