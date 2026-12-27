@@ -3,7 +3,9 @@
 import { ArrowUpRightIcon, EllipsisIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
+import { BackupLines, DatabaseKeys, LastTest, useBackups } from "@/components/console/DatabaseBackups";
 import { Keys } from "@/components/console/Keys";
+import { unitPages, type MenuLink } from "@/components/console/menu-links";
 import { LogTail, OperationNow } from "@/components/console/OperationNow";
 import { LevelList } from "@/components/console/pane";
 import { PutAside } from "@/components/home/AsideControls";
@@ -35,18 +37,18 @@ import { cn } from "@/lib/utils";
 /** Opens the menu of what is in the panel, the one of a right click on its line, at a point of the window. */
 export type OpenMenu = (x: number, y: number) => void;
 
-function Head({ title, view, where, reason, href, open, onMenu, onClose }: { title: string; view: ReactNode; where: ReactNode; reason?: { text: string; tone: StatusView["tone"] }; href: string; open: string; onMenu: OpenMenu; onClose: () => void }) {
+function Head({ title, view, where, reason, href, open, pages = [], onMenu, onClose }: { title: string; view: ReactNode; where: ReactNode; reason?: { text: string; tone: StatusView["tone"] }; href: string; open: string; pages?: readonly MenuLink[]; onMenu: OpenMenu; onClose: () => void }) {
   return (
     <header className="shrink-0 border-b px-4 pt-3 pb-3">
       <div className="flex items-center gap-2.5">
-        <h2 className="min-w-0 truncate text-base leading-6 font-semibold">{title}</h2>
+        <h2 className="min-w-0 text-base leading-6 font-semibold">
+          <Link href={href} aria-label={open} title={open} className="group/title flex min-w-0 items-center gap-1 rounded-sm outline-none hover:underline hover:underline-offset-4 focus-visible:ring-2 focus-visible:ring-accent">
+            <span className="truncate">{title}</span>
+            <ArrowUpRightIcon className="size-3.5 shrink-0 text-faint group-hover/title:text-fg" aria-hidden />
+          </Link>
+        </h2>
         {view}
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          <Button asChild variant="ghost" size="xs">
-            <Link href={href} aria-label={open}>
-              Open <ArrowUpRightIcon />
-            </Link>
-          </Button>
           <Button
             variant="ghost"
             size="icon-xs"
@@ -67,6 +69,17 @@ function Head({ title, view, where, reason, href, open, onMenu, onClose }: { tit
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-muted">{where}</div>
       {reason && <p className={cn("mt-2 text-[13px] leading-5", reason.tone === "danger" ? "text-danger-text" : reason.tone === "warning" ? "text-warning-text" : "text-muted")}>{reason.text}</p>}
+      {pages.length > 0 && (
+        <nav aria-label={`Pages of ${title}`} className="mt-3 flex flex-wrap gap-1.5">
+          {pages.map((p) => (
+            <Button key={p.label} asChild size="xs">
+              <Link href={p.href}>
+                <p.icon aria-hidden /> {p.label}
+              </Link>
+            </Button>
+          ))}
+        </nav>
+      )}
     </header>
   );
 }
@@ -175,6 +188,8 @@ export function UnitPanel({ unit, operation, failure, alarms, onMenu, onClose }:
   const may = useCan("deploy");
   const { controls, dialogs } = useUnitControls(unit);
   const { run } = unit;
+  const access = useAccess();
+  const read = useBackups(unit);
   return (
     <>
       <Head
@@ -193,13 +208,14 @@ export function UnitPanel({ unit, operation, failure, alarms, onMenu, onClose }:
         reason={unit.reason ? { text: unit.reason, tone: unit.view.tone } : undefined}
         href={run ? run.href : unit.href}
         open={`Open the page of ${unit.ref.service}`}
+        pages={unitPages(unit, access)}
         onMenu={onMenu}
         onClose={onClose}
       />
       {operation && <OperationNow key={operation.id} operation={operation} canDeploy={unit.canDeploy} />}
       {may && (controls.length > 0 || run) && (
         <div className="shrink-0 border-b px-4 py-3">
-          {run ? <RunJobButton serverId={unit.serverId} service={unit.ref} kind={run.kind} blocked={run.blocked} canDeploy={unit.canDeploy} variant="primary" size="md" /> : <Keys controls={controls} label={`Controls of ${unit.ref.service}`} lead={unit.view.tone === "danger" && controls.some((c) => c.id === "rollback" && c.enabled) ? "rollback" : "deploy"} />}
+          {run?.kind === "backup" ? <DatabaseKeys unit={unit} run={run} read={read} /> : run ? <RunJobButton serverId={unit.serverId} service={unit.ref} kind={run.kind} blocked={run.blocked} canDeploy={unit.canDeploy} variant="primary" size="md" /> : <Keys controls={controls} label={`Controls of ${unit.ref.service}`} lead={unit.view.tone === "danger" && controls.some((c) => c.id === "rollback" && c.enabled) ? "rollback" : "deploy"} />}
         </div>
       )}
       {dialogs}
@@ -248,8 +264,10 @@ export function UnitPanel({ unit, operation, failure, alarms, onMenu, onClose }:
           !!run && [run.kind === "job" ? "Last run" : "Last backup", <span key="l">{lastRunText(run.lastRun && { status: run.lastRun.status, started_at: run.lastRun.startedAt })}{run.lastRun?.detail && <span className="block text-xs text-muted">{run.lastRun.detail}</span>}</span>],
           !!run && ["Next", <span key="n">{nextRunText({ next_run: run.nextRun })}</span>],
           !!run?.schedule && ["Schedule", <span key="s" className="font-mono text-xs">{run.schedule}</span>],
+          !!read.facts?.info.backups && ["Restore test", <LastTest key="t" facts={read.facts} />],
         ]}
       />
+      {run?.kind === "backup" && <BackupLines unit={unit} href={`${run.href}#backups`} read={read} />}
       {unit.logs && unit.reachable ? (
         <UnitLog key={`${unit.key}:${unit.changedAt ?? ""}`} unit={unit} />
       ) : (

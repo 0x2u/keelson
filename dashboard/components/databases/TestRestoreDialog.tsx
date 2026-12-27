@@ -35,7 +35,7 @@ const TEST_WORDING = {
  * is there now, with the verdict. The age secret key lives in this component's state until the request is sent and is
  * cleared at that moment; it is never stored. No unlock is needed: nothing existing is touched.
  */
-export function TestRestoreDialog({ serverId, service, engine, backups, canDeploy, label = "Test restore", variant = "secondary" }: { serverId: string; service: Ref; engine: string; backups: Backup[]; canDeploy: boolean; label?: string; variant?: "secondary" | "ghost" }) {
+export function TestRestoreDialog({ serverId, service, engine, backups, canDeploy, label = "Test restore", variant = "secondary", size = "sm", onSettled }: { serverId: string; service: Ref; engine: string; backups: Backup[]; canDeploy: boolean; label?: string; variant?: "secondary" | "ghost"; size?: "sm" | "md"; /** A test ended, or goes on without the dialog: what shows the tests reads them again. */ onSettled?: () => void }) {
   const volume = engine === "volume";
   const wording = TEST_WORDING[engine === "sqlite" || engine === "volume" ? engine : "postgres"];
   const router = useRouter();
@@ -48,6 +48,10 @@ export function TestRestoreDialog({ serverId, service, engine, backups, canDeplo
   const [error, setError] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const started = useRef(false);
+  const settled = useRef(onSettled);
+  useEffect(() => {
+    settled.current = onSettled;
+  });
   const problem = keyInput(identity).problem;
   const busy = phase.name === "starting" || phase.name === "running";
 
@@ -72,6 +76,7 @@ export function TestRestoreDialog({ serverId, service, engine, backups, canDeplo
         if (progress.phase === "passed") toast.success(readinessToast.restorePassed(name));
         else toast.error(readinessToast.restoreFailed(name));
         router.refresh();
+        settled.current?.();
         return;
       }
       if (Date.now() - since > TEST_GIVE_UP_MS) {
@@ -96,7 +101,10 @@ export function TestRestoreDialog({ serverId, service, engine, backups, canDeplo
     setBackup(defaultTestBackup(backups));
     setPhase({ name: "idle" });
     // The test goes on in the agent whatever the dialog does: the page shows how it ended.
-    if (started.current) router.refresh();
+    if (started.current) {
+      router.refresh();
+      settled.current?.();
+    }
     started.current = false;
   }
 
@@ -123,7 +131,7 @@ export function TestRestoreDialog({ serverId, service, engine, backups, canDeplo
 
   return (
     <>
-      <GatedButton canDeploy={canDeploy} type="button" variant={variant} size="sm" aria-label={`${label} of ${name}`} onClick={() => setOpen(true)}>
+      <GatedButton canDeploy={canDeploy} type="button" variant={variant} size={size} aria-label={`${label} of ${name}`} onClick={() => setOpen(true)}>
         <FlaskConicalIcon />
         {label}
       </GatedButton>

@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **A database is looked after from the console.** Its panel now tests a restore, restores, and lists the last backups, with how the last test ended. Its page is no longer needed for that.
+
+### Changed
+- **The pages of a service are under its name in the panel**: *Overview*, *Logs*, *Metrics*, *Configuration*, and *Backups* and *Data* for a database. They replace the small *Open* at the top right; the name opens the page too.
+- *Test restore* is at the top of a database's page, beside *Restore*.
+
 ### Fixed
 - **A backup of an up-to-date PostgreSQL can be tested and restored anywhere.** The restore test failed with `pg_attver` when the server had the PostgreSQL release of November 2026 and the image of the backup tools was older. The agent now pulls that image again when it is behind the server, and backups already made pass the test. Update the agents.
 - **A restore that fails says why.** It showed the statement that failed, not the error.

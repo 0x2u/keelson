@@ -1,6 +1,7 @@
 import type { KeyCheck, KeyFailure, RestoreTest, TableCount } from "@/contract/types";
 import { firstLine } from "@/lib/attention-core";
 import { formatBytes } from "@/lib/format";
+import type { StatusView } from "@/lib/status-core";
 
 // What the two proofs of a backup (does the key open it, does it restore) say about what happened. Pure: the dialogs lay it
 // out. Nothing here ever holds a secret key: the dialogs clear it once the request is sent.
@@ -67,6 +68,13 @@ export function testProgress(test: RestoreTest, engine?: string): TestProgress {
   if (test.status === "passed") return { phase: "passed", headline: `The backup of ${test.backup_time.slice(0, 16).replace("T", " ")} UTC restored.`, rows };
   const error = firstLine(test.error);
   return { phase: "failed", headline: "The restore did not complete.", ...(error ? { error } : {}), rows };
+}
+
+/** How a restore test ended, as a state: running, passed or failed. */
+export function restoreTestView(test: RestoreTest): StatusView {
+  const phase = testProgress(test).phase;
+  if (phase === "running") return { tone: "info", label: "Running", live: true };
+  return phase === "passed" ? { tone: "success", label: "Passed" } : { tone: "danger", label: "Failed" };
 }
 
 /** The toasts of the proofs: sentence case, no trailing period. */

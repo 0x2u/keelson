@@ -3,7 +3,6 @@ import type { Backup, BackupInfo, JobRun, Live, Proof, RestoreTest } from "@/con
 import { JobRunList } from "@/components/jobs/JobRunList";
 import { ProveKeyDialog } from "@/components/databases/ProveKeyDialog";
 import { RestoreDialog } from "@/components/databases/RestoreDialog";
-import { restoreTestView } from "@/components/databases/RestoreTestStatus";
 import { TestRestoreDialog } from "@/components/databases/TestRestoreDialog";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,17 +16,15 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { RelativeTime } from "@/components/ui/time";
 import { describeSchedule } from "@/lib/cron-describe";
 import type { Loaded } from "@/lib/data";
-import { destinationLabel, engineLabel, isLocalDestination, proofLabel, proofsOf, retentionText, type DatabaseRow } from "@/lib/database-view-core";
+import { BACKUP_KINDS, destinationLabel, engineLabel, isLocalDestination, proofLabel, proofsOf, retentionText, type DatabaseRow } from "@/lib/database-view-core";
 import { formatBytes } from "@/lib/format";
 import { serverTabHref } from "@/lib/nav-core";
-import { testProgress } from "@/lib/readiness-run-core";
+import { restoreTestView, testProgress } from "@/lib/readiness-run-core";
 import { serverProofs } from "@/lib/server-data";
 import { databaseBackups, restoreTests } from "@/lib/service-data";
 
 // The parts of a database's page. The ones that read the agent (backups at the destination, the live probe, the proofs) are
 // async server components the page streams in separately, each showing its own error.
-
-const KIND_LABEL = { "pre-deploy": "Before a deployment", "pre-restore": "Before a restore" } as const;
 
 /** The database's own facts (its engine's version, its size), measured through a throwaway container. */
 export async function LiveFacts({ live, engine }: { live: Promise<Loaded<Live>>; engine: string }) {
@@ -135,15 +132,15 @@ export function BackupSettings({ backups, serverId }: { backups: BackupInfo | un
  * false: the agent is too old to restore this engine.
  */
 export async function BackupActions({ serverId, row, canDeploy, only, restorable = true }: { serverId: string; row: DatabaseRow; canDeploy: boolean; only: "restore" | "proofs"; restorable?: boolean }) {
-  if (!row.database.backups || (only === "restore" && !restorable)) return null;
+  if (!row.database.backups) return null;
   const result = await databaseBackups(serverId, row.ref);
   const list = result.data ?? [];
   if (list.length === 0) return null;
-  if (only === "restore") return <RestoreDialog serverId={serverId} service={row.ref} info={row.database} backups={list} canDeploy={canDeploy} size="md" />;
+  if (only === "proofs") return <ProveKeyDialog serverId={serverId} service={row.ref} canDeploy={canDeploy} />;
   return (
     <>
-      <TestRestoreDialog serverId={serverId} service={row.ref} engine={row.database.engine} backups={list} canDeploy={canDeploy} />
-      <ProveKeyDialog serverId={serverId} service={row.ref} canDeploy={canDeploy} />
+      <TestRestoreDialog serverId={serverId} service={row.ref} engine={row.database.engine} backups={list} canDeploy={canDeploy} size="md" />
+      {restorable && <RestoreDialog serverId={serverId} service={row.ref} info={row.database} backups={list} canDeploy={canDeploy} size="md" />}
     </>
   );
 }
@@ -190,7 +187,7 @@ export async function BackupList({ serverId, row, canDeploy, restorable = true }
                 <p className="tabular text-xs text-faint">{b.created_at.slice(0, 16).replace("T", " ")} UTC</p>
               </TD>
               <TD className="tabular text-right whitespace-nowrap">{formatBytes(b.size_bytes)}</TD>
-              <TD className="hidden sm:table-cell">{b.kind ? <Badge tone="outline">{KIND_LABEL[b.kind]}</Badge> : <span className="text-muted">Scheduled or manual</span>}</TD>
+              <TD className="hidden sm:table-cell">{b.kind ? <Badge tone="outline">{BACKUP_KINDS[b.kind]}</Badge> : <span className="text-muted">Scheduled or manual</span>}</TD>
               <TD className="hidden max-w-72 md:table-cell">
                 <span className="flex min-w-0 items-center gap-1 font-mono text-xs text-muted">
                   <span className="truncate" title={b.key}>

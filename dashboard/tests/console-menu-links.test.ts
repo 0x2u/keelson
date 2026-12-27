@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectLinks, serverLinks, unitLinks, type MenuLinks } from "@/components/console/menu-links";
+import { projectLinks, serverLinks, unitLinks, unitPages, type MenuLinks } from "@/components/console/menu-links";
 import type { Reach } from "@/lib/access-core";
 import { consoleUnits } from "@/lib/console-core";
 import { serverRows } from "@/lib/servers-view-core";
@@ -7,9 +7,10 @@ import { meta, project, service, snapshot } from "./fixtures";
 
 const admin: Reach = { role: "admin", limited: false };
 const reader: Reach = { role: "read", limited: false };
+const database = (name: string, engine: string) => service({ service: name, kind: "database", hosts: [], database: { engine } as never });
 const snap = snapshot({
   server: meta({ id: "s1", name: "alpha" }),
-  projects: [project({ services: [service({ env: "staging", hosts: ["staging.shop.dev"] }), service({ service: "nightly", kind: "job", hosts: [] }), service({ service: "worker", hosts: [] })] })],
+  projects: [project({ services: [service({ env: "staging", hosts: ["staging.shop.dev"] }), service({ service: "nightly", kind: "job", hosts: [] }), service({ service: "worker", hosts: [] }), database("db", "postgres"), database("files", "volume")] })],
 });
 const units = consoleUnits([snap], [], true);
 const unit = (name: string) => units.find((u) => u.ref.service === name) as (typeof units)[number];
@@ -35,6 +36,21 @@ describe("the menu of a service", () => {
   it("copies what it has: no address for a service that answers on none", () => {
     expect(unitLinks(unit("web"), admin).copy).toContainEqual({ label: "Address", value: "https://staging.shop.dev" });
     expect(unitLinks(unit("worker"), admin).copy.map((c) => c.label)).not.toContain("Address");
+  });
+});
+
+describe("the pages of a unit in the panel", () => {
+  it("are the tabs of a service, the parts of a database's page, the runs of a job", () => {
+    expect(labels(unitPages(unit("web"), admin))).toEqual(["Overview", "Logs", "Metrics", "Configuration"]);
+    expect(labels(unitPages(unit("nightly"), admin))).toEqual(["Runs", "Configuration"]);
+    const db = unitPages(unit("db"), admin);
+    expect(labels(db)).toEqual(["Overview", "Backups", "Data", "Configuration"]);
+    expect(db[1].href).toBe("/servers/s1/databases/shop%2Fdb%40production#backups");
+  });
+
+  it("have no data to look into for a volume, nor for an account that may not", () => {
+    expect(labels(unitPages(unit("files"), admin))).not.toContain("Data");
+    expect(labels(unitPages(unit("db"), reader))).not.toContain("Data");
   });
 });
 

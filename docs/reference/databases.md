@@ -184,7 +184,7 @@ If you change the destination, older backups stay in the old place.
 
 ## Restore
 
-On the database's page, choose a backup and paste your secret key. The key is used once and never stored.
+Pick the database on the console, or open its page. Press **Restore**, choose a backup and paste your secret key. The key is used once and never stored.
 
 | Engine | Where it goes |
 |---|---|

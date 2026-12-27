@@ -53,7 +53,7 @@ Open the service, then **Logs**. The search looks through the current log and th
 
 ## Restore a database
 
-1. Open the database service and press **Restore**.
+1. On the console, click the database and press **Restore**.
 2. Choose a backup, and paste your backup key if it is encrypted.
 3. For PostgreSQL, restore it into a **new** database to look at it first, or over the current one. Keelson makes a backup before it overwrites anything.
 
