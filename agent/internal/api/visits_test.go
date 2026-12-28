@@ -70,6 +70,17 @@ func TestLogsShowTheOutputTheVisitsOrBoth(t *testing.T) {
 		t.Errorf("a visit is a line: %s", text)
 	}
 
+	// The file is not where the agent looks, as with a Caddy in a container that keeps it to itself.
+	there := path
+	path += ".absent"
+	if got := logs("?show=visits"); !strings.Contains(got, "is not read: the file does not exist") {
+		t.Errorf("without the file: %q", got)
+	}
+	if got := logs("?show=all"); got != "hello oops" {
+		t.Errorf("both, without the file: %q", got)
+	}
+	path = there
+
 	// Without a domain, the visits say so and both are the output.
 	clear(hosts)
 	if got := logs("?show=visits"); !strings.Contains(got, "no domain leads to this service") {

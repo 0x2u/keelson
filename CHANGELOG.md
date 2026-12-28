@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- **The visits say why there are none** when the agent cannot read the access log, instead of *No visit yet*. This happens when Caddy runs in a container and writes to a path that the server does not have.
+
 ## [1.2.0] - 2026-12-28
 
 Update the dashboard, then the agents: the visits need both. An agent in 1.0 keeps working without them.

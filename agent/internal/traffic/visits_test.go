@@ -128,11 +128,8 @@ func TestVisitsSayWhyThereAreNone(t *testing.T) {
 	if _, err := newRecorder("/x", nil).Visits(ctx, model.Ref{Project: "shop", Service: "worker", Env: "production"}); !errors.Is(err, ErrNoHost) {
 		t.Errorf("without a domain: %v", err)
 	}
-	v, err := newRecorder(filepath.Join(t.TempDir(), "absent.log"), nil).Visits(ctx, web)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := v.Tail(10); err != nil || len(got) != 0 {
-		t.Errorf("before the first request: %v, %v", got, err)
+	var why NoVisits
+	if _, err := newRecorder(filepath.Join(t.TempDir(), "absent.log"), nil).Visits(ctx, web); !errors.As(err, &why) || !strings.Contains(err.Error(), "absent.log is not read: the file does not exist") {
+		t.Errorf("without the file: %v", err)
 	}
 }
