@@ -18,7 +18,8 @@ func isNotFound(err error) bool { return errors.Is(err, store.ErrNotFound) }
 
 // pruneImages removes the old images of the service after a successful deployment: only the versions most recently
 // deployed (keep_images, the one just deployed included), the one that serves, and those another environment of the same
-// repository serves stay. It never fails a deployment, which has already succeeded: what it cannot do is reported.
+// repository serves or can go back to stay. It never fails a deployment, which has already succeeded: what it cannot do
+// is reported.
 //
 // What counts as deployed is the history of successful deployments, so an image pulled for a failed attempt is old from
 // the start. An image no deployment asked for is somebody else's and is left alone, whatever its repository. The engine
@@ -40,8 +41,9 @@ func (c *containerActivator) pruneImages(ctx context.Context, r *Run) {
 }
 
 // keptVersions are the references of the images that stay: the deployed version, the most recent ones that succeeded
-// before it (up to keep_images in all), and every version that serves in another environment (the images of a repository
-// are shared by the environments that run it: a preview or a staging is not this service's to prune).
+// before it (up to keep_images in all), and what every other service or environment of the repository serves and keeps to
+// go back to (the images of a repository are shared by the environments that run it: a preview must not take those of
+// production).
 func (c *containerActivator) keptVersions(ctx context.Context, r *Run) (map[string]bool, error) {
 	return c.keptVersionsN(ctx, r, r.Container().Run.ImagesToKeep())
 }
@@ -64,6 +66,28 @@ func (c *containerActivator) keptVersionsN(ctx context.Context, r *Run, keep int
 		}
 		protected[dep.Version] = true
 		digests[dep.Version] = deploymentDigest(dep)
+	}
+	instances, err := c.e.allInstances(ctx)
+	if err != nil {
+		return nil, err
+	}
+	repo, _ := repository(r.Instance)
+	for _, in := range instances {
+		in = jobImage(in)
+		if in.Ref == r.Ref || in.Container() == nil {
+			continue
+		}
+		if other, _ := repository(in); other != repo {
+			continue
+		}
+		kept, err := c.e.versionsToKeep(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+		for _, dep := range kept {
+			protected[dep.Version] = true
+			digests[dep.Version] = deploymentDigest(dep)
+		}
 	}
 	states, err := c.e.st.ServiceStates(ctx, "")
 	if err != nil {

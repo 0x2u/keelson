@@ -10,6 +10,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/build"
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
+	"github.com/0x2u/keelson/agent/internal/store"
 )
 
 // The clean up an operator asks for: images Keelson built that nothing needs any more, and the engine's build cache. A
@@ -81,20 +82,12 @@ func (e *Engine) imagesInUse(ctx context.Context) (protected, repos map[string]b
 			repo, _ := repository(in)
 			repos[repo] = true
 		}
-		keep := ct.Run.ImagesToKeep()
-		if in.BuildOnly {
-			keep = e.config().Server.BuildCeilings().KeepImages
-		}
-		recent, err := e.st.Succeeded(ctx, in.Ref, 50)
+		kept, err := e.versionsToKeep(ctx, in)
 		if err != nil {
 			return nil, nil, err
 		}
-		kept := map[string]bool{}
-		for _, d := range recent {
-			if len(kept) >= max(keep, 1) {
-				break
-			}
-			kept[d.Version], protected[d.Version] = true, true
+		for _, d := range kept {
+			protected[d.Version] = true
 		}
 	}
 	states, err := e.st.ServiceStates(ctx, "")
@@ -117,6 +110,31 @@ func (e *Engine) imagesInUse(ctx context.Context) (protected, repos map[string]b
 	}
 	delete(protected, "")
 	return protected, repos, nil
+}
+
+// versionsToKeep are the last deployments of a container service whose images it keeps to run and to roll back to
+// (keep_images, or the builder's ceiling for a service this server only builds), one per version.
+func (e *Engine) versionsToKeep(ctx context.Context, in Instance) ([]store.Deployment, error) {
+	keep := in.Container().Run.ImagesToKeep()
+	if in.BuildOnly {
+		keep = e.config().Server.BuildCeilings().KeepImages
+	}
+	recent, err := e.st.Succeeded(ctx, in.Ref, 50)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []store.Deployment
+	for _, d := range recent {
+		if len(out) >= max(keep, 1) {
+			break
+		}
+		if !seen[d.Version] {
+			seen[d.Version] = true
+			out = append(out, d)
+		}
+	}
+	return out, nil
 }
 
 // buildStages are the untagged images the builds of the services left (build_leftovers.go).
