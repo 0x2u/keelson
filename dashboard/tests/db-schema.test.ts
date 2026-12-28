@@ -12,10 +12,10 @@ const tables = (db: ReturnType<typeof open>) => (db.prepare("SELECT name FROM sq
 const columns = (db: ReturnType<typeof open>, table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((r) => r.name);
 
 describe("the schema of the v2 model", () => {
-  it("is the v2 schema plus the notifications, the handoffs, the handoff log, the items put aside, the rotations, the status pages, the outages, the accounts, the identity provider, the waiting handoff, the commit names, the visits of the sites and the monitoring pages migrations, applied at once to a new database", () => {
+  it("is the v2 schema plus the notifications, the handoffs, the handoff log, the items put aside, the rotations, the status pages, the outages, the accounts, the identity provider, the waiting handoff, the commit names, the visits of the sites, the monitoring pages and the preview statuses migrations, applied at once to a new database", () => {
     const db = open();
-    expect(SCHEMA_VERSION).toBe(16);
-    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 16 });
+    expect(SCHEMA_VERSION).toBe(17);
+    expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: 17 });
     db.close();
   });
 
@@ -46,6 +46,7 @@ describe("the schema of the v2 model", () => {
       "monitoring_boards",
       "passkeys",
       "pending_logins",
+      "preview_statuses",
       "recovery_codes",
       "relay_codes",
       "server_outages",

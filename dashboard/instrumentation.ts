@@ -15,6 +15,9 @@ export async function register() {
   // The sites, visited from outside their server.
   const { startSiteWatch } = await import("@/lib/site-watch");
   startSiteWatch();
+  // Each pull request shows whether its preview is up.
+  const { startPreviewStatusWorker } = await import("@/lib/preview-status");
+  startPreviewStatusWorker();
   // The copies of this dashboard's own data that a server keeps.
   const { startAutoBackup } = await import("@/lib/auto-backup");
   startAutoBackup();

@@ -101,7 +101,8 @@ A container that is not built from your code runs the image its file names, what
 
 - **A first deployment that fails** removes the preview. A later one that fails keeps the previous version.
 - A new push updates the preview and extends its life.
-- Previews send no notification, and nothing is written on the pull request. The address and the result are in *Environments*.
+- **The pull request shows its preview**, as a commit status next to the CI checks: deploying, online with a link to it, or failed. Whoever can read the repository can read the address. It follows the push that made it: a *Retry* from the dashboard does not change it, and the link stays after the preview is gone. It needs the GitHub App, or a token with *Commit statuses* set to read and write.
+- Previews send no notification.
 - Pull requests from forks are not built.
 - Each preview gets its own certificate. To use one for all, add a wildcard certificate to [`platform.proxy`](./proxy.md#platformproxy) and name it in the routes.
 

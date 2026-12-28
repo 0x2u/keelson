@@ -587,6 +587,23 @@ export const migrations: string[] = [
     widgets    TEXT NOT NULL
   );
   `,
+  `
+  -- The previews whose pull request is still to be told how they went (lib/preview-status.ts); a row goes once it is told.
+  -- deployment_ids: a JSON list, NULL = the server refused the request. told: "deploying" is already said.
+  CREATE TABLE preview_statuses (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id      TEXT NOT NULL,
+    project        TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    repo           TEXT NOT NULL,
+    sha            TEXT NOT NULL,
+    domain         TEXT,
+    deployment_ids TEXT,
+    told           INTEGER NOT NULL DEFAULT 0,
+    created_at     INTEGER NOT NULL,
+    UNIQUE (server_id, project, name, sha)
+  );
+  `,
 ];
 
 /** The schema version this code creates and expects (the number of migrations). */
