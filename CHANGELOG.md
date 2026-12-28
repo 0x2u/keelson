@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-29
+
+Both fixes are in the agent: update the dashboard, then the agents.
+
 ### Fixed
 - **A preview no longer deletes the images production can roll back to.** Deploying one environment removed the older images of the others that share its image, and only kept the version each was serving. Every environment now keeps its last `run.keep_images` versions.
 - **The visits say why there are none** when the agent cannot read the access log, instead of *No visit yet*. This happens when Caddy runs in a container and writes to a path that the server does not have.
@@ -466,7 +470,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/0x2u/keelson/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/0x2u/keelson/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/0x2u/keelson/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/0x2u/keelson/compare/v0.9.0...v1.0.0
