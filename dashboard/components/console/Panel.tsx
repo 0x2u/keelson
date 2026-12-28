@@ -166,7 +166,7 @@ function UnitLog({ unit }: { unit: Unit }) {
   }, []);
   const name = refKey(unit.ref);
   if (!ready) return <div className="min-h-56 flex-1 bg-term" />;
-  return <LiveLogs compact url={`/api/servers/${encodeURIComponent(unit.serverId)}/services/${encodeURIComponent(name)}/logs?tail=200`} name={name} />;
+  return <LiveLogs compact url={`/api/servers/${encodeURIComponent(unit.serverId)}/services/${encodeURIComponent(name)}/logs?tail=200`} name={name} visits={unit.hosts.length > 0} />;
 }
 
 /** What can be done to a unit now. The panel and the menu are drawn from it. */

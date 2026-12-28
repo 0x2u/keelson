@@ -15,6 +15,8 @@ export interface LogRow {
   id: number;
   time: string;
   stderr: boolean;
+  /** A request to the service, and not something it wrote. */
+  visit?: boolean;
   /** How serious the line says it is, when the agent looked. */
   level?: LogLevel;
   text: string;
@@ -35,7 +37,7 @@ function hue(source: string): string {
 /** What marks the text searched for in a line; null for no search. */
 export const highlight = (text: string): RegExp | null => (text ? new RegExp(`(${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "i") : null);
 
-export const plainText = (row: LogRow): string => `${row.time ? `${row.time} ` : ""}${row.source ? `${row.source} ` : ""}${row.replica ? `[${replicaLabel(row.replica)}] ` : ""}${row.stderr ? "[stderr] " : ""}${row.text}`;
+export const plainText = (row: LogRow): string => `${row.time ? `${row.time} ` : ""}${row.source ? `${row.source} ` : ""}${row.replica ? `[${replicaLabel(row.replica)}] ` : ""}${row.stderr ? "[stderr] " : ""}${row.visit ? "[visit] " : ""}${row.text}`;
 
 /** `dated` puts the day before the time, for lines that may be weeks apart. */
 export const LogRowLine = memo(function LogRowLine({ row, pattern, wrap, timestamps, dated = false }: { row: LogRow; pattern: RegExp | null; wrap: boolean; timestamps: boolean; dated?: boolean }) {
@@ -58,6 +60,7 @@ export const LogRowLine = memo(function LogRowLine({ row, pattern, wrap, timesta
           {replicaLabel(row.replica)}
         </span>
       )}
+      {row.visit && <span className="shrink-0 text-term-faint select-none">visit</span>}
       <span className={cn(wrap ? "break-all whitespace-pre-wrap" : "whitespace-pre", row.level === "error" ? "text-term-danger" : row.stderr || row.level === "warn" ? "text-term-warning" : "text-term-fg")}>
         {row.stderr && <span className="sr-only">stderr: </span>}
         {parts.map((part, i) =>

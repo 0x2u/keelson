@@ -1,4 +1,4 @@
-import type { Ref, ServiceView } from "@/contract/types";
+import type { ServiceView } from "@/contract/types";
 import { refKey } from "@/lib/agent-core";
 import { nameOf } from "@/lib/console-core";
 import { servicesOf, type ServerSnapshot } from "@/lib/fleet-cache-core";
@@ -159,6 +159,8 @@ export interface LogSource {
   server: string;
   ref: string;
   label: string;
+  /** It has a domain, so it may have visits. */
+  visits: boolean;
 }
 
 /** The logs that "Live logs" reads as one: the services that have a container now, on every server or on one. `of` counts them all. */
@@ -169,7 +171,7 @@ export function logSources(snapshots: readonly ServerSnapshot[], server?: string
     if (server !== undefined && s.server.id !== server) continue;
     const here = servicesOf(s).filter((v) => contained(v) && v.version !== undefined && v.state !== "stopped");
     of += here.length;
-    sources.push(...here.slice(0, MAX_FOLLOWED).map((v: Ref) => ({ key: `${s.server.id}|${refKey(v)}`, server: s.server.id, ref: refKey(v), label: nameOf(v) })));
+    sources.push(...here.slice(0, MAX_FOLLOWED).map((v) => ({ key: `${s.server.id}|${refKey(v)}`, server: s.server.id, ref: refKey(v), label: nameOf(v), visits: v.hosts.length > 0 })));
   }
   return { sources, of };
 }

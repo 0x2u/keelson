@@ -58,12 +58,12 @@ describe("what panels can be about", () => {
 
   it("follows the logs of what runs, of a bounded number of services per server", () => {
     const quiet = [service("stopped", { state: "stopped" }), service("never", { version: undefined }), service("db", { kind: "database" }), service("built", { build_only: true })];
-    const s1 = snapshot("s1", [service("web"), service("web", { env: "staging" }), ...quiet]);
+    const s1 = snapshot("s1", [service("web", { hosts: ["shop.example"] }), service("web", { env: "staging" }), ...quiet]);
     const s2 = snapshot("s2", Array.from({ length: 20 }, (_, i) => service(`w${i}`)));
     expect(logSources([s1], undefined)).toEqual({
       sources: [
-        { key: "s1|shop/web@production", server: "s1", ref: "shop/web@production", label: "shop/web" },
-        { key: "s1|shop/web@staging", server: "s1", ref: "shop/web@staging", label: "shop/web@staging" },
+        { key: "s1|shop/web@production", server: "s1", ref: "shop/web@production", label: "shop/web", visits: true },
+        { key: "s1|shop/web@staging", server: "s1", ref: "shop/web@staging", label: "shop/web@staging", visits: false },
       ],
       of: 2,
     });

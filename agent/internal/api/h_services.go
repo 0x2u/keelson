@@ -11,6 +11,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
+	"github.com/0x2u/keelson/agent/internal/traffic"
 )
 
 const (
@@ -207,21 +208,42 @@ func (s *Server) serviceLogs(w http.ResponseWriter, r *http.Request) {
 		tail = n
 	}
 	opt := docker.LogOptions{Follow: true, Tail: strconv.Itoa(tail)}
+	var since time.Time
 	if v := q.Get("since"); v != "" {
 		t, err := time.Parse(time.RFC3339, v)
 		if err != nil {
 			writeError(w, apitypes.CodeInvalid, "since must be an RFC 3339 time")
 			return
 		}
-		opt.Since = strconv.FormatInt(t.Unix(), 10)
+		opt.Since, since = strconv.FormatInt(t.Unix(), 10), t
 	}
 	only := apitypes.LogStream(q.Get("stream"))
 	if only != "" && only != apitypes.LogStdout && only != apitypes.LogStderr {
 		writeError(w, apitypes.CodeInvalid, "stream must be stdout or stderr")
 		return
 	}
-	list, ok := s.containers(w, r)
-	if !ok {
+	show := apitypes.LogShow(q.Get("show"))
+	var ref model.Ref
+	var list []running
+	switch show {
+	case "", apitypes.LogShowOutput, apitypes.LogShowAll:
+		var ok bool
+		if list, ok = s.containers(w, r); !ok {
+			return
+		}
+		if ref, ok = refOf(w, r); !ok {
+			return
+		}
+	case apitypes.LogShowVisits: // the proxy knows them whether a container runs or not
+		c, cancel := reqCtx(r)
+		in, ok := s.serviceOf(w, r, c)
+		cancel()
+		if !ok {
+			return
+		}
+		ref = in.Ref
+	default:
+		writeError(w, apitypes.CodeInvalid, "show must be output, visits or all")
 		return
 	}
 	release, ok := s.acquire(w)
@@ -232,10 +254,38 @@ func (s *Server) serviceLogs(w http.ResponseWriter, r *http.Request) {
 
 	sse := newSSE(w)
 	defer sse.keepAlive(r.Context(), apitypes.SSEKeepAlive)()
-	keep := func(l docker.LogLine) bool { return only == "" || l.Stream == string(only) }
+	var visits *traffic.Visits
+	if show == apitypes.LogShowVisits || show == apitypes.LogShowAll {
+		var err error
+		visits, err = s.visitsOf(r.Context(), ref)
+		known := errors.Is(err, traffic.ErrNoAccessLog) || errors.Is(err, traffic.ErrNoHost)
+		switch {
+		case known && show == apitypes.LogShowVisits:
+			// Said in the stream: a browser does not get to read the answer of a stream that is refused.
+			_ = sse.send("error", map[string]string{"error": err.Error()})
+			return
+		case err != nil && !known:
+			s.endStream(sse, r, err)
+			return
+		}
+		// Said first: an agent that knows no visits ignores the parameter, and the reader can tell.
+		showing := map[string]string{"show": string(show)}
+		if err != nil {
+			showing = map[string]string{"show": string(apitypes.LogShowOutput), "why": err.Error()}
+		}
+		if err := sse.send("show", showing); err != nil {
+			return
+		}
+	}
+	keep := func(l docker.LogLine) bool {
+		if l.Stream == string(apitypes.LogVisit) && l.Time.Before(since) {
+			return false
+		}
+		return only == "" || l.Stream == string(only)
+	}
 	send := func(l line) error { return sse.send("log", l.view()) }
-	if len(list) > 1 {
-		s.endStream(sse, r, s.followAll(r.Context(), list, opt, tail, keep, send))
+	if len(list) > 1 || visits != nil {
+		s.endStream(sse, r, s.followAll(r.Context(), list, visits, opt, tail, keep, send))
 		return
 	}
 	err := s.d.Docker.Logs(r.Context(), list[0].id, opt, func(l docker.LogLine) error {
@@ -245,6 +295,14 @@ func (s *Server) serviceLogs(w http.ResponseWriter, r *http.Request) {
 		return send(line{l, list[0].replica})
 	})
 	s.endStream(sse, r, err)
+}
+
+// visitsOf returns the visits of a service, as the proxy's access log has them.
+func (s *Server) visitsOf(ctx context.Context, ref model.Ref) (*traffic.Visits, error) {
+	if s.d.Traffic == nil {
+		return nil, traffic.ErrNoAccessLog
+	}
+	return s.d.Traffic.Visits(ctx, ref)
 }
 
 func (s *Server) serviceStatsStream(w http.ResponseWriter, r *http.Request) {

@@ -115,14 +115,14 @@ export function MonitorList({ widget: w, subject, range, watched }: { widget: Wi
         const unit = watched.units.find((u) => u.serverId === w.server && refKey(u.ref) === w.service);
         return (
           <Frame metric={w.metric} subject={subject} bare empty={!unit?.logs && (unit?.reachable === false ? "The server does not answer." : "It does not run now.")}>
-            <LiveLogs compact url={`/api/servers/${encodeURIComponent(w.server)}/services/${encodeURIComponent(w.service)}/logs?tail=200`} name={subject.label} />
+            <LiveLogs compact url={`/api/servers/${encodeURIComponent(w.server)}/services/${encodeURIComponent(w.service)}/logs?tail=200`} name={w.service} visits={(unit?.hosts.length ?? 0) > 0} />
           </Frame>
         );
       }
       const { sources, of } = logSources(watched.snapshots, everywhere ? undefined : w.server);
       return (
         <Frame metric={w.metric} subject={subject} bare note={sources.length < of ? `the first ${sources.length} of ${of} services` : `${of} ${of === 1 ? "service" : "services"}`} empty={of === 0 && "No service runs now."}>
-          <LiveLogs compact merged url={everywhere ? "/api/logs" : `/api/logs?server=${encodeURIComponent(w.server)}`} name={everywhere ? "all services" : subject.label} />
+          <LiveLogs compact merged visits={sources.some((s) => s.visits)} url={everywhere ? "/api/logs" : `/api/logs?server=${encodeURIComponent(w.server)}`} name={everywhere ? "all services" : subject.label} />
         </Frame>
       );
     }

@@ -34,6 +34,9 @@ type accessLine struct {
 		Method string `json:"method"`
 		Host   string `json:"host"`
 		URI    string `json:"uri"`
+		// ClientIP is RemoteIP, or what a trusted proxy in front of Caddy says it is.
+		ClientIP string `json:"client_ip"`
+		RemoteIP string `json:"remote_ip"`
 		// Headers is read for the user agent alone.
 		Headers struct {
 			UserAgent []string `json:"User-Agent"`
@@ -47,16 +50,20 @@ type accessLine struct {
 // Parse reads one line of the access log. ok is false for a line that is not an access entry (a fragment, another
 // logger's entry) and for a visit of Keelson's own check of the site, once a minute: it is skipped.
 func Parse(line []byte) (e Entry, ok bool) {
-	var l accessLine
+	_, e, ok = parse(line)
+	return e, ok
+}
+
+func parse(line []byte) (l accessLine, e Entry, ok bool) {
 	if err := json.Unmarshal(line, &l); err != nil || l.TS <= 0 || l.Request.Method == "" {
-		return Entry{}, false
+		return l, Entry{}, false
 	}
 	if ua := l.Request.Headers.UserAgent; len(ua) == 1 && ua[0] == sitecheck.UserAgent {
-		return Entry{}, false
+		return l, Entry{}, false
 	}
 	sec, frac := math.Modf(l.TS)
 	path, _, _ := strings.Cut(l.Request.URI, "?")
-	return Entry{
+	return l, Entry{
 		Time:       time.Unix(int64(sec), int64(frac*1e9)).UTC(),
 		Host:       normalHost(l.Request.Host),
 		Method:     l.Request.Method,

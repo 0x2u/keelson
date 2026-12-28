@@ -23,7 +23,7 @@ const (
 	hostsEvery = 30 * time.Second
 	// errorsPerHost is how many of the latest 5xx answers of a host one write keeps (the store keeps as many).
 	errorsPerHost = 20
-	// maxPath bounds the path kept of a 5xx answer.
+	// maxPath bounds the path kept of a request.
 	maxPath = 300
 )
 
@@ -221,7 +221,7 @@ func (r *Recorder) Cycle(ctx context.Context) {
 
 // add counts one request under its minute and host.
 func (r *Recorder) add(e Entry) {
-	host, ref := r.match(e.Host)
+	host, ref := matchHost(r.hosts, e.Host)
 	k := rowKey{e.Time.Truncate(time.Minute).UnixMilli(), host}
 	row := r.pending[k]
 	if row == nil {
@@ -235,7 +235,7 @@ func (r *Recorder) add(e Entry) {
 		if ref != (model.Ref{}) {
 			rp = &ref
 		}
-		r.errs = append(r.errs, store.TrafficError{Host: host, Ref: rp, Time: e.Time, Method: e.Method, Path: clip(e.Path), Status: e.Status, DurationMs: e.DurationMs})
+		r.errs = append(r.errs, store.TrafficError{Host: host, Ref: rp, Time: e.Time, Method: e.Method, Path: clip(e.Path, maxPath), Status: e.Status, DurationMs: e.DurationMs})
 		// A burst of errors keeps only the latest of each host.
 		if len(r.errs) > 4*errorsPerHost {
 			r.errs = latestPerHost(r.errs, errorsPerHost)
@@ -260,15 +260,15 @@ func (r *Recorder) count(host string, ref model.Ref, e Entry) {
 	}
 }
 
-// match finds the host of the proxy a request was for: the name itself, else the wildcard that covers it. A name no route
+// matchHost finds the host of the proxy a request was for: the name itself, else the wildcard that covers it. A name no route
 // answers for is counted under "": its requests are counted, its names are not kept, so that a scanner trying names
 // cannot fill the store.
-func (r *Recorder) match(name string) (string, model.Ref) {
-	if ref, ok := r.hosts[name]; ok {
+func matchHost(hosts map[string]model.Ref, name string) (string, model.Ref) {
+	if ref, ok := hosts[name]; ok {
 		return name, ref
 	}
 	if i := strings.IndexByte(name, '.'); i > 0 {
-		if ref, ok := r.hosts["*"+name[i:]]; ok {
+		if ref, ok := hosts["*"+name[i:]]; ok {
 			return "*" + name[i:], ref
 		}
 	}
@@ -300,12 +300,12 @@ func latestPerHost(errs []store.TrafficError, n int) []store.TrafficError {
 	return out
 }
 
-// clip bounds a path, on a character boundary.
-func clip(p string) string {
-	if len(p) <= maxPath {
+// clip bounds a text to n bytes, on a character boundary.
+func clip(p string, n int) string {
+	if len(p) <= n {
 		return p
 	}
-	p = p[:maxPath]
+	p = p[:n]
 	for len(p) > 0 && !utf8.ValidString(p) {
 		p = p[:len(p)-1]
 	}

@@ -116,7 +116,7 @@ These answer live, as server-sent events. A `: ping` comes every 15 seconds. 32 
 
 | Stream | What it sends |
 |---|---|
-| `GET /v2/services/{ref}/logs?tail=&since=&stream=&replica=` | `log`: `{time, stream, line}`. The last 200 lines first. |
+| `GET /v2/services/{ref}/logs?tail=&since=&stream=&replica=&show=` | `log`: `{time, stream, line}`. The last 200 lines first. `show`: `output` (default), `visits` or `all`. A visit has the stream `visit`. With `visits` or `all`, a `show` event comes first: `{show, why}`, where `why` says why there are no visits. |
 | `GET /v2/services/{ref}/stats/stream` | `stats`, once a second: processor, memory, network. |
 | `GET /v2/deployments/{id}/events?after=` | `event`: `{seq, time, level, message, step}`. From the first line. |
 | `GET /v2/events?after=&project=&service=&env=` | What changes on the server, below. |

@@ -5,6 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- **The visits of a service in its log.** Choose *Output*, *Visits* or *Both*, on the service, in the console and on the *Monitoring* page: who asks for which page, with the answer and its duration, even when the service writes nothing. Keelson's own checks are left out. It needs the server's [`access_log`](docs/reference/proxy.md) and an agent of this version.
 - **A pull request shows its preview**, next to the CI checks: deploying, online with a link to it, or failed. Nothing to set up with the GitHub App ([how](docs/reference/previews.md#good-to-know)).
 
 ## [1.1.0] - 2026-12-28

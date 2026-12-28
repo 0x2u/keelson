@@ -183,6 +183,8 @@ To use your own, list it in `certificates` and name it in the route: `tls: {cert
 
 ### Traffic
 
+With `access_log`, the **Logs** of a service also show its visits, even when the service itself writes nothing: status, page, duration, address and browser of the visitor. The part of the address after `?` is left out, as it may hold a token, and so are Keelson's own checks. When two services share a domain by path, the visits are under the one that answers `/`. The live log starts from the end of the file, so it goes back a few hours or days, depending on your traffic. A visitor's address is personal data: anyone who may see the project sees it.
+
 With `access_log`, the *Traffic* page shows requests, errors and response times. They are kept per minute for 48 hours, then per hour for 30 days.
 
 You are warned when 5 % of a site's requests fail over 5 minutes, with 20 requests at least ([thresholds](./notifications.md#in-the-servers-file)).

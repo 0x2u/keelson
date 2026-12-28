@@ -54,6 +54,15 @@ describe("the logs followed at once", () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it("follows the visits of a service apart from its output", async () => {
+    const { open } = agent();
+    const hub = new LogHub(open);
+    const leave = [hub.follow("s1", "shop/web@production", () => {}), hub.follow("s1", "shop/web@production", () => {}, "all")];
+    await settle();
+    expect(open.mock.calls.map((c) => c.at(-1))).toEqual(["output", "all"]);
+    for (const l of leave) l();
+  });
+
   it("follows the next container when one ends, without the lines already given", async () => {
     const { open, opened } = agent();
     const got: string[] = [];
