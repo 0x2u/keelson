@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-28
+
+Update the dashboard, then the agents: the visits need both. An agent in 1.0 keeps working without them.
+
 ### Added
 - **The visits of a service in its log.** Choose *Output*, *Visits* or *Both*, on the service, in the console and on the *Monitoring* page: who asks for which page, with the answer and its duration, even when the service writes nothing. Keelson's own checks are left out. It needs the server's [`access_log`](docs/reference/proxy.md) and an agent of this version.
 - **A pull request shows its preview**, next to the CI checks: deploying, online with a link to it, or failed. Nothing to set up with the GitHub App ([how](docs/reference/previews.md#good-to-know)).
@@ -458,7 +462,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/0x2u/keelson/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/0x2u/keelson/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/0x2u/keelson/compare/v0.9.0...v1.0.0
 [1.0.0-rc.13]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.12...v1.0.0-rc.13
