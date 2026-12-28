@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **A pull request shows its preview**, next to the CI checks: deploying, online with a link to it, or failed. Nothing to set up with the GitHub App ([how](docs/reference/previews.md#good-to-know)).
+
 ## [1.1.0] - 2026-12-28
 
 Only the dashboard changes: agents in 1.0 are enough.

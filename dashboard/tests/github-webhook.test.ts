@@ -7,6 +7,7 @@ import { AgentClient } from "@/lib/agent";
 import { toView, type HandoffRow } from "@/lib/handoff-core";
 import type { HandoffHost, HandoffRequest, OpAuditEntry } from "@/lib/ops/context";
 import { failure, ok } from "@/lib/ops/result";
+import type { FollowedPreview } from "@/lib/preview-status";
 import { MAX_BODY_BYTES, signBody } from "@/lib/github-webhook-core";
 import { FakeAgent } from "./fake-agent";
 import { environment, meta, project, service, snapshot } from "./fixtures";
@@ -21,6 +22,7 @@ const { recentDeliveries, recentPreviewDeliveries } = await import("@/lib/webhoo
 const pool = new Agent();
 let fake: FakeAgent;
 let audits: OpAuditEntry[];
+let followed: FollowedPreview[];
 /** Delivery ids are made per test: the fake agent answers a repeated idempotency key with the first answer, across tests. */
 let prefix = 0;
 const SECRET = "whsec_test";
@@ -64,6 +66,7 @@ const push = (extra: Record<string, unknown> = {}) => ({ ref: "refs/heads/main",
 beforeEach(() => {
   db().exec("DELETE FROM webhook_deliveries");
   audits = [];
+  followed = [];
   prefix += 1;
   fake.requests.length = 0;
   fake.setDown(false);
@@ -89,6 +92,7 @@ const deps = (over: Partial<Parameters<typeof handleGithubWebhook>[1]> = {}): No
   snapshots: async () => [snapshot({ server: meta({ id: "s1", name: "vps-1" }), projects: fake.state.projects })],
   context: (id) =>
     id === "s1" ? { agent: new AgentClient(fake.connection(), pool), server: { id: "s1", name: "vps-1" }, actor: "github-webhook", scope: "deploy", audit: (e) => audits.push(e) } : undefined,
+  follow: (preview) => followed.push(preview),
   now: () => Date.parse("2026-11-20T12:00:00Z"),
   ...over,
 });
@@ -289,6 +293,15 @@ describe("a pull request", () => {
     expect(fake.state.projects[0]!.environments.some((e) => e.name === "pr-12" && e.kind === "instance")).toBe(true);
     expect(recentPreviewDeliveries("s1", "shop")[0]).toMatchObject({ env: "pr-12", service: "*", outcome: "deployed", sha: SHA });
     expect(audits.map((a) => a.event)).toEqual(["preview_put"]);
+    expect(followed).toEqual([{ serverId: "s1", project: "shop", name: "pr-12", repo: "acme/shop", sha: SHA, domain: null, deploymentIds: [] }]);
+  });
+
+  it("has the pull request told when the server refuses the preview", async () => {
+    const targets = await deps().snapshots();
+    fake.state.projects[0]!.environments = [environment({ name: "production" })];
+    const out = await handle("pull_request", pull("opened"), {}, deps({ snapshots: async () => structuredClone(targets).map((s) => ({ ...s, projects: s.projects.map((p) => ({ ...p, environments: [environment({ name: "preview", kind: "template", per: "pull_request", services: ["web"] })] })) })) }));
+    expect(out).toMatchObject({ status: 502, body: { results: [{ outcome: "failed" }] } });
+    expect(followed).toMatchObject([{ name: "pr-12", sha: SHA, deploymentIds: null }]);
   });
 
   it("renews the preview when the pull request is pushed to", async () => {

@@ -118,7 +118,7 @@ The agent can run any container, which amounts to root on the machine. So a dash
 
 | | |
 |---|---|
-| Permissions | Contents: read. Pull requests: read. Actions: read. Metadata: read. Commit statuses: read and write (asked for, not used yet). |
+| Permissions | Contents: read. Pull requests: read. Actions: read. Metadata: read. Commit statuses: read and write (to show a [preview](./previews.md) on its pull request). |
 | Events | Push, workflow run, pull request. |
 | Webhook | `<your dashboard>/api/webhooks/github` |
 
@@ -149,7 +149,7 @@ Without the App, open *Advanced / manual setup* in *Settings, Integrations*:
 | Push to a branch | Deploys the services whose `on.push` names the branch, or uses the project's. With `paths`, only when one of those files changed. |
 | Push of a tag | Deploys the services whose `on.tag` matches. |
 | Workflow run | Deploys the services whose `on.workflow` names it. It must have succeeded on the project's branch, not from a pull request or a fork. |
-| Pull request opened or updated | Creates or updates the preview `pr-<number>`, if the project has a preview model. Never from a fork. |
+| Pull request opened or updated | Creates or updates the preview `pr-<number>`, if the project has a preview model, and shows it on the pull request. Never from a fork. |
 | Pull request closed | Deletes its preview. |
 
 - The signature is checked before the content is read. A wrong one gets 401.

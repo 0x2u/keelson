@@ -5,6 +5,15 @@ import { githubConnection } from "@/lib/integrations";
 import { githubArchive, githubPublicArchive, githubRepoOf } from "@/lib/source-archive-core";
 import type { OpsContext } from "@/lib/ops/context";
 
+/** A token that reaches the repository: the GitHub App's short-lived one, else the stored personal token; undefined with neither. */
+export async function githubToken(repo: string): Promise<string | undefined> {
+  try {
+    return await installationToken(repo);
+  } catch {
+    return githubConnection()?.token;
+  }
+}
+
 /**
  * The `sourceFor` of the contexts that deploy a commit: the repository of the project (from the server's own view of its file),
  * a token for it (the GitHub App's short-lived one, else the stored personal token), and the archive of the commit. Nothing to
@@ -23,12 +32,7 @@ export function sourceFor(serverId: string): NonNullable<OpsContext["sourceFor"]
     }
     const repo = githubRepoOf(project?.source);
     if (!repo) return undefined;
-    let token: string | undefined;
-    try {
-      token = await installationToken(repo);
-    } catch {
-      token = githubConnection()?.token;
-    }
+    const token = await githubToken(repo);
     return token ? githubArchive(repo, sha, token) : githubPublicArchive(repo, sha);
   };
 }

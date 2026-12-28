@@ -32,6 +32,7 @@ import { deploy } from "@/lib/ops/deployments";
 import { sourceFor } from "@/lib/ops/source-for";
 import { deletePreview, putPreview } from "@/lib/ops/environments";
 import type { OpResult } from "@/lib/ops/result";
+import { followPreview, type FollowedPreview } from "@/lib/preview-status";
 import { getCredentials } from "@/lib/servers";
 import { claimDelivery, recordDelivery } from "@/lib/webhook-deliveries";
 
@@ -47,6 +48,8 @@ export interface WebhookDeps {
   snapshots(): Promise<ServerSnapshot[]>;
   /** The operations context for a server, acting as the webhook with the `deploy` scope; undefined for a server that is not registered. */
   context(serverId: string): OpsContext | undefined;
+  /** Has the pull request show how its preview goes. */
+  follow(preview: FollowedPreview): void;
   now(): number;
 }
 
@@ -66,6 +69,7 @@ export const defaultDeps: WebhookDeps = {
       handoff: handoffHost(),
     };
   },
+  follow: (preview) => followPreview(preview),
   now: Date.now,
 };
 
@@ -146,6 +150,15 @@ async function perform(deps: WebhookDeps, deliveryId: string, repo: string, acti
       template: action.template,
       services: Object.fromEntries(action.services.map((s) => [s, request])),
       idempotencyKey,
+    });
+    deps.follow({
+      serverId: action.serverId,
+      project: action.project,
+      name: action.name,
+      repo,
+      sha: action.sha,
+      domain: (result.ok && result.value.domain) || null,
+      deploymentIds: result.ok ? result.value.deployments.map((d) => d.id) : null,
     });
     return result.ok ? finish("deployed", `${result.value.created ? "created" : "updated"} at ${action.sha.slice(0, 7)}`, result.value.deployments[0]?.id) : finish("failed", describe(result));
   }

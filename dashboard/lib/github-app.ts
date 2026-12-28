@@ -3,6 +3,7 @@ import { z } from "zod";
 import { githubAppCredentials } from "@/lib/integrations";
 import { parseRepo } from "@/lib/github-core";
 import { INSTALLATION_PERMISSIONS, RUNS_PERMISSIONS, signAppJwt } from "@/lib/github-app-core";
+import type { CommitStatus } from "@/lib/preview-status-core";
 
 const API = "https://api.github.com";
 const TIMEOUT_MS = 8000;
@@ -41,7 +42,7 @@ function headers(bearer: string, json = false): Record<string, string> {
   };
 }
 
-async function call(deps: AppDeps, url: string, init: RequestInit, explain: (status: number) => string): Promise<unknown> {
+async function call(deps: Pick<AppDeps, "fetch">, url: string, init: RequestInit, explain: (status: number) => string): Promise<unknown> {
   let res: Response;
   try {
     res = await deps.fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -220,6 +221,13 @@ export const installationTokens = new InstallationTokens();
 /** A short-lived token to read and write the repository as the App; throws GithubAppError. */
 export function installationToken(repo: string, withActions = false): Promise<string> {
   return installationTokens.forRepo(repo, withActions);
+}
+
+/** Puts a status on a commit, with a token of the App or a personal one. Throws GithubAppError. */
+export async function postCommitStatus(repo: string, sha: string, status: CommitStatus, token: string, deps: Pick<AppDeps, "fetch"> = defaultDeps): Promise<void> {
+  await call(deps, `${API}/repos/${repo}/statuses/${sha}`, { method: "POST", headers: headers(token, true), body: JSON.stringify(status) }, (code) =>
+    code === 403 || code === 404 ? "the GitHub credential may not write there: give it Commit statuses, read and write." : `GitHub answered with status ${code}.`,
+  );
 }
 
 // ---- The repositories the App can reach ----------------------------------------------------------------------------
