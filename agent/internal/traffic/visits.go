@@ -24,10 +24,14 @@ const (
 	maxAgent = 300
 )
 
-// ErrNoAccessLog and ErrNoHost say why a service has no visits to show.
-var (
-	ErrNoAccessLog = errors.New("the server's file names no access log (platform.proxy.access_log), so the visits are not known")
-	ErrNoHost      = errors.New("no domain leads to this service, so it has no visits of its own")
+// NoVisits says, in the operator's terms, why a service has no visits to show.
+type NoVisits string
+
+func (n NoVisits) Error() string { return string(n) }
+
+const (
+	ErrNoAccessLog = NoVisits("the server's file names no access log (platform.proxy.access_log), so the visits are not known")
+	ErrNoHost      = NoVisits("no domain leads to this service, so it has no visits of its own")
 )
 
 // Visit is one request to a service, as the proxy answered it.
@@ -49,7 +53,7 @@ type Visits struct {
 	tail    *Tailer
 }
 
-// Visits returns the visits of a service, or ErrNoAccessLog or ErrNoHost.
+// Visits returns the visits of a service, or a NoVisits when they cannot be read.
 func (r *Recorder) Visits(ctx context.Context, ref model.Ref) (*Visits, error) {
 	v := &Visits{o: r.o, ref: ref, path: r.o.Path()}
 	if v.path == "" {
@@ -61,6 +65,11 @@ func (r *Recorder) Visits(ctx context.Context, ref model.Ref) (*Visits, error) {
 	if len(v.needles) == 0 {
 		return nil, ErrNoHost
 	}
+	f, err := os.Open(v.path)
+	if err != nil {
+		return nil, NoVisits("the access log " + v.path + " is not read: " + describe(err))
+	}
+	f.Close()
 	return v, nil
 }
 
@@ -84,10 +93,10 @@ func (v *Visits) Tail(n int) ([]Visit, error) {
 	v.tail = NewTailer(v.path, store.TrafficCursor{})
 	f, err := os.Open(v.path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil // Caddy creates it at its first request
+		return nil, nil // it is being rotated
 	}
 	if err != nil {
-		return nil, errors.New(describe(err))
+		return nil, err
 	}
 	defer f.Close()
 	fi, err := f.Stat()

@@ -194,7 +194,7 @@ func (r *Recorder) Cycle(ctx context.Context) {
 	case err != nil:
 		r.status.Error = describe(err)
 	case !r.tail.Open():
-		r.status.Error = "the file does not exist (yet): Caddy creates it at its first request. With Caddy in a container, it must write to a directory mounted at the same path on the host."
+		r.status.Error = describe(fs.ErrNotExist)
 	}
 	r.mu.Unlock()
 
@@ -314,6 +314,9 @@ func clip(p string, n int) string {
 
 // describe says why the file cannot be read, in the operator's terms.
 func describe(err error) string {
+	if errors.Is(err, fs.ErrNotExist) {
+		return "the file does not exist (yet): Caddy creates it at its first request. With Caddy in a container, it must write to a directory mounted at the same path on the host."
+	}
 	if errors.Is(err, fs.ErrPermission) {
 		return "the agent may not read the file: Caddy must write it readable (the agent asks for mode 0644) in a directory the agent can enter."
 	}

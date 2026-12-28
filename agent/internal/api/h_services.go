@@ -258,7 +258,8 @@ func (s *Server) serviceLogs(w http.ResponseWriter, r *http.Request) {
 	if show == apitypes.LogShowVisits || show == apitypes.LogShowAll {
 		var err error
 		visits, err = s.visitsOf(r.Context(), ref)
-		known := errors.Is(err, traffic.ErrNoAccessLog) || errors.Is(err, traffic.ErrNoHost)
+		var why traffic.NoVisits
+		known := errors.As(err, &why)
 		switch {
 		case known && show == apitypes.LogShowVisits:
 			// Said in the stream: a browser does not get to read the answer of a stream that is refused.
