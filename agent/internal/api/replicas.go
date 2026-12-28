@@ -14,6 +14,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/docker"
 	"github.com/0x2u/keelson/agent/internal/model"
 	"github.com/0x2u/keelson/agent/internal/store"
+	"github.com/0x2u/keelson/agent/internal/traffic"
 )
 
 // A service with several replicas is read as one: its log is the lines of all of them in the order they were written, its
@@ -102,9 +103,16 @@ func sinceArg(t time.Time) string {
 	return fmt.Sprintf("%d.%09d", t.Unix(), t.Nanosecond())
 }
 
-// followAll follows the logs of several containers: first the last tail lines of them all, in the order they were written,
-// then what each writes, as it comes. It ends when every container has stopped, or send fails.
-func (s *Server) followAll(ctx context.Context, list []running, opt docker.LogOptions, tail int, keep func(docker.LogLine) bool, send func(line) error) error {
+// visitLine is a visit as a line of the log.
+func visitLine(v traffic.Visit) line {
+	text := fmt.Sprintf("%d %s %s%s %.0fms %s %q", v.Status, v.Method, v.Host, v.Path, v.DurationMs, v.IP, v.UserAgent)
+	return line{LogLine: docker.LogLine{Time: v.Time, Stream: string(apitypes.LogVisit), Line: text}}
+}
+
+// followAll follows the logs of several containers, with the visits of the service when they are given: first the last tail
+// lines of them all, in the order they were written, then what each writes, as it comes. It ends when every container has
+// stopped, or send fails; visits alone have no end.
+func (s *Server) followAll(ctx context.Context, list []running, visits *traffic.Visits, opt docker.LogOptions, tail int, keep func(docker.LogLine) bool, send func(line) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	began := s.now()
@@ -123,6 +131,17 @@ func (s *Server) followAll(ctx context.Context, list []running, opt docker.LogOp
 	if err != nil {
 		return err
 	}
+	if visits != nil {
+		seen, err := visits.Tail(tail)
+		if err != nil {
+			return err
+		}
+		lines := make([]line, len(seen))
+		for i, v := range seen {
+			lines[i] = visitLine(v)
+		}
+		past = append(past, lines)
+	}
 	merged := slices.Concat(past...)
 	merged = slices.DeleteFunc(merged, func(l line) bool { return !keep(l.LogLine) })
 	slices.SortStableFunc(merged, func(a, b line) int { return a.Time.Compare(b.Time) })
@@ -131,7 +150,27 @@ func (s *Server) followAll(ctx context.Context, list []running, opt docker.LogOp
 			return err
 		}
 	}
-	return together(list, func(i int, c running) error {
+	followed := make(chan error, 1)
+	if visits == nil {
+		followed <- nil
+	} else {
+		go func() {
+			err := visits.Follow(ctx, func(v traffic.Visit) error {
+				if l := visitLine(v); keep(l.LogLine) {
+					return send(l)
+				}
+				return nil
+			})
+			if err != nil {
+				cancel()
+			}
+			followed <- err
+		}()
+		if len(list) == 0 {
+			return <-followed
+		}
+	}
+	err = together(list, func(i int, c running) error {
 		// The engine gives the lines from that moment on, the last one read included: it is dropped here.
 		live := docker.LogOptions{Follow: true, Since: sinceArg(last[i])}
 		return s.d.Docker.Logs(ctx, c.id, live, func(l docker.LogLine) error {
@@ -145,6 +184,11 @@ func (s *Server) followAll(ctx context.Context, list []running, opt docker.LogOp
 			return nil
 		})
 	})
+	cancel()
+	if failed := <-followed; failed != nil {
+		return failed
+	}
+	return err
 }
 
 // together runs do for every container at once and returns the first error, once all have ended.

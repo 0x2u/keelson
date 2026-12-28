@@ -108,9 +108,10 @@ type Deps struct {
 	Counters interface {
 		Counters(after time.Time) []history.ServiceCounters
 	}
-	// Traffic says whether the proxy's access log is being read, and what it counted since the agent started
-	// (*traffic.Recorder); nil reports it as not read.
+	// Traffic says whether the proxy's access log is being read, what it counted since the agent started and who visits a
+	// service (*traffic.Recorder); nil reports it as not read.
 	Traffic interface {
+		Visits(ctx context.Context, ref model.Ref) (*traffic.Visits, error)
 		Status() traffic.Status
 		Totals() []traffic.HostTotals
 	}

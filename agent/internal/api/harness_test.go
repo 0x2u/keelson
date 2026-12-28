@@ -328,7 +328,7 @@ func (f *fakeDocker) Logs(ctx context.Context, id string, opt docker.LogOptions,
 			return err
 		}
 	}
-	if f.block {
+	if f.block && opt.Follow {
 		<-ctx.Done()
 		return ctx.Err()
 	}

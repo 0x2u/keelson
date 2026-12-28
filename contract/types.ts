@@ -1488,7 +1488,7 @@ export type LogLevel =
   | 'warn'
   | 'error';
 
-/** LogLine is one line of a container's log. */
+/** LogLine is one line of a container's log, or one visit. */
 export interface LogLine {
   time: string;
   stream: LogStream;
@@ -1523,10 +1523,17 @@ export interface LogSearchQuery {
   limit?: number;
 }
 
+/** LogShow is what the live log of a service is made of. */
+export type LogShow =
+  | 'output'
+  | 'visits'
+  | 'all';
+
 /** LogStream is the stream a log line was written to. */
 export type LogStream =
   | 'stdout'
-  | 'stderr';
+  | 'stderr'
+  | 'visit';
 
 /** LogsQuery is the query of GET /v2/services/{ref}/logs, a server-sent stream of LogLine: the tail first, then the new lines until the client leaves. */
 export interface LogsQuery {
@@ -1538,6 +1545,8 @@ export interface LogsQuery {
   stream?: LogStream;
   /** Replica keeps the lines of one container of a service that runs several; those of all of them when absent. */
   replica?: string;
+  /** Show adds the visits, or keeps them alone; the output when absent. Visits come from the proxy's access log, without Keelson's own checks and without the query of the address: `status method host/path duration visitor "user agent"`. Asked for either, the stream starts with a `show` event: {show, why}. Without an access log, or a domain of the service, visits end with an error and all is the output, with why. */
+  show?: LogShow;
 }
 
 /** MySQLStatus is GET /v2/server/mysql: the shared MySQL of the platform. It holds no secret, and its fields are those of PostgresStatus. */

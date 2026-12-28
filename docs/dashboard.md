@@ -80,7 +80,7 @@ The page of one service in one environment. Switch environment at the right of t
 |---|---|
 | **Overview** | Where it answers, its health, the last 24 hours and the last deployments. |
 | **Metrics** | CPU, memory, network, and its traffic if it has a domain. |
-| **Logs** | The live log, a search through every log, and the logs of past containers. |
+| **Logs** | The live log, a search through every log, and the logs of past containers. For a service with a domain, choose *Output* (what it writes), *Visits* (who asks for which page) or *Both*. |
 | **Configuration** | Its secrets and variables, its connections, and what starts a deployment. |
 
 The buttons at the top:
@@ -168,7 +168,7 @@ What is happening now, on one page that fills itself:
 - **Services**: which ones are live, with their CPU and memory.
 - **Sites, seen from outside**: up or not, and how fast they answer.
 - **Needs a look**: the open alarms.
-- **Live logs**: the lines of all your services as they are written, each with the name of its service. Filter by word or by service, or pause. It follows 16 services per server at most, the running ones.
+- **Live logs**: the lines of all your services as they are written, each with the name of its service. Filter by word or by service, or pause. Choose *Output*, *Visits* or *Both*. It follows 16 services per server at most, the running ones.
 - **Deployments**, **Failed requests** and **Jobs and backups**.
 - **Charts** of each server: load, memory, disk, requests, errors and response time, over a day, a week or a month.
 

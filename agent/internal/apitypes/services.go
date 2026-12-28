@@ -340,10 +340,21 @@ type ActionRequest struct {
 // LogStream is the stream a log line was written to.
 type LogStream string
 
-// The streams of a container.
+// The streams of a container, and the visits of a service among them when they are asked for.
 const (
 	LogStdout LogStream = "stdout"
 	LogStderr LogStream = "stderr"
+	LogVisit  LogStream = "visit"
+)
+
+// LogShow is what the live log of a service is made of.
+type LogShow string
+
+// What a live log shows: what the service writes, the requests the proxy sent it, or both in the order they came.
+const (
+	LogShowOutput LogShow = "output"
+	LogShowVisits LogShow = "visits"
+	LogShowAll    LogShow = "all"
 )
 
 // LogsQuery is the query of GET /v2/services/{ref}/logs, a server-sent stream of LogLine: the tail first, then the new
@@ -357,6 +368,11 @@ type LogsQuery struct {
 	Stream LogStream `json:"stream,omitempty"`
 	// Replica keeps the lines of one container of a service that runs several; those of all of them when absent.
 	Replica string `json:"replica,omitempty"`
+	// Show adds the visits, or keeps them alone; the output when absent. Visits come from the proxy's access log, without
+	// Keelson's own checks and without the query of the address: `status method host/path duration visitor "user agent"`.
+	// Asked for either, the stream starts with a `show` event: {show, why}. Without an access log, or a domain of the
+	// service, visits end with an error and all is the output, with why.
+	Show LogShow `json:"show,omitempty"`
 }
 
 // StatsStreamQuery is the query of GET /v2/services/{ref}/stats/stream.
@@ -365,7 +381,7 @@ type StatsStreamQuery struct {
 	Replica string `json:"replica,omitempty"`
 }
 
-// LogLine is one line of a container's log.
+// LogLine is one line of a container's log, or one visit.
 type LogLine struct {
 	Time   time.Time `json:"time"`
 	Stream LogStream `json:"stream"`

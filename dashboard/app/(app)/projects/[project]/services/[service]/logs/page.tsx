@@ -80,7 +80,7 @@ export default async function ServiceLogsPage({ params, searchParams }: { params
           ) : search ? null : (
             <>
               <ReplicaPills replicas={view.replicas} selected={replica} base={base} />
-              <ServiceLive key={`${view.updated_at} ${replica}`} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} replica={replica} show="logs" />
+              <ServiceLive key={`${view.updated_at} ${replica}`} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} replica={replica} show="logs" visits={view.hosts.length > 0} />
             </>
           )}
           <Section title="Past logs" description="Of the containers a deployment replaced, or removed because they failed." actions={open && <TextLink href={base} className="text-[13px]">Back to the live log</TextLink>}>

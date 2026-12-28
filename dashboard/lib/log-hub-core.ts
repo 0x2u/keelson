@@ -1,4 +1,4 @@
-import type { LogLine } from "@/contract/types";
+import type { LogLine, LogShow } from "@/contract/types";
 import { SeenLines } from "@/lib/log-lines-core";
 
 // The logs of many services followed at once. An agent serves a bounded number of streams (32), so however many pages look,
@@ -9,7 +9,7 @@ export const KEPT_LINES = 50;
 const RETRY_MS = 2_000;
 const MAX_RETRY_MS = 60_000;
 
-export type OpenLog = (serverId: string, ref: string, signal: AbortSignal) => Promise<AsyncIterable<{ event: string; data: unknown }>>;
+export type OpenLog = (serverId: string, ref: string, signal: AbortSignal, show: LogShow) => Promise<AsyncIterable<{ event: string; data: unknown }>>;
 type Listener = (line: LogLine) => void;
 
 interface Source {
@@ -24,13 +24,13 @@ export class LogHub {
   constructor(private readonly open: OpenLog) {}
 
   /** Hands the last lines of a service to `listener`, then each new one, until the function returned is called. */
-  follow(serverId: string, ref: string, listener: Listener): () => void {
-    const key = `${serverId}|${ref}`;
+  follow(serverId: string, ref: string, listener: Listener, show: LogShow = "output"): () => void {
+    const key = `${serverId}|${ref}|${show}`;
     let source = this.sources.get(key);
     if (!source) {
       source = { lines: [], listeners: new Set(), abort: new AbortController() };
       this.sources.set(key, source);
-      void this.run(source, serverId, ref);
+      void this.run(source, serverId, ref, show);
     }
     const mine = source;
     for (const line of mine.lines) listener(line);
@@ -48,13 +48,13 @@ export class LogHub {
   }
 
   /** Reads the log until nobody looks: a container that is replaced ends its log, and the next one's follows. */
-  private async run(source: Source, serverId: string, ref: string): Promise<void> {
+  private async run(source: Source, serverId: string, ref: string, show: LogShow): Promise<void> {
     const { signal } = source.abort;
     const seen = new SeenLines();
     let wait = RETRY_MS;
     while (!signal.aborted) {
       try {
-        for await (const frame of await this.open(serverId, ref, signal)) {
+        for await (const frame of await this.open(serverId, ref, signal, show)) {
           if (frame.event !== "log") continue;
           wait = RETRY_MS;
           const line = frame.data as LogLine;

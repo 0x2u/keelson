@@ -8,7 +8,7 @@ import { getCredentials, type ServerCredentials } from "@/lib/servers";
 /** The query parameters of each stream that may pass through from the browser: nothing else reaches the agent. */
 const ALLOWED_QUERY: Record<StreamKey, readonly string[]> = {
   "GET /v2/events": ["project", "service", "env"],
-  "GET /v2/services/{ref}/logs": ["tail", "since", "stream", "replica"],
+  "GET /v2/services/{ref}/logs": ["tail", "since", "stream", "replica", "show"],
   "GET /v2/services/{ref}/stats/stream": ["replica"],
   "GET /v2/deployments/{id}/events": ["after"],
 };

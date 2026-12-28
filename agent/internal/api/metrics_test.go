@@ -23,6 +23,9 @@ type fakeTraffic struct {
 
 func (f fakeTraffic) Status() traffic.Status       { return f.status }
 func (f fakeTraffic) Totals() []traffic.HostTotals { return f.totals }
+func (f fakeTraffic) Visits(context.Context, model.Ref) (*traffic.Visits, error) {
+	return nil, traffic.ErrNoAccessLog
+}
 
 func TestMetricsOfTheProxyAndOfWhatServicesUse(t *testing.T) {
 	r := newRig(t)
