@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-28
+
+Only the dashboard changes: agents in 1.0 are enough.
+
 ### Added
 - **A *Monitoring* page**, with nothing to set up. The live log of all your services as one, which services and sites are up, the open alarms, the last deployments, the failed requests, the jobs and backups, and the charts of every server. *Customize* adds the log or the charts of one service, and moves, widens or removes panels. Each account has its own page ([how](docs/dashboard.md#monitoring)).
 
@@ -450,7 +454,8 @@ First public version. Keelson is pre-1.0: expect rough edges (see [limitations](
 ### Documentation
 - Hosting, architecture, a reference for the agent, examples, a migration guide, upgrade and restore procedures, and development notes.
 
-[Unreleased]: https://github.com/0x2u/keelson/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/0x2u/keelson/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/0x2u/keelson/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/0x2u/keelson/compare/v0.9.0...v1.0.0
 [1.0.0-rc.13]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.12...v1.0.0-rc.13
 [1.0.0-rc.12]: https://github.com/0x2u/keelson/compare/v1.0.0-rc.11...v1.0.0-rc.12
