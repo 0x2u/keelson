@@ -406,6 +406,26 @@ func TestRemovePreviewKeepsWhatProductionStillRuns(t *testing.T) {
 	}
 }
 
+// The images of a repository are shared: deploying a preview must leave production something to roll back to.
+func TestAPreviewKeepsTheImagesProductionCanGoBackTo(t *testing.T) {
+	r := newRig(t, previewDoc(""))
+	for _, tag := range []string{"v0", "v1", "v2", "v3"} {
+		wantStatus(t, r.deploy(webRef, Request{Tag: tag}), store.StatusSucceeded)
+	}
+	r.putPreview(5, "pr")
+	if err := r.e.RemovePreview(context.Background(), "shop", "previews", 5); err != nil {
+		t.Fatal(err)
+	}
+	r.dk.mu.Lock()
+	defer r.dk.mu.Unlock()
+	if !r.dk.images[webV1] || !r.dk.images[webV2] || !r.dk.images[webV3] {
+		t.Errorf("production lost an image it keeps: %v", r.dk.images)
+	}
+	if r.dk.images["ghcr.io/x/web:v0"] || r.dk.images["ghcr.io/x/web:pr"] {
+		t.Errorf("an image nothing keeps is still there: %v", r.dk.images)
+	}
+}
+
 func TestRemovePreviewRefusesWhileAServiceIsBeingDeployed(t *testing.T) {
 	r := newRig(t, previewDoc(""))
 	r.putPreview(5, "v1")
