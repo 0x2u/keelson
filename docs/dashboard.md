@@ -165,6 +165,8 @@ The agent looks every six hours, and soon after a change of the packages. It doe
 
 What is happening now, on one page that fills itself:
 
+![The Monitoring page: services, sites seen from outside, what needs a look, live logs and the latest deployments.](./images/monitoring.webp)
+
 - **Services**: which ones are live, with their CPU and memory.
 - **Sites, seen from outside**: up or not, and how fast they answer.
 - **Needs a look**: the open alarms.
