@@ -37,6 +37,7 @@ export const FEED_KIND_LABELS: Record<FeedKind, string> = {
 /** Rows per page, and the most the page ever shows: "load more" asks for another page up to this. */
 export const PAGE_SIZE = 40;
 export const MAX_ROWS = 200;
+export const MAX_FAILURES = 12;
 
 /** What one row shows. */
 export interface ActivityEvent {
@@ -389,6 +390,8 @@ export interface FeedOptions {
 export interface Feed {
   /** The page, newest first. */
   events: ActivityEvent[];
+  /** The latest that did not work, whatever the page shows of the rest: at most `MAX_FAILURES`. */
+  failures: ActivityEvent[];
   /** How many match the filter in all (before the page's limit). */
   total: number;
   /** More rows match than are shown, and the page may still ask for more. */
@@ -436,10 +439,9 @@ export function buildFeed({ servers, dashboard, now, filter }: FeedInput): Feed 
 
   const since = now - WINDOWS[filter.window];
   const inWindow = events.filter((e) => Date.parse(e.at) >= since);
-  const matching = inWindow
+  const about = inWindow
     .filter((e) => {
       if (filter.kind !== undefined && e.kind !== filter.kind) return false;
-      if (filter.failed && !e.failed) return false;
       // The dashboard's own events belong to no server, project or service: choosing one leaves them out.
       if (filter.server !== undefined && e.server?.id !== filter.server) return false;
       if (filter.project !== undefined && e.project !== filter.project) return false;
@@ -448,10 +450,13 @@ export function buildFeed({ servers, dashboard, now, filter }: FeedInput): Feed 
       return true;
     })
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.id.localeCompare(b.id));
+  const failed = about.filter((e) => e.failed);
+  const matching = filter.failed ? failed : about;
 
   const limit = Math.min(Math.max(filter.limit, 1), MAX_ROWS);
   return {
     events: matching.slice(0, limit),
+    failures: failed.slice(0, MAX_FAILURES),
     total: matching.length,
     more: matching.length > limit && limit < MAX_ROWS,
     capped: matching.length > limit && limit >= MAX_ROWS,

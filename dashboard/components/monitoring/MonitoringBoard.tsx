@@ -112,7 +112,8 @@ export function MonitoringBoard({ board, custom, subjects, panels, ranges }: { b
           )}
         </Card>
       ) : (
-        <ul className="grid auto-rows-[minmax(12.5rem,auto)] gap-4 md:grid-cols-2 xl:grid-cols-3">
+        /* A wide screen shows more panels at once, not wider ones; a panel that has no room left on a line leaves its place to the next that fits. */
+        <ul data-wide className="grid auto-rows-[minmax(12.5rem,auto)] gap-4 md:grid-cols-2 xl:grid-cols-3 wide:grid-flow-dense wide:grid-cols-4 ultra:grid-cols-5">
           {shown.map((w, i) => {
             const key = widgetKey(w);
             const subject = subjectOf(w, subjects);

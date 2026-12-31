@@ -66,23 +66,26 @@ export default async function ServiceLogsPage({ params, searchParams }: { params
     const hidden: [string, string][] = [...new URLSearchParams(rest)];
     return {
       actions: <HeaderActions ctx={ctx} deployments={deployments} />,
+      // The lines have the width of the screen: a log line that is not cut is read at once. The widest ones have the past logs beside it.
       children: (
-        <PageBody>
-          {!open && <LogSearch selection={search} found={found} logs={"problem" in list ? [] : list.items} base={base} path={path} hidden={hidden} name={refKey(ref)} />}
-          {open && !("problem" in list) ? (
-            open.error !== undefined ? (
-              <Callout tone="warning" title="This log could not be read">
-                {open.error === "not found" ? "It is not kept any more." : open.error}
-              </Callout>
-            ) : (
-              <PastLogView result={open.data} selection={selection} base={base} path={path} hidden={hidden} />
-            )
-          ) : search ? null : (
-            <>
-              <ReplicaPills replicas={view.replicas} selected={replica} base={base} />
-              <ServiceLive key={`${view.updated_at} ${replica}`} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} replica={replica} show="logs" visits={view.hosts.length > 0} />
-            </>
-          )}
+        <div data-wide className="space-y-6 ultra:grid ultra:grid-cols-[minmax(0,1fr)_minmax(0,26%)] ultra:items-start ultra:gap-6 ultra:space-y-0">
+          <PageBody>
+            {!open && <LogSearch selection={search} found={found} logs={"problem" in list ? [] : list.items} base={base} path={path} hidden={hidden} name={refKey(ref)} />}
+            {open && !("problem" in list) ? (
+              open.error !== undefined ? (
+                <Callout tone="warning" title="This log could not be read">
+                  {open.error === "not found" ? "It is not kept any more." : open.error}
+                </Callout>
+              ) : (
+                <PastLogView result={open.data} selection={selection} base={base} path={path} hidden={hidden} />
+              )
+            ) : search ? null : (
+              <>
+                <ReplicaPills replicas={view.replicas} selected={replica} base={base} />
+                <ServiceLive key={`${view.updated_at} ${replica}`} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} replica={replica} show="logs" visits={view.hosts.length > 0} />
+              </>
+            )}
+          </PageBody>
           <Section title="Past logs" description="Of the containers a deployment replaced, or removed because they failed." actions={open && <TextLink href={base} className="text-[13px]">Back to the live log</TextLink>}>
             {"problem" in list ? (
               <Callout tone="muted" title={list.problem.title}>
@@ -96,7 +99,7 @@ export default async function ServiceLogsPage({ params, searchParams }: { params
               <PastLogList logs={list.items} deployments={deployments} base={base} open={selection.id} />
             )}
           </Section>
-        </PageBody>
+        </div>
       ),
     };
   });

@@ -73,6 +73,8 @@ The scope comes from the address (`scopeOf` in `lib/nav-core.ts`). A page whose 
 
 The console is edge to edge, in panes that scroll on their own (`data-console`). Other pages stop at 1440 px.
 
+**On a wide screen** (`wide`, from 1800 px), a page says more instead of stretching: `WithAside` puts at its side what one asks next, such as the latest deployments, the open alarms or the live log (`components/kit/beside.tsx`). What is at the side always has a page of its own, since a narrower screen does not show it. Forms and settings have nothing at their side. A page that takes the whole width carries `data-wide`.
+
 ## Pages
 
 - **Header** (`PageHeader`): title, state, one line of facts (`MetaItem`), actions on the right with one `primary`. Deeper pages show `crumbs`.

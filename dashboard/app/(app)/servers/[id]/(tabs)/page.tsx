@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { AlarmsNow, LastChanges } from "@/components/kit/beside";
 import { ResourcesSection, ResourcesWithHistory } from "@/components/servers/ServerHealth";
 import { ProxySection, ServicesSection, StatusSection } from "@/components/servers/ServerOverview";
-import { PageBody } from "@/components/ui/page";
+import { PageBody, WithAside } from "@/components/ui/page";
 import { canRunServices } from "@/lib/machine-core";
 import { entityMetadata } from "@/lib/metadata";
 import { serverHostHistory, serverSnapshot } from "@/lib/server-data";
@@ -25,8 +26,9 @@ export default async function ServerOverviewPage({ params }: { params: Promise<{
   const snapshot = await serverSnapshot(id);
   const machine = !canRunServices(snapshot.server);
   const up = snapshot.reach === "up";
+  const now = Date.now(); // eslint-disable-line react-hooks/purity -- a server component renders once per request
 
-  return (
+  const body = (
     <PageBody>
       <StatusSection snapshot={snapshot} />
       {up && snapshot.system && !machine ? (
@@ -39,5 +41,18 @@ export default async function ServerOverviewPage({ params }: { params: Promise<{
       {!machine && <ServicesSection snapshot={snapshot} />}
       {!machine && <ProxySection snapshot={snapshot} />}
     </PageBody>
+  );
+  if (machine) return body;
+  return (
+    <WithAside
+      aside={
+        <>
+          <AlarmsNow snapshot={snapshot} now={now} />
+          <LastChanges snapshots={[snapshot]} now={now} />
+        </>
+      }
+    >
+      {body}
+    </WithAside>
   );
 }
