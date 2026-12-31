@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import { useData, withBase } from 'vitepress'
+import Shot from './Shot.vue'
+import StateShape from './StateShape.vue'
 import consoleImage from '../../images/home.webp'
+import consolePhone from '../../images/home-phone.webp'
+import rolledImage from '../../images/deployment-rolled-back.webp'
+import rolledPhone from '../../images/deployment-rolled-back-phone.webp'
+import monitoringImage from '../../images/monitoring.webp'
+import monitoringPhone from '../../images/monitoring-phone.webp'
 
 interface Task {
   title: string
@@ -68,9 +75,69 @@ const parts = (text: string) => text.split('*').map((value, i) => ({ value, stro
       </section>
     </header>
 
-    <img class="shot" :src="consoleImage" :alt="page.imageAlt" width="2880" height="1760" fetchpriority="high" />
+    <Shot :wide="consoleImage" :phone="consolePhone" :alt="page.imageAlt" :width="2880" :height="1760" first />
 
-    <section aria-labelledby="tasks">
+    <section class="part" aria-labelledby="rollback">
+      <div class="title">
+        <h2 id="rollback">{{ page.rollback.title }}</h2>
+        <p>{{ page.rollback.text }}</p>
+      </div>
+      <div class="pane deploy">
+        <p class="deploy-head">
+          <strong>{{ page.rollback.service }}</strong>
+          <code>{{ page.rollback.version }}</code>
+          <span class="badge"><StateShape state="look" />{{ page.rollback.badge }}</span>
+        </p>
+        <ol>
+          <li v-for="step in page.rollback.steps" :key="step.title" :class="step.state">
+            <h3><StateShape :state="step.state" />{{ step.title }}</h3>
+            <p>{{ step.text }}</p>
+          </li>
+        </ol>
+        <p class="serving"><StateShape state="live" />{{ page.rollback.serving }}</p>
+      </div>
+      <Shot :wide="rolledImage" :phone="rolledPhone" :alt="page.rollback.imageAlt" :width="2880" :height="1320" />
+    </section>
+
+    <section class="part" aria-labelledby="monitoring">
+      <div class="title">
+        <h2 id="monitoring">{{ page.monitoring.title }}</h2>
+        <p>{{ page.monitoring.text }}</p>
+      </div>
+      <Shot :wide="monitoringImage" :phone="monitoringPhone" :alt="page.monitoring.imageAlt" :width="3200" :height="2000" />
+    </section>
+
+    <section class="part" aria-labelledby="features">
+      <h2 id="features">{{ page.features.title }}</h2>
+      <dl class="features">
+        <div v-for="row in page.features.rows" :key="row.title">
+          <dt><a :href="withBase(row.link)">{{ row.title }}</a></dt>
+          <dd>{{ row.text }}</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="part halves" aria-labelledby="file">
+      <div>
+        <h2 id="file">{{ page.file.title }}</h2>
+        <p>{{ page.file.text }}</p>
+        <p><a :href="withBase(page.file.link)">{{ page.file.linkText }}</a></p>
+      </div>
+      <pre class="pane" tabindex="0" aria-labelledby="file"><code>{{ page.file.code.trimEnd() }}</code></pre>
+    </section>
+
+    <section class="part halves" aria-labelledby="limits">
+      <div>
+        <h2 id="limits">{{ page.limits.title }}</h2>
+        <p>{{ page.limits.text }}</p>
+        <p><a :href="withBase(page.limits.link)">{{ page.limits.linkText }}</a></p>
+      </div>
+      <ul>
+        <li v-for="item in page.limits.items" :key="item">{{ item }}</li>
+      </ul>
+    </section>
+
+    <section class="part" aria-labelledby="tasks">
       <h2 id="tasks">{{ page.tasksTitle }}</h2>
       <!-- Each answer follows its button, so it opens under it on a phone; on a wide screen it is the pane on the right. -->
       <div class="pane tasks" :style="{ '--rows': tasks.length }">
@@ -126,17 +193,19 @@ const parts = (text: string) => text.split('*').map((value, i) => ({ value, stro
 }
 
 h1 {
-  max-width: 13em;
-  font-size: 44px;
+  max-width: 10em;
+  font-size: clamp(38px, 5.2vw, 72px);
+  font-weight: 600;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+h2 {
+  font-size: clamp(26px, 3vw, 40px);
   font-weight: 600;
   line-height: 1.12;
   letter-spacing: -0.02em;
   text-wrap: balance;
-}
-h2 {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.4;
 }
 strong {
   font-weight: 600;
@@ -218,6 +287,8 @@ pre:focus-visible {
 .install h2 {
   color: var(--k-fg);
   font-size: 15px;
+  line-height: 1.4;
+  letter-spacing: 0;
 }
 .command {
   display: flex;
@@ -247,17 +318,129 @@ pre:focus-visible {
   font-size: 13px;
 }
 
-.shot {
-  width: 100%;
-  height: auto;
-  margin-top: 40px;
-  border-radius: 5px;
-  box-shadow: 0 0 0 1px var(--k-line-strong);
+.part {
+  margin-top: 128px;
+}
+.title,
+.halves {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px 48px;
+}
+.title p,
+.halves p {
+  max-width: 34em;
+  color: var(--k-muted);
+  font-size: 17px;
+}
+.halves p {
+  margin-top: 16px;
 }
 
-section h2#tasks,
+.deploy {
+  margin-top: 40px;
+  overflow: hidden;
+}
+.deploy-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 12px 16px;
+}
+.deploy code {
+  color: var(--k-muted);
+  font-size: 13px;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 8px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--k-warning) 14%, transparent);
+  color: var(--vp-c-warning-1);
+  font-size: 13px;
+  font-weight: 500;
+}
+.deploy ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-block: 1px solid var(--k-line);
+}
+.deploy li {
+  padding: 20px 16px 24px;
+  color: var(--k-muted);
+}
+.deploy li + li {
+  border-left: 1px solid var(--k-line);
+}
+.deploy h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: var(--k-fg);
+  font-size: 16px;
+  font-weight: 600;
+}
+.deploy .none h3 {
+  color: var(--k-faint);
+}
+.deploy .down {
+  background: color-mix(in srgb, var(--k-danger) 13%, transparent);
+  color: var(--vp-c-danger-1);
+}
+.serving {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--k-success) 13%, transparent);
+  color: var(--vp-c-success-1);
+  font-weight: 500;
+}
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 48px;
+  margin-top: 32px;
+}
+.features > div {
+  padding: 18px 0 28px;
+  border-top: 1px solid var(--k-line-strong);
+}
+.features dt {
+  font-size: 17px;
+  font-weight: 600;
+}
+.features dt a {
+  color: var(--k-fg);
+}
+.features dd {
+  margin: 6px 0 0;
+  color: var(--k-muted);
+}
+
+.halves pre {
+  padding: 16px 20px;
+  background: var(--k-term);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-x: auto;
+}
+.halves li {
+  padding: 14px 0;
+  border-top: 1px solid var(--k-line-strong);
+  font-size: 17px;
+}
+
+#tasks {
+  margin-bottom: 32px;
+}
 nav h2 {
-  margin: 64px 0 16px;
+  margin: 128px 0 32px;
 }
 
 .tasks {
@@ -384,14 +567,26 @@ nav h2 {
   .home {
     padding-top: 36px;
   }
-  h1 {
-    font-size: 34px;
-  }
   .lead {
     font-size: 17px;
   }
-  .intro {
+  .intro,
+  .title,
+  .halves {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .halves {
+    gap: 28px;
+  }
+  .features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 32px;
+  }
+  .part {
+    margin-top: 96px;
+  }
+  nav h2 {
+    margin: 96px 0 24px;
   }
   .tasks {
     display: block;
@@ -416,11 +611,19 @@ nav h2 {
   .home {
     padding-inline: 16px;
   }
-  /* The whole console would be too small to read: show its list, where the states are. */
-  .shot {
-    height: 300px;
-    object-fit: cover;
-    object-position: 22% 0;
+  .features,
+  .deploy ol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .features > div {
+    padding: 14px 0 18px;
+  }
+  .deploy li {
+    padding: 14px 16px;
+  }
+  .deploy li + li {
+    border-top: 1px solid var(--k-line);
+    border-left: 0;
   }
   .pages > div {
     grid-template-columns: minmax(0, 1fr);

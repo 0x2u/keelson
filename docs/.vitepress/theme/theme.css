@@ -17,6 +17,9 @@
   --k-accent: #1d62c9;
   --k-accent-text: #174fa3;
   --k-term: #f1f3f3;
+  --k-success: #3c8f5c;
+  --k-warning: #d98a00;
+  --k-danger: #cf2a31;
   --k-key: inset 0 0 0 1px var(--k-line-strong), 0 1px 0 rgb(16 28 32 / 0.14);
 
   --vp-c-success-1: #1a5f36;
@@ -39,6 +42,9 @@
   --k-accent: #62a0f5;
   --k-accent-text: #8ebcfb;
   --k-term: #141619;
+  --k-success: #5aa877;
+  --k-warning: #f0a93b;
+  --k-danger: #f4585c;
   --k-key: inset 0 0 0 1px var(--k-line-strong), 0 1px 0 rgb(0 0 0 / 0.4);
 
   --vp-c-success-1: #8fcfa6;
