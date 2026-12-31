@@ -121,7 +121,7 @@ curl -fsSL https://github.com/0x2u/keelson/releases/download/vX.Y.Z/install.sh |
 
 It keeps your data, your settings and your domain. It also adds the button for next time.
 
-Before each update, a copy of the data goes to `/opt/keelson/backups`. The last three are kept.
+Before each update, a copy of the data goes to `/opt/keelson/backups`. The last three are kept. After it, the images of older versions are removed, except the previous one.
 
 An agent installed before v0.7.0 needs one last update by command. The page shows it. [Updating an agent](./reference/servers.md#updating-an-agent).
 

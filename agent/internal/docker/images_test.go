@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -108,8 +111,15 @@ func TestListDanglingImagesAsksForTheDanglingFilter(t *testing.T) {
 func TestRemoveImageNeverForcesAndTellsInUseFromFailure(t *testing.T) {
 	status := 200
 	f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(status)
-		io.WriteString(w, `{"message":"conflict: unable to delete, image is being used by running container"}`)
+		switch {
+		case r.Method == http.MethodGet:
+			io.WriteString(w, `{"Id":"sha256:a","Parent":""}`)
+		case status == 200:
+			io.WriteString(w, `[{"Untagged":"ghcr.io/o/web:v1"},{"Deleted":"sha256:a"}]`)
+		default:
+			w.WriteHeader(status)
+			io.WriteString(w, `{"message":"conflict: unable to delete, image is being used by running container"}`)
+		}
 	}}
 	a := newAdmin(t, f)
 	ctx := context.Background()
@@ -117,7 +127,7 @@ func TestRemoveImageNeverForcesAndTellsInUseFromFailure(t *testing.T) {
 	if err := a.RemoveImage(ctx, "ghcr.io/o/web:v1"); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.requests()[0]; got != "DELETE /images/ghcr.io/o/web:v1?force=0" {
+	if got := f.requests()[1]; got != "DELETE /images/ghcr.io/o/web:v1?force=0&noprune=1" {
 		t.Errorf("unexpected request %q", got)
 	}
 	status = 409
@@ -140,6 +150,89 @@ func TestRemoveImageNeverForcesAndTellsInUseFromFailure(t *testing.T) {
 	}
 	if len(f.requests()) != n {
 		t.Error("an invalid reference must not reach the engine")
+	}
+}
+
+// The steps under a removed image go with it, down to the first one something else needs.
+func TestRemoveImageRemovesTheStepsNothingElseNeeds(t *testing.T) {
+	type img struct {
+		parent, tag string
+		used        bool
+	}
+	for name, tc := range map[string]struct {
+		images map[string]img
+		ref    string
+		left   []string
+	}{
+		"a step another image is built on": {
+			images: map[string]img{"base": {tag: "node:22"}, "deps": {parent: "base"}, "a1": {parent: "deps"}, "a2": {parent: "a1"}, "b1": {parent: "deps"}},
+			ref:    "a2", left: []string{"b1", "base", "deps"},
+		},
+		"down to an image with a name": {
+			images: map[string]img{"base": {tag: "node:22"}, "deps": {parent: "base"}, "web": {parent: "deps", tag: "o/web:v1"}},
+			ref:    "o/web:v1", left: []string{"base"},
+		},
+		"a step a container uses": {
+			images: map[string]img{"one": {}, "two": {parent: "one", used: true}, "three": {parent: "two"}},
+			ref:    "three", left: []string{"one", "two"},
+		},
+		"a step that is missing": {
+			images: map[string]img{"one": {parent: "gone"}, "two": {parent: "one"}},
+			ref:    "two",
+		},
+		"an image that has children keeps everything": {
+			images: map[string]img{"one": {}, "web": {parent: "one", tag: "o/web:v1"}, "next": {parent: "web"}},
+			ref:    "o/web:v1", left: []string{"next", "one", "web"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeEngine{handler: func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/images/json" {
+					var list []map[string]any
+					for id, i := range tc.images {
+						e := map[string]any{"Id": id, "ParentId": i.parent}
+						if i.tag != "" {
+							e["RepoTags"] = []string{i.tag}
+						}
+						list = append(list, e)
+					}
+					_ = json.NewEncoder(w).Encode(list)
+					return
+				}
+				ref := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/images/"), "/json")
+				id, hasChildren := ref, false
+				for i, v := range tc.images {
+					if v.tag == ref {
+						id = i
+					}
+				}
+				i, ok := tc.images[id]
+				for _, v := range tc.images {
+					hasChildren = hasChildren || v.parent == id
+				}
+				switch {
+				case !ok:
+					w.WriteHeader(404)
+				case r.Method == http.MethodGet:
+					_ = json.NewEncoder(w).Encode(map[string]string{"Id": id, "Parent": i.parent})
+				case i.used:
+					w.WriteHeader(409)
+				case hasChildren: // only the name goes
+					i.tag = ""
+					tc.images[id] = i
+					io.WriteString(w, `[{"Untagged":"x"}]`)
+				default:
+					delete(tc.images, id)
+					_ = json.NewEncoder(w).Encode([]map[string]string{{"Deleted": id}})
+				}
+			}}
+			if err := newAdmin(t, f).RemoveImage(context.Background(), tc.ref); err != nil {
+				t.Fatal(err)
+			}
+			if left := slices.Sorted(maps.Keys(tc.images)); !slices.Equal(left, tc.left) {
+				t.Errorf("left %v, want %v", left, tc.left)
+			}
+		})
 	}
 }
 

@@ -21,6 +21,8 @@ cat >"$root/bin/docker" <<'EOF'
 printf '%s\n' "$*" >>"$FAKE/docker.log"
 case $1 in
   info) exit 0 ;;
+  images) cat "$FAKE/tags" 2>/dev/null ;;
+  rmi) case $2 in *:v0.1.0) exit 1 ;; esac ;; # a container was made from that one
   compose)
     shift
     case $1 in
@@ -131,6 +133,34 @@ check "it adds updater.json" [ -f "$dir/run/updater.json" ]
 check "it adds connect.sh and its units" [ -x "$dir/connect.sh" ] && [ -f "$sysd/keelson-connect.path" ]
 check "it keeps the version in .env" has "$dir/.env" KEELSON_VERSION=v0.1.0
 # (with a checkout the files are the checkout's: a release is fetched by version, see below)
+
+# ---- the images of older versions ---------------------------------------------------------------------------------------
+image=ghcr.io/0x2u/keelson-dashboard
+release_install() { # args: as install, with the image of a release
+  PATH=$root/bin:$PATH KEELSON_PORT=39999 KEELSON_SYSTEMD_DIR=$sysd \
+    sh "$deploy/install.sh" --dir "$dir" --private "$@" >"$out" 2>&1
+  rc=$?
+}
+new_case old-images
+mkdir -p "$dir"
+: >"$dir/compose.yaml"
+printf 'KEELSON_VERSION=v0.3.0\nKEELSON_PORT=39999\n' >"$dir/.env"
+printf '%s\n' v0.4.0 v0.3.0 v0.2.0 v0.2.0-rc.1 v0.1.0 latest mine >"$FAKE/tags"
+: >"$FAKE/up-fails"
+release_install --version v0.4.0
+check "a version that does not start fails" [ "$rc" -ne 0 ]
+check "and no image is removed" not has "$FAKE/docker.log" "rmi "
+rm "$FAKE/up-fails"
+printf 'KEELSON_VERSION=v0.3.0\nKEELSON_PORT=39999\n' >"$dir/.env"
+release_install --version v0.4.0
+check "an update works, though one old image cannot be removed" [ "$rc" -eq 0 ]
+check "it removes the older versions, and tries no other image" \
+  [ "$(grep '^rmi ' "$FAKE/docker.log" | tr '\n' ' ')" = "rmi $image:v0.2.0 rmi $image:v0.2.0-rc.1 rmi $image:v0.1.0 " ]
+check "it says which" has "$out" "removed the image of v0.2.0-rc.1"
+check "and not the one that stayed" not has "$out" "removed the image of v0.1.0"
+: >"$FAKE/docker.log"
+release_install
+check "a re-run of the same version keeps the previous one" not has "$FAKE/docker.log" "rmi "
 
 # ---- not root, or the updater cannot be had -----------------------------------------------------------------------------
 new_case not-root user

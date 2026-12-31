@@ -383,6 +383,18 @@ if ! docker compose up -d --wait --wait-timeout 180; then
   die "the dashboard did not become healthy (log above). Fix it and run this again."
 fi
 
+# The images of the versions before the previous one: every update leaves one. The previous one stays, to go back to. Docker
+# refuses to remove one a container was made from, and nothing is forced.
+if [ -z "$(env_get KEELSON_IMAGE)" ] && [ -n "$prev" ] && [ "$prev" != "$version" ]; then
+  image=ghcr.io/$repo-dashboard
+  for tag in $(docker images --format '{{.Tag}}' "$image" 2>/dev/null || true); do
+    case $tag in
+      "$version" | "$prev") ;;
+      v[0-9]*) if docker rmi "$image:$tag" >/dev/null 2>&1; then say "removed the image of $tag"; fi ;;
+    esac
+  done
+fi
+
 # The updater: the units that start update.sh when the dashboard asks, then the file that tells the dashboard it is there.
 updater_on=
 connect_on=

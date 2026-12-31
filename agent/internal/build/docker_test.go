@@ -1,6 +1,8 @@
 package build
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -115,6 +117,73 @@ func TestRealDockerBuildOfATinyArchive(t *testing.T) {
 	if detail.Config.Labels["greeting"] != "hi" || detail.Config.Labels["org.opencontainers.image.revision"] != testSHA {
 		t.Errorf("labels: %v", detail.Config.Labels)
 	}
+}
+
+// Two versions of a multi-stage build share their first steps. Removing what the first left must keep the steps of the
+// second, and removing both must leave nothing: an engine left to do it keeps all but the last step of the second.
+func TestRealDockerRemovesTheStagesOfABuildWhole(t *testing.T) {
+	eng := realEngine(t)
+	ctx := context.Background()
+	unnamed := func() map[string]bool {
+		imgs, err := eng.ListDanglingImages(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, img := range imgs {
+			out[img.ID] = true
+		}
+		return out
+	}
+	before := unnamed()
+	repo := uniqueRepo(t, eng) // also makes the steps this test's own
+	var refs []string
+	for _, v := range []string{"one", "two"} {
+		ref := repo + ":" + v
+		dockerfile := "FROM scratch AS stage\nCOPY f /f\nENV SHARED=" + repo + "\nENV VERSION=" + v + "\nENV LAST=" + v + "\nFROM scratch\nCOPY --from=stage /f /f\nLABEL version=" + v + "\n"
+		var out []string
+		err := eng.Build(ctx, docker.BuildOptions{Tag: ref, Dockerfile: "Dockerfile"}, tarOf(t, map[string]string{"Dockerfile": dockerfile, "f": repo}), func(l string) { out = append(out, l) })
+		if err != nil {
+			t.Fatalf("%v\n%s", err, strings.Join(out, "\n"))
+		}
+		refs = append(refs, ref)
+	}
+	stages := newIDs(before, unnamed())
+	if len(stages) != 2 {
+		t.Fatalf("each build must leave one stage, got %v", stages)
+	}
+	if err := eng.RemoveImage(ctx, stages[0]); err != nil {
+		t.Fatal(err)
+	}
+	if left := newIDs(before, unnamed()); len(left) != 1 || left[0] != stages[1] {
+		t.Fatalf("the stage of the other build must stay as it is: %v, want %s", left, stages[1])
+	}
+	for _, ref := range append([]string{stages[1]}, refs...) {
+		if err := eng.RemoveImage(ctx, ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left := newIDs(before, unnamed()); len(left) != 0 {
+		t.Errorf("steps left behind: %v", left)
+	}
+}
+
+func tarOf(t *testing.T, files map[string]string) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for name, body := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return &buf
 }
 
 func TestRealDockerBuildFailureTagsNothing(t *testing.T) {

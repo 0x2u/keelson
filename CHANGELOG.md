@@ -4,6 +4,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Update the dashboard, then the agents.
+
+### Fixed
+- **Builds no longer fill the disk.** On recent versions of Docker, each build of an image could leave one or two gigabytes that nothing removed, although the log said *removed untagged images*. The agent now removes them whole, and keeps the steps the next build reuses. What earlier builds left goes too, with the first build once it is a week old.
+- **Updating the dashboard removes its old images.** The version before stays, to go back to.
+
 ## [1.2.1] - 2026-12-29
 
 Both fixes are in the agent: update the dashboard, then the agents.
