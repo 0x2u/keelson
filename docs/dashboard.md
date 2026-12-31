@@ -174,6 +174,8 @@ What is happening now, on one page that fills itself:
 
 A server keeps its load, memory, disk and CPU for one day unless its file says more: set [`platform.retention.stats`](./reference/configuration.md) to `30d` to fill the longer charts. Traffic is kept for a month.
 
+A wide screen shows four or five panels side by side.
+
 **Customize** arranges the page: drag a panel to move it, change its width, remove it, or **Add panels** for everything, one server or one service (its log, CPU, memory, traffic). A page holds 4 live logs at most. Each account has its own page, with the projects it may see. *Start over* brings back the first one.
 
 ## Activity

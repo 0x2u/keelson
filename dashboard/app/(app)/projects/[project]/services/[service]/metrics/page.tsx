@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { LastChanges } from "@/components/kit/beside";
 import { HeaderActions } from "@/components/service/header-actions";
 import { hasMetrics, serviceTabHref } from "@/components/service/nav";
 import { ReplicaPills } from "@/components/service/Replicas";
 import { servicePage } from "@/components/service/service-page";
 import { ServiceLive } from "@/components/service/ServiceLive";
 import { TrafficSkeleton, TrafficView } from "@/components/traffic/TrafficView";
-import { PageBody, Section } from "@/components/ui/page";
+import { PageBody, Section, WithAside } from "@/components/ui/page";
 import { refKey } from "@/lib/agent-core";
 import { loadServiceDeployments } from "@/lib/project-data";
 import { parseReplica } from "@/lib/replicas-core";
@@ -37,24 +38,26 @@ export default async function ServiceMetricsPage({ params, searchParams }: { par
     return {
       actions: <HeaderActions ctx={ctx} deployments={deployments} />,
       children: (
-        <PageBody>
-          {view.kind === "container" && (
-            <Section title="Now" actions={<ReplicaPills replicas={view.replicas} selected={replica} base={serviceTabHref(ref, "metrics", server)} />}>
-              <ServiceLive key={`${view.updated_at} ${replica}`} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} replica={replica} show="stats" />
-            </Section>
-          )}
-          {view.hosts.length > 0 && (
-            <Suspense key={range} fallback={<TrafficSkeleton />}>
-              <TrafficView
-                traffic={serverTraffic(serverId, range, refKey(ref))}
-                range={range}
-                href={(r) => `${serviceTabHref(ref, "metrics", server)}&traffic=${r}`}
-                hosts={view.hosts.length > 1}
-                description={`What the proxy served on ${view.hosts.join(", ")}, from its access log.`}
-              />
-            </Suspense>
-          )}
-        </PageBody>
+        <WithAside aside={<LastChanges snapshots={[ctx.snapshot]} now={ctx.generatedAt} about={(r) => refKey(r) === refKey(ref)} />}>
+          <PageBody>
+            {view.kind === "container" && (
+              <Section title="Now" actions={<ReplicaPills replicas={view.replicas} selected={replica} base={serviceTabHref(ref, "metrics", server)} />}>
+                <ServiceLive key={`${view.updated_at} ${replica}`} serverId={serverId} service={refKey(ref)} running={view.state !== "stopped" && view.version !== undefined} replica={replica} show="stats" />
+              </Section>
+            )}
+            {view.hosts.length > 0 && (
+              <Suspense key={range} fallback={<TrafficSkeleton />}>
+                <TrafficView
+                  traffic={serverTraffic(serverId, range, refKey(ref))}
+                  range={range}
+                  href={(r) => `${serviceTabHref(ref, "metrics", server)}&traffic=${r}`}
+                  hosts={view.hosts.length > 1}
+                  description={`What the proxy served on ${view.hosts.join(", ")}, from its access log.`}
+                />
+              </Suspense>
+            )}
+          </PageBody>
+        </WithAside>
       ),
     };
   });

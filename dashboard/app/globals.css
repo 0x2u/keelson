@@ -116,6 +116,10 @@
 }
 
 @theme inline {
+  /* Room for something beside the page (WithAside), then for one more column. */
+  --breakpoint-wide: 112.5rem;
+  --breakpoint-ultra: 143.75rem;
+
   --font-sans: "IBM Plex Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
 

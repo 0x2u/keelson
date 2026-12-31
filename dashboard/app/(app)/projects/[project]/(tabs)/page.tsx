@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { LastChanges, SitesNow } from "@/components/kit/beside";
 import { projectTabPage } from "@/components/projects/project-tab-page";
 import { ServicesTab } from "@/components/projects/ServicesTab";
+import { WithAside } from "@/components/ui/page";
 import { runsMysql } from "@/lib/managed-database-core";
 import { hasRuntime } from "@/lib/new-project-wizard-core";
 import { loadCapabilities } from "@/lib/project-data";
@@ -25,18 +27,27 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
       canEdit ? knownTarget(id, snapshot.projects) : undefined,
     ]);
     return (
-      <ServicesTab
-        project={project}
-        placement={placement}
-        last={last}
-        canDeploy={canDeploy}
-        file={file}
-        connections={snapshot.connections}
-        imageUpdates={capabilities.some((c) => c.family === "trigger" && c.name === "image_update")}
-        redis={hasRuntime(capabilities, "service_address")}
-        mysql={runsMysql(capabilities)}
-        {...(backupTarget ? { backupTarget } : {})}
-      />
+      <WithAside
+        aside={
+          <>
+            <LastChanges snapshots={fleet.snapshots} now={now} about={(r) => r.project === project.name} />
+            <SitesNow snapshots={fleet.snapshots} limited={false} project={project.name} />
+          </>
+        }
+      >
+        <ServicesTab
+          project={project}
+          placement={placement}
+          last={last}
+          canDeploy={canDeploy}
+          file={file}
+          connections={snapshot.connections}
+          imageUpdates={capabilities.some((c) => c.family === "trigger" && c.name === "image_update")}
+          redis={hasRuntime(capabilities, "service_address")}
+          mysql={runsMysql(capabilities)}
+          {...(backupTarget ? { backupTarget } : {})}
+        />
+      </WithAside>
     );
   });
 }

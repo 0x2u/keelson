@@ -271,7 +271,7 @@ export function LiveLogs({ url: address, name, compact = false, merged = false, 
           aria-label={`Logs of ${name}`}
           tabIndex={0}
           onScroll={measure}
-          className={cn("overflow-auto bg-term px-3 py-3 font-mono text-[12px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset", compact ? "absolute inset-0" : "h-[60vh] min-h-72")}
+          className={cn("overflow-auto bg-term px-3 py-3 font-mono text-[12px] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset", compact ? "absolute inset-0" : "h-[60vh] min-h-72 ultra:h-[max(60vh,calc(100dvh-24rem))]")}
         >
           {buffer.dropped > 0 && (
             <p className="mb-2 border-b border-term-line pb-2 text-term-faint">

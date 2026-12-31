@@ -52,7 +52,7 @@ export async function loadActivity(filter: ActivityFilter): Promise<Feed> {
   const feed = buildFeed({ servers, dashboard: mayRole(account, "admin") && account.projects === null ? recentAudit(DASHBOARD_AUDIT) : [], now, filter });
   // What the deployments put in service, by the name of its commit.
   const repoOf = (e: ActivityEvent): string | undefined => githubRepoOf(snapshots.find((s) => s.server.id === e.server?.id)?.projects.find((p) => p.name === e.project)?.source);
-  const named = feed.events.flatMap((event) => {
+  const named = [...new Set([...feed.events, ...feed.failures])].flatMap((event) => {
     const repo = event.commit && repoOf(event);
     return repo ? [{ event, ref: { repo, sha: event.commit as string } }] : [];
   });

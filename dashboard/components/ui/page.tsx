@@ -124,6 +124,20 @@ export function PageBody({ className, ...props }: ComponentProps<"div">) {
   return <div className={cn("space-y-6", className)} {...props} />;
 }
 
+/**
+ * The body of a page and, on a wide screen, what helps to read it at its side: what changed, what needs a look, the log. A
+ * narrower screen does not show the side, whose content always has a page of its own; `stack` puts it under the body instead,
+ * for a page that is cut in two.
+ */
+export function WithAside({ aside, stack = false, children }: { aside: ReactNode; stack?: boolean; children: ReactNode }) {
+  return (
+    <div data-wide className="wide:grid wide:max-w-[2600px] wide:grid-cols-[minmax(0,1fr)_minmax(0,36%)] wide:items-start wide:gap-6">
+      <div className="max-w-[1440px] min-w-0 wide:max-w-none">{children}</div>
+      <div className={cn("min-w-0 space-y-6", stack ? "max-w-[1440px] max-wide:mt-6" : "max-wide:hidden")}>{aside}</div>
+    </div>
+  );
+}
+
 /** A link inside text. */
 export function TextLink({ className, ...props }: ComponentProps<typeof Link>) {
   return <Link className={cn("rounded-sm font-medium text-accent-text underline-offset-4 hover:underline", className)} {...props} />;
