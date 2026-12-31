@@ -114,7 +114,7 @@ func InstallConnected(ctx context.Context, o Options, register Register) (Connec
 	prevUnit, unitErr := os.ReadFile(p.Unit())
 	hadUnit := unitErr == nil
 	hadUpdater := fileExists(p.UpdatePathUnit())
-	hadHostUnits := fileExists(p.HostPathUnit())
+	hadHostUnits := p.presentHostUnits()
 	prevBinary := p.Binary() + ".prev"
 	hadBinary := fileExists(p.Binary()) && copyBinary(p.Binary(), prevBinary) == nil
 	dbBefore := snapshotsOf(p)

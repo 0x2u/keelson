@@ -38,6 +38,7 @@ import type {
   Ref,
   SecretInfo,
   ServerEvent,
+  ServerRestart,
   ServiceView,
   Step,
   StepName,
@@ -175,6 +176,8 @@ export class FakeAgent {
     exportDelayMs: 0,
     /** An export leaves out its checksum header. */
     exportWithoutChecksum: false,
+    /** The restart of the machine (GET, PUT, DELETE /v2/server/restart); `supported: false` is an agent from before it. */
+    restart: { supported: true, view: { available: true, state: "idle" } as ServerRestart },
     /**
      * The host's updater, as the agent reports it (GET /v2/server/update) and takes a binary (PUT). An accepted binary goes through
      * the phases one look at a time, the way a run is followed: every GET after the PUT moves it on, and it ends as `outcome` says.
@@ -873,6 +876,20 @@ export class FakeAgent {
     "GET /v2/system/health": () => this.state.health,
     "GET /v2/capabilities": () => this.state.capabilities,
     "GET /v2/server/update": () => this.updateStatus(),
+    "GET /v2/server/restart": () => {
+      if (!this.state.restart.supported) throw new Fail("not_found", "no such route");
+      return this.state.restart.view;
+    },
+    "PUT /v2/server/restart": ({ body }) => {
+      const r = this.state.restart;
+      if (!r.view.available) throw new Fail("conflict", "the host's side is not installed");
+      return (r.view = { available: true, state: "scheduled", at: body.at ?? iso(Date.now()), ...(body.skip_backups ? { skip_backups: true } : {}) });
+    },
+    "DELETE /v2/server/restart": () => {
+      const r = this.state.restart;
+      if (r.view.state !== "scheduled") throw new Fail("conflict", "no restart is planned");
+      return (r.view = { ...r.view, state: "cancelled" });
+    },
     "GET /v2/server/proxy/status": () => {
       if (!this.state.proxySetup.supported) throw new Fail("not_found", "no such route");
       return this.state.proxySetup.status;

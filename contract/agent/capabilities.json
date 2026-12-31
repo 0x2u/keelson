@@ -1027,6 +1027,8 @@
     "image.vulnerable",
     "server.unreachable",
     "server.recovered",
+    "server.restarted",
+    "server.restart_failed",
     "site.unreachable",
     "site.recovered"
   ]

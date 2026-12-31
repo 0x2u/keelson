@@ -2627,6 +2627,54 @@ export type ServerReportState =
   | 'unreachable'
   | 'recovered';
 
+/** ServerRestart is /v2/server/restart: the restart that is planned or under way, else how the last one went. It survives the restart of the agent and of the machine. */
+export interface ServerRestart {
+  /** Available is true when the host's side is installed: units installed by `keelson-agent install` from the release that introduced this endpoint on. When false a PUT is refused (conflict). */
+  available: boolean;
+  state: ServerRestartState;
+  /** At is when it is, or was, planned. */
+  at?: string;
+  /** SkipBackups says the databases are not backed up first. */
+  skip_backups?: boolean;
+  /** RequestedBy is who asked, as the request named them. */
+  requested_by?: string;
+  /** Message says what is going on, or how it ended, in a sentence. */
+  message?: string;
+  /** StartedAt is when the preparation began; RestartedAt when the host was asked to restart; FinishedAt when it was over. */
+  started_at?: string;
+  restarted_at?: string;
+  finished_at?: string;
+  /** Missing are the services that ran before and do not run after, when some did not come back. */
+  missing?: string[];
+}
+
+/** ServerRestartRequest is the body of PUT /v2/server/restart. */
+export interface ServerRestartRequest {
+  /** At is when to restart, 31 days ahead at most. Absent: now. */
+  at?: string;
+  /** SkipBackups restarts without backing the databases up first. */
+  skip_backups?: boolean;
+}
+
+/** ServerRestartState is where a restart of the machine stands. */
+export type ServerRestartState =
+  /** ServerRestartIdle: none was ever asked on this server. */
+  | 'idle'
+  /** ServerRestartScheduled: it waits for its time. */
+  | 'scheduled'
+  /** ServerRestartPreparing: its time came. The agent waits for the work under way, then backs the databases up. It can still be cancelled. */
+  | 'preparing'
+  /** ServerRestartRestarting: the host was asked to restart; the agent does not answer for a while. */
+  | 'restarting'
+  /** ServerRestartChecking: the machine is back; the agent waits for the services that ran before. */
+  | 'checking'
+  /** ServerRestartDone: the machine restarted and every service that ran before runs again. */
+  | 'done'
+  /** ServerRestartFailed: the machine was not restarted, or something did not come back. Message says which. */
+  | 'failed'
+  /** ServerRestartCancelled: somebody called it off before the machine restarted. */
+  | 'cancelled';
+
 /** ServerRestore is what a backup of a server holds and what restoring it changes, or changed. */
 export interface ServerRestore {
   server: string;

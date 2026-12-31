@@ -152,6 +152,8 @@ The agent only reads: it changes nothing on the machine. *Cannot tell* means tha
 
 ### Pending updates and restarts
 
+When a restart is waiting, [plan it for the night](./reference/servers.md#restarting-a-server) from the same page.
+
 The agent looks every six hours, and soon after a change of the packages. It does not download new package lists: it says how old they are, and *Cannot tell* after a week.
 
 | System | Updates | Restart needed |

@@ -43,6 +43,7 @@ const ACTIONS: Record<string, string> = {
   "inbox-actions.ts:markReadAction": OWN,
   "inbox-actions.ts:dismissAction": OWN,
   "monitoring-actions.ts:saveMonitoringAction": OWN,
+  "server-restart-actions.ts:restartProgressAction": "read all",
   "step-up-actions.ts:unlockAction": OWN,
   "step-up-actions.ts:unlockStatusAction": OWN,
 };

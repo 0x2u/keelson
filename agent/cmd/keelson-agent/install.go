@@ -185,6 +185,18 @@ func syncHostCmd(args []string) error {
 	return install.SyncHost(install.SyncOptions{Root: *root, Log: func(format string, a ...any) { fmt.Fprintf(os.Stderr, "keelson: "+format+"\n", a...) }})
 }
 
+// restartHostCmd restarts the machine when the agent asked for it. Its systemd unit runs it as root; see
+// install.RestartHost.
+func restartHostCmd(args []string) error {
+	if len(args) != 0 {
+		return errors.New("restart-host takes no argument")
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("run it as root: it is started by the keelson-agent-restart systemd unit, not by hand (use systemctl reboot)")
+	}
+	return install.RestartHost(install.RestartOptions{Log: func(format string, a ...any) { fmt.Fprintf(os.Stderr, "keelson: "+format+"\n", a...) }})
+}
+
 // uninstallCmd removes the agent from this server and prints what it did (JSON) on stdout, progress on stderr. The
 // services' containers are left running; see install.Uninstall for what is kept and why.
 func uninstallCmd(_ context.Context, args []string) error {

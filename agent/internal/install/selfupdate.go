@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -357,37 +356,11 @@ func lockUpdate(p Paths) (unlock func(), err error) {
 	return func() { f.Close() }, nil
 }
 
-// takeRequest reads the request and deletes it. A link is not followed (it is removed, itself), and a request that is not
-// a regular file of a sane size is refused: in every case it is gone when this returns.
+// takeRequest reads the request and deletes it (see takeJSON).
 func takeRequest(p Paths) (selfupdate.Request, error) {
 	var req selfupdate.Request
-	path := p.UpdateRequest()
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			_ = os.Remove(path)
-			return req, errors.New("it is not a regular file")
-		}
-		return req, err
-	}
-	defer f.Close()
-	// Deleted first: a failing update must not make the path unit start it again.
-	if err := os.Remove(path); err != nil {
-		return req, err
-	}
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return req, errors.New("it is not a regular file")
-	}
-	b, err := io.ReadAll(io.LimitReader(f, selfupdate.MaxRequestBytes+1))
-	if err != nil {
-		return req, err
-	}
-	if len(b) > selfupdate.MaxRequestBytes {
-		return req, errors.New("it is too large")
-	}
-	if err := json.Unmarshal(b, &req); err != nil {
-		return selfupdate.Request{}, errors.New("it is not valid")
+	if err := takeJSON(p.UpdateRequest(), selfupdate.MaxRequestBytes, &req); err != nil {
+		return selfupdate.Request{}, err
 	}
 	return req, nil
 }

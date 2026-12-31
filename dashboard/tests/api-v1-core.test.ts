@@ -38,7 +38,7 @@ describe("the table", () => {
     }
   });
 
-  it("leaves out, by name, what is not an API of the dashboard: endless streams, the metrics text, archives and the agent's own binary, the library of connections, and the rows of a database, the start of the proxy, the clean-up of a disk, the backup of a server and the rotation of credentials (the session's only)", () => {
+  it("leaves out, by name, what is not an API of the dashboard: endless streams, the metrics text, archives and the agent's own binary, the library of connections, and the rows of a database, the start of the proxy, the clean-up of a disk, the backup and the restart of a server and the rotation of credentials (the session's only)", () => {
     const left = Object.entries(endpoints)
       .filter(([, spec]) => !ALL.some((r) => r.method === spec.method && r.pattern === patternOf(spec.path)))
       .map(([key]) => key)
@@ -48,6 +48,7 @@ describe("the table", () => {
         "DELETE /v2/connections/{type}/{name}",
         "DELETE /v2/server/credentials/rotation/{id}",
         "DELETE /v2/server/postgres/previous",
+        "DELETE /v2/server/restart",
         "GET /v2/events",
         "GET /v2/health",
         "GET /v2/metrics",
@@ -73,6 +74,7 @@ describe("the table", () => {
         "PUT /v2/artifacts/import",
         "PUT /v2/connections/{type}/{name}",
         "PUT /v2/server/dashboard-backup",
+        "PUT /v2/server/restart",
         "PUT /v2/server/update",
       ].sort(),
     );

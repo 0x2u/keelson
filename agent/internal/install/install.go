@@ -265,7 +265,7 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 	prevUnit, unitErr := os.ReadFile(p.Unit())
 	hadUnit := unitErr == nil
 	hadUpdater := fileExists(p.UpdatePathUnit())
-	hadHostUnits := fileExists(p.HostPathUnit())
+	hadHostUnits := p.presentHostUnits()
 	prevBinary := p.Binary() + ".prev"
 	hadBinary := fileExists(p.Binary()) && copyBinary(p.Binary(), prevBinary) == nil
 	dbBefore := snapshotsOf(p)
@@ -340,7 +340,7 @@ func Install(ctx context.Context, o Options) (Bundle, error) {
 		notes = append(notes, "the updater ("+selfupdate.PathUnit+") could not be started: the agent cannot update itself from the dashboard until it runs")
 	}
 	if enableHostUnits(sys, o.Log) != nil {
-		notes = append(notes, hostPath+" and "+hostTimer+" could not be started: the server certificate is not renewed and /etc/keelson is not updated after a rotation until they run")
+		notes = append(notes, strings.Join(watchingUnits, ", ")+" could not be started: until they run, the server certificate is not renewed, /etc/keelson is not updated after a rotation and the server cannot be restarted from the dashboard")
 	}
 
 	b := Bundle{

@@ -66,6 +66,8 @@ type Deps struct {
 	// UpdateUnit is the path unit of the host's updater (keelson-agent-update.path): the agent can update itself, through
 	// PUT /v2/server/update, only when that file exists. Empty switches updating off.
 	UpdateUnit string
+	// Restarts plans the restarts of the machine (*restart.Planner); nil answers CodeUnavailable to a request for one.
+	Restarts Restarts
 
 	// RequireClientCert says the listener is configured for mutual TLS (ServerTLSConfig): every request but the redemption
 	// of an enrolment code must carry a client certificate the TLS layer verified.
@@ -169,6 +171,13 @@ type Engine interface {
 	View(ctx context.Context) (*deploy.ProxyView, error)
 	ExportVersion(ctx context.Context, ref model.Ref, version string, w io.Writer) error
 	ImportVersion(ctx context.Context, ref model.Ref, version string, r io.Reader, sha256sum string) error
+}
+
+// Restarts is *restart.Planner.
+type Restarts interface {
+	View() apitypes.ServerRestart
+	Plan(req apitypes.ServerRestartRequest, by string) (apitypes.ServerRestart, error)
+	Cancel() (apitypes.ServerRestart, error)
 }
 
 // Images is the part of *imagescan.Scanner the API reads.

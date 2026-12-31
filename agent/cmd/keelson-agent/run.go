@@ -22,6 +22,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/install"
 	"github.com/0x2u/keelson/agent/internal/notify"
 	"github.com/0x2u/keelson/agent/internal/relay"
+	"github.com/0x2u/keelson/agent/internal/restart"
 	"github.com/0x2u/keelson/agent/internal/selfupdate"
 	"github.com/0x2u/keelson/agent/internal/store"
 )
@@ -42,6 +43,7 @@ func run(ctx context.Context, args []string) error {
 	enrollDir := fs.String("enroll-dir", env("KEELSON_ENROLL_DIR", "/etc/keelson/enroll"), "directory of pending enrolment codes (see enroll-code): enrolment is on whenever mutual TLS is; empty turns it off")
 	relayFile := fs.String("relay-file", env("KEELSON_RELAY_FILE", ""), "relay.json (see install --connect): also connect out to the dashboard and serve it, over that connection, what the listener serves. With --listen=\"\" the agent has no listener at all")
 	updateUnit := fs.String("update-unit", env("KEELSON_UPDATE_UNIT", "/etc/systemd/system/"+selfupdate.PathUnit), "path unit of the host's updater: the agent offers to update itself (PUT /v2/server/update) only when this file exists; empty turns it off")
+	restartUnit := fs.String("restart-unit", env("KEELSON_RESTART_UNIT", "/etc/systemd/system/"+restart.PathUnit), "path unit that restarts the machine: the agent offers to do it (PUT /v2/server/restart) only when this file exists; empty turns it off")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -94,7 +96,7 @@ func run(ctx context.Context, args []string) error {
 	// The background work ends with the context; it is cancelled before the state is closed, so that nothing of it runs on a
 	// closed database.
 	ctx, cancel := context.WithCancel(ctx)
-	stk, err := startStack(ctx, stackConfig{socket: *socket, configDir: *configDir, dataDir: *dataDir, secret: cur.DeploySecret, version: version, log: log})
+	stk, err := startStack(ctx, stackConfig{socket: *socket, configDir: *configDir, dataDir: *dataDir, secret: cur.DeploySecret, version: version, restartUnit: *restartUnit, log: log})
 	if err != nil {
 		cancel()
 		return err

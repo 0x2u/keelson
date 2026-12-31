@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/0x2u/keelson/agent/internal/selfupdate"
@@ -73,7 +74,7 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 	hasUnit, hasBinary := fileExists(p.Unit()), fileExists(p.Binary())
 	hasConf, hasData := fileExists(p.ConfDir()), fileExists(p.DataDir())
 	hasUpdater := fileExists(p.UpdatePathUnit()) || fileExists(p.UpdateServiceUnit())
-	hasHostUnits := fileExists(p.HostPathUnit()) || fileExists(p.HostTimerUnit()) || fileExists(p.HostServiceUnit())
+	hasHostUnits := len(p.presentHostUnits()) > 0
 	rep.Installed = hasUnit || hasBinary || hasConf || hasData || hasUpdater || hasHostUnits
 	rep.Service = hasUnit
 	if !rep.Installed {
@@ -91,8 +92,12 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 	}
 
 	if hasHostUnits && !uo.DryRun {
-		if err := sys.Systemctl("disable", "--now", hostPath, hostTimer); err != nil {
-			problem("stop "+hostPath+" and "+hostTimer, err)
+		for _, f := range p.presentHostUnits() {
+			if unit := filepath.Base(f); slices.Contains(watchingUnits, unit) {
+				if err := sys.Systemctl("disable", "--now", unit); err != nil {
+					problem("stop "+unit, err)
+				}
+			}
 		}
 	}
 
@@ -114,7 +119,7 @@ func Uninstall(o Options, uo UninstallOptions) (UninstallReport, error) {
 	// server refuses it, and keeping the file would stop it from being connected again.
 	// The updater's units go with it, and so does a request or a staged binary it has not installed: a later install
 	// must not find an update to run.
-	for _, f := range append(p.hostUnits(), p.Unit(), p.UpdatePathUnit(), p.UpdateServiceUnit(), p.Binary(), p.Binary()+".prev", p.Relay(), p.UpdateRequest(), p.UpdateStaged()) {
+	for _, f := range append(p.hostUnits(), p.Unit(), p.UpdatePathUnit(), p.UpdateServiceUnit(), p.Binary(), p.Binary()+".prev", p.Relay(), p.UpdateRequest(), p.UpdateStaged(), p.RestartRequest()) {
 		if !fileExists(f) {
 			continue
 		}

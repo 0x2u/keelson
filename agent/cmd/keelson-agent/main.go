@@ -66,6 +66,8 @@ Usage:
                                          received from the dashboard, with a return to the previous version if it fails
   keelson-agent sync-host                (root, started by systemd) write the credentials a rotation changed into
                                          /etc/keelson and renew the server certificate when it is near its end
+  keelson-agent restart-host             (root, started by the keelson-agent-restart systemd unit) restart this server, as
+                                         planned from the dashboard
   keelson-agent enroll-code [--ttl 15m]  (root) print a one-time enrolment string to paste into the dashboard's Add server
   keelson-agent uninstall [--purge [--purge-operator-files]] [--dry-run]   remove the agent from this server (the services keep running)
   keelson-agent version
@@ -109,6 +111,8 @@ func main() {
 		err = applyUpdateCmd(ctx, args)
 	case "sync-host":
 		err = syncHostCmd(args)
+	case "restart-host":
+		err = restartHostCmd(args)
 	case "enroll-code":
 		err = enrollCodeCmd(ctx, args)
 	case "uninstall":

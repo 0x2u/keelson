@@ -22,7 +22,8 @@ describe("the machine itself", () => {
   it("raises what the agent found on the host, worst first, and says nothing of what is fine or cannot be told", () => {
     const got = items(snapshot({ health: health([{ id: "reboot", status: "warn" }, { id: "ssh-root", status: "critical" }, { id: "firewall", status: "unknown" }, { id: "updates", status: "ok" }]) }));
     expect(got.map((i) => [i.kind, i.subject, i.severity])).toEqual([["host", "ssh-root", "critical"], ["host", "reboot", "warning"]]);
-    expect(got[1]).toMatchObject({ message: "Check reboot: found warn", actions: [{ label: "Health", href: "/servers/s1/system" }] });
+    expect(got[1]).toMatchObject({ message: "Check reboot: found warn", actions: [{ label: "Restart", href: "/servers/s1/system#restart" }] });
+    expect(got[0].actions).toEqual([{ label: "Health", href: "/servers/s1/system" }]);
   });
 
   it("sends to the images what is about them", () => {

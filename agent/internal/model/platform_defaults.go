@@ -289,7 +289,7 @@ var defaultEvents = []string{
 	"service.down", "service.degraded", "service.recovered", "job.failed", "job.recovered",
 	"certificate.expiring", "certificate.renewed", "proxy.drifted", "traffic.errors", "traffic.recovered",
 	"image.outdated", "image.vulnerable", "disk.filling", "server.unreachable", "server.recovered",
-	"site.unreachable", "site.recovered",
+	"server.restarted", "server.restart_failed", "site.unreachable", "site.recovered",
 }
 
 // DefaultEvents lists the events sent when none is chosen.

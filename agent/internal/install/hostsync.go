@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/0x2u/keelson/agent/internal/credentials"
+	"github.com/0x2u/keelson/agent/internal/restart"
 )
 
 // What only root can do for an installed agent, which runs without privileges: writing the files under /etc/keelson that
@@ -27,8 +29,17 @@ func (p Paths) HostPathUnit() string    { return p.at("etc/systemd/system/" + ho
 func (p Paths) HostTimerUnit() string   { return p.at("etc/systemd/system/" + hostTimer) }
 
 func (p Paths) hostUnits() []string {
-	return []string{p.HostPathUnit(), p.HostTimerUnit(), p.HostServiceUnit()}
+	return []string{p.HostPathUnit(), p.HostTimerUnit(), p.HostServiceUnit(),
+		p.at("etc/systemd/system/" + restart.PathUnit), p.at("etc/systemd/system/" + restart.ServiceUnit)}
 }
+
+// presentHostUnits are those of them that are installed.
+func (p Paths) presentHostUnits() []string {
+	return slices.DeleteFunc(p.hostUnits(), func(f string) bool { return !fileExists(f) })
+}
+
+// watchingUnits are what systemd keeps active; each starts a service.
+var watchingUnits = []string{hostPath, hostTimer, restart.PathUnit}
 
 const unitHeader = "# Managed by keelson-agent install: changes may be overwritten when the agent is upgraded.\n"
 
@@ -67,11 +78,35 @@ Unit=` + hostService + `
 [Install]
 WantedBy=timers.target
 `,
+		restart.ServiceUnit: unitHeader + `[Unit]
+Description=Keelson agent: restart of the server
+Documentation=https://github.com/0x2u/keelson
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/bin/keelson-agent restart-host
+`,
+		restart.PathUnit: unitHeader + `[Unit]
+Description=Keelson agent restart requests
+Documentation=https://github.com/0x2u/keelson
+
+[Path]
+PathExists=/var/lib/keelson/` + restart.Dir + `/` + restart.RequestName + `
+Unit=` + restart.ServiceUnit + `
+
+[Install]
+WantedBy=multi-user.target
+`,
 	}
 }
 
-// ensureHostUnits writes the three units (loaded by the daemon-reload that follows; enableHostUnits turns them on).
+// ensureHostUnits writes the units (loaded by the daemon-reload that follows; enableHostUnits turns them on) and the
+// directory the agent leaves its restart requests in.
 func ensureHostUnits(sys System, p Paths) error {
+	if err := mkdir(sys, p.RestartDir(), 0o750, ServiceUser, ServiceUser); err != nil {
+		return err
+	}
 	for name, content := range renderHostUnits() {
 		if err := put(sys, p.at("etc/systemd/system/"+name), []byte(content), 0o644, "", ""); err != nil {
 			return err
@@ -82,20 +117,23 @@ func ensureHostUnits(sys System, p Paths) error {
 
 // enableHostUnits starts watching. Like the updater, a failure is not the install's: the agent runs.
 func enableHostUnits(sys System, log func(string, ...any)) error {
-	if err := sys.Systemctl("enable", "--now", hostPath, hostTimer); err != nil {
-		log("could not start %s and %s: %v. The agent works; the files under /etc/keelson are not updated after a rotation and the server certificate is not renewed until they run", hostPath, hostTimer, err)
+	if err := sys.Systemctl(append([]string{"enable", "--now"}, watchingUnits...)...); err != nil {
+		log("could not start %s: %v. The agent works; until they run, the files under /etc/keelson are not updated after a rotation, the server certificate is not renewed and the server cannot be restarted from the dashboard", strings.Join(watchingUnits, ", "), err)
 		return err
 	}
 	return nil
 }
 
-// dropHostUnits removes the units when an upgrade is undone and the previous version had none: it has no `sync-host`.
-func dropHostUnits(sys System, p Paths, had bool) {
-	if had {
-		return
-	}
-	_ = sys.Systemctl("disable", "--now", hostPath, hostTimer)
+// dropHostUnits removes, when an upgrade is undone, the units the previous version did not have: it lacks the command they
+// run.
+func dropHostUnits(sys System, p Paths, had []string) {
 	for _, f := range p.hostUnits() {
+		if slices.Contains(had, f) {
+			continue
+		}
+		if slices.Contains(watchingUnits, filepath.Base(f)) {
+			_ = sys.Systemctl("disable", "--now", filepath.Base(f))
+		}
 		_ = os.Remove(f)
 	}
 }

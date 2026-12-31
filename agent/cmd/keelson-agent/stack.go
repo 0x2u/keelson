@@ -31,6 +31,7 @@ import (
 	"github.com/0x2u/keelson/agent/internal/pastlogs"
 	"github.com/0x2u/keelson/agent/internal/platformdb"
 	"github.com/0x2u/keelson/agent/internal/proxy"
+	"github.com/0x2u/keelson/agent/internal/restart"
 	"github.com/0x2u/keelson/agent/internal/secrets"
 	"github.com/0x2u/keelson/agent/internal/sitecheck"
 	"github.com/0x2u/keelson/agent/internal/steps"
@@ -76,6 +77,7 @@ type stack struct {
 	hostCheck *hostcheck.Checker
 	images    *imagescan.Scanner
 	updates   *imagewatch.Watcher
+	restarts  *restart.Planner
 	conns     connections
 
 	// hasProxy says the engine drives a proxy: the platform.proxy section is in the server file in force. A change of the
@@ -107,7 +109,9 @@ type stackConfig struct {
 	// secret is the deploy secret: the key the fingerprints of the connections are derived from.
 	secret  string
 	version string
-	log     *slog.Logger
+	// restartUnit is the path unit that restarts the machine; empty when the agent cannot ask for it.
+	restartUnit string
+	log         *slog.Logger
 }
 
 // engineSource is the notifier's view of the engine, which is made after the notifier (the engine emits through it).
@@ -286,6 +290,12 @@ func startStack(ctx context.Context, c stackConfig) (s *stack, err error) {
 	s.hostCheck = hostcheck.New()
 	s.background(func() { s.hostCheck.Watch(ctx) })
 	s.background(func() { s.mgr.Watch(ctx, configPollEvery) })
+	// The restarts of the machine somebody planned, and the check of what came back after one.
+	s.restarts = restart.New(restart.Options{
+		Dir: filepath.Join(c.dataDir, restart.Dir), Unit: c.restartUnit, Working: s.working, Backup: s.backupAll, Running: s.running,
+		Emit: s.notifier.Emit, Audit: s.auditRestart, Log: c.log,
+	})
+	s.background(func() { s.restarts.Run(ctx) })
 
 	c.log.Info("agent state opened", "config", c.configDir, "data", c.dataDir, "services", len(instances), "proxy", s.hasProxy.Load())
 	return s, nil
@@ -300,6 +310,72 @@ func (s *stack) backupBeforeUpdate(ctx context.Context, ref model.Ref) error {
 		}
 	}
 	return nil
+}
+
+// working names what a restart of the machine would cut short.
+func (s *stack) working(ctx context.Context) ([]string, error) {
+	var out []string
+	deployments, err := s.st.Running(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range deployments {
+		out = append(out, "the deployment of "+d.Ref.String())
+	}
+	runs, err := s.st.RunningJobRuns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range runs {
+		out = append(out, "the run of "+r.Ref.String())
+	}
+	if !s.builder.Idle(func() {}) {
+		out = append(out, "a build")
+	}
+	if s.pg.Working() || s.mysql.Working() {
+		out = append(out, "an operation on a managed database server")
+	}
+	return out, nil
+}
+
+// running lists the services that run, whatever version they have.
+func (s *stack) running(ctx context.Context) ([]string, error) {
+	list, err := s.engine.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, st := range list {
+		if st.State == deploy.StateLive || st.State == deploy.StateStale {
+			out = append(out, st.Ref.String())
+		}
+	}
+	return out, nil
+}
+
+// backupAll backs up every database that has backups, like the first step of a deployment does, and says how many.
+func (s *stack) backupAll(ctx context.Context) (int, error) {
+	n := 0
+	for _, in := range s.mgr.Current().Instances() {
+		if db, ok := in.Service.Spec.(*model.Database); !ok || db.Backups == nil {
+			continue
+		}
+		if err := s.dbs.BackupBeforeDeploy(ctx, in.Ref, func(line string) { s.log.Info("backup before a restart", "database", in.Ref.String(), "output", line) }); err != nil {
+			return n, fmt.Errorf("%s: %w", in.Ref, err)
+		}
+		n++
+	}
+	return n, nil
+}
+
+// auditRestart records in the audit log what a planned restart of the machine did.
+func (s *stack) auditRestart(action, detail string) {
+	err := s.st.AddAudit(context.Background(), store.AuditEntry{
+		At: time.Now(), Actor: "agent", Method: "AGENT", Path: "/v2/server/restart", Action: action, Status: http.StatusOK, Detail: detail,
+	})
+	if err != nil {
+		s.log.Warn("could not record the restart of the server", "err", err)
+	}
 }
 
 // postgresMoved writes the version the managed PostgreSQL runs now in the server file, and tells the dashboards.
@@ -439,7 +515,7 @@ func (s *stack) apiDeps() api.Deps {
 	return api.Deps{
 		Version: s.cfg.version, Logger: s.log, DataDir: s.cfg.dataDir, DeploySecret: s.cfg.secret,
 		Store: s.st, Config: s.mgr, Secrets: s.sec,
-		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, MySQL: s.mysql, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, Counters: s.recorder, HostCheck: s.hostCheck, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates, Sites: sitecheck.New(),
+		Engine: s.engine, Docker: s.admin, ProxySetup: s.proxySetup, Jobs: s.sched, Databases: s.dbs, Postgres: s.pg, MySQL: s.mysql, Notifier: s.notifier, Builds: s.builder, Traffic: s.traffic, Counters: s.recorder, HostCheck: s.hostCheck, PastLogs: s.pastLogs, Images: s.images, ImageUpdates: s.updates, Sites: sitecheck.New(), Restarts: s.restarts,
 		OnConnectionsChanged: s.reloadConnections,
 		ProbeConnection:      probeConnection(s.conns, s.dbs.TestDestination, s.log),
 		Clone:                s.dbs.Clone,

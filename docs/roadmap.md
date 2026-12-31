@@ -16,11 +16,11 @@ The first version with a [compatibility promise](./stability.md): your files, yo
 
 ## Next: manage a server from the console
 
-1. **Restart button.** Today the console says *Restart needed* and gives the command. It should do it: say what stops, wait for running work, then check that everything came back.
+1. **Restart a server.** Done: [plan it for the night](./reference/servers.md#restarting-a-server).
 2. **System updates.** Install them from the console, all or security only, in a time window you choose.
-3. **Move services first.** Before a restart, start them on another server and send the traffic there. Only for services that keep nothing on disk, to begin with.
+3. **Another server takes over.** When a server restarts or dies, another one answers in its place. First the services that keep nothing on disk, then those with a database or files, which need a copy kept up to date on the other server.
 
-These actions need root. Each will be a named action, never a free command. It is off until you turn it on for a server, asks for a password, and is recorded. There will be no remote terminal.
+These actions need root. Each is a named action, never a free command. Nothing happens until you ask for it, it needs a recent sign-in when [that is on](./hosting.md), and it is recorded. There will be no remote terminal.
 
 ## Easier setup
 

@@ -172,6 +172,11 @@ export function agentSelfUpdate(server: string, version: string): StepUp {
   return need(`Updating the agent of "${server}" to ${version} replaces the program that deploys to it and restarts it.`);
 }
 
+/** Restarting the machine: everything on it stops, whoever uses it. */
+export function restartServer(server: string): StepUp {
+  return need(`Restarting "${server}" stops everything that runs on it for a while.`);
+}
+
 /** New credentials for a server: the old ones stop working, for whatever else of the operator's used them too. */
 export function rotateCredentials(server: string): StepUp {
   return need(`Rotating the credentials of "${server}" replaces what this dashboard and your scripts use to reach it.`);
