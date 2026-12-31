@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { HostHistory, HostHistorySkeleton } from "@/components/servers/HostHistory";
 import { DockerDisk } from "@/components/servers/ServerHealth";
 import { HostChecks } from "@/components/servers/HostChecks";
+import { ServerRestartSection } from "@/components/servers/ServerRestartSection";
 import { BuildSection, PlatformSection, StorageSection } from "@/components/servers/ServerSystem";
 import { Callout, Skeleton } from "@/components/ui/feedback";
 import { PageBody, WithAside } from "@/components/ui/page";
@@ -70,6 +71,9 @@ export default async function ServerSystemPage({ params, searchParams }: { param
       }
     >
       <PageBody>
+        <Suspense fallback={<Skeleton aria-hidden className="h-20 w-full rounded-xl" />}>
+          <ServerRestartSection server={snapshot.server} health={snapshot.health} />
+        </Suspense>
         <HostChecks health={snapshot.health} />
         <BuildSection snapshot={snapshot} />
       </PageBody>

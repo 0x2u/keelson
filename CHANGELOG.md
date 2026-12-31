@@ -4,6 +4,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Update the dashboard, then the agents: a restart needs both.
+
+### Added
+- **Restart a server from the dashboard**, now or at a time you choose, such as 4 in the morning. The agent waits for the work under way, backs up the databases, restarts the machine, checks that every service is back, and tells you. It does not restart when a backup fails, and gives up rather than restart late ([how](docs/reference/servers.md#restarting-a-server)). On the *System* page of a server.
+- Two notifications, on by default: `server.restarted` and `server.restart_failed`. A server whose file lists its events does not get them by itself: *Settings, Notifications* offers to turn them on.
+
 ## [1.3.0] - 2026-12-31
 
 Update the dashboard, then the agents.

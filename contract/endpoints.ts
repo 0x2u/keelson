@@ -145,6 +145,27 @@ export const endpoints = {
     rawRequest: 'application/octet-stream',
     summary: 'Replace the agent with the binary in the body: it is kept, checked against its sha256 and installed by the host\'s updater, with a return to the previous version when the new one does not come up.',
   },
+  'GET /v2/server/restart': {
+    method: 'GET',
+    path: '/v2/server/restart',
+    auth: 'read',
+    stream: false,
+    summary: 'The restart of the machine that is planned or under way, else how the last one went.',
+  },
+  'PUT /v2/server/restart': {
+    method: 'PUT',
+    path: '/v2/server/restart',
+    auth: 'signed',
+    stream: false,
+    summary: 'Restart the machine, now or at a time: the work under way ends, the databases are backed up, the host restarts, and the services that ran before are waited for. It replaces the restart that was planned.',
+  },
+  'DELETE /v2/server/restart': {
+    method: 'DELETE',
+    path: '/v2/server/restart',
+    auth: 'signed',
+    stream: false,
+    summary: 'Call off the restart that is planned or being prepared.',
+  },
   'GET /v2/server/backups': {
     method: 'GET',
     path: '/v2/server/backups',
@@ -852,6 +873,9 @@ export interface EndpointTypes {
   'PUT /v2/server/dashboard-backup': { query: T.DashboardBackupParams; request: Raw; response: T.DashboardBackup };
   'GET /v2/server/update': { query: undefined; request: undefined; response: T.AgentUpdate };
   'PUT /v2/server/update': { query: T.AgentUpdateParams; request: Raw; response: T.AgentUpdate };
+  'GET /v2/server/restart': { query: undefined; request: undefined; response: T.ServerRestart };
+  'PUT /v2/server/restart': { query: undefined; request: T.ServerRestartRequest; response: T.ServerRestart };
+  'DELETE /v2/server/restart': { query: undefined; request: undefined; response: T.ServerRestart };
   'GET /v2/server/backups': { query: undefined; request: undefined; response: T.ServerBackups };
   'POST /v2/server/backups': { query: undefined; request: undefined; response: T.ServerBackupRun };
   'POST /v2/server/backups/restore': { query: undefined; request: T.ServerRestoreRequest; response: T.ServerRestore };

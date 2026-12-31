@@ -125,6 +125,34 @@ The log is on the server, in `/var/lib/keelson/update/update.log`.
 | `GET /v2/server/update` | read | The state: `idle`, `running`, `done`, `failed` or `rolled_back`. `available` says whether one click works. |
 | `PUT /v2/server/update?version=vX.Y.Z&sha256=<hex>` | signed | The body is the program. `409` if an update is already running, `400` if the file does not fit. |
 
+## Restarting a server
+
+The updates of the system often need a restart. Plan it for the night, on the *System* page of the server: **Plan a restart**.
+
+At the time you chose, the agent:
+
+1. waits for the deployments, builds, jobs and backups under way, for an hour at most;
+2. backs up every database that has [backups](./databases.md);
+3. restarts the machine;
+4. checks that every service that ran before runs again, for ten minutes at most.
+
+You get a [notification](./notifications.md#events) at the end: `server.restarted`, or `server.restart_failed` with what is missing.
+
+- **Everything on the server stops for a minute or two.** Nothing moves to another server meanwhile.
+- If a backup fails or work does not end, the server is **not** restarted, and you are told.
+- If the agent was off at that time, the restart is given up. It never happens late, in the middle of the day.
+- You can change it or cancel it until the machine goes down.
+- The agent keeps the plan: the dashboard can be off, or on that same server.
+- A container that runs outside Keelson comes back only if Docker was told to restart it.
+
+In the dashboard, only an admin who is signed in can plan it: an API token cannot. Whoever holds the server's deploy secret can too. The agent is not root and cannot restart a machine. It leaves a dated request, and a systemd unit (`keelson-agent-restart`) that can do only that obeys it. If the page asks for a command first, run it once on the server: `sudo keelson-agent install --upgrade`.
+
+| Request | Auth | What it does |
+|---|---|---|
+| `GET /v2/server/restart` | read | The state: `idle`, `scheduled`, `preparing`, `restarting`, `checking`, `done`, `failed` or `cancelled`. `available` says whether it can be asked. |
+| `PUT /v2/server/restart` | signed | `{at, skip_backups}`, both optional. No `at`: now. 31 days ahead at most. Replaces the one planned. `409` if one is under way. |
+| `DELETE /v2/server/restart` | signed | Cancels it. `409` once the machine goes down. |
+
 ## Rotating a server's credentials
 
 After a leak, or from time to time: *Settings* of the server, **Rotate credentials**. It replaces its token, its deploy secret and its certificate, without a login on the server.

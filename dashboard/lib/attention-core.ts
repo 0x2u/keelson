@@ -442,10 +442,16 @@ function hostCheckItems(s: ServerSnapshot): AttentionItem[] {
       subject: c.id,
       message: `${c.title}: ${c.detail}`,
       since: null,
-      actions: [c.id === "images" ? { label: "Images", href: serverTabHref(s.server.id, "images") } : { label: "Health", href: serverTabHref(s.server.id, "system") }],
+      actions: [hostCheckAction(s.server.id, c.id)],
     });
   }
   return out;
+}
+
+function hostCheckAction(serverId: string, check: string): { label: string; href: string } {
+  if (check === "images") return { label: "Images", href: serverTabHref(serverId, "images") };
+  if (check === "reboot") return { label: "Restart", href: `${serverTabHref(serverId, "system")}#restart` };
+  return { label: "Health", href: serverTabHref(serverId, "system") };
 }
 
 /** Newest first: what just broke matters most among equals; items without a time come last. */

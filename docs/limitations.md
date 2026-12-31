@@ -8,7 +8,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 - **One service, one server.** [Replicas](./reference/deployments.md#replicas) run on the same server. Nothing moves to another one by itself.
 - **PostgreSQL, MySQL and SQLite only.** No MongoDB or MariaDB, and a MySQL has to be the one Keelson runs. [Redis](./reference/databases.md#redis) is saved through its volume. You can back up the files of any volume, but copying the files of a running database is not a backup.
 - **Node.js, Bun, Python, Go, PHP and static sites build without a Dockerfile.** [Which ones](./reference/builds.md#what-is-recognised). Anything else needs one.
-- **No server updates from the dashboard.** It tells you when updates or a restart are waiting, with the command to run.
+- **No system updates from the dashboard.** It tells you when some are waiting, with the command to run. It can [restart the server](./reference/servers.md#restarting-a-server).
 - **Three roles.** No custom roles, no groups, no rights per environment. Single sign-on is OpenID Connect only.
 - **One maintainer.** Fixes go in the latest version only.
 
@@ -19,6 +19,7 @@ What Keelson does not do, and what has not been tested. What an update may chang
 | **Systems** | Debian 12 and 13, on amd64 and arm64 | Other distributions. SELinux in enforcing mode, rootless Docker and Podman are not supported. |
 | **Deployments** | Push to deploy, builds on another server, rollback, previews from a real pull request | Automatic image updates on a real server |
 | **Updates** | One-click update of the dashboard, on Debian | One-click update of an agent |
+| **Restarts** | | A planned restart of a server |
 | **Certificates** | A Let's Encrypt certificate and its renewal | Its renewal after a restart of the server |
 | **Alerts** | Telegram | Slack and mail servers |
 | **Backups** | PostgreSQL 16, and S3 with MinIO and Cloudflare R2 | S3 at AWS, Backblaze or Scaleway |

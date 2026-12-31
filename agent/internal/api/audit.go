@@ -60,6 +60,8 @@ var auditActions = map[string]string{
 	"DELETE /v2/server/postgres/previous":                      "postgres.drop_previous",
 	"PUT /v2/server/dashboard-backup":                          "server.dashboard-backup",
 	"PUT /v2/server/update":                                    "agent.update",
+	"PUT /v2/server/restart":                                   "server.restart",
+	"DELETE /v2/server/restart":                                "server.restart_cancel",
 	"POST /v2/server/proxy/enable":                             "proxy.enable",
 	"POST /v2/system/cleanup":                                  "system.cleanup",
 	"POST /v2/server/backups":                                  "server.backup",

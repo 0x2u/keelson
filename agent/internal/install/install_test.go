@@ -211,7 +211,7 @@ func TestInstallLaysOutFilesWithTheRightModesAndOwners(t *testing.T) {
 	for _, c := range r.sys.ctl {
 		cmds = append(cmds, strings.Join(c, " "))
 	}
-	if strings.Join(cmds, "|") != "daemon-reload|enable keelson-agent.service|restart keelson-agent.service|enable --now keelson-agent-update.path|enable --now keelson-agent-host.path keelson-agent-host.timer" {
+	if strings.Join(cmds, "|") != "daemon-reload|enable keelson-agent.service|restart keelson-agent.service|enable --now keelson-agent-update.path|enable --now keelson-agent-host.path keelson-agent-host.timer keelson-agent-restart.path" {
 		t.Errorf("systemctl: %v", cmds)
 	}
 }

@@ -65,6 +65,7 @@ Sent by default:
 | `image.outdated` | An image has an update. Needs [image updates](./servers.md#image-updates). |
 | `image.vulnerable` | A critical vulnerability that an update fixes. Needs [image scanning](./security.md#image-scanning). |
 | `server.unreachable`, `server.recovered` | [Another server](#a-server-that-is-gone) does not answer, or is back. |
+| `server.restarted`, `server.restart_failed` | A [planned restart](./servers.md#restarting-a-server) went well, or did not happen, or left a service down. |
 | `site.unreachable`, `site.recovered` | [Visitors cannot reach a site](#a-site-visitors-cannot-reach), or can again. |
 
 Sent only if you ask for them:

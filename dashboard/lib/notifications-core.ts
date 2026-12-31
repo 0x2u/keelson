@@ -42,6 +42,8 @@ export const KNOWN_EVENTS: { value: string; label: string }[] = [
   { value: "image.vulnerable", label: "An image that runs has a new critical vulnerability to fix" },
   { value: "server.unreachable", label: "Another server stopped answering the dashboard" },
   { value: "server.recovered", label: "Another server answers again" },
+  { value: "server.restarted", label: "A planned restart of the server went well" },
+  { value: "server.restart_failed", label: "A planned restart did not happen, or left something down" },
   { value: "site.unreachable", label: "Visitors cannot reach a site" },
   { value: "site.recovered", label: "Visitors can reach a site again" },
 ];
@@ -67,6 +69,8 @@ export const DEFAULT_EVENTS: readonly string[] = [
   "disk.filling",
   "server.unreachable",
   "server.recovered",
+  "server.restarted",
+  "server.restart_failed",
   "site.unreachable",
   "site.recovered",
 ];

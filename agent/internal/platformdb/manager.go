@@ -302,6 +302,9 @@ func (m *Manager) Shutdown(timeout time.Duration) bool {
 	}
 }
 
+// Working reports whether an operation runs now.
+func (m *Manager) Working() bool { return len(m.op) > 0 }
+
 // begin takes the right to run an operation, or says why not. The returned function ends it.
 func (m *Manager) begin() (func(), error) {
 	m.mu.Lock()

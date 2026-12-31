@@ -66,6 +66,7 @@ curl -H "Authorization: Bearer $(cat token)" http://127.0.0.1:7070/v2/info
 | `--enroll-dir` | `KEELSON_ENROLL_DIR` | `/etc/keelson/enroll` | The one-time codes. Empty: off. |
 | `--relay-file` | `KEELSON_RELAY_FILE` | none | Call the dashboard ([how](./relay.md)). |
 | `--update-unit` | `KEELSON_UPDATE_UNIT` | `/etc/systemd/system/keelson-agent-update.path` | Allows updates from the dashboard. Empty: off. |
+| `--restart-unit` | `KEELSON_RESTART_UNIT` | `/etc/systemd/system/keelson-agent-restart.path` | Allows [restarts of the server](./servers.md#restarting-a-server) from the dashboard. Empty: off. |
 
 A flag wins over its variable. Prefer files to variables for secrets.
 
