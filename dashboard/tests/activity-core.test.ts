@@ -47,6 +47,17 @@ function server(id: string, over: Partial<ServerActivity> = {}): ServerActivity 
 const feed = (servers: ServerActivity[], over: { filter?: Partial<ActivityFilter>; dashboard?: DashboardAuditEntry[] } = {}) =>
   buildFeed({ servers, dashboard: over.dashboard ?? [], now: NOW, filter: { ...FILTER, ...over.filter } });
 
+describe("buildFeed: failures", () => {
+  it("lists what failed beyond the page, of what the filter is about", () => {
+    const a = server("a", {
+      deployments: [deployment({ id: "d1", created_at: ago(5 * MIN) }), deployment({ id: "d2", status: "failed", created_at: ago(90 * MIN) }), deployment({ id: "d3", project: "blog", status: "failed", created_at: ago(95 * MIN) })],
+    });
+    const out = feed([a], { filter: { limit: 1, project: "shop" } });
+    expect(out.events.map((e) => e.id)).toEqual(["a:d:d1"]);
+    expect(out.failures.map((e) => e.id)).toEqual(["a:d:d2"]);
+  });
+});
+
 describe("buildFeed: merging", () => {
   it("merges deployments, runs, alerts and audit entries of every server, newest first", () => {
     const a = server("a", {

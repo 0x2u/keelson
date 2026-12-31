@@ -1,4 +1,7 @@
 import "server-only";
+import type { DeploymentSummary } from "@/contract/types";
+import { consoleData } from "@/lib/console";
+import type { Operation } from "@/lib/console-core";
 import { load } from "@/lib/data";
 import { fleetDelivery, RANGE_DAYS, type FleetDelivery, type Range, type Scope, type ServerReport } from "@/lib/delivery-core";
 import { servicesOf } from "@/lib/fleet-cache-core";
@@ -12,6 +15,27 @@ export interface DeliveryFeed {
   fleet: FleetDelivery;
   reports: ServerReport[];
   options: { projects: string[]; services: string[] };
+}
+
+/** How a deployment ends that counts as a failure in the numbers. */
+const MISSED: DeploymentSummary["status"][] = ["failed", "rolled_back", "rollback_failed"];
+/** The most deployments asked of a server for each of them. */
+const MISSES = 20;
+
+/** The deployments behind the failure rate, newest first: the snapshots only have the last ones, a range goes further back. */
+export async function loadMisses(range: Range, scope: Scope, now: number): Promise<Operation[]> {
+  const snapshots = await visibleSnapshots();
+  const since = new Date(now - RANGE_DAYS[range] * 24 * 3600_000).toISOString();
+  const missed = await Promise.all(
+    snapshots
+      .filter((s) => s.reach === "up")
+      .map(async (s) => {
+        const answers = await Promise.all(MISSED.map((status) => load(serverAgent(s.server.id).get("GET /v2/deployments", { query: { status, since, limit: MISSES, ...scope } }))));
+        return { ...s, deployments: answers.flatMap((a) => a.data?.items ?? []) };
+      }),
+  );
+  const ids = new Set(missed.flatMap((s) => s.deployments.map((d) => d.id)));
+  return (await consoleData(missed, now)).operations.filter((o) => ids.has(o.id));
 }
 
 /** Asks every reachable server for its delivery numbers over the range, at the same time; one that does not answer is reported, not dropped. */

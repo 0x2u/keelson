@@ -9,6 +9,7 @@ import { DeploymentSteps } from "@/components/deployments/DeploymentSteps";
 import { RolloutPanel } from "@/components/deployments/RolloutPanel";
 import { Version } from "@/components/deployments/Version";
 import { Allowed } from "@/components/kit/access";
+import { LastChanges } from "@/components/kit/beside";
 import { LiveRefresh } from "@/components/kit/live";
 import { CantTell } from "@/components/kit/unanswered";
 import { ScopeOwner } from "@/components/shell/scope";
@@ -16,7 +17,7 @@ import { StatusBadge } from "@/components/ui/badge";
 import { Card, CardBody } from "@/components/ui/card";
 import { CopyButton } from "@/components/ui/code";
 import { Callout } from "@/components/ui/feedback";
-import { MetaItem, PageHeader } from "@/components/ui/page";
+import { MetaItem, PageHeader, WithAside } from "@/components/ui/page";
 import { RelativeTime } from "@/components/ui/time";
 import { ANY_PROJECT, agentActorOf, maySee } from "@/lib/accounts-core";
 import { commitInfos } from "@/lib/commit-info";
@@ -142,53 +143,55 @@ export default async function DeploymentPage({ params, searchParams }: { params:
         }
       />
 
-      <div className="space-y-6">
-        {d && facts ? (
-          deploymentLayout(d) === "deciding" ? (
-            <ApprovalBlock facts={facts} env={d.env} approve={actions.find((a) => a.id === "approve")} />
-          ) : (
-            <DeploymentSummary facts={facts} status={d.status} env={d.env} waiting={pendingExplanation(d)} failedStep={failedStep?.label} traffic={d.rollout?.traffic} />
-          )
-        ) : (
-          handoff && (
-            <Callout tone={pipeline.view.tone === "danger" ? "danger" : "info"} role="status">
-              {messageOf(handoff)}
-            </Callout>
-          )
-        )}
-
-        <PipelineJobs jobs={pipeline.jobs} current={job?.key} hrefOf={hrefOf} />
-
-        {rollout && <RolloutPanel view={rollout} />}
-
-        {job && (
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
-            <Card className="h-fit">
-              <CardBody className="space-y-4 pt-5">
-                <JobHeader job={job} />
-                {job.steps.length > 0 && <DeploymentSteps rows={job.steps} />}
-                {job.key === "rollout" && facts && (
-                  <details className="group border-t pt-3">
-                    <summary className="cursor-pointer text-[13px] font-medium text-muted select-none hover:text-fg">Details</summary>
-                    <div className="mt-2">
-                      <DeploymentFacts facts={facts} />
-                    </div>
-                  </details>
-                )}
-              </CardBody>
-            </Card>
-            {job.log?.kind === "deployment" ? (
-              <DeploymentLog key={`${job.log.deploymentId}-${job.key}`} serverId={job.log.serverId} id={job.log.deploymentId} live={job.log.live} failedStep={failedStep?.name} steps={job.log.steps} />
-            ) : job.log ? (
-              <LogPanel sections={job.log.sections} fileName={`handoff-${handoff?.id ?? pipeline.id}.log`} live={job.log.live} empty={job.log.empty} allOpen />
+      <WithAside aside={<LastChanges title={`Deployments of ${ref.service}`} snapshots={fleet.snapshots} now={now} about={(r) => r.project === ref.project && r.service === ref.service} />}>
+        <div className="space-y-6">
+          {d && facts ? (
+            deploymentLayout(d) === "deciding" ? (
+              <ApprovalBlock facts={facts} env={d.env} approve={actions.find((a) => a.id === "approve")} />
             ) : (
-              <Card>
-                <CardBody className="pt-5 text-[13px] text-muted">This job has not started: its steps and its log appear here when it does.</CardBody>
+              <DeploymentSummary facts={facts} status={d.status} env={d.env} waiting={pendingExplanation(d)} failedStep={failedStep?.label} traffic={d.rollout?.traffic} />
+            )
+          ) : (
+            handoff && (
+              <Callout tone={pipeline.view.tone === "danger" ? "danger" : "info"} role="status">
+                {messageOf(handoff)}
+              </Callout>
+            )
+          )}
+
+          <PipelineJobs jobs={pipeline.jobs} current={job?.key} hrefOf={hrefOf} />
+
+          {rollout && <RolloutPanel view={rollout} />}
+
+          {job && (
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
+              <Card className="h-fit">
+                <CardBody className="space-y-4 pt-5">
+                  <JobHeader job={job} />
+                  {job.steps.length > 0 && <DeploymentSteps rows={job.steps} />}
+                  {job.key === "rollout" && facts && (
+                    <details className="group border-t pt-3">
+                      <summary className="cursor-pointer text-[13px] font-medium text-muted select-none hover:text-fg">Details</summary>
+                      <div className="mt-2">
+                        <DeploymentFacts facts={facts} />
+                      </div>
+                    </details>
+                  )}
+                </CardBody>
               </Card>
-            )}
-          </div>
-        )}
-      </div>
+              {job.log?.kind === "deployment" ? (
+                <DeploymentLog key={`${job.log.deploymentId}-${job.key}`} serverId={job.log.serverId} id={job.log.deploymentId} live={job.log.live} failedStep={failedStep?.name} steps={job.log.steps} />
+              ) : job.log ? (
+                <LogPanel sections={job.log.sections} fileName={`handoff-${handoff?.id ?? pipeline.id}.log`} live={job.log.live} empty={job.log.empty} allOpen />
+              ) : (
+                <Card>
+                  <CardBody className="pt-5 text-[13px] text-muted">This job has not started: its steps and its log appear here when it does.</CardBody>
+                </Card>
+              )}
+            </div>
+          )}
+        </div>
+      </WithAside>
     </>
   );
 }

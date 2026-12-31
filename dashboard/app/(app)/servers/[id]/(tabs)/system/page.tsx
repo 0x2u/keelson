@@ -6,7 +6,7 @@ import { DockerDisk } from "@/components/servers/ServerHealth";
 import { HostChecks } from "@/components/servers/HostChecks";
 import { BuildSection, PlatformSection, StorageSection } from "@/components/servers/ServerSystem";
 import { Callout, Skeleton } from "@/components/ui/feedback";
-import { PageBody } from "@/components/ui/page";
+import { PageBody, WithAside } from "@/components/ui/page";
 import { bundledAgentVersion } from "@/lib/agent-binaries";
 import { parseRange } from "@/lib/history-core";
 import { canRunServices } from "@/lib/machine-core";
@@ -40,20 +40,39 @@ export default async function ServerSystemPage({ params, searchParams }: { param
   const machine = !canRunServices(snapshot.server);
   const range = parseRange(rawRange);
 
-  return (
-    <PageBody>
-      {!machine && <HostChecks health={snapshot.health} />}
-      <BuildSection snapshot={snapshot} />
-      {!machine && (
-        <Suspense key={range} fallback={<HostHistorySkeleton />}>
-          <HostHistory serverId={id} range={range} history={serverHostHistory(id, range)} />
-        </Suspense>
-      )}
+  const kept = (
+    <>
       <StorageSection snapshot={snapshot} />
       <PlatformSection snapshot={snapshot} bundledVersion={bundledAgentVersion()} machine={machine} />
       <Suspense fallback={<Skeleton aria-hidden className="h-12 w-full rounded-xl" />}>
         <DockerDisk serverId={id} canDeploy={snapshot.server.canDeploy} disk={serverDisk(id)} />
       </Suspense>
-    </PageBody>
+    </>
+  );
+  if (machine)
+    return (
+      <PageBody>
+        <BuildSection snapshot={snapshot} />
+        {kept}
+      </PageBody>
+    );
+  // On a wide screen, what the machine does over time is beside what is wrong with it: one explains the other.
+  return (
+    <WithAside
+      stack
+      aside={
+        <>
+          <Suspense key={range} fallback={<HostHistorySkeleton />}>
+            <HostHistory serverId={id} range={range} history={serverHostHistory(id, range)} />
+          </Suspense>
+          {kept}
+        </>
+      }
+    >
+      <PageBody>
+        <HostChecks health={snapshot.health} />
+        <BuildSection snapshot={snapshot} />
+      </PageBody>
+    </WithAside>
   );
 }

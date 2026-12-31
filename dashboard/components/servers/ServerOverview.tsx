@@ -19,7 +19,7 @@ import { serverServices, serviceTitle } from "@/lib/server-containers-core";
 // The sections of a server's overview, each reading the fleet cache's snapshot: nothing here asks an agent.
 
 /** How many services the overview lists before it points to the containers page. */
-const SHOWN = 6;
+const SHOWN = 12;
 
 /** Is the server fine? Only an agent that does not answer says so here: it blocks everything below. A problem of a service shows on its own row. */
 export function StatusSection({ snapshot }: { snapshot: ServerSnapshot }) {

@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Only the dashboard changes.
+
+### Changed
+- **Wide screens show more** (from 1800 px). Pages no longer leave the right of the screen empty: the live log is next to a service, the latest deployments and the state of the sites next to a project and the environments, the open alarms next to a server, what failed and what runs next beside the activity, and the deployments that failed beside the delivery numbers. *Monitoring* shows up to five panels side by side, and the log of a service takes the whole width.
+- **Environments** shows a short version, and on a wide screen the commit it comes from, when it was deployed and by whom.
+- *Failed requests*, on the *Monitoring* page, lists what each site served when no request failed.
+
 ## [1.2.1] - 2026-12-29
 
 Both fixes are in the agent: update the dashboard, then the agents.

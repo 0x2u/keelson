@@ -37,8 +37,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
               stepUp={stepUpEnabled()}
             />
             <div className="lg:pl-56">
-              {/* The console is edge to edge; the other pages have a margin, and stop where a line gets too long to follow. */}
-              <main id="main" className="w-full px-4 pb-24 has-[[data-console]]:p-0! max-lg:has-[[data-console]]:pb-14! md:px-6 lg:pb-14 [&>*:not([data-slot=page-header],[data-console])]:max-w-[1440px]">
+              {/* The console is edge to edge; the other pages have a margin, and stop where a line gets too long to follow, but for those that have more to show beside it (data-wide). */}
+              <main id="main" className="w-full px-4 pb-24 has-[[data-console]]:p-0! max-lg:has-[[data-console]]:pb-14! md:px-6 lg:pb-14 [&>*:not([data-slot=page-header],[data-console],[data-wide])]:max-w-[1440px]">
                 {children}
               </main>
             </div>
